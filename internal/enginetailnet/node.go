@@ -202,7 +202,13 @@ func HasPersistentLogin(dir string, identity Identity) (bool, error) {
 	}
 	prefs := ipn.NewPrefs()
 	if len(entries[profile.Key]) == 0 || ipn.PrefsFromBytes(entries[profile.Key], prefs) != nil ||
-		prefs.ControlURL != identity.HeadscaleURL || prefs.Persist == nil || prefs.Persist.PrivateNodeKey.IsZero() || prefs.Persist.NodeID != profile.NodeID {
+		prefs.ControlURL != identity.HeadscaleURL || prefs.Persist == nil || prefs.Persist.PrivateNodeKey.IsZero() {
+		return false, ErrIdentity
+	}
+	// The persisted node key is the login; a StableNodeID is only stamped
+	// by control planes that hand one out (HEADS). Headscale 0.29 stores an
+	// empty one, so it must match only when present.
+	if prefs.Persist.NodeID != "" && prefs.Persist.NodeID != profile.NodeID {
 		return false, ErrIdentity
 	}
 	if current == "" {

@@ -2,11 +2,18 @@ package enginetailnet
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"tailscale.com/ipn"
+	"tailscale.com/ipn/store"
+	"tailscale.com/types/key"
+	"tailscale.com/types/logger"
+	"tailscale.com/types/persist"
 )
 
 func fixtureIdentity() Identity {
@@ -80,5 +87,61 @@ func TestRejectUntrustedOriginsAndOffTailnetDialBeforeNetworking(t *testing.T) {
 		if _, err := new(Node).Dial(context.Background(), netip.MustParseAddrPort(address)); err == nil {
 			t.Fatalf("accepted invalid pairing destination %q", address)
 		}
+	}
+}
+
+// TestPersistentLoginSurvivesAnEmptyStableNodeID pins the Headscale 0.29
+// payload shape: control registers the node but stores an empty
+// tailcfg.StableNodeID in the persisted prefs. The node key is the login;
+// an absent StableNodeID must never invalidate a complete local login,
+// while a stamped one must still fence the pairing (Tailscale HEADS).
+func TestPersistentLoginSurvivesAnEmptyStableNodeID(t *testing.T) {
+	identity := fixtureIdentity()
+	dir := filepath.Join(t.TempDir(), "node")
+	if err := pin(dir, identity); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "tailscaled.state")
+	state, err := store.NewFileStore(logger.Discard, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	persist := &persist.Persist{PrivateNodeKey: key.NewNode()}
+	persistOld := *persist
+	persistOld.PrivateNodeKey = key.NewNode()
+	persist.OldPrivateNodeKey = persistOld.PrivateNodeKey
+	prefs := ipn.NewPrefs()
+	prefs.ControlURL = identity.HeadscaleURL
+	prefs.Persist = persist
+	profile := ipn.LoginProfile{
+		ID: "abcd", Key: "profile-abcd", ControlURL: identity.HeadscaleURL,
+		NodeID: "42",
+	}
+	raw, err := json.Marshal(map[string]ipn.LoginProfile{string(profile.ID): profile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.WriteState(ipn.KnownProfilesStateKey, raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.WriteState(ipn.StateKey(profile.Key), prefs.ToBytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.WriteState(ipn.CurrentProfileStateKey, []byte(profile.Key)); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := HasPersistentLogin(dir, identity); err != nil || !saved {
+		t.Fatalf("a 0.29 login without a StableNodeID was rejected: saved=%v err=%v", saved, err)
+	}
+	// A control plane that DID stamp a StableNodeID keeps the cross-check:
+	// prefs carrying a different one are not this pairing's login.
+	stamped := *persist
+	stamped.NodeID = "7"
+	prefs.Persist = &stamped
+	if err := state.WriteState(ipn.StateKey(profile.Key), prefs.ToBytes()); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := HasPersistentLogin(dir, identity); saved || !errors.Is(err, ErrIdentity) {
+		t.Fatalf("a mismatched StableNodeID was accepted: saved=%v err=%v", saved, err)
 	}
 }
