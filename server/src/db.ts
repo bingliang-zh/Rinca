@@ -498,7 +498,9 @@ function createStructuredTables(): void {
       used_at INTEGER,
       revoked_at INTEGER,
       device_id TEXT,
-      tailnet_key_id TEXT
+      tailnet_key_id TEXT,
+      tailnet_key_box TEXT,
+      tailnet_key_expires_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS fleet_enrollments_owner ON fleet_enrollments(api_key_id);
 
@@ -853,10 +855,14 @@ export function getDb(): DatabaseSync {
     db!.exec('ALTER TABLE hardware_sample ADD COLUMN cpu_power_milli INTEGER');
   }
   ensureDeviceRowSchema();
-  if (!columnNames('fleet_enrollments').has('tailnet_key_id')) {
-    // Fleet tailnet admission (spec 63): the enrollment row holds the minted
-    // PreAuthKey id until the join is verified or the token expires.
-    db!.exec('ALTER TABLE fleet_enrollments ADD COLUMN tailnet_key_id TEXT');
+  // Fleet tailnet admission (spec 63): the enrollment row holds the minted
+  // PreAuthKey id plus the key sealed to the enrollment-token holder, so a
+  // lost admission reply replays and the join stays verifiable.
+  const fleetAdmission = columnNames('fleet_enrollments');
+  for (const [column, type] of [
+    ['tailnet_key_id', 'TEXT'], ['tailnet_key_box', 'TEXT'], ['tailnet_key_expires_at', 'INTEGER'],
+  ] as const) {
+    if (!fleetAdmission.has(column)) db!.exec(`ALTER TABLE fleet_enrollments ADD COLUMN ${column} ${type}`);
   }
   db!.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_engine_device_token
     ON engine_devices(token_hash) WHERE token_hash IS NOT NULL`);

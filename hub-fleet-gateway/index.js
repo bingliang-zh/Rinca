@@ -7,6 +7,7 @@ const WebSocket = require('ws');
 const { openQuic } = require('./quic');
 const { createPiHandler } = require('./pi-state');
 const { fleetGatewayRevision } = require('./fleet-gateway-manifest');
+const { joinFleetTailnet } = require('./tailnet');
 
 function hubUrl(value) {
   const u = new URL(value);
@@ -53,7 +54,16 @@ async function ensureDeviceCredential(dir, input, enrollmentToken) {
   }
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   if (process.platform !== 'win32') await fs.chmod(dir, 0o700);
-  const result = await request(`${url}/api/fleet/enroll`, enrollmentToken, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hostname: os.hostname(), platform }) });
+  // Fleet tailnet admission (spec 63): a Hub that manages a Headscale hands
+  // this enrollment a single-use tagged key before redeem; the joined
+  // address then proves the node to the Hub at redeem. A Hub without
+  // Headscale answers 404 and enrollment proceeds plain.
+  let tailnetAddress = undefined;
+  if (enrollmentToken) {
+    const address = await joinFleetTailnet(url, enrollmentToken, { log: message => console.error(message) });
+    if (address) tailnetAddress = address;
+  }
+  const result = await request(`${url}/api/fleet/enroll`, enrollmentToken, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hostname: os.hostname(), platform, ...(tailnetAddress ? { tailnetAddress } : {}) }) });
   if (!/^[A-Za-z0-9_-]{43}$/.test(result.device_token || '')) throw Error('Invalid enrollment response');
   existing[url] = result.device_token;
   const temp = path.join(dir, `.credentials-${process.pid}-${require('node:crypto').randomBytes(8).toString('hex')}`);

@@ -29,9 +29,10 @@ sequenceDiagram
 
 ## 注册与设备管理
 
-- `POST /api/fleet/enroll`：首次连接前调用。Hub 开启认证时携带 Hub 在 Fleet UI 签发的一次性 enrollment token（24 小时、单次使用，见[统一设备注册](63-unified-device-enrollment.md)）；auth-off 时无需凭据。请求体示例：`{ "hostname": "riko", "platform": "macOS" }`。
+- `POST /api/fleet/enroll`：首次连接前调用。Hub 开启认证时携带 Hub 在 Fleet UI 签发的一次性 enrollment token（24 小时、单次使用，见[统一设备注册](63-unified-device-enrollment.md)）；auth-off 时无需凭据。请求体示例：`{ "hostname": "riko", "platform": "macOS" }`；Hub 托管 Headscale 时必须另带 `"tailnetAddress"`（设备经 admission key 加入后取得的 tailnet IPv4）。
   - 成功响应仅返回一次 `{ "device_token": "<opaque-secret>" }`。Hub 保存 token 校验值和设备记录，并在注册行中记忆所属 API key（owner 绑定由服务端数据库保存）；Gateway 在凭据文件中按 Hub URL 保存 token，**不保存 device ID，也不保存 enrollment token**。
   - 提供的 enrollment token 无效或过期时不得当作 auth-off 接受。`platform` 为 `macOS`、`Linux` 或 `Windows`；主机名只用作初始显示名，不是身份标识。
+  - `POST /api/fleet/enroll/tailnet-key`（Bearer enrollment token）：tailnet admission（63）。Hub 托管 Headscale 时返回 `{ "login_url": "...", "key": "<single-use PreAuthKey>" }` ——单次使用、有效期 ≤10 分钟、在服务端携带该注册行的 per-owner tag（`tag:fleet-<hash>`），设备不得声明或更改 tag；key 密封给 enrollment token 的持有者，回复丢失时重取重放同一 key（已加入未注册或 key 过期时回收旧节点后重发）。Hub 未配置 Headscale 时返回 404，auth-off / trusted-LAN 注册不经 admission。注册时 Hub 校验带期望 tag 的节点确实拥有 `tailnetAddress`，否则以 `tailnet_registration_unverified`（409）拒绝且不消费 token。
   - 注册响应丢失且 token 已被消费时，Hub Fleet 中的孤立设备记录可由用户清理后重新注册。
 - Hub 侧经过用户认证的设备 API：
   - `GET /api/fleet/devices`：列出用户有权访问的设备。

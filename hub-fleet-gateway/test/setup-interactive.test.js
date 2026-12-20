@@ -11,7 +11,12 @@ test('interactive enrollment hides the token and pressing Enter skips Pi setup',
   t.after(() => fs.rm(home, { recursive: true, force: true }));
   await fs.mkdir(path.join(home, '.hub-fleet-gateway'));
   const seen = [];
-  const server = http.createServer((req, res) => { seen.push(req.url); res.end(JSON.stringify({ device_token: 'a'.repeat(43) })); });
+  const server = http.createServer((req, res) => {
+    seen.push(req.url);
+    // No managed Headscale: admission answers 404 and enrollment goes plain.
+    if (req.url === '/api/fleet/enroll/tailnet-key') return res.writeHead(404).end();
+    res.end(JSON.stringify({ device_token: 'a'.repeat(43) }));
+  });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -27,6 +32,6 @@ test('interactive enrollment hides the token and pressing Enter skips Pi setup',
   assert.equal(result.exitCode, 0, output);
   assert.ok(enteredToken && answered);
   assert.doesNotMatch(output, /fixture-token/);
-  assert.deepEqual(seen, ['/api/fleet/enroll']);
+  assert.deepEqual(seen, ['/api/fleet/enroll/tailnet-key', '/api/fleet/enroll']);
   assert.match(await fs.readFile(path.join(home, '.hub-fleet-gateway', 'config.yaml'), 'utf8'), /127\.0\.0\.1/);
 });

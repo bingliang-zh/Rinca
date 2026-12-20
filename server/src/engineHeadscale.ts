@@ -55,9 +55,16 @@ async function request(config: EngineHeadscaleConfig, path: string, method: stri
   return response.json();
 }
 
-export async function issueAdmissionKey(config: EngineHeadscaleConfig, expiration: number): Promise<{ id: string; key: string }> {
+/**
+ * Mints a single-use tagged PreAuthKey (spec 63: tailnet admission). The tag
+ * comes from the enrollment row, never from the device: engine enrollments
+ * carry the deployment's HUB_HEADSCALE_TAG, fleet enrollments carry the
+ * immutable per-owner tag derived from the owner key id.
+ */
+export async function issueAdmissionKey(config: EngineHeadscaleConfig, expiration: number, tag: string): Promise<{ id: string; key: string }> {
+  if (tag !== config.tag && !/^tag:fleet-[a-f0-9]{16}$/.test(tag)) throw new Error('invalid_admission_tag');
   const result = await request(config, '/api/v1/preauthkey', 'POST', {
-    user: config.userId, reusable: false, ephemeral: false, expiration: new Date(expiration).toISOString(), aclTags: [config.tag],
+    user: config.userId, reusable: false, ephemeral: false, expiration: new Date(expiration).toISOString(), aclTags: [tag],
   }) as { preAuthKey?: { id?: unknown; key?: unknown } } | null;
   const keyId = id(result?.preAuthKey?.id);
   const key = result?.preAuthKey?.key;
@@ -65,7 +72,7 @@ export async function issueAdmissionKey(config: EngineHeadscaleConfig, expiratio
   return { id: keyId, key };
 }
 
-async function nodesForKey(config: EngineHeadscaleConfig, keyId: string): Promise<Array<{ id: string; addresses: string[] }>> {
+async function nodesForKey(config: EngineHeadscaleConfig, keyId: string, tag = config.tag): Promise<Array<{ id: string; addresses: string[] }>> {
   const result = await request(config, '/api/v1/node', 'GET') as { nodes?: Array<{
     id?: unknown; tags?: unknown; ipAddresses?: unknown; preAuthKey?: { id?: unknown };
   }> } | null;
@@ -76,21 +83,40 @@ async function nodesForKey(config: EngineHeadscaleConfig, keyId: string): Promis
   return (result.nodes ?? []).flatMap(node => {
     const nodeId = id(node.id);
     if (id(node.preAuthKey?.id) !== keyId) return [];
-    if (!nodeId || !Array.isArray(node.tags) || !node.tags.includes(config.tag) || !Array.isArray(node.ipAddresses)) {
+    if (!nodeId || !Array.isArray(node.tags) || !node.tags.includes(tag) || !Array.isArray(node.ipAddresses)) {
       throw new Error('headscale_invalid_response');
     }
     return [{ id: nodeId, addresses: node.ipAddresses.filter((address): address is string => typeof address === 'string') }];
   });
 }
 
-export async function engineKeyNodeAddresses(config: EngineHeadscaleConfig, keyId: string): Promise<string[] | null> {
-  const nodes = await nodesForKey(config, keyId);
+export async function admissionKeyNodeAddresses(config: EngineHeadscaleConfig, keyId: string, tag = config.tag): Promise<string[] | null> {
+  const nodes = await nodesForKey(config, keyId, tag);
   if (nodes.length > 1) throw new Error('headscale_admission_has_multiple_nodes');
   return nodes[0]?.addresses ?? null;
 }
 
-export async function engineKeyOwnsAddress(config: EngineHeadscaleConfig, keyId: string, address: string): Promise<boolean> {
-  return (await engineKeyNodeAddresses(config, keyId))?.includes(address) ?? false;
+export async function admissionKeyOwnsAddress(config: EngineHeadscaleConfig, keyId: string, address: string, tag = config.tag): Promise<boolean> {
+  return (await admissionKeyNodeAddresses(config, keyId, tag))?.includes(address) ?? false;
+}
+
+/**
+ * Spec 63 step 5 for fleet devices: the Hub verifies a Headscale node
+ * carrying the enrollment's tag owns the claimed address before consuming
+ * the token. The tag, not the key id, is the isolation decision — a node of
+ * this owner's tag that joined with an earlier admission of the same key is
+ * still this owner's device.
+ */
+export async function tagOwnsAddress(config: EngineHeadscaleConfig, tag: string, address: string): Promise<boolean> {
+  if (!/^tag:[a-z][a-z0-9-]{0,62}$/.test(tag) && !/^tag:fleet-[a-f0-9]{16}$/.test(tag)) throw new Error('invalid_admission_tag');
+  const result = await request(config, '/api/v1/node', 'GET') as { nodes?: Array<{
+    tags?: unknown; ipAddresses?: unknown;
+  }> } | null;
+  if (!result || typeof result !== 'object' || (result.nodes !== undefined && !Array.isArray(result.nodes))) {
+    throw new Error('headscale_invalid_response');
+  }
+  return (result.nodes ?? []).some(node => Array.isArray(node.tags) && node.tags.includes(tag)
+    && Array.isArray(node.ipAddresses) && node.ipAddresses.includes(address));
 }
 
 export async function expireAdmissionKey(config: EngineHeadscaleConfig, keyId: string): Promise<void> {
@@ -102,8 +128,8 @@ export async function uploadAclPolicy(config: EngineHeadscaleConfig, policyJson:
   await request(config, '/api/v1/policy', 'PUT', { policy: policyJson });
 }
 
-export async function revokeAdmissionKey(config: EngineHeadscaleConfig, keyId: string): Promise<void> {
+export async function revokeAdmissionKey(config: EngineHeadscaleConfig, keyId: string, tag = config.tag): Promise<void> {
   if (!id(keyId)) throw new Error('headscale_invalid_key_id');
   await expireAdmissionKey(config, keyId);
-  for (const node of await nodesForKey(config, keyId)) await request(config, `/api/v1/node/${node.id}`, 'DELETE', undefined, true);
+  for (const node of await nodesForKey(config, keyId, tag)) await request(config, `/api/v1/node/${node.id}`, 'DELETE', undefined, true);
 }

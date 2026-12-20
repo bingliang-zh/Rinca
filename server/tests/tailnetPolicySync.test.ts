@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { closeDbForTests, getDb } from '../src/db';
-import { createFleetEnrollment, fleetEnrollHandler } from '../src/fleetEnrollments';
+import { createFleetEnrollment, fleetEnrollHandler, fleetEnrollTailnetKeyHandler } from '../src/fleetEnrollments';
 import { currentTailnetPolicy, syncTailnetPolicy } from '../src/tailnetPolicySync';
 import { fleetOwnerTag } from '../src/fleetEnrollments';
 
@@ -22,6 +22,7 @@ beforeEach(async () => {
   fixture = express();
   fixture.use(express.json());
   fixture.put('/api/v1/policy', (req, res) => { policies.push(String(req.body?.policy)); res.sendStatus(204); });
+  fixture.post('/api/v1/preauthkey', (_req, res) => res.json({ preAuthKey: { id: '42', key: 'fixture-admission-key-0123' } }));
   server = fixture.listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -47,16 +48,23 @@ it('fleet enrollment completion publishes the new owner tag into the policy', as
   getDb().prepare(`INSERT INTO api_keys (id, name, key_hash, key_prefix, created_at, enabled)
     VALUES ('owner-1', 'owner', 'hash-1', 'p', ?, 1)`).run(Date.now());
   const enrollment = createFleetEnrollment('owner-1');
+  fixture.get('/api/v1/node', (_req, res) => res.json({ nodes: [
+    { id: '12', preAuthKey: { id: '42' }, tags: [fleetOwnerTag('owner-1')], ipAddresses: ['100.64.0.9'] },
+  ] }));
   const app = express();
   app.use(express.json());
   app.post('/enroll', fleetEnrollHandler);
+  app.post('/enroll/tailnet-key', fleetEnrollTailnetKeyHandler);
   const listener = app.listen(0, '127.0.0.1');
   try {
     await new Promise<void>(resolve => listener.once('listening', resolve));
-    const url = `http://127.0.0.1:${(listener.address() as { port: number }).port}/enroll`;
-    const result = await fetch(url, { method: 'POST',
+    const base = `http://127.0.0.1:${(listener.address() as { port: number }).port}`;
+    // The device joins with its tagged admission key before redeem (spec 63).
+    expect((await fetch(`${base}/enroll/tailnet-key`, { method: 'POST',
+      headers: { authorization: `Bearer ${enrollment.token}` } })).status).toBe(200);
+    const result = await fetch(`${base}/enroll`, { method: 'POST',
       headers: { authorization: `Bearer ${enrollment.token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ hostname: 'laptop', platform: 'macOS' }) });
+      body: JSON.stringify({ hostname: 'laptop', platform: 'macOS', tailnetAddress: '100.64.0.9' }) });
     expect(result.status).toBe(200);
   } finally {
     await new Promise<void>(resolve => listener.close(() => resolve()));

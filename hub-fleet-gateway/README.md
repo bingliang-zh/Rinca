@@ -95,7 +95,7 @@ its packages, and sessions remain installed.
 # Hub Fleet Gateway: initial connection slice
 
 For development, requires Node.js 22 and pnpm. Install dependencies from the repository root with
-`pnpm install`, then run `node gateway/cli.js`.
+`pnpm install`, then run `node hub-fleet-gateway/cli.js` from the repository root.
 
 Create `~/.hub-fleet-gateway/config.yaml`:
 
@@ -108,13 +108,16 @@ default_working_directory: /home/username
 Enroll each Hub once. For an authenticated Hub, provide the enrollment token
 minted in the Fleet UI through
 standard input (not a command-line argument); for an auth-off Hub use empty
-standard input. For example, in a POSIX shell:
+standard input. On a Hub that manages a Headscale, enrollment first joins the
+Hub's tailnet with the single-use tagged key the Hub issues (spec 63); a
+Tailscale already logged into a different tailnet must be logged out first.
+For example, in a POSIX shell:
 
 ```sh
 read -rs 'ENROLL_TOKEN?Enrollment token: '; echo
-printf '%s' "$ENROLL_TOKEN" | node gateway/cli.js enroll https://hub.example.com
+printf '%s' "$ENROLL_TOKEN" | node hub-fleet-gateway/cli.js enroll https://hub.example.com
 unset ENROLL_TOKEN
-node gateway/cli.js run
+node hub-fleet-gateway/cli.js run
 ```
 
 Send SIGHUP to reload edited configuration. Tokens are stored separately in a

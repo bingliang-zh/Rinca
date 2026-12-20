@@ -314,9 +314,18 @@ fleetDeviceRouter.patch(paths.fleet.devicesById, (req, res) => {
 });
 
 fleetDeviceRouter.delete(paths.fleet.devicesById, async (req, res) => {
-  const id = String(req.params.id), result = getDb().prepare('DELETE FROM fleet_devices WHERE id = ? AND api_key_id = ?').run(id, req.apiKey!.id);
+  const id = String(req.params.id), owner = req.apiKey!.id;
+  // Unenroll deletes the device row, invalidates the device token,
+  // disconnects the live connection, and logs the Headscale node out
+  // (spec 63). A failed logout keeps the row for an owner retry instead of
+  // orphaning the node on the tailnet.
+  const { logoutFleetDeviceNode } = await import('./fleetEnrollments');
+  try {
+    await logoutFleetDeviceNode(id);
+  } catch { res.status(503).json({ error: 'headscale_unavailable' }); return; }
+  const result = getDb().prepare('DELETE FROM fleet_devices WHERE id = ? AND api_key_id = ?').run(id, owner);
   if (!result.changes) { res.status(404).json({ error: 'Device not found' }); return; }
-  if (!fleetConnections.closeDevice(id)) notifyFleetNotice(req.apiKey!.id, { kind: 'devices' });
+  if (!fleetConnections.closeDevice(id)) notifyFleetNotice(owner, { kind: 'devices' });
   await syncTailnetPolicy().catch(() => undefined);
   res.sendStatus(204);
 });
@@ -371,6 +380,10 @@ fleetPublicDeviceRouter.post(paths.fleet.device.revoke, (_req, res) => {
 fleetPublicDeviceRouter.post(paths.fleet.device.unenroll, async (_req, res) => {
   const { kind, deviceId, ownerId } = res.locals.deviceConnection as DeviceConnectionAuth;
   if (kind === 'fleet') {
+    const { logoutFleetDeviceNode } = await import('./fleetEnrollments');
+    try {
+      await logoutFleetDeviceNode(deviceId);
+    } catch { res.status(503).json({ error: 'headscale_unavailable' }); return; }
     getDb().prepare('DELETE FROM fleet_devices WHERE id = ?').run(deviceId);
     if (!fleetConnections.closeDevice(deviceId)) notifyFleetNotice(ownerId, { kind: 'devices' });
     await syncTailnetPolicy().catch(() => undefined);

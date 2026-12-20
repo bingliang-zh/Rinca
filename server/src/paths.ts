@@ -210,6 +210,7 @@ export const paths = {
     devicesByIdSessionsEvents:                  `${pathBase.fleet}/devices/:id/sessions/events`,
     devicesOrder:                               `${pathBase.fleet}/devices-order`,
     enroll:                                     `${pathBase.fleet}/enroll`,
+    enrollTailnetKey:                           `${pathBase.fleet}/enroll/tailnet-key`,
     enrollments:                                `${pathBase.fleet}/enrollments`,
     enrollmentsById:                            `${pathBase.fleet}/enrollments/:id`,
     workspaces:                                 `${pathBase.fleet}/workspaces`,

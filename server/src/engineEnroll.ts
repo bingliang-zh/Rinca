@@ -11,7 +11,7 @@ import { engineInstanceConfig } from './engineInstance';
 import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } from './engineAdmission';
 import { engineHardwareControlReady } from './engineHardwareFrames';
 import { syncTailnetPolicy } from './tailnetPolicySync';
-import { engineHeadscaleConfig, engineKeyNodeAddresses, engineKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, revokeAdmissionKey, type EngineHeadscaleConfig } from './engineHeadscale';
+import { engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, revokeAdmissionKey, type EngineHeadscaleConfig } from './engineHeadscale';
 
 const hash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -155,7 +155,7 @@ export async function engineTailnetKeyHandler(req: Request, res: Response) {
     if (pending.tailnet_key_id || pending.continuation_token_hash) {
       res.status(409).json({ error: 'tailnet_key_already_issued' }); return;
     }
-    const issued = await issueAdmissionKey(config, Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL));
+    const issued = await issueAdmissionKey(config, Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL), config.tag);
     const saved = transaction(db => db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = ?
       WHERE id = ? AND tailnet_key_id IS NULL AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`)
       .run(issued.id, pending.id, Date.now() - TTL));
@@ -196,7 +196,7 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
 
   if (pending.tailnet_key_id) {
     const keyId = pending.tailnet_key_id;
-    const addresses = await engineKeyNodeAddresses(config, keyId);
+    const addresses = await admissionKeyNodeAddresses(config, keyId);
     const live = pendingEnrollment(token);
     if (!live || live.tailnet_key_id !== keyId) { pendingError(); return; }
     if (localNode === 'persisted') {
@@ -225,7 +225,7 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
 
   const expires = Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL);
   if (expires <= Date.now()) { pendingError(); return; }
-  const grant = await issueAdmissionKey(config, expires);
+  const grant = await issueAdmissionKey(config, expires, config.tag);
   const installed = db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = ?,
     tailnet_key_box = ?, tailnet_key_expires_at = ? WHERE id = ? AND continuation_token_hash = ?
     AND tailnet_key_id IS NULL AND tailnet_recovering IS NULL AND used_at IS NULL AND revoked_at IS NULL
@@ -337,7 +337,7 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     const config = engineHeadscaleConfig();
     if (config || pending.tailnet_key_id) {
       if (!config) throw new Error('headscale_unavailable');
-      if (!pending.tailnet_key_id || !await engineKeyOwnsAddress(config, pending.tailnet_key_id, new URL(baseUrl).hostname)) {
+      if (!pending.tailnet_key_id || !await admissionKeyOwnsAddress(config, pending.tailnet_key_id, new URL(baseUrl).hostname)) {
         res.status(409).json({ error: 'tailnet_registration_unverified' }); return;
       }
     }

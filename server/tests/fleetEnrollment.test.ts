@@ -85,7 +85,7 @@ it('rejects unknown, reused, revoked, and expired tokens without treating them a
     expect((await unknown.json()).error).toBe('invalid_enrollment_token');
 
     const mint = createFleetEnrollment('key-a');
-    revokeFleetEnrollment('key-a', mint.id);
+    await revokeFleetEnrollment('key-a', mint.id);
     expect((await redeem(origin, { hostname: 'x', platform: 'Linux' }, mint.token)).status).toBe(401);
 
     const expired = createFleetEnrollment('key-a');
@@ -106,8 +106,8 @@ it('validates the device description and lists or revokes only the owner\'s enro
     expect(listed).toHaveLength(1);
     expect(listed[0]).not.toHaveProperty('token_hash');
     expect(listFleetEnrollments('key-b')).toHaveLength(0);
-    expect(revokeFleetEnrollment('key-b', mint.id)).toBe(false);
-    expect(revokeFleetEnrollment('key-a', mint.id)).toBe(true);
+    expect(await revokeFleetEnrollment('key-b', mint.id)).toBe(false);
+    expect(await revokeFleetEnrollment('key-a', mint.id)).toBe(true);
   });
 });
 

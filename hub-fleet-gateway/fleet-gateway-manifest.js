@@ -48,7 +48,7 @@ const FLEET_GATEWAY_REVISION_ALGORITHM = 'sha256-layout-v1';
  */
 const FLEET_GATEWAY_APP_FILES = [...['cli.js', 'index.js', 'package.json', 'pi-images.js', 'pi-native-client.js',
   'pi-native-worker.mjs', 'pi-path.mjs', 'pi-provider.js', 'pi-reply.js', 'pi-state.js', 'pi-ui-component.js',
-  'pi-ui-dialogs.js', 'quic.js', 'setup.js', 'windows-state.js'], ...FLEET_GATEWAY_TOOL_FILES].sort();
+  'pi-ui-dialogs.js', 'quic.js', 'setup.js', 'tailnet.js', 'windows-state.js'], ...FLEET_GATEWAY_TOOL_FILES].sort();
 
 /**
  * Every archive member as `{ name, kind, installedDirectory, tar }`: the archive

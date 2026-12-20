@@ -31,10 +31,17 @@ with sqlite3.connect(Path(sys.argv[1]).resolve().as_uri()+'?mode=rw',uri=True) a
         for column in ['device_profile', 'device_name', 'device_token_hash', 'control_enabled', 'hardware_origin', 'hardware_hub_id']:
             if column in {row[1] for row in db.execute('PRAGMA table_info(engine_enrollments)')}:
                 db.execute(f'ALTER TABLE engine_enrollments DROP COLUMN {column}')
-    if 'tailnet_key_id' not in {row[1] for row in db.execute('PRAGMA table_info(fleet_enrollments)')}:
+    fecols={row[1] for row in db.execute('PRAGMA table_info(fleet_enrollments)')}
+    if 'tailnet_key_id' not in fecols:
         # Fleet tailnet admission (spec 63): the enrollment row holds the minted
-        # PreAuthKey id until the join is verified or the token expires.
+        # PreAuthKey id, the key sealed to the enrollment-token holder, and the
+        # key expiry, so a lost admission reply replays and the join stays
+        # verifiable server-side before the token is consumed.
         db.execute('ALTER TABLE fleet_enrollments ADD COLUMN tailnet_key_id TEXT')
+    if 'tailnet_key_box' not in fecols:
+        db.execute('ALTER TABLE fleet_enrollments ADD COLUMN tailnet_key_box TEXT')
+    if 'tailnet_key_expires_at' not in fecols:
+        db.execute('ALTER TABLE fleet_enrollments ADD COLUMN tailnet_key_expires_at INTEGER')
     quick=db.execute('PRAGMA quick_check').fetchone()
     assert quick[0]=='ok', quick
 PY

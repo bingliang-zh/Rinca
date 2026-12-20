@@ -12,6 +12,11 @@ test('onboard, authenticate discovery, connect and reconnect', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-gateway-'));
   const token = 'a'.repeat(43); let connections = 0;
   const server = http.createServer((req, res) => {
+    if (req.url === '/api/fleet/enroll/tailnet-key') {
+      // No managed Headscale: admission answers 404 and enrollment goes plain.
+      assert.equal(req.headers.authorization, 'Bearer enrollment-token');
+      return res.writeHead(404).end();
+    }
     if (req.url === '/api/fleet/enroll') {
       assert.equal(req.headers.authorization, 'Bearer enrollment-token');
       res.end(JSON.stringify({ device_token: token }));
@@ -90,6 +95,7 @@ test('installer re-pairs on an explicit key and keeps the old token if pairing f
   const file = path.join(dir, 'credentials.yaml');
   let discoveryStatus = 200, pairings = 0;
   const server = http.createServer((req, res) => {
+    if (req.url === '/api/fleet/enroll/tailnet-key') return res.writeHead(404).end();
     if (req.url === '/api/fleet/device/transports') return res.writeHead(discoveryStatus).end('{}');
     pairings++;
     if (req.headers.authorization === 'Bearer bad-key') return res.writeHead(401).end();

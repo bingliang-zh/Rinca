@@ -301,7 +301,7 @@ it('enrolls a monitor-only device without probing models or metrics', async () =
   vi.stubEnv('HUB_HEADSCALE_USER_ID', '7');
   vi.stubEnv('HUB_HEADSCALE_TAG', 'tag:preview-compat');
   writeFileSync(join(dir, 'headscale.token'), 'secret\n', { mode: 0o600 });
-  vi.spyOn(engineHeadscale, 'engineKeyOwnsAddress').mockResolvedValue(true);
+  vi.spyOn(engineHeadscale, 'admissionKeyOwnsAddress').mockResolvedValue(true);
   const pending = createEngineEnrollment('worker');
   getDb().prepare(`UPDATE engine_enrollments SET tailnet_key_id = '42' WHERE id = ?`).run(pending.id);
   await withEnroll(async (enroll, origin) => {
