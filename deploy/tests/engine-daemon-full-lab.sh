@@ -176,7 +176,8 @@ for side in a b; do
     # single install recovers instead of surfacing a failure.
     docker exec "$lab-hub-$side" touch /lab-state/drop-after-key
     if ! run_install "$side"; then echo 'Expected the install to recover a lost join-key reply.' >&2; exit 1; fi
-    node_count "$side" 1
+    # Recovery completed the join, so the device node is already registered.
+    node_count "$side" 2
   else
     # A real reboot while B has joined but the Hub has not accepted it yet.
     docker exec "$lab-hub-$side" touch /lab-state/drop-before-enroll
