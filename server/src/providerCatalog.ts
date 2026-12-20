@@ -9,7 +9,7 @@ import { OPENAI_CODEX_BASE_URL, getOpenAiCodexRequestHeaders, hasOpenAiCodexCred
 import { codexResponsesRequest } from './openaiCodexCompat';
 import { resolveCodexClientVersion } from './openaiCodexModels';
 import { getSelfHostEndpointRecord, listSelfHostEndpointRecords, type SelfHostEndpointRecord } from './selfHostEndpoints';
-import { isCompatLinkUrl } from './compatLink';
+import { isEngineLinkUrl } from './engineInstance';
 import { copilotHeaders } from './proxy';
 import { getAzureOpenAiConfig, getDeepSeekConfig, getGeminiConfig, getServiceConfig } from './serviceConfig';
 import { DEFAULT_LLM_MODEL_ALIAS } from './providerTypes';
@@ -737,7 +737,7 @@ async function responseContainsImageFeatures(response: Response): Promise<boolea
 
 function selfHostAbsoluteRouteUrl(baseUrl: string, path: string): string {
   const parsed = new URL(baseUrl);
-  if (isCompatLinkUrl(baseUrl)) {
+  if (isEngineLinkUrl(baseUrl)) {
     if (!path.startsWith('/') || path.startsWith('//')) throw new Error('invalid managed Compat route');
     const prefix = parsed.pathname.replace(/\/+$/, '');
     const destination = new URL(`${prefix}${path}`, parsed.origin);

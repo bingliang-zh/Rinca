@@ -63,10 +63,10 @@ async function uninstall() {
     try {
       const url = new URL(raw);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.origin !== raw || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw Error('Invalid credential');
-      const response = await fetch(`${url.origin}/api/fleet/device/unregister`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(5000) });
+      const response = await fetch(`${url.origin}/api/fleet/device/unenroll`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(5000) });
       if (!response.ok) throw Error(`HTTP ${response.status}`);
       console.log(`Unregistered from ${url.origin}.`);
-    } catch { console.error(`Could not unregister from ${raw}; continuing.`); }
+    } catch { console.error(`Could not unenroll from ${raw}; continuing.`); }
   }
   await fs.rm(dir, { recursive: true, force: true });
   console.log('Gateway directory removed. Pi and its packages were preserved.');

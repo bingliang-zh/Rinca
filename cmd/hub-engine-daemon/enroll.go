@@ -1,0 +1,285 @@
+// Direct Hub enrollment for the device data plane.
+//
+// The operator flow is one line on the device:
+//
+//	HUB_ENGINE_HOST=rebecca \
+//	HUB_ENGINE_HUB_URL=https://ai.matrix.local.com \
+//	HUB_ENGINE_ENROLL_TOKEN=<admin-generated token> \
+//	HUB_ENGINE_PUBLIC_URL=http://<device>:8192 \
+//	hub-engine-daemon enroll
+//
+// POST /engine/enroll consumes the one-time enrollment token and returns the
+// Hub-generated device token (43-char base64url), independent of the
+// data-plane token.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/bingliangWithBots/ai-proxy-hub/internal/devicecompat"
+)
+
+func readFirstLine(path string) string {
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(contents), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+type enrollTarget struct {
+	HubURL    string `json:"-"`
+	StateFile string `json:"-"`
+	Token     string `json:"token"`
+	Hostname  string `json:"hostname"`
+	Platform  string `json:"platform"`
+	Profile   string `json:"profile"`
+	// MonitorOnly marks a device with no detectable engine: the Hub skips its
+	// model and metric readiness probes and enrolls telemetry only.
+	MonitorOnly bool `json:"monitorOnly,omitempty"`
+	DataPlane   struct {
+		BaseURL string `json:"baseUrl"`
+		Token   string `json:"token"`
+	} `json:"dataPlane"`
+	HubInstanceID string `json:"hubInstanceId,omitempty"`
+	// ContinuationProof authenticates a retried Tailnet admission on the
+	// managed flow; it is a header, never a body field (spec 63).
+	ContinuationProof string `json:"-"`
+}
+
+type enrollState struct {
+	// DeviceToken is the Hub-generated credential, returned exactly once at
+	// enrollment (spec 63); the agent persists it and re-presents it on every
+	// dialed connection and status check.
+	DeviceToken string `json:"device_token"`
+}
+
+func loadEnrollState(path string) (enrollState, error) {
+	var state enrollState
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return state, nil
+		}
+		return state, err
+	}
+	if err := json.Unmarshal(contents, &state); err != nil {
+		return enrollState{}, nil // A corrupted file re-enrolls.
+	}
+	return state, nil
+}
+
+// Enroll consumes the one-time enrollment token and persists the Hub-issued
+// device token. The enroll retry ceremony is retired (spec 63): a lost reply
+// means a re-enroll from the Hub, not a resumed transaction.
+func Enroll(target enrollTarget) (string, error) {
+	if _, err := devicecompat.ResolveHost(devicecompat.HostID(target.Profile)); err != nil {
+		return "", fmt.Errorf("set HUB_ENGINE_HOST to a supported local profile: %w", err)
+	}
+	payload, err := json.Marshal(target)
+	if err != nil {
+		return "", err
+	}
+	// Prove the destination is writable before consuming the one-time token.
+	temporary, err := os.CreateTemp(filepath.Dir(target.StateFile), ".hub-engine-registration-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(temporary.Name())
+	defer temporary.Close()
+	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	var accepted enrollState
+	for attempt := 0; ; attempt++ {
+		accepted, err = exchangeEnrollment(client, target.HubURL, target.ContinuationProof, payload)
+		if err == nil || !errors.Is(err, errReadiness) || attempt >= 11 {
+			break
+		}
+		// A structured readiness failure is sent only before the token is
+		// consumed, so the enrollment stays re-usable while this installation
+		// still owns its Tailnet node.
+		time.Sleep(time.Second)
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := finalizeEnrollment(temporary, target.StateFile, accepted); err != nil {
+		return "", err
+	}
+	return accepted.DeviceToken, nil
+}
+
+func finalizeEnrollment(temp *os.File, path string, state enrollState) error {
+	if err := json.NewEncoder(temp).Encode(state); err != nil {
+		return err
+	}
+	if err := temp.Sync(); err != nil {
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), path)
+}
+
+var errReadiness = errors.New("Hub could not verify device readiness")
+
+func exchangeEnrollment(client *http.Client, hubURL, continuation string, payload []byte) (enrollState, error) {
+	var state enrollState
+	request, err := http.NewRequest(http.MethodPost, hubURL+"/engine/enroll", bytes.NewReader(payload))
+	if err != nil {
+		return state, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	if continuation != "" {
+		request.Header.Set("X-Engine-Continuation", continuation)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return state, err
+	}
+	defer response.Body.Close()
+	body := io.LimitReader(response.Body, 16*1024)
+	if response.StatusCode != http.StatusOK {
+		if response.StatusCode == http.StatusBadGateway {
+			var failure struct {
+				Error string `json:"error"`
+			}
+			if json.NewDecoder(body).Decode(&failure) == nil && failure.Error == "device_readiness_failed" {
+				return state, errReadiness
+			}
+		}
+		return state, fmt.Errorf("enroll returned %d", response.StatusCode)
+	}
+	if err := json.NewDecoder(body).Decode(&state); err != nil {
+		return state, err
+	}
+	if !deviceTokenPattern.MatchString(state.DeviceToken) {
+		return enrollState{}, fmt.Errorf("enroll returned no device token")
+	}
+	return state, nil
+}
+
+var deviceTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+
+// registrationValid checks the Hub device credential, not Fleet device access.
+func registrationValid(hubURL, token string) bool {
+	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	request, err := http.NewRequest(http.MethodGet, hubURL+"/engine/status", nil)
+	if err != nil {
+		return false
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	response, err := client.Do(request)
+	if err != nil {
+		return false
+	}
+	defer response.Body.Close()
+	return response.StatusCode == http.StatusNoContent
+}
+
+// verifyEnrollmentStatus reports whether the stored device credential is
+// accepted, plus whether the Hub answered authoritatively (an HTTP 401/204
+// reply). A transport failure is never authoritative: transient failures keep
+// the credential and the retry behaviour unchanged (spec 63).
+func verifyEnrollmentStatus(target enrollTarget) (enrolled, authoritative bool) {
+	state, err := loadEnrollState(target.StateFile)
+	if err != nil || state.DeviceToken == "" {
+		return false, false
+	}
+	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	request, err := http.NewRequest(http.MethodGet, target.HubURL+"/engine/status", nil)
+	if err != nil {
+		return false, false
+	}
+	request.Header.Set("Authorization", "Bearer "+state.DeviceToken)
+	response, err := client.Do(request)
+	if err != nil {
+		return false, false
+	}
+	defer response.Body.Close()
+	switch response.StatusCode {
+	case http.StatusNoContent:
+		return true, true
+	case http.StatusUnauthorized:
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+// runEnrollCLI is the `hub-engine-daemon enroll` subcommand: read the env, enroll
+// once, print the outcome. It is the whole operator flow.
+func runEnrollCLI() {
+	hostname, err := os.Hostname()
+	if err != nil {
+		log.Fatalf("hub-engine-daemon enroll: %v", err)
+	}
+	hostname, _, _ = strings.Cut(hostname, ".")
+	target := enrollTarget{
+		HubURL: strings.TrimRight(os.Getenv("HUB_ENGINE_HUB_URL"), "/"),
+		StateFile: env("HUB_ENGINE_ENROLL_STATE_FILE",
+			"/home/bl/Services/engine/enrollment.json"),
+		Token:    os.Getenv("HUB_ENGINE_ENROLL_TOKEN"),
+		Hostname: env("HUB_ENGINE_DEVICE_NAME", hostname),
+		Platform: "Linux",
+		Profile:  strings.TrimSpace(os.Getenv("HUB_ENGINE_HOST")),
+	}
+	target.DataPlane.BaseURL = strings.TrimRight(os.Getenv("HUB_ENGINE_PUBLIC_URL"), "/")
+	target.DataPlane.Token = readFirstLine(os.Getenv("HUB_ENGINE_TOKEN_FILE"))
+	missing := []string{}
+	if target.HubURL == "" {
+		missing = append(missing, "HUB_ENGINE_HUB_URL")
+	}
+	if target.Token == "" {
+		missing = append(missing, "HUB_ENGINE_ENROLL_TOKEN")
+	}
+	if target.DataPlane.BaseURL == "" {
+		missing = append(missing, "HUB_ENGINE_PUBLIC_URL")
+	}
+	if target.DataPlane.Token == "" {
+		missing = append(missing, "a token in HUB_ENGINE_TOKEN_FILE")
+	}
+	if len(missing) > 0 {
+		log.Fatalf("hub-engine-daemon enroll: missing %s", strings.Join(missing, ", "))
+	}
+	_, err = Enroll(target)
+	if err != nil {
+		log.Fatalf("hub-engine-daemon enroll: %v", err)
+	}
+	log.Printf("hub-engine-daemon enroll: registered with Hub %s; data plane %s",
+		target.HubURL, target.DataPlane.BaseURL)
+}
+
+// VerifyEnrollment reports whether the Hub still knows this registration.
+func VerifyEnrollment(target enrollTarget) (bool, error) {
+	state, err := loadEnrollState(target.StateFile)
+	if err != nil {
+		return false, err
+	}
+	if state.DeviceToken == "" {
+		return false, nil
+	}
+	return registrationValid(target.HubURL, state.DeviceToken), nil
+}

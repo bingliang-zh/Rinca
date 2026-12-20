@@ -1274,7 +1274,7 @@ describe('self-host endpoint views', () => {
     const { saveSelfHostEndpoint } = await import('../src/selfHostEndpoints');
     const hardware = await import('../src/hardwareMonitor');
     const id = '11111111-1111-4111-8111-111111111111';
-    const endpointId = `device-compat:${id}`;
+    const endpointId = `engine:${id}`;
     const origin = 'http://100.64.0.3:8192';
     writeEndpointConfig({ rebecca: ['deleted-endpoint'] }, { rebecca: origin });
     saveSelfHostEndpoint({ name: 'Ordinary endpoint on the same host', baseUrl: origin });
@@ -1284,7 +1284,7 @@ describe('self-host endpoint views', () => {
     db.prepare('INSERT INTO self_host_endpoints (id,name,base_url,api_key,created_at,updated_at) VALUES (?,?,?,?,?,?)')
       .run(endpointId, 'Rebecca Compat', origin, 'private-compat-token', 100, 100);
     expect(hardware.getHardwareTopology().endpoints).toEqual([]);
-    db.prepare('INSERT INTO device_compat_enrollments (id,token_hash,created_at,used_at) VALUES (?,?,?,?)')
+    db.prepare('INSERT INTO engine_enrollments (id,token_hash,created_at,used_at) VALUES (?,?,?,?)')
       .run(id, 'test-install-hash', 100, 200);
     expect(hardware.getHardwareTopology().endpoints).toEqual([
       { id: endpointId, name: 'Rebecca Compat', enabled: true, targetIds: ['rebecca'] },
@@ -1309,7 +1309,7 @@ describe('self-host endpoint views', () => {
     expect(hardware.getHardwareTopology().endpoints[0].targetIds).toEqual(['rebecca']);
     writeEndpointConfig(null, { rebecca: origin });
     hardware.resetHardwareMonitorConfigForTests();
-    db.prepare('DELETE FROM device_compat_enrollments WHERE id=?').run(id);
+    db.prepare('DELETE FROM engine_enrollments WHERE id=?').run(id);
     expect(hardware.getHardwareTopology().endpoints).toEqual([]);
     expect(hardware.getHardwareStatus('target:rebecca').targets[0].inferenceSlots).toEqual([]);
   });

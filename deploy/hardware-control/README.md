@@ -105,7 +105,7 @@ value starts failing with `401`.
 
 Each monitor target may carry an optional `endpoints` array of self-host
 endpoint ids (lowercase alphanumerics and hyphens, at most 64 characters, or
-`device-compat:<lowercase UUID>`). The ids come from the Hub's live endpoint
+`engine:<lowercase UUID>`). The ids come from the Hub's live endpoint
 registry: the LLM catalog page manages the endpoints, and
 `GET /admin/api/providers/self-host/endpoints` lists their ids. When several physical
 nodes serve one endpoint (a vLLM cluster), list the same id under every

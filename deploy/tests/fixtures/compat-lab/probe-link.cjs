@@ -1,12 +1,10 @@
 // Secrets are read from stdin and never printed or placed in argv.
 const fs = require('node:fs');
-const [id, address, inference, monitor, control] = fs.readFileSync(0, 'utf8').trim().split('\n');
-const base = `http://127.0.0.1:9193/__compat_link/${id}/${address}`;
+const [id, address, inference] = fs.readFileSync(0, 'utf8').trim().split('\n');
+const base = `http://127.0.0.1:9193/__engine_link/${id}/${address}`;
 const endpoints = [
   ['/v1/models', inference],
   ['/metrics', inference],
-  ['/hub.hardware.monitor.v1.HardwareMonitorService/GetSnapshot', monitor, true],
-  ['/hub.hardware.control.v1.HardwareControlService/GetStatus', control, true],
 ];
 (async () => {
   for (const [path, token, connect] of endpoints) {

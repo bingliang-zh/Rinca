@@ -20,7 +20,7 @@ const plans = {
     pnpm('Unit: workspace', 'test:unit:workspace'),
     pnpm('Unit: root scripts', 'test:unit:scripts'),
     pnpm('Unit: Go', 'test:unit:go'),
-    pnpm('Unit: device-compat installer', 'test:unit:device-compat'),
+    pnpm('Unit: engine-daemon installer', 'test:unit:engine-daemon'),
     pnpm('Unit: engine-compat', 'test:unit:engine-compat'),
     pnpm('Storybook pixel regression', 'test:sb:ui'),
     aiReview,

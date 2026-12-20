@@ -22,8 +22,8 @@ const mocks = vi.hoisted(() => ({
   metrics: vi.fn(),
   control: vi.fn(),
   compatEnrollments: vi.fn(),
-  createCompatEnrollment: vi.fn(),
-  revokeCompatEnrollment: vi.fn(),
+  createEngineEnrollment: vi.fn(),
+  revokeEngineEnrollment: vi.fn(),
 }));
 
 function render(ui: ReactNode) {
@@ -42,8 +42,8 @@ vi.mock('./api', async (importOriginal) => {
       hardwareMetrics: mocks.metrics,
       hardwareControl: mocks.control,
       compatEnrollments: mocks.compatEnrollments,
-      createCompatEnrollment: mocks.createCompatEnrollment,
-      revokeCompatEnrollment: mocks.revokeCompatEnrollment,
+      createEngineEnrollment: mocks.createEngineEnrollment,
+      revokeEngineEnrollment: mocks.revokeEngineEnrollment,
     },
   };
 });
@@ -233,8 +233,8 @@ beforeEach(() => {
   ) => historyResponse(scope, series));
   mocks.control.mockReset().mockResolvedValue(controlSnapshot());
   mocks.compatEnrollments.mockReset().mockResolvedValue({ enabled: true, enrollments: [] });
-  mocks.createCompatEnrollment.mockReset();
-  mocks.revokeCompatEnrollment.mockReset();
+  mocks.createEngineEnrollment.mockReset();
+  mocks.revokeEngineEnrollment.mockReset();
 });
 
 afterEach(() => {
@@ -296,8 +296,8 @@ describe('Hardware Monitor UI', () => {
       { id: 'registered-id', nameHint: '', deviceName: 'Rack Spark', profile: 'spark', usedAt: 120, createdAt: 100, expiresAt: 200 },
       { id: 'expired-id', nameHint: 'Old token', deviceName: null, profile: null, usedAt: null, createdAt: 100, expiresAt: 200 },
     ] });
-    mocks.createCompatEnrollment.mockResolvedValue({ id: 'new-id', command: 'fixture installer | bash' });
-    mocks.revokeCompatEnrollment.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({ ok: true });
+    mocks.createEngineEnrollment.mockResolvedValue({ id: 'new-id', command: 'fixture installer | bash' });
+    mocks.revokeEngineEnrollment.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({ ok: true });
     render(<MemoryRouter><HardwareMonitor /></MemoryRouter>);
     const open = await screen.findByRole('button', { name: 'Device onboarding' });
     expect(mocks.compatEnrollments).not.toHaveBeenCalled();
@@ -317,13 +317,13 @@ describe('Hardware Monitor UI', () => {
     expect(dialog.getByText('2 · Run on the device')).toBeTruthy();
     expect(dialog.getByText('Token expires after 24 hours.')).toBeTruthy();
     expect(dialog.queryByText(/DEVICE_COMPAT_HOST|asks for a device name|Tailscale IPv4 address/)).toBeNull();
-    expect(mocks.createCompatEnrollment).toHaveBeenCalledWith();
+    expect(mocks.createEngineEnrollment).toHaveBeenCalledWith();
     fireEvent.click(dialog.getByRole('button', { name: 'Unenroll' }));
     expect(dialog.queryByText('Rack Spark')).toBeNull();
     await dialog.findByRole('alert');
     expect(dialog.getByText('Rack Spark')).toBeTruthy();
     fireEvent.click(dialog.getByRole('button', { name: 'Unenroll' }));
-    await waitFor(() => expect(mocks.revokeCompatEnrollment).toHaveBeenLastCalledWith('registered-id'));
+    await waitFor(() => expect(mocks.revokeEngineEnrollment).toHaveBeenLastCalledWith('registered-id'));
     expect(dialog.queryByText('Rack Spark')).toBeNull();
   });
 

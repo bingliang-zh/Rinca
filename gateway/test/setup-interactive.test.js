@@ -27,6 +27,6 @@ test('interactive pairing hides the key and pressing Enter skips Pi setup', { sk
   assert.equal(result.exitCode, 0, output);
   assert.ok(enteredKey && answered);
   assert.doesNotMatch(output, /fixture-key/);
-  assert.deepEqual(seen, ['/api/fleet/onboard']);
+  assert.deepEqual(seen, ['/api/fleet/enroll']);
   assert.match(await fs.readFile(path.join(home, '.hub-gateway', 'config.yaml'), 'utf8'), /127\.0\.0\.1/);
 });

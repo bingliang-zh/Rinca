@@ -186,7 +186,7 @@ afterEach(async () => {
   }
   delete process.env.AI_PROXY_HUB_DATA_DIR;
   delete process.env.PI_AGENT_INTERNAL_TOKEN;
-  vi.stubEnv('DEVICE_COMPAT_LINK_PORT', '');
+  vi.stubEnv('HUB_ENGINE_LINK_PORT', '');
   rmSync(dataDir, { recursive: true, force: true });
 });
 
@@ -204,23 +204,23 @@ async function makeEndpoint(): Promise<string> {
 /**
  * Register a paired device-compat endpoint like a live enrollment would: an
  * enrollment row with hardware binding plus the self-host row the Hub derives
- * from it. With DEVICE_COMPAT_LINK_PORT set, its record resolves to the Hub
+ * from it. With HUB_ENGINE_LINK_PORT set, its record resolves to the Hub
  * loopback link, and endpoint resolution relays model traffic back through
  * /api/self-host/v1 authenticated by the caller's bearer.
  */
 async function makePairedEndpoint(): Promise<string> {
-  vi.stubEnv('DEVICE_COMPAT_LINK_PORT', '19193');
-  const { compatLinkConfig } = await import('../src/compatLink');
-  const link = compatLinkConfig()!;
+  vi.stubEnv('HUB_ENGINE_LINK_PORT', '19193');
+  const { engineInstanceConfig } = await import('../src/engineInstance');
+  const link = engineInstanceConfig()!;
   const { getDb } = await import('../src/db');
   const enrollmentId = 'test-paired-enrollment';
-  getDb().prepare(`INSERT INTO device_compat_enrollments
+  getDb().prepare(`INSERT INTO engine_enrollments
     (id, token_hash, name_hint, created_at, used_at, hardware_origin, hardware_hub_id)
     VALUES (?, ?, '', ?, ?, 'http://100.64.0.9:8192', ?)`)
     .run(enrollmentId, `token-hash-${enrollmentId}`, Date.now(), Date.now(), link.hubId);
   getDb().prepare('INSERT INTO self_host_endpoints (id, name, base_url, api_key, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)')
-    .run(`device-compat:${enrollmentId}`, 'Paired Spark', 'http://100.64.0.9:8192', 'a'.repeat(64), Date.now(), Date.now());
-  return `device-compat:${enrollmentId}`;
+    .run(`engine:${enrollmentId}`, 'Paired Spark', 'http://100.64.0.9:8192', 'a'.repeat(64), Date.now(), Date.now());
+  return `engine:${enrollmentId}`;
 }
 
 describe('Pi web-agent preflight branch (spec 42)', () => {

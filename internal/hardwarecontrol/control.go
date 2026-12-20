@@ -412,7 +412,7 @@ func (c *Controller) tensorFoldPrepareCommand() string {
 }
 
 // notifyCompat aligns the hub-facing compatibility layer with the engine whose
-// health has already been verified. In the merged device-compat binary this is
+// health has already been verified. In the merged hub-engine-daemon binary this is
 // one in-process call; a failure fails the transition and the rollback
 // restores the previous engine, so a mismatch cannot become a mode-control
 // success that only later surfaces as unavailable inference.

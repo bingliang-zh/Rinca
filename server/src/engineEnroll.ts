@@ -1,0 +1,403 @@
+import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { isTailnetIpv4 } from './tailnet';
+import type { Request, Response } from 'express';
+import { getDb } from './db';
+import { clearSelfHostEndpointCatalog } from './providerCatalog';
+import { fleetConnections } from './fleetConnections';
+import { engineEndpointId } from './engineEndpointId';
+import { engineInstanceConfig } from './engineInstance';
+import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } from './engineAdmission';
+import { engineHardwareControlReady } from './engineHardwareFrames';
+import { syncTailnetPolicy } from './tailnetPolicySync';
+import { engineHeadscaleConfig, engineKeyNodeAddresses, engineKeyOwnsAddress, expireCompatKey, issueCompatKey, revokeCompatKey, type EngineHeadscaleConfig } from './engineHeadscale';
+
+const hash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
+const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const TTL = 24 * 60 * 60 * 1000;
+const TAILNET_KEY_TTL = 10 * 60 * 1000;
+const issuingTailnetKeys = new Set<string>();
+
+const scriptPath = path.join(__dirname, '..', 'engine', 'enroll.sh');
+const managedScriptPath = path.join(__dirname, '..', 'engine', 'managed-enroll.sh');
+const enrollmentStreams = new Set<Response>();
+
+interface EnrollmentRow {
+  id: string;
+  nameHint: string;
+  deviceName: string | null;
+  createdAt: number;
+  usedAt: number | null;
+  profile: string | null;
+  controlFlag: number;
+}
+
+export function createEngineEnrollment(nameHint: string): { id: string; token: string } {
+  const id = crypto.randomUUID();
+  const token = crypto.randomBytes(32).toString('base64url');
+  getDb().prepare('INSERT INTO engine_enrollments (id, token_hash, name_hint, created_at) VALUES (?, ?, ?, ?)')
+    .run(id, hash(token), nameHint.slice(0, 120), Date.now());
+  publishEnrollments();
+  return { id, token };
+}
+
+export function listEngineEnrollments(): (Omit<EnrollmentRow, 'controlFlag'> & { controlEnabled?: boolean; expiresAt: number })[] {
+  const rows = getDb().prepare(`
+    SELECT id, name_hint AS nameHint, device_name AS deviceName, created_at AS createdAt,
+      used_at AS usedAt, device_profile AS profile,
+      CASE WHEN used_at IS NOT NULL AND revoked_at IS NULL AND device_token_hash IS NOT NULL
+        AND control_enabled = 1 THEN 1 ELSE 0 END AS controlFlag
+    FROM engine_enrollments ORDER BY created_at DESC
+  `).all() as unknown as EnrollmentRow[];
+  return rows.map(({ controlFlag, ...row }) => ({
+    ...row,
+    ...(controlFlag ? { controlEnabled: true } : {}),
+    expiresAt: row.createdAt + TTL,
+  }));
+}
+
+export function engineEnrollmentSnapshot() {
+  return { enabled: true, enrollments: listEngineEnrollments() };
+}
+
+/**
+ * Toggles the per-device control scope bit (spec 63). Capability lives on the
+ * device row only, so a leaked device token never silently grants control.
+ * Granting requires a live frame connection that announced the control
+ * surface — the Hub never dials to find out; revoking is always allowed.
+ */
+export function setEngineControlScope(id: string, enabled: boolean): boolean {
+  if (enabled && !engineHardwareControlReady(id)) return false;
+  const changed = getDb().prepare(`UPDATE engine_enrollments SET control_enabled = ?
+    WHERE id = ? AND used_at IS NOT NULL AND revoked_at IS NULL AND device_token_hash IS NOT NULL`)
+    .run(enabled ? 1 : 0, id);
+  if (changed.changes === 1) publishEnrollments();
+  return changed.changes === 1;
+}
+
+const snapshotEvent = () => `data: ${JSON.stringify(engineEnrollmentSnapshot())}\n\n`;
+
+export function publishEnrollments() {
+  if (!enrollmentStreams.size) return;
+  const snapshot = snapshotEvent();
+  for (const stream of enrollmentStreams) {
+    if (!stream.writableNeedDrain) stream.write(snapshot);
+  }
+}
+
+export function engineEnrollmentEvents(_req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.type('text/event-stream');
+  res.write(snapshotEvent());
+  enrollmentStreams.add(res);
+  // Reconnect periodically so the Admin session is rechecked by the router.
+  const timer = setTimeout(() => res.end(), 30_000);
+  res.once('close', () => {
+    clearTimeout(timer);
+    enrollmentStreams.delete(res);
+  });
+}
+
+interface PendingEnrollment {
+  id: string;
+  created_at: number;
+  tailnet_key_id: string | null;
+  continuation_token_hash: string | null;
+  tailnet_key_box: string | null;
+  tailnet_key_expires_at: number | null;
+  tailnet_recovering: number | null;
+}
+
+function pendingEnrollment(token: string): PendingEnrollment | undefined {
+  if (!TOKEN.test(token)) return undefined;
+  return getDb().prepare(`SELECT id, created_at, tailnet_key_id, continuation_token_hash,
+    tailnet_key_box, tailnet_key_expires_at, tailnet_recovering FROM engine_enrollments
+    WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`)
+    .get(hash(token), Date.now() - TTL) as unknown as PendingEnrollment | undefined;
+}
+
+export async function engineTailnetKeyHandler(req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'no-store');
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
+  const pending = token && pendingEnrollment(token);
+  if (!pending) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+  if (issuingTailnetKeys.has(pending.id)) {
+    res.status(409).json({ error: 'tailnet_admission_busy' }); return;
+  }
+  issuingTailnetKeys.add(pending.id);
+  try {
+    const config = engineHeadscaleConfig();
+    if (!config) { res.sendStatus(404); return; }
+    const link = engineInstanceConfig();
+    if (link) {
+      await managedAdmission(req, res, token, pending, config, link.hubId);
+      return;
+    }
+    if (pending.tailnet_key_id || pending.continuation_token_hash) {
+      res.status(409).json({ error: 'tailnet_key_already_issued' }); return;
+    }
+    const issued = await issueCompatKey(config, Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL));
+    const saved = transaction(db => db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = ?
+      WHERE id = ? AND tailnet_key_id IS NULL AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`)
+      .run(issued.id, pending.id, Date.now() - TTL));
+    if (saved.changes !== 1) {
+      await expireCompatKey(config, issued.id);
+      res.status(401).json({ error: 'invalid_enrollment_token' }); return;
+    }
+    res.type('text/plain').send(issued.key);
+  } catch {
+    res.status(503).json({ error: 'headscale_unavailable' });
+  } finally {
+    issuingTailnetKeys.delete(pending.id);
+  }
+}
+
+async function managedAdmission(req: Request, res: Response, token: string, pending: PendingEnrollment,
+  config: EngineHeadscaleConfig, hubId: string): Promise<void> {
+  const proof = req.get('x-engine-continuation') ?? '';
+  const localNode = req.body?.localNode;
+  if (!TOKEN.test(proof) || proof === token || req.body?.hubInstanceId !== hubId
+    || (localNode !== 'unregistered' && localNode !== 'persisted')) {
+    res.status(400).json({ error: 'invalid_tailnet_continuation' }); return;
+  }
+  const proofHash = continuationHash(proof);
+  const db = getDb();
+  const now = () => Date.now() - TTL;
+  const pendingError = () => res.status(409).json({ error: 'tailnet_admission_changed' });
+  const aad = (keyId: string) => `${hubId}:${pending.id}:${keyId}`;
+  if (!pending.continuation_token_hash) {
+    if (localNode !== 'unregistered' || pending.tailnet_key_id) { pendingError(); return; }
+    const claimed = db.prepare(`UPDATE engine_enrollments SET continuation_token_hash = ?
+      WHERE id = ? AND continuation_token_hash IS NULL AND tailnet_key_id IS NULL
+        AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`).run(proofHash, pending.id, now());
+    if (claimed.changes !== 1) { pendingError(); return; }
+  } else if (!verifiesContinuation(proof, pending.continuation_token_hash)) {
+    res.status(403).json({ error: 'invalid_tailnet_continuation' }); return;
+  }
+
+  if (pending.tailnet_key_id) {
+    const keyId = pending.tailnet_key_id;
+    const addresses = await engineKeyNodeAddresses(config, keyId);
+    const live = pendingEnrollment(token);
+    if (!live || live.tailnet_key_id !== keyId) { pendingError(); return; }
+    if (localNode === 'persisted') {
+      if (!addresses || live.tailnet_recovering !== null) { pendingError(); return; }
+      res.json({ state: 'joined', addresses }); return;
+    }
+    if (!addresses && live.tailnet_recovering === null && live.tailnet_key_box
+      && (live.tailnet_key_expires_at ?? 0) > Date.now()) {
+      res.json({ state: 'join', key: openAdmission(live.tailnet_key_box, proof, aad(keyId)) }); return;
+    }
+    // Fence finalization before retiring a spent, expired, or interrupted
+    // admission. Persist the fence so recovery can retry after a lost reply.
+    const fenced = db.prepare(`UPDATE engine_enrollments SET tailnet_recovering = 1
+      WHERE id = ? AND continuation_token_hash = ? AND tailnet_key_id = ?
+        AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`).run(pending.id, proofHash, keyId, now());
+    if (fenced.changes !== 1) { pendingError(); return; }
+    await revokeCompatKey(config, keyId);
+    const retired = db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = NULL,
+      tailnet_key_box = NULL, tailnet_key_expires_at = NULL, tailnet_recovering = NULL
+      WHERE id = ? AND continuation_token_hash = ? AND tailnet_key_id = ? AND tailnet_recovering = 1
+        AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`).run(pending.id, proofHash, keyId, now());
+    if (retired.changes !== 1) { pendingError(); return; }
+  } else if (localNode === 'persisted') {
+    pendingError(); return;
+  }
+
+  const expires = Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL);
+  if (expires <= Date.now()) { pendingError(); return; }
+  const grant = await issueCompatKey(config, expires);
+  const installed = db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = ?,
+    tailnet_key_box = ?, tailnet_key_expires_at = ? WHERE id = ? AND continuation_token_hash = ?
+    AND tailnet_key_id IS NULL AND tailnet_recovering IS NULL AND used_at IS NULL AND revoked_at IS NULL
+    AND created_at > ?`).run(grant.id, sealAdmission(grant.key, proof, aad(grant.id)), expires, pending.id, proofHash, now());
+  if (installed.changes !== 1) {
+    await expireCompatKey(config, grant.id);
+    pendingError(); return;
+  }
+  res.json({ state: 'join', key: grant.key });
+}
+
+function transaction<T>(run: (db: ReturnType<typeof getDb>) => T): T {
+  const db = getDb();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const value = run(db);
+    db.exec('COMMIT');
+    return value;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export async function revokeEngineEnrollment(id: string): Promise<boolean> {
+  const row = transaction((db) => {
+    const found = db.prepare(`UPDATE engine_enrollments SET revoked_at = COALESCE(revoked_at, ?), tailnet_key_box = NULL
+      WHERE id = ? RETURNING tailnet_key_id, used_at`).get(Date.now(), id);
+    if (found && found.used_at !== null) db.prepare('DELETE FROM self_host_endpoints WHERE id = ?').run(engineEndpointId(id));
+    return found;
+  });
+  if (!row) return false;
+  // A revoked device loses its dial credential immediately: any live
+  // connection on the shared device-connection surface is kicked now, and a
+  // later reconnect authenticates against the retired row and self-clears
+  // with an authoritative 401 (spec 63).
+  fleetConnections.closeDevice(id);
+  if (row.used_at !== null) clearSelfHostEndpointCatalog(engineEndpointId(id));
+  // A failed remote cleanup leaves a correctly fenced row for an Admin retry.
+  if (typeof row.tailnet_key_id === 'string') {
+    const config = engineHeadscaleConfig();
+    if (!config) throw new Error('headscale_unavailable');
+    await revokeCompatKey(config, row.tailnet_key_id);
+  }
+  getDb().prepare('DELETE FROM engine_enrollments WHERE id = ? AND revoked_at IS NOT NULL').run(id);
+  publishEnrollments();
+  await syncTailnetPolicy().catch(() => undefined);
+  return true;
+}
+
+function tailnetOrigin(value: unknown): string | null {
+  if (typeof value !== 'string' || !/^http:\/\/[\d.]+:8192\/?$/.test(value)) return null;
+  const url = new URL(value);
+  return isTailnetIpv4(url.hostname) ? url.origin : null;
+}
+
+// Use a strict origin grammar before embedding the origin in a shell command.
+export function engineHubOrigin(req: Request): string | null {
+  try {
+    const host = req.get('host') ?? '';
+    if (!/^(?:[A-Za-z0-9.-]+|\[[a-fA-F0-9:]+\])(?::\d+)?$/.test(host)) return null;
+    if (req.protocol !== 'http' && req.protocol !== 'https') return null;
+    return new URL(`${req.protocol}://${host}`).origin;
+  } catch { return null; }
+}
+
+export async function engineEnrollHandler(req: Request, res: Response) {
+  const token = typeof req.body?.token === 'string' ? req.body.token : '';
+  const pending = pendingEnrollment(token);
+  if (!pending) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+  const name = typeof req.body?.hostname === 'string' ? req.body.hostname.trim().slice(0, 120) : '';
+  if (!name || req.body.platform !== 'Linux') { res.status(400).json({ error: 'invalid_device' }); return; }
+  const profile = req.body.profile;
+  // The Hub validates the shape, not membership in the device's profile catalog.
+  if (typeof profile !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(profile)) {
+    res.status(400).json({ error: 'invalid_profile' }); return;
+  }
+  const dataToken = req.body.dataPlane?.token;
+  let baseUrl: string | null;
+  try { baseUrl = tailnetOrigin(req.body.dataPlane?.baseUrl); } catch { baseUrl = null; }
+  if (!baseUrl || typeof dataToken !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(dataToken)) {
+    res.status(400).json({ error: 'invalid_data_plane' }); return;
+  }
+
+  const hardware = req.body.hardware;
+  if (hardware !== undefined) {
+    // Inbound monitor/control credentials are retired: both surfaces ride the
+    // device-initiated connection authenticated by the device token (spec 63).
+    res.status(400).json({ error: 'invalid_hardware_credentials' }); return;
+  }
+
+  try {
+    const config = engineHeadscaleConfig();
+    if (config || pending.tailnet_key_id) {
+      if (!config) throw new Error('headscale_unavailable');
+      if (!pending.tailnet_key_id || !await engineKeyOwnsAddress(config, pending.tailnet_key_id, new URL(baseUrl).hostname)) {
+        res.status(409).json({ error: 'tailnet_registration_unverified' }); return;
+      }
+    }
+  } catch {
+    res.status(503).json({ error: 'headscale_unavailable' }); return;
+  }
+  let link: ReturnType<typeof engineInstanceConfig>;
+  try { link = engineInstanceConfig(); }
+  catch { res.status(503).json({ error: 'engine_link_unavailable' }); return; }
+  if (link ? req.body.hubInstanceId !== link.hubId || pending.continuation_token_hash === null
+    : req.body.hubInstanceId !== undefined || pending.continuation_token_hash !== null) {
+    res.status(400).json({ error: 'invalid_pairing_hub' }); return;
+  }
+  const continuation = req.get('x-engine-continuation') ?? '';
+  if (link && (!TOKEN.test(continuation) || !pending.continuation_token_hash
+    || !verifiesContinuation(continuation, pending.continuation_token_hash))) {
+    res.status(403).json({ error: 'invalid_tailnet_continuation' }); return;
+  }
+  if (pending.tailnet_recovering !== null) { res.status(409).json({ error: 'tailnet_admission_busy' }); return; }
+  // The client-provided registration receipt retired with the enroll retry
+  // ceremony; a device token is always Hub-generated (spec 63).
+  if (req.body?.registrationReceipt !== undefined) {
+    res.status(400).json({ error: 'invalid_registration_receipt' }); return;
+  }
+  const monitorOnly = req.body?.monitorOnly === true;
+  if (req.body?.monitorOnly !== undefined && typeof req.body.monitorOnly !== 'boolean') {
+    res.status(400).json({ error: 'invalid_monitor_only' }); return;
+  }
+  // No readiness probe: the Hub can only reach the device through a
+  // connection the device dials with the token this call returns, so the
+  // first frame-plane connection is the liveness proof and the sampler
+  // enforces snapshot freshness from then on (spec 63).
+  // The device token is Hub-generated, returned once, and stored hashed only
+  // (spec 63); the same credential authenticates the dialed connection.
+  const deviceToken = crypto.randomBytes(32).toString('base64url');
+  const now = Date.now();
+  const id = transaction((db) => {
+    const enrollment = db.prepare(`UPDATE engine_enrollments
+      SET used_at = ?, device_name = ?, device_profile = ?, device_token_hash = ?, hardware_origin = ?, hardware_hub_id = ?,
+        continuation_token_hash = NULL, tailnet_key_box = NULL, tailnet_key_expires_at = NULL
+      WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND tailnet_key_id IS ?
+        AND tailnet_recovering IS NULL AND created_at > ? RETURNING id`)
+      .get(now, name, profile, hash(deviceToken), baseUrl, link?.hubId ?? null,
+        hash(token), pending.tailnet_key_id, now - TTL);
+    if (typeof enrollment?.id !== 'string') return null;
+    if (!monitorOnly) db.prepare(`INSERT INTO self_host_endpoints (id, name, base_url, api_key, enabled, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 1, ?, ?)`).run(engineEndpointId(enrollment.id), name, baseUrl, dataToken, now, now);
+    return enrollment.id;
+  });
+  if (!id) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+  clearSelfHostEndpointCatalog(engineEndpointId(id));
+  publishEnrollments();
+  await syncTailnetPolicy().catch(() => undefined);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ device_token: deviceToken });
+}
+
+export function engineEnrollmentStatusHandler(req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'no-store');
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
+  const registered = token && getDb().prepare(`SELECT 1 FROM engine_enrollments
+    WHERE device_token_hash = ? AND used_at IS NOT NULL AND revoked_at IS NULL`).get(hash(token));
+  res.sendStatus(registered ? 204 : 401);
+}
+
+export function engineEnrollScriptHandler(req: Request, res: Response) {
+  const token = typeof req.query.token === 'string' ? req.query.token : '';
+  const pending = pendingEnrollment(token);
+  if (!pending) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
+  const origin = engineHubOrigin(req);
+  if (!origin) { res.status(400).json({ error: 'invalid_origin' }); return; }
+  let loginUrl: string | undefined;
+  let link: ReturnType<typeof engineInstanceConfig>;
+  try { loginUrl = engineHeadscaleConfig()?.loginUrl; link = engineInstanceConfig(); }
+  catch { res.status(503).json({ error: 'headscale_unavailable' }); return; }
+  if (link && (!loginUrl || !origin.startsWith('https://'))) {
+    res.status(503).json({ error: 'managed_pairing_requires_https_headscale' }); return;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.type('text/x-shellscript').send(
+    `#!/usr/bin/env bash\nHUB_ENGINE_HUB_URL='${origin}'\nHUB_ENGINE_ENROLL_TOKEN='${token}'\n`
+    + (loginUrl ? `HUB_HEADSCALE_LOGIN_URL='${loginUrl}'\n` : '')
+    + (link ? `HUB_ENGINE_HUB_INSTANCE_ID='${link.hubId}'\nHUB_ENGINE_ENROLLMENT_ID='${pending.id}'\n` : '')
+    + fs.readFileSync(link ? managedScriptPath : scriptPath, 'utf8'));
+}
+
+export function engineBinaryHandler(req: Request, res: Response) {
+  const token = typeof req.query.token === 'string' ? req.query.token : '';
+  if (!pendingEnrollment(token)) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
+  const arch = req.query.arch;
+  if (arch !== 'amd64' && arch !== 'arm64') { res.status(400).json({ error: 'invalid_arch' }); return; }
+  const binary = path.resolve(process.env.AI_PROXY_HUB_DATA_DIR || path.join(__dirname, '..', 'data'), 'hub-engine-daemon', `hub-engine-daemon-linux-${arch}`);
+  if (!fs.existsSync(binary)) { res.status(503).json({ error: 'binary_unavailable' }); return; }
+  res.setHeader('Cache-Control', 'no-store');
+  res.type('application/octet-stream').sendFile(binary);
+}

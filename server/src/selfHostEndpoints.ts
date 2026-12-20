@@ -1,6 +1,6 @@
 import * as crypto from 'node:crypto';
 import { getDb } from './db';
-import { compatLinkOrigin } from './compatLink';
+import { engineLinkOrigin } from './engineInstance';
 
 export interface SelfHostEndpoint {
   id: string;
@@ -22,7 +22,7 @@ export interface SelfHostEndpointRecord extends SelfHostEndpoint {
 
 const SELECT_ENDPOINT = `SELECT p.*, e.hardware_hub_id, e.hardware_origin
   FROM self_host_endpoints p
-  LEFT JOIN device_compat_enrollments e ON p.id = 'device-compat:' || e.id AND e.used_at IS NOT NULL`;
+  LEFT JOIN engine_enrollments e ON p.id = 'engine:' || e.id AND e.used_at IS NOT NULL`;
 
 function cleanBaseUrl(raw: unknown): string {
   if (typeof raw !== 'string' || !raw.trim()) throw new Error('baseUrl is required');
@@ -50,7 +50,7 @@ function rowToRecord(row: any): SelfHostEndpointRecord {
   return {
     id: String(row.id),
     name: String(row.name),
-    baseUrl: pairedTailnetOrigin ? compatLinkOrigin(row.hardware_hub_id, pairedTailnetOrigin) : String(row.base_url),
+    baseUrl: pairedTailnetOrigin ? engineLinkOrigin(row.hardware_hub_id, pairedTailnetOrigin) : String(row.base_url),
     ...(pairedTailnetOrigin ? { pairedTailnetOrigin } : {}),
     apiKey: typeof row.api_key === 'string' ? row.api_key : '',
     enabled: row.enabled !== 0,

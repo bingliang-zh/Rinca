@@ -126,6 +126,17 @@ it('scopes transaction sequences to each workspace and preserves same-workspace 
   expect(await (await fetch(`${base}/workspaces/${other.id}/pane-tree`, { headers })).json()).toEqual({ root: 'second' });
 });
 
+
+async function enroll(key: string, body: Record<string, unknown>): Promise<{ device_token: string }> {
+  const mint = await fetch(`${base}/enrollments`, { method: 'POST', headers: { authorization: `Bearer ${key}` } });
+  expect(mint.status).toBe(200);
+  const { token } = await mint.json();
+  const redeemed = await fetch(`${base}/enroll`, { method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  expect(redeemed.status).toBe(200);
+  return redeemed.json();
+}
+
 it('isolates devices by key and revokes credentials when the owning key is disabled or deleted', async () => {
   const { createKey, deleteKey, updateKey } = await import('../src/auth');
   const a = createKey('device-a'), b = createKey('device-b');
@@ -133,9 +144,7 @@ it('isolates devices by key and revokes credentials when the owning key is disab
     method, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  const onboard = await req(a.key, '/onboard', 'POST', { hostname: 'riko', platform: 'macOS' });
-  expect(onboard.status).toBe(200);
-  const { device_token: token } = await onboard.json();
+  const { device_token: token } = await enroll(a.key, { hostname: 'riko', platform: 'macOS' });
   expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
   const { authenticateFleetDevice } = await import('../src/fleetDevices');
   expect(authenticateFleetDevice(token)?.ownerId).toBe(a.id);
@@ -162,8 +171,7 @@ it('revokes or deletes only the chosen device without removing its workspace', a
     method, headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  const onboard = () => req(a.key, '/onboard', 'POST', { hostname: 'host', platform: 'Linux' }).then(r => r.json());
-  const first = await onboard(), second = await onboard();
+  const first = await enroll(a.key, { hostname: 'host', platform: 'Linux' }), second = await enroll(a.key, { hostname: 'host', platform: 'Linux' });
   const devices = (await (await req(a.key, '/devices')).json()).devices;
   const workspace = await (await req(a.key, '/workspaces', 'POST', {})).json();
   expect((await req(first.device_token, '/device/revoke', 'POST')).status).toBe(204);
@@ -179,8 +187,7 @@ it('preserves distinct user and device authentication after root router mounting
   const headers = (credential: string) => ({ authorization: `Bearer ${credential}`, 'content-type': 'application/json' });
   expect((await fetch(`${base}/devices`)).status).toBe(401);
   expect((await fetch(`${base}/devices?provider=x&providerIsNull=1`, { headers: headers(key) })).status).toBe(200);
-  const onboard = await fetch(`${base}/onboard`, { method: 'POST', headers: headers(key), body: JSON.stringify({ hostname: 'host', platform: 'Linux' }) });
-  const { device_token: token } = await onboard.json();
+  const { device_token: token } = await enroll(key, { hostname: 'host', platform: 'Linux' });
   expect((await fetch(`${base}/devices`, { headers: headers(token) })).status).toBe(401);
   expect((await fetch(`${base}/device/transports`, { headers: headers(key) })).status).toBe(401);
   expect((await fetch(`${base}/device/transports`, { headers: headers(token) })).status).toBe(200);
@@ -196,7 +203,7 @@ it('keeps trusted-LAN onboarding separate from device token authentication', asy
   const previous = process.env.TRUSTED_LAN_MODE;
   process.env.TRUSTED_LAN_MODE = '1';
   try {
-    const response = await fetch(`${base}/onboard`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hostname: 'lan', platform: 'Linux' }) });
+    const response = await fetch(`${base}/enroll`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hostname: 'lan', platform: 'Linux' }) });
     expect(response.status).toBe(200);
     const { device_token: token } = await response.json();
     expect((await fetch(`${base}/devices`)).status).toBe(200);

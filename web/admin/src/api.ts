@@ -600,12 +600,12 @@ export interface PricingCatalog {
 
 export interface CompatEnrollmentsSnapshot {
   enabled: boolean;
-  enrollments: Array<{ id: string; nameHint: string; deviceName: string | null; profile: string | null; createdAt: number; expiresAt: number; usedAt: number | null; canEnableControl?: boolean }>;
+  enrollments: Array<{ id: string; nameHint: string; deviceName: string | null; profile: string | null; createdAt: number; expiresAt: number; usedAt: number | null; controlEnabled?: boolean }>;
 }
 
 export function watchCompatEnrollments(onSnapshot: (snapshot: CompatEnrollmentsSnapshot) => void): () => void {
   if (typeof EventSource === 'undefined') return () => {};
-  const stream = new EventSource('/admin/api/compat/enrollment-events');
+  const stream = new EventSource('/admin/api/engine/enrollment-events');
   stream.onmessage = ({ data }) => {
     let snapshot: CompatEnrollmentsSnapshot;
     try { snapshot = JSON.parse(data); } catch { return; }
@@ -636,7 +636,7 @@ async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
   return r.json();
 }
 
-async function send<T>(method: 'POST' | 'DELETE' | 'PATCH', url: string, body?: unknown): Promise<T> {
+async function send<T>(method: 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, body?: unknown): Promise<T> {
   const token = await ensureCsrf();
   const r = await fetch(url, {
     method,
@@ -740,16 +740,16 @@ export const api = {
   setHardwareMode: (targetId: string, mode: string) => send<{ operation: { id?: string; state: string; mode?: string } }>(
     'POST', `/admin/api/hardware/control/${encodeURIComponent(targetId)}`, { mode },
   ),
-  createCompatEnrollment: () => send<{ id: string; command: string }>(
-    'POST', '/admin/api/compat/enrollments',
+  createEngineEnrollment: () => send<{ id: string; command: string }>(
+    'POST', '/admin/api/engine/enrollments',
   ),
-  enableCompatControl: (id: string) => send<{ command: string }>(
-    'POST', `/admin/api/compat/enrollments/${encodeURIComponent(id)}/control`,
+  setEngineControlScope: (id: string, enabled: boolean) => send<{ ok: true }>(
+    'PUT', `/admin/api/engine/enrollments/${encodeURIComponent(id)}/control-scope`, { enabled },
   ),
   compatEnrollments: () => get<CompatEnrollmentsSnapshot>(
-    '/admin/api/compat/enrollments',
+    '/admin/api/engine/enrollments',
   ),
-  revokeCompatEnrollment: (id: string) => send<void>('DELETE', `/admin/api/compat/enrollments/${encodeURIComponent(id)}`),
+  revokeEngineEnrollment: (id: string) => send<void>('DELETE', `/admin/api/engine/enrollments/${encodeURIComponent(id)}`),
   hardwareStatus: (scope: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ scope });
     return get<HardwareStatusResponse>(`/admin/api/hardware/status?${query}`, signal);

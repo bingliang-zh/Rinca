@@ -1,0 +1,161 @@
+# The Hub injects the authenticated pairing identity and one-time token above.
+set -euo pipefail
+umask 077
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+: "${HUB_ENGINE_HUB_URL:?Use the command issued by Hub Admin}"
+: "${HUB_ENGINE_HUB_INSTANCE_ID:?Missing Hub identity}"
+: "${HUB_ENGINE_ENROLLMENT_ID:?Missing enrollment identity}"
+: "${HUB_HEADSCALE_LOGIN_URL:?Missing Headscale origin}"
+: "${HUB_ENGINE_ENROLL_TOKEN:?Missing installation token}"
+[[ $(uname -s) == Linux ]] || fail 'Linux is required.'
+for tool in curl systemctl loginctl flock; do command -v "$tool" >/dev/null || fail "$tool is required."; done
+case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) fail 'Unsupported architecture.' ;; esac
+[[ $HUB_ENGINE_HUB_INSTANCE_ID =~ ^[a-f0-9-]{36}$ && $HUB_ENGINE_ENROLLMENT_ID =~ ^[a-f0-9-]{36}$ ]] || fail 'Invalid managed pairing identity.'
+binary_url="$HUB_ENGINE_HUB_URL/engine/binary?arch=$arch&token=$HUB_ENGINE_ENROLL_TOKEN"
+# A saved installer could outlive its token. Recheck with the original Hub
+# before modifying even local files or enabling the service.
+curl --proto '=https' -fsS --head --max-time 15 "$binary_url" >/dev/null || fail 'The original enrollment is unavailable or no longer authorized.'
+root="$HOME/.hub-engine-daemon-managed"
+pairings="$root/pairings"
+binary="$root/hub-engine-daemon"
+unit_dir="$HOME/.config/systemd/user"
+unit="$unit_dir/hub-engine-daemon-managed.service"
+[[ ! -L $root && ! -L $pairings && ! -L $unit ]] || fail 'Unexpected symlink in the managed daemon installation.'
+mkdir -p "$root" "$pairings"
+exec 9>"$root/install.lock"
+flock -x 9
+for incomplete in "$root"/.binary.*; do
+  if [[ -f "$incomplete" && ! -L "$incomplete" ]]; then rm -f -- "$incomplete"; fi
+done
+if [[ $(systemctl --user show --property=LoadState --value hub-engine-daemon.service) == loaded ]]; then
+  fail 'Stop and retire the legacy device-compat service before installing the managed shared runtime.'
+fi
+if [[ ! -f $binary ]]; then
+  printf 'Fetching hub-engine-daemon for %s...\n' "$arch"
+  scratch=$(mktemp "$root/.binary.XXXXXXXX")
+  trap 'rm -f -- "$scratch"' EXIT
+  curl --proto '=https' -fsS --retry 3 --max-time 120 \
+    "$binary_url" -o "$scratch"
+  chmod 0700 "$scratch"
+  mv -f -- "$scratch" "$binary"
+  trap - EXIT
+fi
+
+can_root() {
+  local policy
+  policy=$(LC_ALL=C sudo -n -k -ll "$@" 2>/dev/null) || return 1
+  awk '/^Sudoers entry:/ { rules++ }
+    /^[[:space:]]+RunAsUsers: (root|ALL)$/ { root++ }
+    /^[[:space:]]+Options: !authenticate$/ { nopass++ }
+    END { exit !(rules == 1 && root == 1 && nopass == 1) }' <<<"$policy"
+}
+
+runtime="$root/runtime-profile"
+if [[ -f $runtime ]]; then
+  { IFS= read -r profile && IFS= read -r control; } < "$runtime" || fail 'Invalid managed runtime checkpoint.'
+  [[ -z ${HUB_ENGINE_HOST:-} || $profile == "$HUB_ENGINE_HOST" ]] || fail 'This runtime already uses a different engine family.'
+  [[ -f "$root/runtime.env" && -f $unit ]] || fail 'The managed runtime checkpoint does not match the installed service.'
+  saved_monitor_only=$(grep -c '^HUB_ENGINE_MONITOR_ONLY=1$' "$root/runtime.env" || true)
+  [[ $saved_monitor_only == 0 || $saved_monitor_only == 1 ]] || fail 'Invalid monitor-only checkpoint.'
+  [[ -z ${HUB_ENGINE_MONITOR_ONLY:-} || ${HUB_ENGINE_MONITOR_ONLY} == "$saved_monitor_only" ]] || fail 'This runtime already uses a different device capability.'
+  export HUB_ENGINE_MONITOR_ONLY="$saved_monitor_only"
+else
+  [[ ${HUB_ENGINE_MONITOR_ONLY:-0} == 0 || ${HUB_ENGINE_MONITOR_ONLY:-0} == 1 ]] || fail 'Invalid monitor-only selection.'
+  profile=${HUB_ENGINE_HOST:-}
+  if [[ -z $profile ]]; then
+    # Both detection paths inspect only the declared loopback model listeners.
+    # An ambiguous match needs an explicit choice, never a guessed engine.
+    rebecca=$(HUB_ENGINE_HOST=rebecca "$binary" discover 2>/dev/null || true)
+    spark=$(HUB_ENGINE_HOST=spark "$binary" discover 2>/dev/null || true)
+    if [[ -n $rebecca && -z $spark ]]; then profile=rebecca
+    elif [[ -n $spark && -z $rebecca ]]; then profile=spark
+    else
+      {
+        printf 'Device profile (rebecca or spark): ' >&3
+        IFS= read -r -u 3 profile
+      } 3<>/dev/tty || fail 'Set HUB_ENGINE_HOST to disambiguate the local engine.'
+    fi
+  fi
+  case "$profile" in
+    rebecca) role=rebecca; memory=host-only ;;
+    spark) role=spark-head; memory=unified ;;
+    *) fail 'Choose rebecca or spark.' ;;
+  esac
+  static=${HUB_ENGINE_STATIC_PROFILE:-}
+  control=0
+  breeze=0
+  strata=${HUB_ENGINE_STRATA_CONFIG:-$HOME/Services/strata/strata-nvfp4-coexist.json}
+  if [[ ${HUB_ENGINE_MONITOR_ONLY:-0} == 1 ]]; then
+    [[ -z $static ]] || fail 'Monitor-only cannot have an inference profile.'
+  elif [[ -z $static && $profile == spark ]]; then
+    control=1
+    for service in tensorfold-glm53.service tensorfold-dsv41.service; do
+      if [[ $(systemctl show --property=LoadState --value "$service") != loaded ]] \
+        || ! can_root /usr/bin/systemctl enable --now "$service" \
+        || ! can_root /usr/bin/systemctl enable "$service" \
+        || ! can_root /usr/bin/systemctl disable --now "$service"; then control=0; break; fi
+    done
+  elif [[ -z $static && $profile == rebecca ]]; then
+    if breeze=$(HARDWARE_CONTROL_ROLE=rebecca HARDWARE_CONTROL_STATE_FILE="$root/state/operation.json" \
+      HARDWARE_CONTROL_STRATA_CONFIG="$strata" "$binary" probe-rebecca-control); then
+      control=1
+    else
+      breeze=0
+      printf 'Continuing without mode control; the probe above explains what is missing.\n' >&2
+    fi
+  fi
+  if [[ ${HUB_ENGINE_MONITOR_ONLY:-0} != 1 && $control == 0 && -z $static ]]; then
+    static=$(HUB_ENGINE_HOST="$profile" "$binary" discover)
+  fi
+  export HUB_ENGINE_MONITOR_ONLY="${HUB_ENGINE_MONITOR_ONLY:-0}"
+  [[ -z $static || $static =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fail 'Invalid fixed inference profile.'
+  [[ $strata != *$'\n'* && $strata != *$'\r'* && $strata != *'"'* && $strata != *'\'* ]] || fail 'Invalid Strata config path.'
+  mkdir -p "$unit_dir" "$root/state"
+  cat > "$root/runtime.env.incomplete" <<ENV
+HUB_ENGINE_HOST=$profile
+HUB_ENGINE_MONITOR_ONLY=$HUB_ENGINE_MONITOR_ONLY
+HUB_ENGINE_STATIC_PROFILE=$static
+HUB_ENGINE_SKIP_BREEZE_RECONCILE=1
+HARDWARE_CONTROL_ROLE=$role
+HARDWARE_CONTROL_STATE_FILE="$root/state/operation.json"
+HARDWARE_CONTROL_STRATA_CONFIG="$strata"
+HARDWARE_CONTROL_MANAGE_BREEZE_TTS=$breeze
+HARDWARE_MEMORY_ARCHITECTURE=$memory
+ENV
+  mv -f -- "$root/runtime.env.incomplete" "$root/runtime.env"
+  cat > "$unit.incomplete" <<'UNIT'
+[Unit]
+Description=hub-engine-daemon (data plane + dialer)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.hub-engine-daemon-managed/runtime.env
+Environment=HUB_ENGINE_PAIRINGS_DIR=%h/.hub-engine-daemon-managed/pairings
+ExecStart=%h/.hub-engine-daemon-managed/hub-engine-daemon
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+UNIT
+  mv -f -- "$unit.incomplete" "$unit"
+  printf '%s\n%s\n' "$profile" "$control" > "$runtime.incomplete"
+  mv -f -- "$runtime.incomplete" "$runtime"
+fi
+
+login_user=$(id -un)
+if [[ $(loginctl show-user "$login_user" --property=Linger --value) != yes ]]; then
+  if ! sudo -n loginctl enable-linger "$login_user" 2>/dev/null; then
+    sudo loginctl enable-linger "$login_user" </dev/tty || fail 'Authorize sudo to restore the daemon after reboot.'
+  fi
+fi
+export HUB_ENGINE_HUB_URL HUB_ENGINE_HUB_INSTANCE_ID HUB_ENGINE_ENROLLMENT_ID HUB_HEADSCALE_LOGIN_URL HUB_ENGINE_ENROLL_TOKEN
+export HUB_ENGINE_HOST="$profile" HUB_ENGINE_CONTROL_AVAILABLE="$control" HUB_ENGINE_PAIRINGS_DIR="$pairings"
+export HUB_ENGINE_DEVICE_NAME="${HUB_ENGINE_DEVICE_NAME:-$(hostname -s)}"
+"$binary" managed-stage
+systemctl --user daemon-reload
+# --now starts an inactive service but does not restart an already active one.
+systemctl --user enable --now hub-engine-daemon-managed.service
+"$binary" managed-enroll

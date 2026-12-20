@@ -25,6 +25,17 @@ afterEach(async () => {
   (await import('../src/db')).closeDbForTests(); delete process.env.AI_PROXY_HUB_DATA_DIR;
   rmSync(dir, { recursive: true, force: true });
 });
+
+async function enrollDevice(key: string, body: Record<string, unknown>) {
+  const mint = await fetch(`${base}/api/fleet/enrollments`, { method: 'POST', headers: { authorization: `Bearer ${key}` } });
+  expect(mint.ok).toBe(true);
+  const { token } = await mint.json();
+  const redeemed = await fetch(`${base}/api/fleet/enroll`, { method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  expect(redeemed.ok).toBe(true);
+  return (await redeemed.json()).device_token as string;
+}
+
 it('advertises transports, accepts the standard WebSocket, and closes it when the device is removed', async () => {
   const { createKey } = await import('../src/auth');
   const { fleetPublicDeviceRouter } = await import('../src/fleetDevices');
@@ -34,8 +45,7 @@ it('advertises transports, accepts the standard WebSocket, and closes it when th
     method, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  const onboard = await req('/api/fleet/onboard', 'POST', { hostname: 'riko', platform: 'macOS' });
-  const token = (await onboard.json()).device_token;
+  const token = await enrollDevice(key, { hostname: 'riko', platform: 'macOS' });
   const advertised = await (await fetch(`${base}/api/fleet/device/transports`, { headers: { authorization: `Bearer ${token}` } })).json();
   expect(advertised).toEqual({ protocol_version: 1, transports: ['websocket'] });
   const device = (await (await req('/api/fleet/devices')).json()).devices[0];
@@ -53,9 +63,7 @@ it('returns session image bytes to the owner over the existing device WebSocket 
   const { createKey } = await import('../src/auth');
   const owner = createKey('image owner').key, other = createKey('image non-owner').key;
   const auth = (key: string) => ({ authorization: `Bearer ${key}` });
-  const onboard = await fetch(`${base}/api/fleet/onboard`, { method: 'POST', headers: { ...auth(owner), 'content-type': 'application/json' },
-    body: JSON.stringify({ hostname: 'image source', platform: 'macOS' }) });
-  const { device_token } = await onboard.json();
+  const device_token = await enrollDevice(owner, { hostname: 'image source', platform: 'macOS' });
   const { devices: [device] } = await (await fetch(`${base}/api/fleet/devices`, { headers: auth(owner) })).json();
   const socket = new WebSocket(base.replace('http', 'ws') + '/api/fleet/device/connect', { headers: auth(device_token) });
   try {
@@ -85,8 +93,7 @@ it('returns session image bytes to the owner over the existing device WebSocket 
 it('closes a protocol-error socket without crashing the Hub', async () => {
   const { createKey } = await import('../src/auth');
   const key = createKey('error').key;
-  const request = await fetch(`${base}/api/fleet/onboard`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ hostname: 'error', platform: 'macOS' }) });
-  const token = (await request.json()).device_token;
+  const token = await enrollDevice(key, { hostname: 'error', platform: 'macOS' });
   const socket = new WebSocket(base.replace('http', 'ws') + '/api/fleet/device/connect', { headers: { authorization: `Bearer ${token}` } });
   await new Promise<void>(resolve => socket.once('open', resolve));
   const closed = new Promise<number>(resolve => socket.once('close', code => resolve(code)));
@@ -97,8 +104,7 @@ it('closes a protocol-error socket without crashing the Hub', async () => {
 it('closes active fleet WebSockets when the runtime is shutting down', async () => {
   const { createKey } = await import('../src/auth');
   const key = createKey('shutdown').key;
-  const request = await fetch(`${base}/api/fleet/onboard`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ hostname: 'shutdown', platform: 'macOS' }) });
-  const token = (await request.json()).device_token;
+  const token = await enrollDevice(key, { hostname: 'shutdown', platform: 'macOS' });
   const socket = new WebSocket(base.replace('http', 'ws') + '/api/fleet/device/connect', { headers: { authorization: `Bearer ${token}` } });
   await new Promise<void>(resolve => socket.once('open', resolve));
   const closed = new Promise<number>(resolve => socket.once('close', code => resolve(code)));
@@ -118,8 +124,7 @@ it('does not exhaust the Fleet limit through normal terminal polling and input',
 it('delivers subscribed terminal output over SSE and unsubscribes on browser disconnect', async () => {
   const key = (await import('../src/auth')).createKey('terminal stream').key;
   const headers = { authorization: `Bearer ${key}`, 'content-type': 'application/json' };
-  const onboard = await fetch(`${base}/api/fleet/onboard`, { method: 'POST', headers, body: JSON.stringify({ hostname: 'stream', platform: 'macOS' }) });
-  const { device_token } = await onboard.json();
+  const device_token = await enrollDevice(key, { hostname: 'stream', platform: 'macOS' });
   const { devices: [device] } = await (await fetch(`${base}/api/fleet/devices`, { headers })).json();
   const socket = new WebSocket(base.replace('http', 'ws') + '/api/fleet/device/connect', { headers: { authorization: `Bearer ${device_token}` } });
   const controller = new AbortController();
@@ -154,7 +159,7 @@ it('delivers subscribed terminal output over SSE and unsubscribes on browser dis
 it('forwards one validated local UI response to the owning device', async () => {
   const key = (await import('../src/auth')).createKey('ui').key;
   const headers = { authorization: `Bearer ${key}`, 'content-type': 'application/json' };
-  await fetch(`${base}/api/fleet/onboard`, { method: 'POST', headers, body: JSON.stringify({ hostname: 'ui', platform: 'macOS' }) });
+  await enrollDevice(key, { hostname: 'ui', platform: 'macOS' });
   const device = (await (await fetch(`${base}/api/fleet/devices`, { headers })).json()).devices[0];
   const respond = vi.fn().mockResolvedValue({});
   const { fleetConnections: connections } = await import('../src/fleetConnections');
@@ -170,8 +175,7 @@ it('forwards one validated local UI response to the owning device', async () => 
 it('pushes Pi UI projections over the subscribed chat SSE stream', async () => {
   const key = (await import('../src/auth')).createKey('ui stream').key;
   const headers = { authorization: `Bearer ${key}`, 'content-type': 'application/json' };
-  const onboard = await fetch(`${base}/api/fleet/onboard`, { method: 'POST', headers, body: JSON.stringify({ hostname: 'ui-stream', platform: 'macOS' }) });
-  const { device_token } = await onboard.json();
+  const device_token = await enrollDevice(key, { hostname: 'ui-stream', platform: 'macOS' });
   const { devices: [device] } = await (await fetch(`${base}/api/fleet/devices`, { headers })).json();
   const socket = new WebSocket(base.replace('http', 'ws') + '/api/fleet/device/connect', { headers: { authorization: `Bearer ${device_token}` } });
   const controller = new AbortController();
@@ -202,8 +206,8 @@ it('multiplexes workspaces, Chat and TUI without crossing owners or closing the 
   const post = (path: string, key: string, body = {}) => fetch(base + '/api/fleet/' + path, { method: 'POST',
     headers: { origin: base, authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const onboard = { hostname: 'stream', platform: 'macOS' };
-  const ownToken = (await (await post('onboard', owner.key, onboard)).json()).device_token;
-  const otherToken = (await (await post('onboard', other.key, onboard)).json()).device_token;
+  const ownToken = await enrollDevice(owner.key, onboard);
+  const otherToken = await enrollDevice(other.key, onboard);
   const device = async (key: string) => (await (await fetch(base + '/api/fleet/devices', { headers: { authorization: `Bearer ${key}` } })).json()).devices[0].id as string;
   const mine = await device(owner.key), theirs = await device(other.key);
   const stop = vi.fn(), resize = vi.fn().mockResolvedValue({}), interrupt = vi.fn().mockResolvedValue({});

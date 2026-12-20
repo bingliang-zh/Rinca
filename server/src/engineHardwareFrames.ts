@@ -1,0 +1,177 @@
+import { randomUUID } from 'node:crypto';
+import { fromJson } from '@bufbuild/protobuf';
+import {
+  GetStatusResponseSchema,
+  SetModeResponseSchema,
+  type HardwareMode,
+} from '@hub/proto/gen/hub/hardware/control/v1/control_pb';
+import { GetSnapshotResponseSchema, SnapshotSchema } from '@hub/proto/gen/hub/hardware/monitor/v1/snapshot_pb';
+import { validateHardwareContract, HardwareContractError } from './hardwareWire';
+import { onApiKeyChange } from './auth';
+import { authenticateDeviceConnection } from './fleetDevices';
+import { fleetConnections, type FleetConnection } from './fleetConnections';
+
+/**
+ * Engine devices answer Hub requests on the device-initiated connection
+ * (spec 63): request/response frames carry the existing `hub.hardware.*`
+ * proto messages as JSON bodies. The Hub never dials into the device for
+ * monitor or control traffic.
+ */
+
+const REQUEST_TIMEOUT_MS = 5_000;
+const MAX_PENDING = 32;
+
+/** Raised when the device cannot serve a hardware request (offline, timeout, contract). */
+export class EngineHardwareUnavailable extends Error {
+  readonly code: string;
+  constructor(code: string, message = code) {
+    super(message);
+    this.name = 'EngineHardwareUnavailable';
+    this.code = code;
+  }
+}
+
+interface PendingCall {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+export interface EngineHardwareConnection {
+  readonly deviceId: string;
+  /** Whether the daemon announced the monitor/control surfaces on this connection. */
+  monitorCapable: boolean;
+  controlCapable: boolean;
+  getSnapshot(timeoutMs?: number): Promise<unknown>;
+  getStatus(timeoutMs?: number): Promise<unknown>;
+  setMode(request: { mode?: HardwareMode; modeId?: string }, timeoutMs?: number): Promise<unknown>;
+}
+
+const connections = new Map<string, EngineHardwareConnection & { close(): void }>();
+
+/** The live frame connection for one enrolled engine device, if any. */
+export function engineHardwareConnection(deviceId: string): EngineHardwareConnection | null {
+  return connections.get(deviceId) ?? null;
+}
+
+/** Whether the device answered over the dialed connection with its monitor surface up. */
+export function engineHardwareMonitorReady(deviceId: string): boolean {
+  return connections.get(deviceId)?.monitorCapable ?? false;
+}
+
+/** Whether the device announced its control surface on the live connection. */
+export function engineHardwareControlReady(deviceId: string): boolean {
+  return connections.get(deviceId)?.controlCapable ?? false;
+}
+
+export function closeAllEngineHardwareConnectionsForTests(): void {
+  for (const connection of connections.values()) connection.close();
+  connections.clear();
+}
+
+/**
+ * Attaches an authenticated engine-device socket. The frame protocol is the
+ * hardware surface plus a capability announcement event; Pi session ops are
+ * fleet-only and unknown events are ignored rather than forwarded.
+ */
+export function attachEngineHardware(
+  { deviceId, ownerId }: { deviceId: string; ownerId: string },
+  token: string,
+  send: (message: string) => void,
+  closeTransport: () => void,
+) {
+  const pending = new Map<string, PendingCall>();
+  const connection = {} as EngineHardwareConnection & { close(): void };
+  let closed = false;
+  connection.monitorCapable = false;
+  connection.controlCapable = false;
+  function request(op: string, params: object, timeoutMs: number): Promise<unknown> {
+    if (closed) return Promise.reject(new EngineHardwareUnavailable('device_disconnected'));
+    if (pending.size >= MAX_PENDING) return Promise.reject(new EngineHardwareUnavailable('device_busy'));
+    const id = randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new EngineHardwareUnavailable('device_timeout'));
+      }, timeoutMs);
+      pending.set(id, { resolve, reject, timer });
+      try { send(JSON.stringify({ v: 1, type: 'request', id, op, params })); }
+      catch { clearTimeout(timer); pending.delete(id); reject(new EngineHardwareUnavailable('device_disconnected')); }
+    });
+  }
+  function finish(call: PendingCall, ok: boolean, payload: unknown): void {
+    clearTimeout(call.timer);
+    if (ok) call.resolve(payload);
+    else call.reject(new EngineHardwareUnavailable(
+      /^[a-z0-9_]{1,64}$/.test((payload as any)?.code ?? '') ? (payload as any).code : 'device_error'));
+  }
+  connection.getSnapshot = async (timeoutMs = REQUEST_TIMEOUT_MS) => {
+    const result = await request('hardware.get_snapshot', {}, timeoutMs);
+    const message = fromJson(GetSnapshotResponseSchema, (result ?? {}) as never);
+    if (!message.snapshot) throw new HardwareContractError('device_snapshot_unavailable');
+    validateHardwareContract(SnapshotSchema, message.snapshot);
+    return message.snapshot;
+  };
+  connection.getStatus = async (timeoutMs = REQUEST_TIMEOUT_MS) => {
+    const result = await request('hardware.get_status', {}, timeoutMs);
+    const message = fromJson(GetStatusResponseSchema, (result ?? {}) as never);
+    validateHardwareContract(GetStatusResponseSchema, message);
+    return message;
+  };
+  connection.setMode = async (input, timeoutMs = REQUEST_TIMEOUT_MS) => {
+    const params = input.modeId !== undefined
+      ? { modeId: input.modeId }
+      : { mode: Number(input.mode) };
+    const result = await request('hardware.set_mode', params, timeoutMs);
+    const response = fromJson(SetModeResponseSchema, (result ?? {}) as never);
+    validateHardwareContract(SetModeResponseSchema, response);
+    return response;
+  };
+  connection.close = () => {
+    if (closed) return;
+    closed = true;
+    unsubscribe();
+    fleetConnections.detach(deviceId, tracked);
+    connections.delete(deviceId);
+    for (const call of pending.values()) { clearTimeout(call.timer); call.reject(new EngineHardwareUnavailable('device_disconnected')); }
+    pending.clear();
+    closeTransport();
+  };
+  const tracked: FleetConnection = { close: connection.close };
+  const unsubscribe = onApiKeyChange(ownerId, () => {
+    if (!authenticateDeviceConnection(token) && fleetConnections.get(deviceId) === tracked) tracked.close();
+  });
+  fleetConnections.attach(deviceId, ownerId, tracked);
+  connections.set(deviceId, connection);
+  return {
+    close: tracked.close,
+    detach: connection.close,
+    receive(raw: string): void {
+      if (closed || fleetConnections.get(deviceId) !== tracked) return;
+      let frame: any;
+      try { frame = JSON.parse(raw); } catch { return; }
+      if (frame?.v !== 1) return;
+      if (frame.type === 'response' && typeof frame.id === 'string') {
+        const call = pending.get(frame.id);
+        if (!call) return;
+        pending.delete(frame.id);
+        finish(call, frame.ok === true, frame.ok ? frame.result : frame.error);
+        return;
+      }
+      if (frame.type === 'event' && frame.op === 'engine.capabilities') {
+        if (typeof frame.monitor === 'boolean' && typeof frame.control === 'boolean') {
+          connection.monitorCapable = frame.monitor;
+          connection.controlCapable = frame.control;
+        }
+        return;
+      }
+      if (frame.type === 'event' && frame.op === 'gateway.revision') {
+        // The shared event plane records the revision for every device kind.
+        const { revision } = frame;
+        if (revision === null || (typeof revision === 'string' && /^[0-9a-f]{64}$/.test(revision))) {
+          fleetConnections.setRevision(deviceId, tracked, revision);
+        }
+      }
+    },
+  };
+}

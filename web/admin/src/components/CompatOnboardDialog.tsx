@@ -12,7 +12,7 @@ export interface CompatEnrollmentRow {
   profile: string | null;
   status: 'pending' | 'enrolled' | 'expired';
   createdAt: number;
-  canEnableControl?: boolean;
+  controlEnabled?: boolean;
 }
 
 export interface CompatOnboardDialogProps {
@@ -21,17 +21,17 @@ export interface CompatOnboardDialogProps {
   enabled: boolean | null;
   error?: string;
   /** Set once a token was minted; the command is the whole enrollment. */
-  generated?: { command: string; control?: boolean } | null;
+  generated?: { command: string } | null;
   onCreateToken: () => void;
   enrollments: CompatEnrollmentRow[];
   onUnenroll: (id: string) => void;
-  onEnableControl?: (id: string) => void;
+  onToggleControl?: (id: string, enabled: boolean) => void;
 }
 
 const dateLabel = (at: number) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 export function CompatOnboardDialog({
-  open, onClose, enabled, error, generated, onCreateToken, enrollments, onUnenroll, onEnableControl,
+  open, onClose, enabled, error, generated, onCreateToken, enrollments, onUnenroll, onToggleControl,
 }: CompatOnboardDialogProps) {
   return (
     <Modal open={open} onClose={onClose} title="Device onboarding"
@@ -46,10 +46,10 @@ export function CompatOnboardDialog({
 
         {generated && (
           <div data-compat-command style={{ marginTop: 12 }}>
-            <p style={{ marginBottom: 4 }}>{generated.control ? 'Run on the enrolled device to enable control' : '2 · Run on the device'}</p>
-            <TextCopy text={generated.command} labels={{ field: generated.control ? 'Enable control command' : 'Enrollment command', copy: 'Copy',
+            <p style={{ marginBottom: 4 }}>2 · Run on the device</p>
+            <TextCopy text={generated.command} labels={{ field: 'Enrollment command', copy: 'Copy',
               copyAction: 'Copy command', copied: 'Copied', failed: 'Select and copy the command manually.' }} />
-            <p style={{ marginTop: 6, fontSize: 11, opacity: 0.7 }}>{generated.control ? 'Authorization expires after 15 minutes.' : 'Token expires after 24 hours.'}</p>
+            <p style={{ marginTop: 6, fontSize: 11, opacity: 0.7 }}>Token expires after 24 hours.</p>
           </div>
         )}
 
@@ -74,7 +74,11 @@ export function CompatOnboardDialog({
                     </td>
                     <td style={{ padding: '4px 8px' }}>{row.status === 'enrolled' ? `Enrolled ${dateLabel(row.createdAt)}` : row.status === 'expired' ? 'Expired' : 'Pending'}</td>
                     <td style={{ textAlign: 'right', padding: '4px 8px' }}>
-                      {row.canEnableControl && onEnableControl && <Button onClick={() => onEnableControl(row.id)}>Enable control</Button>}
+                      {onToggleControl && row.status === 'enrolled' && (
+                        <Button onClick={() => onToggleControl(row.id, !row.controlEnabled)}>
+                          {row.controlEnabled ? 'Revoke mode control' : 'Grant mode control'}
+                        </Button>
+                      )}
                       <Button onClick={() => onUnenroll(row.id)}>{row.status === 'enrolled' ? 'Unenroll' : 'Revoke'}</Button>
                     </td>
                   </tr>

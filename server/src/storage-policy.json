@@ -75,12 +75,17 @@
       "keep",
       "recover with instance"
     ],
-    "device_compat_enrollments": [
-      "instance device capability registration",
+    "engine_enrollments": [
+      "instance engine-device capability registration",
       "keep",
       "snapshot together with self-host endpoints before change"
     ],
     "fleet_device_order": [
+      "instance Fleet",
+      "keep",
+      "snapshot together before change"
+    ],
+    "fleet_enrollments": [
       "instance Fleet",
       "keep",
       "snapshot together before change"

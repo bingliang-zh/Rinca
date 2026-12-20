@@ -27,7 +27,7 @@ joining is shared.
 | Removal | **unenroll** | Replaces `unregister`, `revoke`, and `unenroll` as appropriate; token revocation without device removal stays available as an admin action on the device row. |
 | Device rows | `fleet_devices` and `engine_devices` (+ per-surface `fleet_enrollments` / `engine_enrollments`), structurally parallel tables (decided). No `class` column; the table identity is the distinction |
 | Per-key quotas | `HUB_MAX_DEVICES_PER_KEY` and `HUB_MAX_PENDING_ENROLLMENTS_PER_KEY` (surface-neutral prefix; engine devices are Hub-global and exempt, the quota guards fleet keys) |
-| Engine-device binary | **`hub-engine-daemon`** (renamed from `device-compat`) | Hard cut per the compatibility policy: new release artifacts, unit `hub-engine-daemon.service`, env prefix `HUB_ENGINE_DAEMON_*` (replacing `DEVICE_COMPAT_*`), state dir `~/.hub-engine-daemon/`. `compat` survives only as the name of the engine-compatibility package/layer inside it (`internal/devicecompat`). |
+| Engine-device binary | **`hub-engine-daemon`** (renamed from `device-compat`) | Hard cut per the compatibility policy: new release artifacts, unit `hub-engine-daemon.service`, env prefix `HUB_ENGINE_*` (replacing `DEVICE_COMPAT_*`; tailnet admission keeps the surface-neutral `HUB_HEADSCALE_*`), state dir `~/.hub-engine-daemon/`. `compat` survives only as the name of the engine-compatibility package/layer inside it (`internal/devicecompat`). |
 | Fleet-device binary | **`hub-fleet-gateway`** (renamed from `hub-gateway`) | Same hard cut: package `hub-fleet-gateway`, home `~/.hub-fleet-gateway/` (replacing `~/.hub-gateway/`, `HUB_GATEWAY_HOME` renamed accordingly), commands `hub-fleet-gateway enroll|run|upgrade`. |
 
 ## Enrollment flow (both kinds)
@@ -69,9 +69,14 @@ transport/routing stays isolated per Hub pairing.
 
 Engine devices adopt the Fleet Gateway model: the agent dials the Hub and
 keeps one persistent, device-initiated connection (WebSocket, or QUIC/HTTP/3
-where enabled). Monitor snapshots, mode/profile transitions, control commands,
+where enabled). The daemon authenticates on the shared device-connection
+surface of spec 62 (`GET /api/fleet/device/transports` and
+`/api/fleet/device/connect`, Bearer device token); those routes serve both
+device kinds and the Hub dispatches by the authenticated device row. Monitor
+snapshots, mode/profile transitions, control commands,
 and device events are request/response frames plus push events on that
-connection. The Hub never dials into a device for these surfaces, and devices
+connection, carrying the existing proto message payloads as frame bodies.
+The Hub never dials into a device for these surfaces, and devices
 do not accept inbound control traffic.
 
 Consequences:
@@ -83,8 +88,10 @@ Consequences:
 - Tailnet ACLs tighten to device→hub plus the single
   `hub → tag:engine:8192` data-plane allowance and intra-tag traffic;
   inbound `hub → :8192` control access is no longer required.
-- `registrationReceipt`, `continuation_token_hash`, and the enroll retry
-  ceremony are removed; reconnection replaces resumption.
+- The device-generated `registrationReceipt` and its enroll retry ceremony are
+  removed; reconnection replaces resumption. The continuation proof survives
+  only inside the tailnet-admission protocol (`/engine/tailnet-key` recovery
+  of an interrupted join), never as an enrollment-transaction receipt.
 - "Enable control" becomes a scope bit on the device row (plus the tag ACL);
   the 15-minute control-grant command and `control_token` are removed.
 
@@ -150,11 +157,13 @@ Default deny plus:
   tailnet address (existing installer behavior), so on tailnet-managed
   deployments it is unreachable from the host's LAN unless explicitly
   re-bound.
-- `tag:X ↔ tag:X` (intra-tag only)
+- `tag:X ↔ tag:X` (intra-tag only). For `tag:engine` this means all engine
+devices are mutually reachable: they are one admin-owned trust domain with no
+per-key tenancy, matching the Hub-global engine device table.
 
 Properties: fleet devices under one owner key reach each other and the Hub;
 they cannot reach other keys' fleet devices or engine devices; engine devices
-reach the Hub. A leaked enrollment token is the only way to join the
+reach the Hub and each other. A leaked enrollment token is the only way to join the
 wrong group (24 h, single use). Defense in depth: the tailnet ACL enforces
 reachability; the device-token-authenticated connection enforces device
 identity independently of the network layer.
@@ -165,6 +174,14 @@ identity independently of the network layer.
   the live connection, and logs the Headscale node out; orphaned
   `tag:fleet-<hash>` tags disappear from the regenerated policy with the
   last device of that key.
+- On authoritative credential invalidation (an authentication 401 for the
+  stored device token against an otherwise healthy Hub connection — not
+  transient DNS/TLS/network/timeout failures), each device agent clears that
+  Hub's stored pairing credential locally, stops dialing it, logs one
+  plain-language `enroll again from the Hub` hint, and otherwise stays idle.
+  The agent service, its tailscale node identity, and other Hub pairings are
+  untouched; a fresh enrollment re-pairs without reinstalling. Transient
+  failures keep the existing backoff-and-retry behavior unchanged.
 - Per-key quotas (anti-DoS on the tailnet and the policy document):
   `HUB_MAX_DEVICES_PER_KEY` default 20 and
   `HUB_MAX_PENDING_ENROLLMENTS_PER_KEY` default 5, enforced per fleet owner
