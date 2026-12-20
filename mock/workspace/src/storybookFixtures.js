@@ -31,7 +31,10 @@ export function createStoryFixture({ view = 'sessions', sessionCount = 6, device
     { modelKey: 'qwen3.8-flash-next', thinkingLevel: 'off' },
     { modelKey: 'a-really-long-model-key-to-check-ellipsis', thinkingLevel: 'medium' }];
   const addSession = (runtime, title = 'New session', status = 'idle', seeded = false) => {
-    const id = `story-session-${++sequence}`;
+    // Pi names its sessions UUIDv7 (spec 64): the row's id hint and the id
+    // filter only look right at that shape, so the fixture fakes one with a
+    // fixed time prefix and a sequence low field instead of a friendly slug.
+    const id = `01a27de1-3dbe-7550-b59d-${String(++sequence).padStart(12, '0')}`;
     // Keep seeded ages away from the minute boundary used by the Fleet labels.
     const detail = { state: { id, title, status, updatedAt: Date.now() - (seeded ? sequence * 180000 + 5_000 : 0),
       queue: [], compact: '', autoRename: { enabled: false, turns: 0, checking: false },
