@@ -1,15 +1,15 @@
-# Hub Gateway API 与协议草案
+# Hub Fleet Gateway API 与协议草案
 
-**状态：设计草案；部分功能已实现，原生终端为实验性实现。** 角色、安全和生命周期要求以 [Hub Device Gateway spec](61-hub-device-gateway.md) 为准；本文提出供评审的通信接口和协议。配对术语与凭据模型以[统一设备注册 spec](63-unified-device-enrollment.md) 为准：`POST /api/fleet/onboard` 改为使用 Hub 签发的一次性 enrollment token，设备侧不再提交 Hub API key。
+**状态：设计草案；部分功能已实现，原生终端为实验性实现。** 角色、安全和生命周期要求以 [Hub Device Gateway spec](61-hub-device-gateway.md) 为准；本文提出供评审的通信接口和协议。注册术语与凭据模型以[统一设备注册 spec](63-unified-device-enrollment.md) 为准：设备侧改用 Hub 签发的一次性 enrollment token，不再提交 Hub API key；二进制更名为 `hub-fleet-gateway`。
 
 ```mermaid
 sequenceDiagram
-    participant G as Hub Gateway
+    participant G as Hub Fleet Gateway
     participant H as Hub
     participant P as 本地 Pi Agent
     participant M as 模型 Provider
 
-    G->>H: 首次配对：API key 或 auth-off
+    G->>H: 首次注册：enrollment token 或 auth-off
     H-->>G: device token
     G->>H: 使用 device token 发现可用协议
     G->>H: 建立经过认证的长连接
@@ -25,33 +25,33 @@ sequenceDiagram
 
 下文路径均相对于配置的 Hub base URL。JSON 使用 UTF-8；接收方忽略不认识的可选字段。v1 使用整数和不透明字符串，不使用文件系统路径或进程 ID 作为公开身份。
 
-允许在可信局域网使用 HTTP，包括使用 auth-off；安装器和 Gateway 不得仅因 HTTP 或 auth-off 而阻止连接。HTTP 明文传输 device token 和 session 内容，能够截获网络流量的人可能读取这些信息；auth-off 的首次配对不验证身份，能访问配对接口的人可能发起配对。跨公网使用时建议开启认证并使用 HTTPS。浏览器不得获取 device token；该凭据仅用于 Gateway 与 Hub 之间的认证。
+允许在可信局域网使用 HTTP，包括使用 auth-off；安装器和 Gateway 不得仅因 HTTP 或 auth-off 而阻止连接。HTTP 明文传输 device token 和 session 内容，能够截获网络流量的人可能读取这些信息；auth-off 的首次注册不验证身份，能访问注册接口的人可能发起注册。跨公网使用时建议开启认证并使用 HTTPS；配置 Headscale 时 Gateway 经 tailnet 连接（63）。浏览器不得获取 device token；该凭据仅用于 Gateway 与 Hub 之间的认证。
 
-## 配对与设备管理
+## 注册与设备管理
 
-- `POST /api/fleet/onboard`：首次连接前调用。Hub 开启认证时使用普通 Hub API key 认证；auth-off 时无需 `Authorization`。请求体示例：`{ "hostname": "riko", "platform": "macOS" }`。
-  - 成功响应仅返回一次 `{ "device_token": "<opaque-secret>" }`。Hub 保存 token 校验信息和设备记录；Gateway 在凭据文件中按 Hub URL 保存 token，**不保存 device ID 或 API key**。
-  - 提供的 API key 无效时不得当作 auth-off 接受。`platform` 为 `macOS`、`Linux` 或 `Windows`；主机名只用作初始显示名，不是身份标识。
-  - 配对响应丢失时结果未知，不得假定凭据已保存；Hub Fleet 中的孤立设备记录可由用户清理。
+- `POST /api/fleet/enroll`：首次连接前调用。Hub 开启认证时携带 Hub 在 Fleet UI 签发的一次性 enrollment token（24 小时、单次使用，见[统一设备注册](63-unified-device-enrollment.md)）；auth-off 时无需凭据。请求体示例：`{ "hostname": "riko", "platform": "macOS" }`。
+  - 成功响应仅返回一次 `{ "device_token": "<opaque-secret>" }`。Hub 保存 token 校验值和设备记录，并在注册行中记忆所属 API key（owner 绑定由服务端数据库保存）；Gateway 在凭据文件中按 Hub URL 保存 token，**不保存 device ID，也不保存 enrollment token**。
+  - 提供的 enrollment token 无效或过期时不得当作 auth-off 接受。`platform` 为 `macOS`、`Linux` 或 `Windows`；主机名只用作初始显示名，不是身份标识。
+  - 注册响应丢失且 token 已被消费时，Hub Fleet 中的孤立设备记录可由用户清理后重新注册。
 - Hub 侧经过用户认证的设备 API：
   - `GET /api/fleet/devices`：列出用户有权访问的设备。
   - `PATCH /api/fleet/devices/{device_id}`：使用 `{ "name": "..." }` 修改显示名。
-  - `DELETE /api/fleet/devices/{device_id}`：删除设备、撤销 token 并关闭当前连接；保留 workspace layout。之后重新配对会创建新设备。
+  - `DELETE /api/fleet/devices/{device_id}`：删除设备、撤销 token 并关闭当前连接；保留 workspace layout。之后重新注册会创建新设备。
 - Device-facing endpoints are scoped under `/api/fleet/device` and require a device token; the remaining Fleet management and workspace endpoints use API key authentication (or trusted-LAN mode). WebSocket upgrades authenticate separately from Express middleware. Legacy device endpoints are not retained.
 - `POST /api/fleet/device/revoke`：使用 device token 作为 Bearer 凭据，撤销该 token 并关闭关联连接，但保留设备记录。
-- `POST /api/fleet/device/unregister`：使用 device token 删除设备记录、关闭连接，保留 Fleet 布局，成功返回 204。Gateway 在 `disconnect` 和卸载时调用此接口；若远端注销失败，报告失败并仍移除对应的本地配置和凭据。
+- `POST /api/fleet/device/unenroll`：使用 device token 删除设备记录、关闭连接，保留 Fleet 布局，成功返回 204。Gateway 在 `unenroll` 和卸载时调用此接口；若远端失败，报告失败并仍移除对应的本地配置和凭据。
 
 下文的设备端接口使用 `Authorization: Bearer <device_token>`，与用户 API key 和 Pi provider 凭据分开。无效或已撤销的 token 返回 401。日志不得包含 token、URL、模型提示词或 session 内容；认证失败只记录不含敏感信息的错误，并按既定斐波那契策略无限重试。
 
 ### 设备管理实现契约
 
-设备按 onboard 时的 API key ID 隔离，同一用户的不同 key 也不可互相访问；auth-off 使用现有 trusted-LAN 共享身份。设备 token 使用 32 字节密码学安全随机数和 base64url 编码，仅保存 SHA-256 校验值。后续请求只使用 device token，Gateway 不保存或提交首次 onboard 的 API key；这不意味着权限独立于所属 key：Hub 仍检查该 key 存在且启用，禁用或删除后拒绝设备认证。删除 key 时清理其设备、token、Fleet workspace、布局及相关状态，不影响其他 key；删除设备只清理该设备并保留布局。连接层实现后，撤销、删除设备或删除 key 时关闭相关连接。
+设备按注册行记录的 owner API key ID 隔离，同一用户的不同 key 也不可互相访问；配置 Headscale 时同一 owner key 的设备还以服务端指派的 `tag:fleet-<hash>` 在 tailnet 层隔离（63）。auth-off 使用现有 trusted-LAN 共享身份。设备 token 使用 32 字节密码学安全随机数和 base64url 编码，仅保存 SHA-256 校验值，由 Hub 在注册时生成。后续请求只使用 device token，Gateway 不保存或提交注册用的 enrollment token；这不意味着权限独立于所属 key：Hub 仍检查该 key 存在且启用，禁用或删除后拒绝设备认证。删除 key 时清理其设备、token、Fleet workspace、布局及相关状态，不影响其他 key；删除设备只清理该设备并保留布局。连接层实现后，撤销、删除设备或删除 key 时关闭相关连接。
 
-设备列表返回 `{ "devices": [{ "id", "name", "platform" }] }`；onboard 的 hostname、改名的 name 为去除首尾空白后的非空字符串，最多 128 个字符，platform 为指定枚举。无效输入返回 400，跨 key 或不存在的设备返回 404；改名返回更新后的设备，删除和撤销返回 204。撤销只使 token 失效，保留设备记录。token 生成及校验均不得写入日志。
+设备列表返回 `{ "devices": [{ "id", "name", "platform" }] }`；注册时的 hostname、改名的 name 为去除首尾空白后的非空字符串，最多 128 个字符，platform 为指定枚举。无效输入返回 400，跨 key 或不存在的设备返回 404；改名返回更新后的设备，删除和撤销返回 204。撤销只使 token 失效，保留设备记录。token 生成及校验均不得写入日志。
 
 ### 设备凭据认证边界
 
-配对后，发现和两种传输共享设备 token 认证：仅接受 32 字节 base64url token，查询其 SHA-256 校验值并返回设备 ID 和所属 key ID；无效、已撤销或所属 key 被禁用或删除时认证失败。trusted-LAN 设备只在该模式启用时可认证。不得记录或暴露 token，且禁止使用 Hub API key 代替设备 token。
+注册后，发现和两种传输共享设备 token 认证：仅接受 32 字节 base64url token，查询其 SHA-256 校验值并返回设备 ID 和所属 key ID；无效、已撤销或所属 key 被禁用或删除时认证失败。trusted-LAN 设备只在该模式启用时可认证。不得记录或暴露 token，且禁止使用 Hub API key 代替设备 token。
 
 Fleet HTTP 和连接端点遵循服务端统一路径约定；WebSocket 与 HTTP/3 使用相同的连接路径常量。
 
@@ -152,7 +152,7 @@ flowchart LR
 
 ### Gateway revision reporting
 
-每个 Gateway 维护一个发布布局摘要（gateway revision，算法标识 `sha256-layout-v1`）：对 Hub 发布并安装的同一组清单成员——`gateway/gateway-manifest.js` 列出的全部 `app/` 程序文件、Gateway 程序（`hub-gateway`、`service.js`、`control.js`）与安装器脚本（`connect.sh`、`connect.ps1`），按归档内路径排序——计算 `SHA-256(name) || ':' || SHA-256(content)` 的拼接再整体 SHA-256。任一成员缺失时摘要为 `null`。摘要描述整个发布布局，与 node_modules 和 Pi 安装无关；Hub 对其自行服务的同一布局计算最新摘要（即 manifest 中的 `revision`），两边使用相同算法与同一清单，因此 Hub 判定的“可升级”与设备实际安装的文件集不会不一致。摘要算法版本随 manifest 的 `algorithm` 字段发布。
+每个 Gateway 维护一个发布布局摘要（gateway revision，算法标识 `sha256-layout-v1`）：对 Hub 发布并安装的同一组清单成员——`gateway/gateway-manifest.js` 列出的全部 `app/` 程序文件、Gateway 程序（`hub-fleet-gateway`、`service.js`、`control.js`）与安装器脚本（`connect.sh`、`connect.ps1`），按归档内路径排序——计算 `SHA-256(name) || ':' || SHA-256(content)` 的拼接再整体 SHA-256。任一成员缺失时摘要为 `null`。摘要描述整个发布布局，与 node_modules 和 Pi 安装无关；Hub 对其自行服务的同一布局计算最新摘要（即 manifest 中的 `revision`），两边使用相同算法与同一清单，因此 Hub 判定的“可升级”与设备实际安装的文件集不会不一致。摘要算法版本随 manifest 的 `algorithm` 字段发布。
 
 Gateway 在每次传输连接建立后立即向每个 Hub 发送 `{"v":1,"type":"event","op":"gateway.revision","revision":"<64位十六进制>|null"}`。Hub 校验格式后在内存中记录该设备的当前摘要并触发 `devices` 失效通知；摘要不落库，随连接生命周期失效。`GET /api/fleet/devices` 对每个设备附加 `gatewayUpgradable`：仅当设备在线、Hub 能计算出最新摘要、且设备摘要与最新摘要不同（含从未上报的旧版 Gateway）时为 `true`；离线设备不标记。前端在设备卡片上展示“可更新”标记（提示布局不一致，非必有新版本；字段名仍为 gatewayUpgradable），点击后复用连接弹框给出升级命令（见 spec 64）。
 
