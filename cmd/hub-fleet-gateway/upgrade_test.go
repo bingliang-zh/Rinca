@@ -417,6 +417,70 @@ func TestUpgradeRejectsTamperedDownload(t *testing.T) {
 // proves the reported revision cannot be a lie: when the tree the Gateway ends
 // up with cannot digest to what the Hub published, the upgrade is reported as
 // failed and the displaced program stays in the installation for rollback.
+func TestUpgradeConsumesPlatformTargetedReleaseAndPreservesItsGlobalRevision(t *testing.T) {
+	release := newRelease(t, "targeted")
+	platform := runtime.GOOS + "-" + runtime.GOARCH
+	included := make([]fleetgateway.ReleaseMember, 0)
+	for _, member := range fleetgateway.ArchiveMembers() {
+		if member.Kind != "binary" || member.Name == fleetgateway.BinaryReleaseName(runtime.GOOS, runtime.GOARCH) {
+			included = append(included, member)
+		}
+	}
+	var tarBytes bytes.Buffer
+	archive := tar.NewWriter(&tarBytes)
+	for _, member := range included {
+		body := release.Members[member.Tar]
+		if err := archive.WriteHeader(&tar.Header{Name: member.Tar, Mode: int64(fleetgateway.FileMode(member.Name)), Size: int64(len(body)), Format: tar.FormatGNU}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := archive.Write(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var zipped bytes.Buffer
+	writer := gzip.NewWriter(&zipped)
+	if _, err := writer.Write(tarBytes.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	release.Archive = zipped.Bytes()
+	archiveMeta := release.Manifest["archive"].(map[string]any)
+	archiveMeta["download"] = fleetgateway.ArchivePath("") + "?platform=" + platform
+	archiveMeta["size"] = len(release.Archive)
+	archiveMeta["sha256"] = hexDigestBytes(release.Archive)
+	includedNames := make([]string, 0, len(included))
+	for _, member := range included {
+		includedNames = append(includedNames, member.Tar)
+	}
+	archiveMeta["members"] = includedNames
+
+	hub := release.serve(t)
+	state := gatewayState(t)
+	installRelease(t, state, "previous")
+	published, err := applyUpgrade(state, hub.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if published != release.Manifest["revision"] {
+		t.Fatalf("revision=%s want %v", published, release.Manifest["revision"])
+	}
+	if got := fleetgateway.Revision(state.Home, "installed"); got != published {
+		t.Fatalf("installed revision=%s want %s", got, published)
+	}
+	for _, member := range fleetgateway.ArchiveMembers() {
+		if member.Kind == "binary" && member.Name != fleetgateway.BinaryReleaseName(runtime.GOOS, runtime.GOARCH) {
+			if _, err := os.Stat(filepath.Join(state.BinaryDirectory(), member.Name)); err != nil {
+				t.Fatalf("unselected platform binary was not preserved: %s: %v", member.Name, err)
+			}
+		}
+	}
+}
+
 func TestUpgradeAbortsWhenTheInstalledLayoutCannotMatchThePublishedRevision(t *testing.T) {
 	release := newRelease(t, "published")
 	hub := release.serve(t)

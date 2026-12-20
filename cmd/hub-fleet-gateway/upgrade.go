@@ -2,17 +2,15 @@
 // publishes (spec 63: the Gateway is one Go program plus the unchanged Pi worker
 // sidecar files, and one Hub-published layout describes both).
 //
-// The Hub publishes one manifest and one gzip tar archive:
+// The Hub publishes one manifest and one gzip tar archive targeted to this
+// executable's platform. The manifest lists every release member with its size
+// and SHA-256 digest; the archive carries common assets plus the current binary.
 //
-//	GET /downloads/fleet-gateway/manifest.json
-//	GET /downloads/fleet-gateway/<archive name>
-//
-// The manifest lists every member with its size and SHA-256 digest, publishes
-// the archive's own digest, and names the layout revision algorithm. Upgrade:
+// It also publishes the archive digest and global layout revision. Upgrade:
 //
 //  1. fetches the manifest and the archive into <home>/pending;
-//  2. verifies the archive digest, then every member digest inside it, and
-//     rejects a member the installed inventory does not know;
+//  2. verifies the archive digest, each included member digest, and the global
+//     revision metadata, rejecting members the installed inventory does not know;
 //  3. expands the verified members into <home>/staged;
 //  4. swaps them in: the sidecar program tree is replaced as a unit while the
 //     installed `app/node_modules` (Pi's own dependencies, installed by npm and
@@ -60,10 +58,11 @@ type publishedManifest struct {
 	Algorithm string `json:"algorithm"`
 	Revision  any    `json:"revision"`
 	Archive   struct {
-		Name     string `json:"name"`
-		Download string `json:"download"`
-		Size     int64  `json:"size"`
-		SHA256   string `json:"sha256"`
+		Name     string   `json:"name"`
+		Download string   `json:"download"`
+		Size     int64    `json:"size"`
+		SHA256   string   `json:"sha256"`
+		Members  []string `json:"members"`
 	} `json:"archive"`
 	Members []struct {
 		Name   string `json:"name"`
@@ -147,7 +146,7 @@ func applyUpgradeWithService(state *State, origin string, service upgradeService
 	client := &http.Client{Timeout: upgradeFetchTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	manifestURL := fleetgateway.ManifestPath(origin)
+	manifestURL := fleetgateway.ManifestPath(origin) + "?platform=" + runtime.GOOS + "-" + runtime.GOARCH
 	pending := filepath.Join(state.Home, "pending")
 	if err := os.RemoveAll(pending); err != nil {
 		return "", err
@@ -186,7 +185,16 @@ func applyUpgradeWithService(state *State, origin string, service upgradeService
 	for _, member := range fleetgateway.ArchiveMembers() {
 		contents, ok := members[member.Tar]
 		if !ok {
-			return "", fmt.Errorf("the release archive is missing %s", member.Tar)
+			// A platform-targeted release carries common assets plus this
+			// executable only; preserve the other architecture binaries already
+			// installed so the global layout remains available for rollback.
+			contents, err = os.ReadFile(filepath.Join(state.Home, member.InstalledDirectory, member.Name))
+			if errors.Is(err, os.ErrNotExist) && member.Kind == "binary" && member.Name != installedBinaryName() {
+				continue // This installation intentionally carries only its own platform binary.
+			}
+			if err != nil {
+				return "", fmt.Errorf("the installed Gateway layout is missing %s", member.Tar)
+			}
 		}
 		// The staged tree mirrors the installation layout: sidecar files under
 		// `app/`, Gateway programs under `bin/`, installer copies at the root,
@@ -222,6 +230,22 @@ func applyUpgradeWithService(state *State, origin string, service upgradeService
 	}
 	if err := swapIn(state, staged, &undo); err != nil {
 		return rollback(err, false)
+	}
+	if published != "" && len(manifest.Archive.Members) != 0 {
+		marker := filepath.Join(state.Home, "release-revision")
+		previous, readErr := os.ReadFile(marker)
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+			return rollback(readErr, false)
+		}
+		if err := writePrivateFile(marker, []byte(published+"\n"), 0o600); err != nil {
+			return rollback(err, false)
+		}
+		undo = append(undo, func() error {
+			if errors.Is(readErr, os.ErrNotExist) {
+				return os.Remove(marker)
+			}
+			return writePrivateFile(marker, previous, 0o600)
+		})
 	}
 	if published != "" && fleetgateway.Revision(state.Home, "installed") != published {
 		return rollback(errors.New("the installed Gateway layout does not match the published revision"), false)
@@ -278,15 +302,43 @@ func loadManifest(path string) (*publishedManifest, error) {
 			return nil, errors.New("the Hub published an incomplete Gateway layout")
 		}
 	}
+	if _, ok := manifest.revision(); !ok {
+		return nil, errors.New("the Gateway manifest revision is invalid")
+	}
+	if len(manifest.Archive.Members) != 0 {
+		included := map[string]bool{}
+		for _, name := range manifest.Archive.Members {
+			if !listed[name] || included[name] {
+				return nil, errors.New("invalid Gateway archive member list")
+			}
+			included[name] = true
+		}
+		for _, member := range fleetgateway.ArchiveMembers() {
+			want := member.Kind != "binary" || member.Name == fleetgateway.BinaryReleaseName(runtime.GOOS, runtime.GOARCH)
+			if included[member.Tar] != want {
+				return nil, errors.New("Gateway archive does not match this platform")
+			}
+		}
+	}
 	return &manifest, nil
 }
 
 func (m *publishedManifest) revision() (string, bool) {
 	value, ok := m.Revision.(string)
-	if !ok || !hexDigest(value) {
+	if !ok || !hexDigest(value) || len(m.Members) == 0 {
 		return "", false
 	}
-	return value, true
+	digest := sha256.New()
+	for _, member := range m.Members {
+		body, err := hex.DecodeString(member.SHA256)
+		if err != nil {
+			return "", false
+		}
+		digest.Write([]byte(member.Name))
+		digest.Write([]byte(":"))
+		digest.Write(body)
+	}
+	return value, hex.EncodeToString(digest.Sum(nil)) == value
 }
 
 func hexDigest(value string) bool {
@@ -319,7 +371,14 @@ func extractVerified(archivePath string, manifest *publishedManifest) (map[strin
 		size   int64
 		digest string
 	}{}
+	included := map[string]bool{}
+	for _, name := range manifest.Archive.Members {
+		included[name] = true
+	}
 	for _, entry := range manifest.Members {
+		if len(included) != 0 && !included[entry.Name] {
+			continue
+		}
 		expected[entry.Name] = struct {
 			size   int64
 			digest string
@@ -459,6 +518,9 @@ func installPrograms(state *State, staged string, undo *upgradeUndo) error {
 		}
 		contents, err := os.ReadFile(filepath.Join(staged, member.InstalledDirectory, member.Name))
 		if err != nil {
+			if member.Kind == "binary" && member.Name != installedBinaryName() && errors.Is(err, os.ErrNotExist) {
+				continue // Other platform executables are not part of this installation.
+			}
 			if member.Name == installedBinaryName() {
 				return fmt.Errorf("the release publishes no %s Gateway program", runtime.GOOS+"/"+runtime.GOARCH)
 			}

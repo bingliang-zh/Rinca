@@ -544,9 +544,8 @@ installations that do not yet support the command.
 ### One published layout
 
 The Hub does not ship Gateway program files one download per file. It publishes
-one manifest (`GET /downloads/fleet-gateway/manifest.json`) and one gzip tar archive
-(`GET /downloads/fleet-gateway/hub-fleet-gateway.tar.gz`) that carry the whole Gateway
-layout. There are no standalone update-tool downloads: the Go
+one manifest (`GET /downloads/fleet-gateway/manifest.json?platform=<goos>-<goarch>`)
+and one gzip tar archive (`GET /downloads/fleet-gateway/hub-fleet-gateway.tar.gz?platform=<goos>-<goarch>`) carrying shared assets and only the requesting platform's Gateway binary. The manifest still lists every supported member and its digest, so a device can verify the global layout revision without downloading unrelated platform binaries. Unqualified legacy requests retain the whole-layout archive. There are no standalone update-tool downloads: the Go
 `hub-fleet-gateway` binary carries the updater, so an installer needs nothing but
 the manifest and the archive. `internal/fleetgateway/release.go` is the single
 authoritative inventory — the cross-compiled `hub-fleet-gateway` program per
