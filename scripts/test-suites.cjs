@@ -29,6 +29,7 @@ const plans = {
     pnpm('Real-boundary integration', 'test:e2e:integration'),
     pnpm('Docker E2E', 'test:e2e:container'),
     pnpm('Deployment scripts', 'test:e2e:deploy'),
+    pnpm('Real-device matrix', 'test:e2e:real'),
   ],
 };
 

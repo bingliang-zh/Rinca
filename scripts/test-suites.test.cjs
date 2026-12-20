@@ -37,7 +37,8 @@ test('all covers every tier and reports failures from both queues', async () => 
   assert.match(logs.join('\n'), /Failed:.*Lint.*Storybook AI review/);
   assert.match(logs.join('\n'), /Total wall time: [\d.]+s/);
   for (const command of ['test:compile', 'test:unit:workspace', 'test:unit:go', 'test:sb:ui', 'test:sb:ai',
-    'test:sb:browser', 'test:sb:admin', 'test:e2e:integration', 'test:e2e:container', 'test:e2e:deploy']) {
+    'test:sb:browser', 'test:sb:admin', 'test:e2e:integration', 'test:e2e:container', 'test:e2e:deploy',
+    'test:e2e:real']) {
     assert.ok(calls.some(args => args.includes(command)), command);
   }
 });
