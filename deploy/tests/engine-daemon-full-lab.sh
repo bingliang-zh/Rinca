@@ -368,6 +368,11 @@ run_install a
 node_count a 2
 node_count b 2
 headscale a nodes list -o json | python3 -c 'import json,sys; assert int(sys.argv[1]) not in [int(n["id"]) for n in json.load(sys.stdin)]' "$orphan"
+# The re-enrolled pairing is a fresh device row: its control scope needs the
+# admin grant again, and granting needs the dialer connected (spec 63).
+new_a=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/a-enrollment.json")
+retry 90 hub_request a "/admin/api/engine/enrollments/$new_a/control-scope" \
+  -X PUT -H 'Content-Type: application/json' -d '{"enabled":true}' >/dev/null
 retry 25 control_is a glm 2>/dev/null
 retry 25 control_is b glm 2>/dev/null
 retry 8 probe_link a a 200
