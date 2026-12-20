@@ -33,7 +33,10 @@ async function enrollDevice(key: string, body: Record<string, unknown>) {
   const redeemed = await fetch(`${base}/api/fleet/enroll`, { method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   expect(redeemed.ok).toBe(true);
-  return (await redeemed.json()).device_token as string;
+  const device = (await redeemed.json()).device_token as string;
+  const { confirmFleetDevice } = await import('./helpers/confirmFleetDevice');
+  expect((await confirmFleetDevice(base, device, body)).status).toBe(204);
+  return device;
 }
 
 it('advertises transports, accepts the standard WebSocket, and closes it when the device is removed', async () => {

@@ -99,8 +99,8 @@ flowchart TB
       artifact_preview["Authenticated artifact preview shell<br/>/app/agent/preview/:id<br/>existing owner-authenticated ZIP download<br/>opaque-origin sandbox; no Hub credentials"]
       hw_poller["Hardware Monitor<br/>snapshots from daemon connection"]
       hw_control["Hardware Control API<br/>Admin session + CSRF<br/>device catalog with legacy enum fallback"]
-      unified_enroll["Unified device enrollment<br/>mint 24h single-use enrollment tokens (Admin + CSRF; Fleet UI for fleet)<br/>single device token per device, hashes only<br/>optional tailnet admission"]
-      compat_headscale["Optional Preview Headscale<br/>private management API; HTTPS client control<br/>server-assigned tags; Hub-generated default-deny policy"]
+      unified_enroll["Unified device enrollment<br/>mint 24h single-use enrollment tokens (Admin + CSRF; Fleet UI for fleet)<br/>hash-only device tokens; Fleet device-surface confirmation<br/>tailnet admission in auth-on only"]
+      compat_headscale["Managed Headscale (required in auth-on, absent in LAN-only)<br/>private management API; HTTPS client control<br/>server-assigned tags; Hub-generated default-deny policy"]
       fleet_devices["Fleet device management<br/>/connect.sh + /connect.ps1<br/>Gateway manifest + archive, five bundled binaries<br/>/api/fleet/enroll, devices<br/>/api/fleet/device/* token auth<br/>per-key ownership + device token hashes"]
       fleet_transport["Device transports<br/>standard WebSocket over TCP<br/>per-device connection registry (fleet and engine daemon)"]
       fleet_browser["Fleet browser transport<br/>one ticket-authenticated WebSocket per Fleet tab<br/>owner-scoped topics + bounded terminal streams"]
@@ -552,7 +552,7 @@ flowchart TB
     subgraph ON["auth-on Hub (默认, TRUSTED_LAN_MODE 未设)"]
         HS["Headscale (启动强制配置 HUB_HEADSCALE_*)"]
         BS["普通网络: 仅注册 bootstrap + 重新注册 (安装命令/脚本/二进制/tailnet-key/redeem)"]
-        DS["设备面 @ Hub tailnet dial address, TLS + IP SAN: transports, connect, revoke, unenroll; 普通网络到达 = 403 tailnet_required"]
+        DS["设备面 @ Hub tailnet dial address, TLS + IP SAN: confirm-enrollment, transports, connect, revoke, unenroll; 普通网络到达 = 403 tailnet_required"]
         RT["目标路由: OpenAI HTTP/SSE 经 tailnet 转发到 engine:8192"]
         PLS["策略渲染器: 默认拒绝 + 3 条允许规则"]
     end
@@ -635,7 +635,13 @@ sequenceDiagram
         Hub-->>AG: 无 admission 路由, 永不创建 tailnet 节点
         AG->>Hub: redeem 于 LAN URL (fleet 可零 token join, engine 恒带 admin token)
     end
-    Hub-->>AG: device_token (+ auth-on 的 Hub tailnet dial address), 仅返回一次
+    Hub-->>AG: device_token (+ auth-on 的 Hub tailnet dial address)
+    opt Fleet 持 enrollment token
+        AG->>AG: 私下暂存 device_token 与路由
+        AG->>Hub: 经设备面 confirm-enrollment (device_token + protocol_version)
+        Hub->>Hub: 原子消费 enrollment token 并激活设备
+        Hub-->>AG: 204, Gateway 提升为活动配对
+    end
     AG->>Hub: dial 模式地址: transports 然后 connect, Bearer device token
     Note over AG,Hub: 稳态: auth-on 断链只退避重试绝不回退公网, 普通网络设备面请求 403, 而 auth-off 一切留在 LAN
 ```
@@ -649,7 +655,7 @@ flowchart TB
     T2["设备自 unenroll"] --> A1
     T4["删除 API key (级联)"] --> A1
     T4 --> P1
-    T3["撤销未用的 fleet pending 注册"] --> P1
+    T3["撤销未用的 Fleet 注册；任一设备类型未用注册自然过期"] --> P1
     T5["Admin 撤销 engine 注册"] --> R{"该注册已 redeem 过?"}
     R -->|"是: 有设备行/token/活连接"| A1
     R -->|"否: pending"| P1
@@ -661,23 +667,28 @@ flowchart TB
     A2 -->|"engine"| A7["随注册行级联删设备行与 self_host_endpoints + 目录缓存; 准入 key 立即作废, 节点宽限后登出"]
     A4 --> A5["策略重渲染: owner 最后一个设备移除其 fleet tag"]
     A7 --> A5
-    P1["pending 撤销: token 未用即失效, 删注册行, 已加入未 redeem 的节点一并退役"]
+    P1["未用 token 失效；过期 admission 持久入队，已加入节点删除后读回确认"]
 ```
 
 ```mermaid
 stateDiagram-v2
     [*] --> Pending: 浏览器签发 enrollment token, tag 固定
     Pending --> Joined: auth-on 准入下发, 内嵌节点加入 Hub tailnet
-    Pending --> Registered: auth-off redeem, LAN 地址, 全程零 tailnet
+    Pending --> Registered: auth-off Engine 或零 token Fleet, 全程 LAN
+    Pending --> Staged: auth-off Fleet 持 token bootstrap
     Joined --> Pending: key 过期或丢包, Hub 退役节点后重发
-    Joined --> Registered: redeem 校验 tag+地址, 消费 token, 建设备行
+    Joined --> Registered: Engine redeem 校验 tag+地址并消费 token
+    Joined --> Staged: Fleet bootstrap 校验 tag+地址, token 仍可用
+    Staged --> Registered: Fleet 经设备面确认后消费 token, 建设备行
+    Staged --> Unenrolled: 过期或撤销, 清理节点
     Registered --> Online: 拨号 transports + connect (device token)
     Online --> Online: 瞬时故障退避重试, 凭据不动
     Online --> RetiredLocally: 权威 401 只清该 Hub 配对, 内嵌节点保留待重注册
     RetiredLocally --> Pending: 操作者签新 token 重新注册
     Online --> Unenrolled: 退役管线 (上一条图)
     Unenrolled --> [*]
-    Pending --> [*]: token 过期或撤销, 已加入则登出节点
+    Pending --> [*]: token 过期或撤销, 清理 admission
+    Joined --> Unenrolled: token 过期或撤销, 清理节点
 ```
 
 ## Device Gateway migration

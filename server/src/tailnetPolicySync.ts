@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { getDb } from './db';
-import { engineHeadscaleConfig, readAclPolicy, uploadAclPolicy } from './engineHeadscale';
+import { DEVICE_ENROLLMENT_TTL_MS, engineHeadscaleConfig, readAclPolicy, uploadAclPolicy } from './engineHeadscale';
 import { hubTailnetDevicePort } from './networkMode';
 import { renderTailnetPolicy, tailnetPolicyJson } from './tailnetPolicy';
 
@@ -12,7 +12,7 @@ export function currentTailnetPolicy(): string {
   const config = engineHeadscaleConfig();
   const owners = getDb().prepare(`SELECT DISTINCT api_key_id AS id FROM fleet_devices
     UNION SELECT api_key_id FROM fleet_enrollments WHERE used_at IS NULL AND revoked_at IS NULL
-      AND created_at > ?`).all(Date.now() - 24 * 60 * 60 * 1000) as Array<{ id: string }>;
+      AND created_at > ?`).all(Date.now() - DEVICE_ENROLLMENT_TTL_MS) as Array<{ id: string }>;
   return tailnetPolicyJson(renderTailnetPolicy({
     hubTag: hubTailnetTag(),
     hubPort: hubTailnetDevicePort(),

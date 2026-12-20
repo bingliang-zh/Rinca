@@ -85,8 +85,11 @@ Data version `20260702.10` repairs missing Engine admission and finalize
 columns and creates `tailnet_node_retirements` (admission key ID, tag and the earliest
 cleanup time). Cleanup records are instance-owned and survive restarts and
 Preview refresh; delete a record only after Headscale confirms node removal.
-Preview never imports production enrollments or endpoints; those tables stay
-local per instance. The
+Data version `20260702.11` adds Fleet's `removing_at` fence; `20260702.12`
+adds the nullable `fleet_enrollments.staged_token_hash` verifier. It is cleared
+when a provisional Fleet credential is activated, revoked or retired; existing
+rows and active device credentials are preserved. Preview never imports
+production enrollments or endpoints; those tables stay local per instance. The
 Hub identity file (`hub-engine-daemon/hub-instance-id` by default) is instance
 state and is not refreshed from production.
 

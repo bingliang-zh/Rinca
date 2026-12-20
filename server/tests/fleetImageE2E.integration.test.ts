@@ -43,7 +43,10 @@ async function onboardDevice(key: string) {
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ hostname: 'verify-device', platform: 'macOS' }) });
   expect(response.ok).toBe(true);
-  return (await response.json()).device_token as string;
+  const device = (await response.json()).device_token as string;
+  const { confirmFleetDevice } = await import('./helpers/confirmFleetDevice');
+  expect((await confirmFleetDevice(base, device, { hostname: 'verify-device', platform: 'macOS' })).status).toBe(204);
+  return device;
 }
 
 const openSockets = new Set<WebSocket>();

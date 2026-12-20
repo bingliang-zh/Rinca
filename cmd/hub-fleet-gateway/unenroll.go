@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"time"
@@ -43,10 +45,9 @@ func unenrollCLI(state *State, args []string) error {
 }
 
 // describeUnenroll turns one Hub's removal reply into the operator line and
-// whether local uninstall should warn. A confirmed removal (204) or an already
-// retired device (401) clears the pairing; a pending removal (503) is the Hub
-// queueing the job, so local uninstall still proceeds; anything else is an
-// unconfirmed removal the operator must finish in Fleet → Devices.
+// whether local uninstall should warn. Only a 204 confirms removal. A 503
+// is known to be queued only after unenrollPairing verifies the Hub error;
+// a rejected credential (401) does not prove that the node went away.
 func describeUnenroll(hub string, status int, err error) (string, bool) {
 	switch {
 	case err != nil:
@@ -54,7 +55,7 @@ func describeUnenroll(hub string, status int, err error) (string, bool) {
 	case status == http.StatusNoContent:
 		return fmt.Sprintf("Unregistered from %s.", hub), false
 	case status == http.StatusUnauthorized:
-		return fmt.Sprintf("Already unregistered from %s.", hub), false
+		return fmt.Sprintf("%s rejected the device credential; removal is not confirmed. Check Fleet \u2192 Devices.", hub), true
 	case status == http.StatusServiceUnavailable:
 		return fmt.Sprintf("Removal pending on %s; the Hub will retry a queued removal. Check Fleet \u2192 Devices.", hub), false
 	default:
@@ -97,5 +98,13 @@ func unenrollPairing(ctx context.Context, hub string, pairing *Pairing, node pai
 		return 0, err
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusServiceUnavailable {
+		var reply struct {
+			Error string `json:"error"`
+		}
+		if json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&reply) != nil || reply.Error != "device_removal_pending" {
+			return response.StatusCode, errors.New("the Hub did not confirm queued removal")
+		}
+	}
 	return response.StatusCode, nil
 }

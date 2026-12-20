@@ -21,7 +21,9 @@ fail-open/`health_url` logic was removed from `tensorfold_guard.py`.
 - `spark*/watchdog/` — files of `/home/bl/Services/miner-watchdog/`
   (`miner-watchdog.service`): `spark_guard.py` (GPU occupancy monitor +
   safety/metrics server on `127.0.0.1:4079`), `tensorfold_guard.py` (memory /
-  PSI / swap / manual-hold gates + status writer), `miner_config.py`
+  PSI / swap telemetry, manual-hold gate + status writer; the memory / PSI /
+  swap *gates* were removed — the native miner binary owns memory safety
+  through its built-in MemAvailable guard), `miner_config.py`
   (private JSON config loader/validator).
 - `spark*/miner/` — files of `/home/bl/Services/pearl-miner/`
   (`pearl-spark-miner.service`): `spark_runtime.py` (launch/check/arm wrapper),
@@ -40,6 +42,18 @@ malformed pmon rows instead of discarding the sample, 10 s failure grace,
 
 ## December 2026 sync (this branch)
 
+- `tensorfold_guard.py` (both hosts): removed the memory / PSI / swap gates
+  from `decision()`. The guard previously forced `memory_low` below
+  `11 * GIB / 4` available, `memory_pressure` above PSI `some avg10 = 1.0`,
+  and `swap_activity` on recent swap-out — with a large LLM (TensorFold/GLM)
+  resident on both hosts this repeatedly released the worker and kept the
+  miner parked at `state: stopped` even while the GPU sat idle. Memory /
+  PSI / swap are still sampled and reported as telemetry only; the guard
+  now returns busy solely for `manual_hold` and (via `spark_guard.py`) the
+  GPU-occupancy monitor. Memory safety is delegated to the native miner
+  binary's built-in MemAvailable guard (`tensorfold-guarded-v1`).
+  Deployed and verified live on both hosts: miner back to `mining on pool 1`,
+  worker `hashing`; watchdog restarted clean.
 - `spark_guard.py` (both hosts): `parse_pmon()` now treats a well-formed pmon
   sample whose SM columns are all `-` as a valid **idle** observation instead
   of raising `No parsable pmon rows observed`. On GB10 the driver reports `-`

@@ -30,17 +30,17 @@ sequenceDiagram
 ## 注册与设备管理
 
 - `POST /api/fleet/enroll`：首次连接前调用。Hub 开启认证时携带 Hub 在 Fleet UI 签发的一次性 enrollment token（24 小时、单次使用，见[统一设备注册](63-unified-device-enrollment.md)）；auth-off 时无需凭据。请求体示例：`{ "hostname": "riko", "platform": "macOS" }`；auth-on Hub 必须另带 `"tailnetAddress"`（设备的 per-Hub 内嵌 tailnet 节点经 admission key 加入后取得的 tailnet IPv4）。
-  - 成功响应仅返回一次 `{ "device_token": "<opaque-secret>", "dial_url": "https://100.x.y.z:port" }`；`dial_url` 仅 auth-on Hub 返回，为该 Hub 自身的 tailnet 拨号地址，Gateway 将其与 device token 一同按 Hub URL 持久化，注册完成后的全部设备请求（含 `transports`/`connect`/`revoke`/`unenroll`）只使用该地址；配置的 Hub 公网 URL 自此仅作 bootstrap 与重新注册地址。Hub 保存 token 校验值和设备记录，并在注册行中记忆所属 API key（owner 绑定由服务端数据库保存）；Gateway 在凭据文件中按 Hub URL 保存 token，**不保存 device ID，也不保存 enrollment token**。
+  - 成功响应仅返回一次 `{ "device_token": "<opaque-secret>", "dial_url": "https://100.x.y.z:port" }`；`dial_url` 仅 auth-on Hub 返回，为该 Hub 自身的 tailnet 拨号地址，Gateway 将其与 device token 一同按 Hub URL 持久化，注册完成后的全部设备请求（含 `transports`/`connect`/`revoke`/`unenroll`）只使用该地址；配置的 Hub 公网 URL 自此仅作 bootstrap 与重新注册地址。携带 enrollment token 时此步骤仅暂存 device token 校验值；不携带 token 的可信 LAN 直连仍当场创建设备。Gateway 按 Hub URL 持久化凭据，**不保存 device ID，也不保存原始 enrollment token**。
   - 提供的 enrollment token 无效或过期时不得当作 auth-off 接受。`platform` 为 `macOS`、`Linux` 或 `Windows`；主机名只用作初始显示名，不是身份标识。
   - `POST /api/fleet/enroll/tailnet-key`（Bearer enrollment token）：tailnet admission（63）。auth-on Hub 必提供，返回 `{ "login_url": "...", "key": "<single-use PreAuthKey>" }` ——单次使用、有效期 ≤10 分钟、在服务端携带该注册行的 per-owner tag（`tag:fleet-<hash>`），设备不得声明或更改 tag；key 密封给 enrollment token 的持有者，回复丢失时重取重放同一 key（已加入未注册或 key 过期时回收旧节点后重发）。auth-off Hub 运行零 tailnet，该路由返回 404，Gateway 不创建任何 tailnet 节点。注册时 Hub 校验带期望 tag 的节点确实拥有 `tailnetAddress`，否则以 `tailnet_registration_unverified`（409）拒绝且不消费 token。tailnet 成员身份是 Gateway 内嵌的 per-Hub 节点（独立状态目录与节点身份）：不依赖、不触碰主机上的 Tailscale 客户端，多个 Hub 配对即多个同时存活的独立身份。
-  - 注册响应丢失且 token 已被消费时，Hub Fleet 中的孤立设备记录可由用户清理后重新注册。
+- `POST /api/fleet/device/confirm-enrollment`：携带暂存的 device token（Bearer），请求体为 `{ "hostname": "riko", "platform": "macOS", "protocol_version": 1 }`。Gateway 先私下写盘暂存凭据，再通过设备面的拨号地址确认。Hub 原子地消费 enrollment token、创建设备并激活 device token；204 确认成功，对仍启用的同一凭据可重试。版本不匹配返回 409 `protocol_version_mismatch`。未确认前 enrollment token 仍可重新 bootstrap，暂存凭据不可登录其他设备面端点。
 - Hub 侧经过用户认证的设备 API：
   - `GET /api/fleet/devices`：列出用户有权访问的设备。
   - `PATCH /api/fleet/devices/{device_id}`：使用 `{ "name": "..." }` 修改显示名。
   - `DELETE /api/fleet/devices/{device_id}`：删除设备、撤销 token 并关闭当前连接；保留 workspace layout。之后重新注册会创建新设备。
 - Device-facing endpoints are scoped under `/api/fleet/device` and require a device token; the remaining Fleet management and workspace endpoints use API key authentication (or trusted-LAN mode). WebSocket upgrades authenticate separately from Express middleware. Legacy device endpoints are not retained.
 - `POST /api/fleet/device/revoke`：使用 device token 作为 Bearer 凭据，撤销该 token 并关闭关联连接，但保留设备记录。
-- `POST /api/fleet/device/unenroll`：使用 device token 删除设备记录、关闭连接，保留 Fleet 布局，成功返回 204。Gateway 在 `unenroll` 和卸载时调用此接口；若远端失败，报告失败并仍移除对应的本地配置和凭据。
+- `POST /api/fleet/device/unenroll`：使用 device token 删除设备记录、关闭连接，保留 Fleet 布局，成功返回 204。Gateway 在卸载时通过 `unenroll` 请求 Hub 清理；503 `device_removal_pending` 表示 Hub 已排队，其他失败（含 401）不代表节点已移除。远端结果不阻止本地卸载。
 
 下文的设备端接口使用 `Authorization: Bearer <device_token>`，与用户 API key 和 Pi provider 凭据分开。无效或已撤销的 token 返回 401；Hub 也可以在活动连接上以 close 1008 `Unauthorized` 传达同一结论（确认式删除设备后，节点可能先于下一次 HTTP 拨号被移除）。Hub 连接本身健康时的 401 或该权威 close 是凭据的失效信号（区别于 DNS/TLS/网络/超时等瞬时故障和 Hub 正常重启挂断）：设备端据此清除该 Hub 的本地 device token、停止拨号并记录一条重新注册提示（63）；瞬时故障仍按既定斐波那契策略无限重试。日志不得包含 token、URL、模型提示词或 session 内容；认证失败只记录不含敏感信息的错误。
 

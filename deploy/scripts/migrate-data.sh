@@ -143,6 +143,11 @@ def validate_data_dir(data_dir: Path, expected: str) -> None:
             fleet = {row[1] for row in con.execute('PRAGMA table_info(fleet_devices)')}
             if 'removing_at' not in fleet:
                 fail(f"hub.db has incomplete Fleet device removal storage for data version {expected}")
+        if migrations_dir == default_migrations_dir and tuple(map(int, expected.split('.'))) >= (20260702, 12):
+            fleet = {row[1] for row in con.execute('PRAGMA table_info(fleet_enrollments)')}
+            indexes = {row[1] for row in con.execute('PRAGMA index_list(fleet_enrollments)')}
+            if 'staged_token_hash' not in fleet or 'idx_fleet_staged_token' not in indexes:
+                fail(f"hub.db has incomplete Fleet enrollment confirmation storage for data version {expected}")
     finally:
         con.close()
 

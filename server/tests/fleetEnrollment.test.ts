@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import express from 'express';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { closeDbForTests, getDb } from '../src/db';
-import { createFleetEnrollment, fleetEnrollHandler, fleetEnrollmentsRouter, listFleetEnrollments, revokeFleetEnrollment } from '../src/fleetEnrollments';
+import { confirmFleetDevice } from './helpers/confirmFleetDevice';
+import { createFleetEnrollment, fleetConfirmEnrollmentHandler, fleetEnrollHandler, fleetEnrollmentsRouter, listFleetEnrollments, revokeFleetEnrollment } from '../src/fleetEnrollments';
 import { paths } from '../src/paths';
 
 let dir: string;
@@ -31,6 +32,7 @@ function appWith(owner: string | null) {
   // The redeem route runs before fleet API-key auth: the credential it
   // carries is the enrollment token itself (or nothing on an auth-off Hub).
   app.post(paths.fleet.enroll, fleetEnrollHandler);
+  app.post(paths.fleet.device.confirmEnrollment, fleetConfirmEnrollmentHandler);
   // Production mounts the enrollments router at the app root with the full
   // paths declared on each route; mirror that here.
   app.use((req, _res, next) => { if (req.path.startsWith(paths.fleet.enrollments)) (req as unknown as { apiKey?: { id: string } }).apiKey = owner === null ? undefined : { id: owner }; next(); }, fleetEnrollmentsRouter);
@@ -62,8 +64,20 @@ it('mints a token for the authenticated session and redeems exactly one device t
     expect(mint.expiresAt - mint.createdAt).toBe(24 * 60 * 60 * 1000);
     const response = await redeem(origin, { hostname: 'riko-mbp', platform: 'macOS' }, mint.token);
     expect(response.status).toBe(200);
-    const { device_token: deviceToken } = await response.json();
+    const { device_token: first } = await response.json();
+    const { authenticateFleetDevice } = await import('../src/fleetDevices');
+    const metadata = { hostname: 'riko-mbp', platform: 'macOS' };
+    expect(authenticateFleetDevice(first)).toBeNull();
+    expect((await confirmFleetDevice(origin, first, metadata, 2)).status).toBe(409);
+    expect(getDb().prepare('SELECT COUNT(*) AS c FROM fleet_devices').get()).toEqual({ c: 0 });
+    expect(getDb().prepare('SELECT used_at FROM fleet_enrollments').get()).toEqual({ used_at: null });
+    const retried = await redeem(origin, metadata, mint.token);
+    expect(retried.status).toBe(200);
+    const { device_token: deviceToken } = await retried.json();
     expect(deviceToken).toMatch(TOKEN);
+    expect((await confirmFleetDevice(origin, first, metadata)).status).toBe(401);
+    expect((await confirmFleetDevice(origin, deviceToken, metadata)).status).toBe(204);
+    expect((await confirmFleetDevice(origin, deviceToken, metadata)).status).toBe(204);
     const device = getDb().prepare('SELECT id, api_key_id, name, platform, token_hash FROM fleet_devices').get() as Record<string, string>;
     expect(device).toMatchObject({ api_key_id: 'key-a', name: 'riko-mbp', platform: 'macOS' });
     // Only the SHA-256 verifier is stored, and the enrollment token itself is not.
@@ -72,8 +86,7 @@ it('mints a token for the authenticated session and redeems exactly one device t
     expect(getDb().prepare('SELECT COUNT(*) AS c FROM fleet_enrollments WHERE used_at IS NOT NULL').get()).toEqual({ c: 1 });
     // The minted token cannot be redeemed a second time.
     expect((await redeem(origin, { hostname: 'riko-mbp', platform: 'macOS' }, mint.token)).status).toBe(401);
-    // The device token authenticates the device on the shared device surface.
-    const { authenticateFleetDevice } = await import('../src/fleetDevices');
+    // The confirmed device token authenticates on the shared surface.
     expect(authenticateFleetDevice(deviceToken)).toEqual({ deviceId: device.id, ownerId: 'key-a' });
   });
 });
@@ -125,7 +138,9 @@ it('caps pending enrollments and devices per key with env-overridable defaults',
     vi.stubEnv('HUB_MAX_DEVICES_PER_KEY', '2');
     for (const _ of [1, 2]) {
       const mint = createFleetEnrollment('key-a');
-      expect((await redeem(origin, { hostname: 'cap', platform: 'Linux' }, mint.token)).status).toBe(200);
+      const staged = await redeem(origin, { hostname: 'cap', platform: 'Linux' }, mint.token);
+      expect(staged.status).toBe(200);
+      expect((await confirmFleetDevice(origin, (await staged.json()).device_token)).status).toBe(204);
     }
     const blocked = await redeem(origin, { hostname: 'cap', platform: 'Linux' }, createFleetEnrollment('key-a').token);
     expect(blocked.status).toBe(409);
@@ -162,7 +177,8 @@ it('stores enrollment token hashes only and publishes device notices on redeem',
     const notice = vi.fn();
     const { watchFleetNotice } = await import('../src/fleetBrowserEvents');
     const stop = watchFleetNotice('key-a', { kind: 'devices' }, notice);
-    await redeem(origin, { hostname: 'notify-me', platform: 'macOS' }, mint.token);
+    const staged = await redeem(origin, { hostname: 'notify-me', platform: 'macOS' }, mint.token);
+    expect((await confirmFleetDevice(origin, (await staged.json()).device_token)).status).toBe(204);
     await new Promise((resolve) => setTimeout(resolve, 20));
     stop();
     expect(notice).toHaveBeenCalled();

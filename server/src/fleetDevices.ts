@@ -373,7 +373,10 @@ fleetPublicDeviceRouter.post(paths.fleet.device.revoke, (_req, res) => {
 fleetPublicDeviceRouter.post(paths.fleet.device.unenroll, async (_req, res) => {
   const { kind, deviceId, ownerId } = res.locals.deviceConnection as DeviceConnectionAuth;
   if (kind === 'fleet') {
-    try { await removeFleetDevice(deviceId, ownerId); }
+    // Only a failure after the durable removal fence can attest to queued cleanup.
+    const removal = removeFleetDevice(deviceId, ownerId);
+    if (!removal) { res.sendStatus(404); return; }
+    try { await removal; }
     catch { res.status(503).json({ error: 'device_removal_pending' }); return; }
     res.sendStatus(204); return;
   }

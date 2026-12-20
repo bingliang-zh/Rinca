@@ -151,9 +151,36 @@ export async function retireDeviceNode(config: EngineHeadscaleConfig, keyId: str
     VALUES (?, ?, ?) ON CONFLICT (key_id) DO NOTHING`).run(keyId, tag, Date.now() + graceMs);
 }
 
+export const DEVICE_ENROLLMENT_TTL_MS = 24 * 60 * 60 * 1000;
+
+// Transfer ownership to the durable queue before clearing the admissions.
+function queueExpiredAdmissions(config: EngineHeadscaleConfig): void {
+  const db = getDb(), now = Date.now(), cutoff = now - DEVICE_ENROLLMENT_TTL_MS;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const table of ['fleet_enrollments', 'engine_enrollments']) {
+      const fleet = table === 'fleet_enrollments';
+      const tag = fleet ? 'tag' : '?';
+      const extra = fleet ? ', staged_token_hash = NULL' : ', tailnet_recovering = NULL';
+      const args = fleet ? [now, cutoff] : [config.tag, now, cutoff];
+      const expired = 'used_at IS NULL AND revoked_at IS NULL AND tailnet_key_id IS NOT NULL AND created_at <= ?';
+      db.prepare(`INSERT INTO tailnet_node_retirements (key_id, tag, not_before)
+        SELECT tailnet_key_id, ${tag}, ? FROM ${table} WHERE ${expired}
+        ON CONFLICT (key_id) DO NOTHING`).run(...args);
+      db.prepare(`UPDATE ${table} SET revoked_at = ?, tailnet_key_id = NULL,
+        tailnet_key_box = NULL, tailnet_key_expires_at = NULL${extra} WHERE ${expired}`).run(now, cutoff);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 let retirementSweep: Promise<void> | undefined;
 export function sweepTailnetNodeRetirements(config: EngineHeadscaleConfig): Promise<void> {
   return retirementSweep ??= (async () => {
+    queueExpiredAdmissions(config);
     const db = getDb();
     const rows = db.prepare(`SELECT key_id, tag FROM tailnet_node_retirements
       WHERE not_before <= ? ORDER BY not_before LIMIT 16`).all(Date.now()) as Array<{ key_id: string; tag: string }>;

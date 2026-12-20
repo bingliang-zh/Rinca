@@ -11,18 +11,19 @@
 //     host's Tailscale client — and reads the joined tailnet address;
 //  3. redeems at `POST /api/fleet/enroll` with hostname, platform and, on a
 //     managed Hub, that tailnet address; the Hub verifies the tagged node owns
-//     the address before it consumes the code;
-//  4. checks the protocol-version handshake on the device surface and persists
-//     the device token, the Hub dial address and the pairing's node identity.
+//     the address before issuing an inactive credential;
+//  4. saves a staged pairing and confirms on the device surface, which checks
+//     the protocol version and consumes the code atomically with activation.
 //
-// The enrollment code is never retained: a later re-enroll needs a fresh one
-// from the Hub (spec 63 compatibility policy).
+// The raw enrollment code is never retained; a fingerprint permits a retry
+// with the same code to resume an interrupted confirmation.
 
 package main
 
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -123,6 +124,29 @@ func Enroll(target EnrollTarget) (*Pairing, error) {
 	if err := probeWritable(target.State.Home); err != nil {
 		return nil, err
 	}
+	var stagePath, fingerprint string
+	if enrollmentToken != "" {
+		stagePath = target.State.path(fmt.Sprintf("pending-enroll-%x.json", sha256.Sum256([]byte(hubURL))))
+		fingerprint = fmt.Sprintf("%x", sha256.Sum256([]byte(enrollmentToken)))
+		if contents, err := os.ReadFile(stagePath); err == nil {
+			var staged stagedEnrollment
+			if json.Unmarshal(contents, &staged) != nil || staged.Pairing == nil || staged.Pairing.BootstrapURL != hubURL ||
+				!fleetgateway.ValidDeviceToken(staged.Pairing.DeviceToken) {
+				return nil, errors.New("invalid staged enrollment")
+			}
+			if staged.Fingerprint == fingerprint {
+				status, err := confirmEnrollment(target, client, staged.Pairing, hostname, platform)
+				if status != http.StatusUnauthorized {
+					if err != nil {
+						return nil, err
+					}
+					return saveEnrollment(target.State, hubURL, stagePath, staged.Pairing, logf)
+				}
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
 	pairing := &Pairing{BootstrapURL: hubURL}
 	var tailnetAddress string
 	if enrollmentToken != "" {
@@ -184,35 +208,72 @@ func Enroll(target EnrollTarget) (*Pairing, error) {
 	}
 	pairing.DeviceToken = accepted.DeviceToken
 	pairing.DialURL = strings.TrimRight(accepted.DialURL, "/")
-	// The protocol handshake rides the device surface: discovery is the first
-	// request the pairing ever makes with its new credential, and a version
-	// mismatch is the Hub's "upgrade the agent and re-enroll" signal (spec 63).
-	// On a managed pairing that request already belongs to the tailnet: it
-	// must reach the dial address through the node that was just joined, the
-	// same route `run` installs — there is no public-network fallback even
-	// mid-enrollment.
-	deviceClient := client
-	if pairing.managed() && target.Transport == nil && target.Node != nil {
-		transport, err := target.Node.DeviceTransport(context.Background(), pairing)
+	if pairing.HeadscaleURL != "" && !pairing.managed() {
+		return nil, errors.New("the Hub did not publish a managed device address")
+	}
+	if enrollmentToken != "" {
+		if err := writePrivateJSON(stagePath, stagedEnrollment{Fingerprint: fingerprint, Pairing: pairing}); err != nil {
+			return nil, err
+		}
+		if _, err := confirmEnrollment(target, client, pairing, hostname, platform); err != nil {
+			return nil, err
+		}
+	} else {
+		discovery, err := fleetgateway.DiscoverTransports(context.Background(), client, pairing.deviceURL(hubURL), pairing.DeviceToken)
 		if err != nil {
-			return nil, fmt.Errorf("the pairing node could not route its first device request: %w", err)
+			return nil, err
 		}
-		if transport == nil {
-			return nil, errors.New("the pairing node offered no device route")
+		if discovery.ProtocolVersion != fleetProtocolVersion {
+			return nil, protocolMismatch(discovery.ProtocolVersion)
 		}
-		deviceClient = &http.Client{Timeout: enrollTimeout, Transport: transport,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
-	discovery, err := fleetgateway.DiscoverTransports(context.Background(), deviceClient,
-		pairing.deviceURL(hubURL), pairing.DeviceToken)
+	return saveEnrollment(target.State, hubURL, stagePath, pairing, logf)
+}
+
+type stagedEnrollment struct {
+	Fingerprint string   `json:"fingerprint"`
+	Pairing     *Pairing `json:"pairing"`
+}
+
+func confirmEnrollment(target EnrollTarget, client *http.Client, pairing *Pairing, hostname, platform string) (int, error) {
+	if pairing.managed() && target.Transport == nil {
+		if target.Node == nil {
+			return 0, errors.New("the pairing has no embedded tailnet node")
+		}
+		routeCtx, cancel := context.WithTimeout(context.Background(), tailnetJoinTimeout)
+		defer cancel()
+		transport, err := target.Node.DeviceTransport(routeCtx, pairing)
+		if err != nil || transport == nil {
+			return 0, errors.New("the pairing node could not route its enrollment confirmation")
+		}
+		client = &http.Client{Timeout: enrollTimeout, Transport: transport, CheckRedirect: client.CheckRedirect}
+		defer client.CloseIdleConnections()
+	}
+	payload, _ := json.Marshal(map[string]any{"hostname": hostname, "platform": platform, "protocol_version": fleetProtocolVersion})
+	request, err := http.NewRequest(http.MethodPost, pairing.deviceURL(pairing.BootstrapURL)+"/api/fleet/device/confirm-enrollment", bytes.NewReader(payload))
 	if err != nil {
+		return 0, err
+	}
+	request.Header.Set("Authorization", "Bearer "+pairing.DeviceToken)
+	request.Header.Set("Content-Type", "application/json")
+	response, err := client.Do(request)
+	if err != nil {
+		return 0, errors.New("could not confirm enrollment with the Hub; retry the same enrollment command")
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNoContent {
+		return response.StatusCode, nil
+	}
+	body, _ := io.ReadAll(io.LimitReader(response.Body, 16*1024))
+	return response.StatusCode, enrollFailure(response.StatusCode, body)
+}
+
+func saveEnrollment(state *State, hubURL, stagePath string, pairing *Pairing, logf func(string)) (*Pairing, error) {
+	if err := state.SavePairing(hubURL, pairing); err != nil {
 		return nil, err
 	}
-	if discovery.ProtocolVersion != fleetProtocolVersion {
-		return nil, protocolMismatch(discovery.ProtocolVersion)
-	}
-	if err := target.State.SavePairing(hubURL, pairing); err != nil {
-		return nil, err
+	if stagePath != "" {
+		_ = os.Remove(stagePath)
 	}
 	logf("enrolled with the Hub")
 	return pairing, nil
@@ -231,8 +292,13 @@ func enrollFailure(status int, body []byte) error {
 		var reply struct {
 			Error string `json:"error"`
 		}
-		if json.Unmarshal(body, &reply) == nil && reply.Error == "device_quota_exceeded" {
-			return errors.New("the Fleet device limit was reached; remove an old device from Fleet → Devices, then retry enrollment")
+		if json.Unmarshal(body, &reply) == nil {
+			switch reply.Error {
+			case "device_quota_exceeded":
+				return errors.New("the Fleet device limit was reached; remove an old device from Fleet → Devices, then retry enrollment")
+			case "protocol_version_mismatch":
+				return errors.New("the Hub protocol version is unsupported; upgrade the agent and re-enroll")
+			}
 		}
 		return errors.New("the Hub could not verify the tailnet join; retry enrollment")
 	case http.StatusServiceUnavailable:

@@ -12,11 +12,11 @@ import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } 
 import { engineHardwareControlReady } from './engineHardwareFrames';
 import { hubNetworkMode, resolveHubDialUrl } from './networkMode';
 import { syncTailnetPolicyAfterChange } from './tailnetPolicySync';
-import { engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, retireDeviceNode, revokeAdmissionKey, type EngineHeadscaleConfig } from './engineHeadscale';
+import { DEVICE_ENROLLMENT_TTL_MS, engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, retireDeviceNode, revokeAdmissionKey, type EngineHeadscaleConfig } from './engineHeadscale';
 
 const hash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
-const TTL = 24 * 60 * 60 * 1000;
+const TTL = DEVICE_ENROLLMENT_TTL_MS;
 const TAILNET_KEY_TTL = 10 * 60 * 1000;
 const issuingTailnetKeys = new Set<string>();
 

@@ -49,11 +49,15 @@ export function assertNetworkModeConfig(): void {
   } catch {
     throw new Error('invalid_network_mode_config: HUB_HEADSCALE_* settings are incomplete or invalid');
   }
+  hubTailnetDevicePort();
 }
 
 function normalizeOverride(value: string): string {
   const url = new URL(value);
-  if (url.protocol !== 'https:' || !url.hostname) throw new Error('invalid_network_mode_config: HUB_TAILNET_DIAL_URL must be an https origin');
+  if (url.protocol !== 'https:' || !isTailnetIpv4(url.hostname) || url.username || url.password
+    || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('invalid_network_mode_config: HUB_TAILNET_DIAL_URL must be an HTTPS origin with a literal tailnet IPv4 address');
+  }
   return url.origin;
 }
 
