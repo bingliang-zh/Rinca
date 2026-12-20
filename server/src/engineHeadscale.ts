@@ -123,6 +123,62 @@ export async function expireAdmissionKey(config: EngineHeadscaleConfig, keyId: s
   await request(config, '/api/v1/preauthkey/expire', 'POST', { id: keyId }, true);
 }
 
+/**
+ * Unenroll a device that may still be ONLINE (spec 63): expiring the key and
+ * deleting the node in the same breath would cut the tailnet out from under
+ * the very connection the Hub uses to deliver the authoritative 401 — a
+ * blinded device never writes its retirement receipt. Expire the admission
+ * now, and delete the node only after a grace period, by which time the
+ * closed device connection has authenticated once against the retired row
+ * and the daemon has self-cleared. A Hub restart inside the grace window
+ * leaves an expired-key node the regenerated policy still fences; the next
+ * unenroll-style cleanup removes it.
+ */
+/** Grace window before an unenrolled device's node is swept (env-tunable). */
+export function nodeRetirementGraceMs(): number {
+  const raw = process.env.HUB_TAILNET_NODE_GRACE_MS;
+  if (raw === undefined || raw === '') return 30_000;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0 || value > 15 * 60_000) throw new Error('invalid_node_retirement_grace');
+  return value;
+}
+
+export async function retireDeviceNode(config: EngineHeadscaleConfig, keyId: string, tag = config.tag): Promise<void> {
+  // The synchronous half is the fence: if expiry fails the caller keeps its
+  // row for a retry. The delete sweep runs detached after the grace so the
+  // Admin call never waits on it.
+  await expireAdmissionKey(config, keyId);
+  const graceMs = nodeRetirementGraceMs();
+  const deadline = Date.now() + Math.max(graceMs, 5 * 60_000);
+  const sweep = async (): Promise<void> => {
+    for (;;) {
+      try {
+        for (const node of await nodesForKey(config, keyId, tag)) await request(config, `/api/v1/node/${node.id}`, 'DELETE', undefined, true);
+        if ((await nodesForKey(config, keyId, tag)).length === 0) return;
+      } catch { /* Headscale may still be closing the poll session */ }
+      if (Date.now() > deadline) return;
+      await new Promise<void>(resolve => setTimeout(resolve, Math.max(graceMs, 1_000)));
+    }
+  };
+  const task = (async () => {
+    await new Promise<void>(resolve => setTimeout(resolve, graceMs));
+    await sweep();
+  })();
+  task.unref?.();
+  pendingNodeRetirements.add(task);
+  void task.finally(() => pendingNodeRetirements.delete(task));
+}
+
+/** In-flight graceful retirements; tests and shutdown hooks drain these. */
+export const pendingNodeRetirements = new Set<Promise<void>>();
+
+export async function drainNodeRetirementsForTests(): Promise<void> {
+  while (pendingNodeRetirements.size) await Promise.race([
+    Promise.allSettled([...pendingNodeRetirements]),
+    new Promise<void>(resolve => setTimeout(resolve, 50)),
+  ]);
+}
+
 /** SetPolicy: replaces the whole ACL document with Hub-rendered policy (spec 63). */
 export async function uploadAclPolicy(config: EngineHeadscaleConfig, policyJson: string): Promise<void> {
   await request(config, '/api/v1/policy', 'PUT', { policy: policyJson });

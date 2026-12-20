@@ -107,14 +107,19 @@ it('replays a saved grant, repairs only an orphaned node, fences a raced commit 
     expect((await enroll('100.64.0.9')).status).toBe(200);
     row = getDb().prepare('SELECT continuation_token_hash, tailnet_key_box FROM engine_enrollments WHERE id = ?').get(id);
     expect(row).toEqual({ continuation_token_hash: null, tailnet_key_box: null });
+    // Graceful retirement (retireDeviceNode): the synchronous fence is the
+    // key expiry — a failed delete sweep never revives the row, so revoke
+    // succeeds and the node sweep retries in the background.
+    vi.stubEnv('HUB_TAILNET_NODE_GRACE_MS', '0');
     failCleanup = true;
-    await expect(revokeEngineEnrollment(id)).rejects.toThrow();
+    expect(await revokeEngineEnrollment(id)).toBe(true);
     const status = () => fetch(`${origin}/engine/status`, { headers: { Authorization: `Bearer ${receipt}` } });
     expect((await status()).status).toBe(401);
     expect((await claim()).status).toBe(401);
     expect(getDb().prepare('SELECT id FROM self_host_endpoints').all()).toEqual([]);
     failCleanup = false;
-    expect(await revokeEngineEnrollment(id)).toBe(true);
+    const { drainNodeRetirementsForTests } = await import('../src/engineHeadscale');
+    await drainNodeRetirementsForTests();
     expect(removed).toEqual(['41', '42']);
     expect([...nodes.keys()]).toEqual(['777']);
 

@@ -163,8 +163,13 @@ it('unenrolling a device logs its Headscale node out', async () => {
     const enrolled = await redeem(origin, token, { hostname: 'mac-laptop', platform: 'macOS', tailnetAddress: '100.64.0.9' });
     const deviceId = getDb().prepare('SELECT id FROM fleet_devices').get() as { id: string };
 
+    // Graceful retirement: the DELETE sweep lands after the (zero) grace
+    // window, so the assertion drains the in-flight sweep first.
+    vi.stubEnv('HUB_TAILNET_NODE_GRACE_MS', '0');
     const removed = await fetch(`${origin}${paths.fleet.devices}/${deviceId.id}`, { method: 'DELETE' });
     expect(removed.status).toBe(204);
+    const { drainNodeRetirementsForTests } = await import('../src/engineHeadscale');
+    await drainNodeRetirementsForTests();
     expect(headscale.requests).toContain('POST /api/v1/preauthkey/expire');
     expect(headscale.requests).toContain('DELETE /api/v1/node/12');
     expect(headscale.nodes).toEqual([]);

@@ -15,7 +15,7 @@ import { notifyFleetNotice } from './fleetBrowserEvents';
 import { syncTailnetPolicy } from './tailnetPolicySync';
 import { isTailnetIpv4 } from './tailnet';
 import { openAdmission, sealAdmission } from './engineAdmission';
-import { engineHeadscaleConfig, admissionKeyNodeAddresses, expireAdmissionKey, issueAdmissionKey, revokeAdmissionKey, tagOwnsAddress } from './engineHeadscale';
+import { engineHeadscaleConfig, admissionKeyNodeAddresses, expireAdmissionKey, issueAdmissionKey, retireDeviceNode, revokeAdmissionKey, tagOwnsAddress } from './engineHeadscale';
 import { hubNetworkMode, resolveHubDialUrl } from './networkMode';
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -167,7 +167,10 @@ export async function logoutFleetDeviceNode(deviceId: string): Promise<boolean> 
   if (!row) return false;
   const config = engineHeadscaleConfig();
   if (!config) throw new Error('headscale_unavailable');
-  await revokeAdmissionKey(config, row.keyId, row.tag);
+  // Graceful like the engine surface (retireDeviceNode): a fleet device on
+  // an auth-on Hub reaches the Hub only through its own node, so the node
+  // must outlive the token by enough to authenticate once and be told 401.
+  await retireDeviceNode(config, row.keyId, row.tag);
   getDb().prepare(`UPDATE fleet_enrollments SET tailnet_key_id = NULL, tailnet_key_box = NULL,
     tailnet_key_expires_at = NULL WHERE device_id = ? AND tailnet_key_id = ?`).run(deviceId, row.keyId);
   return true;

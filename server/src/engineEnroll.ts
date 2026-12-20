@@ -12,7 +12,7 @@ import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } 
 import { engineHardwareControlReady } from './engineHardwareFrames';
 import { hubNetworkMode, resolveHubDialUrl } from './networkMode';
 import { syncTailnetPolicy } from './tailnetPolicySync';
-import { engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, revokeAdmissionKey, type EngineHeadscaleConfig } from './engineHeadscale';
+import { engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, retireDeviceNode, revokeAdmissionKey, type EngineHeadscaleConfig } from './engineHeadscale';
 
 const hash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -257,10 +257,12 @@ export async function revokeEngineEnrollment(id: string): Promise<boolean> {
   fleetConnections.closeDevice(id);
   if (row.used_at !== null) clearSelfHostEndpointCatalog(engineEndpointId(id));
   // A failed remote cleanup leaves a correctly fenced row for an Admin retry.
+  // Retirement is graceful (see retireDeviceNode): the still-connected
+  // device must survive long enough on the tailnet to learn its token died.
   if (typeof row.tailnet_key_id === 'string') {
     const config = engineHeadscaleConfig();
     if (!config) throw new Error('headscale_unavailable');
-    await revokeAdmissionKey(config, row.tailnet_key_id);
+    await retireDeviceNode(config, row.tailnet_key_id);
   }
   getDb().prepare('DELETE FROM engine_enrollments WHERE id = ? AND revoked_at IS NOT NULL').run(id);
   publishEnrollments();

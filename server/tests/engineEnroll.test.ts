@@ -38,6 +38,7 @@ beforeEach(() => {
   vi.spyOn(engineHeadscale, 'admissionKeyOwnsAddress').mockResolvedValue(true);
   vi.spyOn(engineHeadscale, 'revokeAdmissionKey').mockResolvedValue(undefined as never);
   vi.spyOn(engineHeadscale, 'expireAdmissionKey').mockResolvedValue(undefined as never);
+  vi.spyOn(engineHeadscale, 'retireDeviceNode').mockResolvedValue(undefined as never);
 });
 afterEach(() => { resetHardwareMonitorConfigForTests(); resetHardwareControlConfigForTests(); vi.resetAllMocks(); closeDbForTests(); vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -234,6 +235,10 @@ it('issues one private Headscale key per admission, binds enrollment to its node
   vi.mocked(engineHeadscale.admissionKeyNodeAddresses).mockRestore();
   vi.mocked(engineHeadscale.admissionKeyOwnsAddress).mockRestore();
   vi.mocked(engineHeadscale.revokeAdmissionKey).mockRestore();
+  vi.mocked(engineHeadscale.retireDeviceNode).mockRestore();
+  // The retirement sweep is synchronous-ish for the wire test: zero grace,
+  // and the assertions below wait for the in-flight sweep to land.
+  vi.stubEnv('HUB_TAILNET_NODE_GRACE_MS', '0');
   const management = 'fixture-headscale-admin-token';
   const joinKey = 'fixture-single-use-headscale-key';
   const secretFile = join(dir, 'headscale-token');
@@ -251,14 +256,23 @@ it('issues one private Headscale key per admission, binds enrollment to its node
     const expiry = Date.parse(req.body.expiration);
     expect(expiry).toBeGreaterThan(Date.now());
     expect(expiry).toBeLessThanOrEqual(Date.now() + 600_000);
+    // The key's node reappears with a fresh admission: an issued key is the
+    // ownership promise the redeem step verifies.
+    if (!liveNodes.some(node => node.id === '12')) {
+      liveNodes.push({ id: '12', preAuthKey: { id: '42' }, tags: ['tag:preview-compat'], ipAddresses: ['100.64.0.9'] });
+    }
     res.json({ preAuthKey: { id: '42', key: joinKey } });
   });
-  upstream.get('/api/v1/node', (_req, res) => res.json({ nodes: [
+  const liveNodes = [
     { id: '11', preAuthKey: { id: '41' }, tags: ['tag:preview-hub'], ipAddresses: ['100.64.0.1'] },
     { id: '12', preAuthKey: { id: '42' }, tags: ['tag:preview-compat'], ipAddresses: ['100.64.0.9'] },
-  ] }));
+  ];
+  upstream.get('/api/v1/node', (_req, res) => res.json({ nodes: liveNodes }));
   upstream.post('/api/v1/preauthkey/expire', (req, res) => { expect(req.body.id).toBe('42'); res.json({}); });
-  upstream.delete('/api/v1/node/12', (_req, res) => res.json({}));
+  upstream.delete('/api/v1/node/12', (_req, res) => {
+    liveNodes.splice(liveNodes.findIndex(node => node.id === '12'), 1);
+    res.json({});
+  });
   const server = upstream.listen(0, '127.0.0.1');
   try {
     await new Promise<void>(resolve => server.once('listening', resolve));
@@ -321,6 +335,9 @@ it('issues one private Headscale key per admission, binds enrollment to its node
       expect((await mint(token)).status).toBe(401);
       expect(await revokeEngineEnrollment(id)).toBe(true);
       expect(getHardwareTopology().targets).toEqual([]);
+      // Graceful retirement: expiry fenced the node synchronously; the
+      // delete sweep runs after the (zero) grace window.
+      await engineHeadscale.drainNodeRetirementsForTests();
       expect(requests.filter(line => line.startsWith('DELETE'))).toEqual(['DELETE /api/v1/node/12']);
 
       // A local Hub bridge rewrites the stored origin to the bridge; the
