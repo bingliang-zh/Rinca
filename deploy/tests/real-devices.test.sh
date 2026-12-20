@@ -2,7 +2,7 @@
 # Real-device (os-matrix) verification per spec 63 "Real-world behavior is
 # scripted": the service-manager and pseudo-terminal properties Docker
 # cannot show, run against the always-on hardware hosts. Reachable from
-# `pnpm test:all` through test:e2e:real; the pack itself is pending the
+# `pnpm test:all` through test:e2e:irl; the pack itself is pending the
 # dedicated Windows/Linux/macOS runner hosts.
 set -euo pipefail
 

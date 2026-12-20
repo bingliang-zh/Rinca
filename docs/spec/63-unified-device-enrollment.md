@@ -197,7 +197,7 @@ and emitting a JSON report (enrollment through Connect-PTY lifecycle:
 interactive session, interrupt cadence, no orphan worker, restart
 recovery). The `node.exe` + bundle launch rule and termination order are
 asserted by this pack, mirroring the experiment that validated them.
-- The os-matrix pack is wired as `test:e2e:real` (deploy/tests/
+- The os-matrix pack is wired as `test:e2e:irl` (deploy/tests/
 real-devices.test.sh) inside `test:all`, driven by
 `HUB_REAL_DEVICE_TARGETS`: an empty list reports a visible skip (the gate
 is honest about not having run), and a configured target that produces no
