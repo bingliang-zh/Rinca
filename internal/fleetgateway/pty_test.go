@@ -102,13 +102,13 @@ func newFakeProcess() *fakeProcess {
 	return process
 }
 
-func (p *fakeProcess) Pid() int                { return 4242 }
-func (p *fakeProcess) Done() <-chan struct{}   { return p.done }
-func (p *fakeProcess) Pty() ProcessPTY         { return p.pty }
-func (p *fakeProcess) exit()                   { p.exited.Store(true); close(p.done) }
-func (p *fakeProcess) ForceKill()              { p.killOnce.Do(p.onKill) }
-func (p *fakeProcess) killedChild() bool       { return p.killed.Load() }
-func (p *fakeProcess) hasExited() bool         { return p.exited.Load() }
+func (p *fakeProcess) Pid() int              { return 4242 }
+func (p *fakeProcess) Done() <-chan struct{} { return p.done }
+func (p *fakeProcess) Pty() ProcessPTY       { return p.pty }
+func (p *fakeProcess) exit()                 { p.exited.Store(true); close(p.done) }
+func (p *fakeProcess) ForceKill()            { p.killOnce.Do(p.onKill) }
+func (p *fakeProcess) killedChild() bool     { return p.killed.Load() }
+func (p *fakeProcess) hasExited() bool       { return p.exited.Load() }
 
 // TestTerminateWorkerOrderForAStubbornChild pins the full normative order of
 // spec 61: application control first, then the idle-exit cadence on the

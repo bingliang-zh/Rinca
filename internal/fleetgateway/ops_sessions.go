@@ -500,6 +500,11 @@ func (o *Ops) subscribe(id, scope string, params map[string]any, send SendReply)
 			stopWatcher()
 		}
 	}
+	// A live subscription holds its temporary session, exactly as a browser page
+	// reference does (spec 62: "An active logical subscription holds a temporary
+	// session reference until it is removed"): without this the lease collector
+	// would stop a Pi process a Hub is still watching.
+	item.addStream(stream)
 	o.mu.Lock()
 	group = o.subscriptions[scope]
 	if group == nil {
@@ -787,17 +792,23 @@ func (o *Ops) isStopped() bool {
 // scheduleCollect arms (or re-arms) the deferred collection of one temporary
 // session. Persisted sessions are never collected.
 func (o *Ops) scheduleCollect(item *sessionItem, delay time.Duration) {
+	item.mu.Lock()
+	defer item.mu.Unlock()
+	o.scheduleCollectLocked(item, delay)
+}
+
+// scheduleCollectLocked is scheduleCollect with the session lock already held.
+// The lease bookkeeping reaches collection from inside a locked region and the
+// session mutex is not reentrant.
+func (o *Ops) scheduleCollectLocked(item *sessionItem, delay time.Duration) {
 	if delay < 0 {
 		delay = 0
 	}
-	item.mu.Lock()
 	if item.persisted || item.closing || o.stopped {
-		item.mu.Unlock()
 		return
 	}
 	item.cancelCollectLocked()
 	item.collectTimer = time.AfterFunc(delay, func() { o.collect(item) })
-	item.mu.Unlock()
 }
 
 // collect stops an abandoned temporary session after re-checking Pi state and
@@ -965,6 +976,18 @@ func (item *sessionItem) removeChange(change *sessionChange) {
 	item.mu.Unlock()
 }
 
+// addStream registers one live subscription as a reference on the session, so
+// the lease collector never stops a Pi process a Hub is still watching.
+func (item *sessionItem) addStream(stream *subscription) {
+	item.mu.Lock()
+	if item.streams == nil {
+		item.streams = map[*subscription]bool{}
+	}
+	item.streams[stream] = true
+	item.unreferencedAt = time.Time{}
+	item.mu.Unlock()
+}
+
 func (item *sessionItem) dropStream(stream *subscription) {
 	item.mu.Lock()
 	delete(item.streams, stream)
@@ -1058,12 +1081,11 @@ func (item *sessionItem) releaseScope(scope string) bool {
 	item.mu.Lock()
 	_, held := item.references[scope]
 	delete(item.references, scope)
-	last := len(item.references) == 0
-	if last && item.references != nil {
-		item.unreferencedAt = time.Now()
-	}
 	item.mu.Unlock()
-	return held || last
+	// The reference bookkeeping (unreferencedAt, collection) belongs to prune
+	// alone: a scope that held no lease must not mark the session unreferenced
+	// while streams still hold it.
+	return held
 }
 
 // prune reaps expired leases and returns the live reference count.
@@ -1074,6 +1096,7 @@ func (item *sessionItem) prune() int {
 }
 
 func (item *sessionItem) pruneLocked() int {
+	o := item.ops
 	now := time.Now().UnixMilli()
 	var lastExpiry int64
 	for scope, leases := range item.references {
@@ -1096,7 +1119,7 @@ func (item *sessionItem) pruneLocked() int {
 		} else {
 			item.unreferencedAt = time.Now()
 		}
-		item.ops.scheduleCollect(item, item.ops.graceMs)
+		o.scheduleCollectLocked(item, o.graceMs)
 	}
 	return references
 }
@@ -1157,4 +1180,3 @@ func fileExists(path string) bool {
 func mkdirAll(path string) error {
 	return os.MkdirAll(path, 0o755)
 }
-

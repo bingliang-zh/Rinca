@@ -69,10 +69,10 @@ func (p *filePTY) Resize(cols, rows int) error {
 // startedProcess is the platform-independent child bookkeeping shared by the
 // Unix pty and the Windows ConPTY launcher.
 type startedProcess struct {
-	command   *exec.Cmd
-	pty       ProcessPTY
-	done      chan struct{}
-	killOnce  sync.Once
+	command  *exec.Cmd
+	pty      ProcessPTY
+	done     chan struct{}
+	killOnce sync.Once
 }
 
 func (p *startedProcess) Pid() int {

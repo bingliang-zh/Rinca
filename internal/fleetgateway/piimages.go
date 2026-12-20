@@ -37,9 +37,9 @@ type BuiltinCommand struct {
 // hiddenBuiltinCommands are Pi's own experimental entries that stay out of the
 // Chat command list.
 var hiddenBuiltinCommands = map[string]bool{
-	"debug":          true,
-	"arminsayshi":    true,
-	"dementedelves":  true,
+	"debug":         true,
+	"arminsayshi":   true,
+	"dementedelves": true,
 }
 
 // projectBuiltinCommands sanitizes and bounds the catalog the way the Node

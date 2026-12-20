@@ -46,13 +46,13 @@ type terminalChunk struct {
 // TerminalRing is the per-worker terminal byte stream: the Go-owned PTY pump
 // appends, subscribers read and wait. Safe for concurrent use.
 type TerminalRing struct {
-	mu       sync.Mutex
-	key      string
-	ready    chan struct{}
-	chunks   []terminalChunk
-	bytes    int
-	cursor   int
-	exited   bool
+	mu     sync.Mutex
+	key    string
+	ready  chan struct{}
+	chunks []terminalChunk
+	bytes  int
+	cursor int
+	exited bool
 }
 
 // NewTerminalRing starts an empty stream with a fresh stream key.

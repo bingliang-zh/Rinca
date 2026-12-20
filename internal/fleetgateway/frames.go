@@ -117,9 +117,12 @@ func SessionEventFrame(subscription string, event any) map[string]any {
 // validation the Node gateway performs.
 
 func paramString(params map[string]any, key string, maxLen int, required bool) (string, bool) {
-	value, ok := params[key]
-	if value == nil {
-		return "", !required && ok
+	value, present := params[key]
+	if !present || value == nil {
+		// An absent optional parameter is the caller's default, not a malformed
+		// request: `sessions.list` without a cursor and `session.subscribe`
+		// without a terminal stream are the ordinary calls.
+		return "", !required
 	}
 	text, ok := value.(string)
 	if !ok || (required && text == "") || len(text) > maxLen {

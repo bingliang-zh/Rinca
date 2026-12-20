@@ -100,9 +100,9 @@ type OpsOptions struct {
 
 // Ops is the Pi operations handler of this device.
 type Ops struct {
-	options  OpsOptions
-	leaseMs  time.Duration
-	graceMs  time.Duration
+	options       OpsOptions
+	leaseMs       time.Duration
+	graceMs       time.Duration
 	mu            sync.Mutex
 	managed       map[string]*sessionItem
 	opening       map[string]chan struct{}
@@ -120,18 +120,18 @@ type sessionItem struct {
 	worker  PiWorker
 	catalog SessionInfo
 
-	mu               sync.Mutex
-	persisted        bool
-	closing          bool
-	busy             bool
-	references       map[string]map[string]int64
-	streams          map[*subscription]bool
-	events           boundedEvents
-	commands         []map[string]any
-	changes          map[*sessionChange]bool
-	unreferencedAt   time.Time
-	collectTimer     *time.Timer
-	sessionFile      string
+	mu             sync.Mutex
+	persisted      bool
+	closing        bool
+	busy           bool
+	references     map[string]map[string]int64
+	streams        map[*subscription]bool
+	events         boundedEvents
+	commands       []map[string]any
+	changes        map[*sessionChange]bool
+	unreferencedAt time.Time
+	collectTimer   *time.Timer
+	sessionFile    string
 }
 
 // sessionChange is one chat subscriber's live listener, boxed so the
@@ -306,6 +306,9 @@ func sliceRange(values []SessionInfo, offset, limit int) []SessionInfo {
 // temporary session reference. The session becomes persisted only once Pi
 // writes its first conversation.
 func (o *Ops) sessionsCreate(scope string, send SendReply) (any, *ErrorBody) {
+	if o.isStopped() {
+		return nil, &ErrorBody{Code: CodeUnavailable, Message: "Session creation unavailable"}
+	}
 	cwd := ""
 	if o.options.WorkingDirectory != nil {
 		cwd = o.options.WorkingDirectory()
@@ -332,13 +335,17 @@ func (o *Ops) sessionsCreate(scope string, send SendReply) (any, *ErrorBody) {
 		o.discard(item)
 		return nil, &ErrorBody{Code: CodeUnavailable, Message: "Session creation unavailable"}
 	}
+	item.mu.Unlock()
+	// The command catalog reads the item under its own lock, so discovery runs
+	// before the bookkeeping critical section.
+	o.discoverCommands(item)
+	item.mu.Lock()
 	item.id = state.SessionID
 	item.sessionFile = state.SessionFile
 	item.references = map[string]map[string]int64{}
 	item.unreferencedAt = time.Now()
-	o.discoverCommands(item)
 	o.manage(state.SessionID, item)
-	o.scheduleCollect(item, o.graceMs)
+	o.scheduleCollectLocked(item, o.graceMs)
 	item.mu.Unlock()
 	return map[string]any{"id": state.SessionID, "status": "temporary"}, nil
 }

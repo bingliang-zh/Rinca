@@ -159,7 +159,7 @@ func (c *Connection) Serve(ctx context.Context, deviceToken string) error {
 			return err
 		}
 		if err != nil {
-			c.log("hub connection failed")
+			c.log(fmt.Sprintf("hub connection failed: %v", err))
 		}
 		select {
 		case <-ctx.Done():
@@ -406,7 +406,9 @@ func (b *backoff) next() time.Duration {
 	seconds := b.a
 	b.a, b.b = b.b, minInt(b.a+b.b, 120)
 	jitter := 0.8 + rand.Float64()*0.4
-	return time.Duration(math.Min(float64(seconds*1000), 120000) * jitter * float64(time.Millisecond))
+	// Jitter first, ceiling second — the retired gateway's exact shape: the
+	// bound is a hard 120 s, not 120 s plus jitter.
+	return time.Duration(math.Min(float64(seconds*1000)*jitter, 120000) * float64(time.Millisecond))
 }
 
 func minInt(left, right int) int {

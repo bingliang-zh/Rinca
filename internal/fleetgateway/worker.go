@@ -100,13 +100,13 @@ type Worker struct {
 
 	listener net.Listener
 
-	mu       sync.Mutex
-	process  WorkerProcess
-	conn     net.Conn
-	writer   *bufio.Writer
-	ready    chan error
-	events   []func(WorkerEvent)
-	terminal []func()
+	mu        sync.Mutex
+	process   WorkerProcess
+	conn      net.Conn
+	writer    *bufio.Writer
+	ready     chan error
+	events    []func(WorkerEvent)
+	terminal  []func()
 	pending   map[string]chan workerReply
 	nextID    int
 	exitOnce  sync.Once
@@ -272,7 +272,8 @@ func (w *Worker) Start(ctx context.Context) error {
 		w.abandon(process, listener)
 		return errors.New("Pi startup timed out")
 	}
-	if err := exchangeHello(conn, token); err != nil {
+	helloReader := bufio.NewReader(conn)
+	if err := exchangeHello(helloReader, token); err != nil {
 		conn.Close()
 		w.abandon(process, listener)
 		return err
@@ -281,8 +282,7 @@ func (w *Worker) Start(ctx context.Context) error {
 	w.conn = conn
 	w.writer = bufio.NewWriter(conn)
 	w.mu.Unlock()
-	reader := bufio.NewReader(conn)
-	go w.readLoop(reader)
+	go w.readLoop(helloReader)
 	select {
 	case err := <-w.readyChannel():
 		if err != nil {
@@ -314,10 +314,11 @@ func (w *Worker) readyChannel() chan error {
 	return w.ready
 }
 
-// exchangeHello reads the worker's token hello. The sidecar sends the hello as
-// its first write, so a fresh reader on the same connection cannot lose it.
-func exchangeHello(conn net.Conn, token string) error {
-	line, err := bufio.NewReader(conn).ReadBytes('\n')
+// exchangeHello validates the worker's token hello. The caller hands over the
+// buffered reader and keeps using it: the sidecar may already have written its
+// `ready` line into the same TCP segment, and a fresh reader would lose it.
+func exchangeHello(reader *bufio.Reader, token string) error {
+	line, err := reader.ReadBytes('\n')
 	if err != nil {
 		return err
 	}

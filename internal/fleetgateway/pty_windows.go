@@ -100,9 +100,9 @@ type startedProcess struct {
 	killOnce sync.Once
 }
 
-func (p *startedProcess) Pid() int                  { return p.pid }
-func (p *startedProcess) Done() <-chan struct{}     { return p.done }
-func (p *startedProcess) Pty() ProcessPTY           { return p.pty }
+func (p *startedProcess) Pid() int              { return p.pid }
+func (p *startedProcess) Done() <-chan struct{} { return p.done }
+func (p *startedProcess) Pty() ProcessPTY       { return p.pty }
 func (p *startedProcess) ForceKill() {
 	p.killOnce.Do(func() {
 		_ = windows.TerminateProcess(p.handle, 1)
