@@ -81,6 +81,11 @@ func runDialSession(ctx context.Context, hubURL, stateFile string, surfaces hard
 	if json.Unmarshal(contents, &state) != nil || !deviceTokenPattern.MatchString(state.DeviceToken) {
 		return errors.New("enrollment state carries no device token")
 	}
+	// Every device-surface request goes to the persisted dial address on
+	// auth-on Hubs; the bootstrap URL only serves auth-off and bootstrap
+	// (spec 63 mode binding — a tailnet outage means backoff, never a
+	// downgrade to the public URL).
+	hubURL = state.effectiveHubURL(hubURL)
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}

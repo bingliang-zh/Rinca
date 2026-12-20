@@ -299,8 +299,12 @@ func runManagedInstallCLI(stage bool) {
 		MonitorOnly:       os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1",
 		ContinuationProof: readFirstLine(filepath.Join(dir, "continuation-token")),
 	}
-	target.DataPlane.BaseURL = "http://" + netip.AddrPortFrom(ip, 8192).String()
-	target.DataPlane.Token = readFirstLine(filepath.Join(dir, "data-token"))
+	if !target.MonitorOnly {
+		target.DataPlane = &enrollDataPlane{
+			BaseURL: "http://" + netip.AddrPortFrom(ip, 8192).String(),
+			Token:   readFirstLine(filepath.Join(dir, "data-token")),
+		}
+	}
 	if verified, err := VerifyEnrollment(target); err == nil && verified {
 		fmt.Println("engine pairing already verified")
 		return
