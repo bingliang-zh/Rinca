@@ -1,5 +1,5 @@
 {
-  "version": "0.18.0",
+  "version": "0.19.0-preview.20261220.c09b1458",
   "changelog": [
     {
       "version": "0.18.0",
@@ -387,7 +387,7 @@
       "date": "2026-09-15",
       "title": "Back-to-OpenAI mid-session switch compatibility",
       "changes": [
-        "Fixed the reverse direction of the mid-session model switch: a self-host leg that ended over vLLM and continued back on a routed gpt model re-sent the transcript in self-host shapes the strict OpenAI input schema rejects. Local-model reasoning items (summary + reasoning_text content) now have their content field stripped before dispatching to Codex/OpenAI, keeping identity, summary and — for OpenAI-minted items — the sealed encrypted payload so gpt-side resume is intact. Self-host tool outputs whose output field is a content-block array are flattened back to a string. Self-host routes keep their own shims and Copilot is untouched (01a0a553: 400 \"Invalid input[N].content: array too long\")."
+        "Fixed the reverse direction of the mid-session model switch: a self-host leg that ended over vLLM and continued back on a routed gpt model re-sent the transcript in self-host shapes the strict OpenAI input schema rejects. Local-model reasoning items (summary + reasoning_text content) now have their content field stripped before dispatching to Codex/OpenAI, keeping identity, summary and \u2014 for OpenAI-minted items \u2014 the sealed encrypted payload so gpt-side resume is intact. Self-host tool outputs whose output field is a content-block array are flattened back to a string. Self-host routes keep their own shims and Copilot is untouched (01a0a553: 400 \"Invalid input[N].content: array too long\")."
       ]
     },
     {
@@ -458,7 +458,7 @@
       "changes": [
         "Switched Codex setup and model discovery to live provider metadata while preserving model capabilities, image modalities, and preflight validation.",
         "Repaired Codex setup and Agent mode behavior across the provider and Pi-backed paths.",
-        "Bound Realtime hardware status reads to current samples, reducing representative three-target latency from 3.17–5.35 seconds to 0.145–0.282 seconds without extra agent polling."
+        "Bound Realtime hardware status reads to current samples, reducing representative three-target latency from 3.17\u20135.35 seconds to 0.145\u20130.282 seconds without extra agent polling."
       ]
     },
     {
