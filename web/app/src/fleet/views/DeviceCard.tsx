@@ -60,8 +60,8 @@ export default function DeviceCard({ device, rename, unenroll, startSession, sta
         {t('fleet.gateway_upgradable')}
       </button>}
       <span>{device.platform}</span>
-      <span data-device-status className={device.online ? sharedStyles.deviceOnline : sharedStyles.deviceOffline}>{device.online ? t('fleet.online') : t('fleet.offline')}</span>
-      {!device.managed && <button className={[controlStyles.controlButton, (styles.deviceDisconnect)].filter(Boolean).join(' ')} disabled={editing || busy} aria-label={t('fleet.unenroll_name', { name: device.name })}
+      <span data-device-status className={device.removing ? sharedStyles.deviceOffline : device.online ? sharedStyles.deviceOnline : sharedStyles.deviceOffline}>{device.removing ? t('fleet.removing') : device.online ? t('fleet.online') : t('fleet.offline')}</span>
+      {!device.managed && !device.removing && <button className={[controlStyles.controlButton, (styles.deviceDisconnect)].filter(Boolean).join(' ')} disabled={editing || busy} aria-label={t('fleet.unenroll_name', { name: device.name })}
         onClick={() => { setError(''); setConfirming(true); }}>{t('fleet.unenroll')}</button>}
       {startSession && <Button data-device-new-session variant="secondary" size="xs"
         disabled={!device.online || busy || starting}

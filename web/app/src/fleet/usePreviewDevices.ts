@@ -40,6 +40,9 @@ export default function usePreviewDevices() {
       method, headers: { 'content-type': 'application/json', ...authHeaders() },
       body: name === undefined ? undefined : JSON.stringify({ name }),
     });
+    // A confirm-before-delete removal can still be in flight when the Hub
+    // answers; the row stays listed as "removing" and retries itself.
+    if (response.status === 503 && method === 'DELETE') { document.dispatchEvent(new Event('visibilitychange')); return; }
     if (!response.ok) throw new Error('fleet.unable_to_update_device_try_again');
     ++revision.current;
     setDevices(current => method === 'DELETE'

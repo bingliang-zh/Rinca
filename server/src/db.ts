@@ -491,7 +491,7 @@ function createStructuredTables(): void {
 
     CREATE TABLE IF NOT EXISTS fleet_devices (
       id TEXT PRIMARY KEY, api_key_id TEXT NOT NULL, name TEXT NOT NULL,
-      platform TEXT NOT NULL, token_hash TEXT UNIQUE
+      platform TEXT NOT NULL, token_hash TEXT UNIQUE, removing_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS fleet_devices_owner ON fleet_devices(api_key_id);
 
@@ -871,6 +871,9 @@ export function getDb(): DatabaseSync {
   // Fleet tailnet admission (spec 63): the enrollment row holds the minted
   // PreAuthKey id plus the key sealed to the enrollment-token holder, so a
   // lost admission reply replays and the join stays verifiable.
+  if (!columnNames('fleet_devices').has('removing_at')) {
+    db!.exec('ALTER TABLE fleet_devices ADD COLUMN removing_at INTEGER');
+  }
   const fleetAdmission = columnNames('fleet_enrollments');
   for (const [column, type] of [
     ['tailnet_key_id', 'TEXT'], ['tailnet_key_box', 'TEXT'], ['tailnet_key_expires_at', 'INTEGER'],

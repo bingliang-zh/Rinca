@@ -191,8 +191,15 @@ export async function uploadAclPolicy(config: EngineHeadscaleConfig, policyJson:
   await request(config, '/api/v1/policy', 'PUT', { policy: policyJson });
 }
 
+export async function readAclPolicy(config: EngineHeadscaleConfig): Promise<string> {
+  const result = await request(config, '/api/v1/policy', 'GET') as { policy?: unknown } | null;
+  if (typeof result?.policy !== 'string') throw new Error('headscale_invalid_policy_response');
+  return result.policy;
+}
+
 export async function revokeAdmissionKey(config: EngineHeadscaleConfig, keyId: string, tag = config.tag): Promise<void> {
   if (!id(keyId)) throw new Error('headscale_invalid_key_id');
   await expireAdmissionKey(config, keyId);
   for (const node of await nodesForKey(config, keyId, tag)) await request(config, `/api/v1/node/${node.id}`, 'DELETE', undefined, true);
+  if ((await nodesForKey(config, keyId, tag)).length !== 0) throw new Error('headscale_node_removal_unconfirmed');
 }

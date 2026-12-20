@@ -248,6 +248,9 @@ describe('device surface and redeem over HTTP (mode binding end to end)', () => 
     upstream.use(express.json());
     upstream.post('/api/v1/preauthkey', (_req, res) => res.json({ preAuthKey: { id: '42', key: 'fixture-dial-surface-key-0001' } }));
     upstream.get('/api/v1/node', (_req, res) => res.json({ nodes: hubNodes }));
+    let aclPolicy = '{}';
+    upstream.put('/api/v1/policy', (req, res) => { aclPolicy = String(req.body?.policy ?? '{}'); res.sendStatus(204); });
+    upstream.get('/api/v1/policy', (_req, res) => res.json({ policy: aclPolicy }));
     upstream.post('/api/v1/preauthkey/expire', (_req, res) => res.json({}));
     upstream.delete('/api/v1/node/:id', (_req, res) => res.json({}));
     headscale = upstream.listen(0, '127.0.0.1');
@@ -317,7 +320,13 @@ describe('device surface and redeem over HTTP (mode binding end to end)', () => 
       VALUES ('key-a', 'owner', 'h', 'h', 1, NULL, 1)`).run();
     const { createFleetEnrollment, fleetOwnerTag } = await import('../src/fleetEnrollments');
     const enrollment = createFleetEnrollment('key-a');
-    hubNodes.push({ id: '55', tags: [fleetOwnerTag('key-a')], ipAddresses: ['100.64.0.55'], registered: true, loggedOut: false });
+    // The device joins with THIS enrollment's admission key before redeem;
+    // a same-tag node from an earlier enrollment does not qualify (spec 63).
+    const admission = await fetch(`${baseUrl}/api/fleet/enroll/tailnet-key`, {
+      method: 'POST', headers: { Authorization: `Bearer ${enrollment.token}` },
+    });
+    expect(admission.status).toBe(200);
+    hubNodes.push({ id: '55', preAuthKey: { id: '42' }, tags: [fleetOwnerTag('key-a')], ipAddresses: ['100.64.0.55'], registered: true, loggedOut: false });
     const response = await fetch(`${baseUrl}/api/fleet/enroll`, {
       method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${enrollment.token}` },
       body: JSON.stringify({ hostname: 'dial-probe', platform: 'macOS', tailnetAddress: '100.64.0.55' }),

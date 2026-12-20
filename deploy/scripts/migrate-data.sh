@@ -139,6 +139,10 @@ def validate_data_dir(data_dir: Path, expected: str) -> None:
             retirements = {row[1] for row in con.execute('PRAGMA table_info(tailnet_node_retirements)')}
             if not {'key_id', 'tag', 'not_before'} <= retirements:
                 fail(f"hub.db has incomplete tailnet retirement storage for data version {expected}")
+        if migrations_dir == default_migrations_dir and tuple(map(int, expected.split('.'))) >= (20260702, 11):
+            fleet = {row[1] for row in con.execute('PRAGMA table_info(fleet_devices)')}
+            if 'removing_at' not in fleet:
+                fail(f"hub.db has incomplete Fleet device removal storage for data version {expected}")
     finally:
         con.close()
 

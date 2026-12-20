@@ -12,10 +12,10 @@ import { getDb } from './db';
 import { TRUSTED_LAN_API_KEY_ID } from './auth';
 import { isTrustedLanMode } from './trustedLanMode';
 import { notifyFleetNotice } from './fleetBrowserEvents';
-import { syncTailnetPolicy } from './tailnetPolicySync';
+import { syncTailnetPolicy, syncTailnetPolicyAfterChange } from './tailnetPolicySync';
 import { isTailnetIpv4 } from './tailnet';
 import { openAdmission, sealAdmission } from './engineAdmission';
-import { engineHeadscaleConfig, admissionKeyNodeAddresses, expireAdmissionKey, issueAdmissionKey, retireDeviceNode, revokeAdmissionKey, tagOwnsAddress } from './engineHeadscale';
+import { engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, revokeAdmissionKey } from './engineHeadscale';
 import { hubNetworkMode, resolveHubDialUrl } from './networkMode';
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -77,7 +77,7 @@ export async function revokeFleetEnrollment(ownerKeyId: string, id: string): Pro
     await revokeAdmissionKey(config, row.tailnet_key_id, row.tag);
     getDb().prepare('UPDATE fleet_enrollments SET tailnet_key_id = NULL WHERE id = ?').run(row.id);
   }
-  await syncTailnetPolicy().catch(() => undefined);
+  await syncTailnetPolicyAfterChange();
   return true;
 }
 
@@ -117,9 +117,11 @@ export async function fleetEnrollTailnetKeyHandler(req: Request, res: Response) 
   if (issuingFleetAdmissions.has(pending.id)) { res.status(409).json({ error: 'tailnet_admission_busy' }); return; }
   issuingFleetAdmissions.add(pending.id);
   try {
+    // Publish the pending owner's tag before requesting its admission key.
+    await syncTailnetPolicy();
     if (pending.tailnet_key_id) {
       const keyId = pending.tailnet_key_id;
-      const addresses = await admissionKeyNodeAddresses(config, keyId, pending.tag).catch(() => null);
+      const addresses = await admissionKeyNodeAddresses(config, keyId, pending.tag);
       if (!addresses && pending.tailnet_key_box && (pending.tailnet_key_expires_at ?? 0) > Date.now()) {
         // Still unjoined and unexpired: replay the sealed key to the holder
         // of the enrollment token instead of stranding it with a 409.
@@ -130,11 +132,11 @@ export async function fleetEnrollTailnetKeyHandler(req: Request, res: Response) 
       }
       // Joined but not redeemed (redeem reply lost or address refused), or
       // expired: retire the spent key and its node, then issue a fresh one.
+      await revokeAdmissionKey(config, keyId, pending.tag);
       const fenced = getDb().prepare(`UPDATE fleet_enrollments
         SET tailnet_key_id = NULL, tailnet_key_box = NULL, tailnet_key_expires_at = NULL
         WHERE id = ? AND tailnet_key_id = ? AND used_at IS NULL AND revoked_at IS NULL`).run(pending.id, keyId);
       if (fenced.changes !== 1) { res.status(409).json({ error: 'tailnet_admission_changed' }); return; }
-      await revokeAdmissionKey(config, keyId, pending.tag);
     }
     const expires = Math.min(Date.now() + ADMISSION_TTL, pending.created_at + ENROLLMENT_TTL);
     if (expires <= Date.now()) { res.status(409).json({ error: 'enrollment_expired' }); return; }
@@ -153,27 +155,6 @@ export async function fleetEnrollTailnetKeyHandler(req: Request, res: Response) 
   } finally {
     issuingFleetAdmissions.delete(pending.id);
   }
-}
-
-/**
- * Logs the Headscale node of an unenrolled fleet device out (spec 63): the
- * key id recorded on its enrollment row retires together with the node that
- * joined with it. A failure throws so the caller keeps the row fenced for a
- * retry instead of orphaning a node on the tailnet.
- */
-export async function logoutFleetDeviceNode(deviceId: string): Promise<boolean> {
-  const row = getDb().prepare(`SELECT tailnet_key_id AS keyId, tag FROM fleet_enrollments
-    WHERE device_id = ? AND tailnet_key_id IS NOT NULL`).get(deviceId) as { keyId: string; tag: string } | undefined;
-  if (!row) return false;
-  const config = engineHeadscaleConfig();
-  if (!config) throw new Error('headscale_unavailable');
-  // Graceful like the engine surface (retireDeviceNode): a fleet device on
-  // an auth-on Hub reaches the Hub only through its own node, so the node
-  // must outlive the token by enough to authenticate once and be told 401.
-  await retireDeviceNode(config, row.keyId, row.tag);
-  getDb().prepare(`UPDATE fleet_enrollments SET tailnet_key_id = NULL, tailnet_key_box = NULL,
-    tailnet_key_expires_at = NULL WHERE device_id = ? AND tailnet_key_id = ?`).run(deviceId, row.keyId);
-  return true;
 }
 
 function ownerUsable(ownerKeyId: string): boolean {
@@ -223,11 +204,10 @@ export async function fleetEnrollHandler(req: Request, res: Response) {
     catch { res.status(503).json({ error: 'headscale_unavailable' }); return; }
     if (config) {
       const address = typeof req.body?.tailnetAddress === 'string' ? req.body.tailnetAddress : '';
+      if (issuingFleetAdmissions.has(pending.id)) { res.status(409).json({ error: 'tailnet_admission_busy' }); return; }
       try {
-        // The tag, not the key id, is the isolation decision: a node already
-        // joined under this owner's earlier admission is still this owner's
-        // device, and no other tag may answer for this enrollment.
-        if (!isTailnetIpv4(address) || !await tagOwnsAddress(config, pending.tag, address)) {
+        if (!pending.tailnet_key_id || !isTailnetIpv4(address)
+          || !await admissionKeyOwnsAddress(config, pending.tailnet_key_id, address, pending.tag)) {
           res.status(409).json({ error: 'tailnet_registration_unverified' }); return;
         }
       } catch { res.status(503).json({ error: 'headscale_unavailable' }); return; }
@@ -265,6 +245,9 @@ export async function fleetEnrollHandler(req: Request, res: Response) {
       db.exec('ROLLBACK'); res.status(409).json({ error: 'device_quota_exceeded' }); return;
     }
     if (enrollmentId) {
+      if (issuingFleetAdmissions.has(enrollmentId)) {
+        db.exec('ROLLBACK'); res.status(409).json({ error: 'tailnet_admission_busy' }); return;
+      }
       const consumed = db.prepare(`UPDATE fleet_enrollments SET used_at = ?, device_id = ?,
           tailnet_key_box = NULL, tailnet_key_expires_at = NULL
         WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?
@@ -282,7 +265,7 @@ export async function fleetEnrollHandler(req: Request, res: Response) {
   // The policy document gained this owner's tag (or it was already there);
   // a failed upload does not invalidate the device token, and the next
   // enrollment or removal retries.
-  await syncTailnetPolicy().catch(() => undefined);
+  await syncTailnetPolicyAfterChange();
   res.json(dialUrl ? { device_token: deviceToken, dial_url: dialUrl } : { device_token: deviceToken });
 }
 

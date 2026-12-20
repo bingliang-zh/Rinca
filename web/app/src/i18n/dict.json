@@ -3993,6 +3993,10 @@
     "en": "Unenrolling…",
     "zh": "正在注销…"
   },
+  "fleet.removing": {
+    "en": "removing",
+    "zh": "正在移除"
+  },
   "fleet.new_session_on_device": {
     "en": "+ New session",
     "zh": "+ 新建会话"

@@ -9,7 +9,7 @@ import { isTrustedLanMode } from './trustedLanMode';
 import { fleetTransportDiscovery } from './fleetTransports';
 import { latestFleetGatewayRevision } from './fleetGatewayDownload';
 import { notifyFleetNotice, watchFleetNotice } from './fleetBrowserEvents';
-import { syncTailnetPolicy } from './tailnetPolicySync';
+import { removeFleetDevice } from './fleetRemoval';
 
 export const fleetDeviceRouter = Router();
 export const fleetPublicDeviceRouter = Router();
@@ -28,10 +28,11 @@ const cleanName = (value: unknown): string | null => {
 };
 
 fleetDeviceRouter.get(paths.fleet.devices, (req, res) => {
-  const devices = getDb().prepare('SELECT id, name, platform FROM fleet_devices WHERE api_key_id = ? ORDER BY rowid').all(req.apiKey!.id);
+  const devices = getDb().prepare('SELECT id, name, platform, removing_at AS removingAt FROM fleet_devices WHERE api_key_id = ? ORDER BY rowid').all(req.apiKey!.id);
   const latest = latestFleetGatewayRevision();
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ devices: (devices as Array<{ id: string }>).map(device => ({ ...device,
+  res.json({ devices: (devices as Array<{ id: string; removingAt: number | null }>).map(({ removingAt, ...device }) => ({ ...device,
+    ...(removingAt !== null ? { removing: true } : {}),
     online: !!fleetConnections.get(device.id), managed: false,
     gatewayUpgradable: !!latest && !!fleetConnections.get(device.id) && fleetConnections.revision(device.id) !== latest })) });
 });
@@ -315,21 +316,10 @@ fleetDeviceRouter.patch(paths.fleet.devicesById, (req, res) => {
 
 fleetDeviceRouter.delete(paths.fleet.devicesById, async (req, res) => {
   const id = String(req.params.id), owner = req.apiKey!.id;
-  if (!getDb().prepare('SELECT 1 FROM fleet_devices WHERE id = ? AND api_key_id = ?').get(id, owner)) {
-    res.status(404).json({ error: 'Device not found' }); return;
-  }
-  // Unenroll deletes the device row, invalidates the device token,
-  // disconnects the live connection, and logs the Headscale node out
-  // (spec 63). A failed logout keeps the row for an owner retry instead of
-  // orphaning the node on the tailnet.
-  const { logoutFleetDeviceNode } = await import('./fleetEnrollments');
-  try {
-    await logoutFleetDeviceNode(id);
-  } catch { res.status(503).json({ error: 'headscale_unavailable' }); return; }
-  const result = getDb().prepare('DELETE FROM fleet_devices WHERE id = ? AND api_key_id = ?').run(id, owner);
-  if (!result.changes) { res.status(404).json({ error: 'Device not found' }); return; }
-  if (!fleetConnections.closeDevice(id)) notifyFleetNotice(owner, { kind: 'devices' });
-  await syncTailnetPolicy().catch(() => undefined);
+  const removal = removeFleetDevice(id, owner);
+  if (!removal) { res.status(404).json({ error: 'Device not found' }); return; }
+  try { await removal; }
+  catch { res.status(503).json({ error: 'device_removal_pending' }); return; }
   res.sendStatus(204);
 });
 
@@ -342,7 +332,7 @@ fleetDeviceRouter.delete(paths.fleet.devicesById, async (req, res) => {
 export function authenticateDeviceConnection(token: string): DeviceConnectionAuth | null {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const db = getDb();
-  const device = db.prepare('SELECT id, api_key_id FROM fleet_devices WHERE token_hash = ?')
+  const device = db.prepare('SELECT id, api_key_id FROM fleet_devices WHERE token_hash = ? AND removing_at IS NULL')
     .get(hash(token)) as { id: string; api_key_id: string } | undefined;
   if (device) {
     const valid = device.api_key_id === TRUSTED_LAN_API_KEY_ID
@@ -383,13 +373,8 @@ fleetPublicDeviceRouter.post(paths.fleet.device.revoke, (_req, res) => {
 fleetPublicDeviceRouter.post(paths.fleet.device.unenroll, async (_req, res) => {
   const { kind, deviceId, ownerId } = res.locals.deviceConnection as DeviceConnectionAuth;
   if (kind === 'fleet') {
-    const { logoutFleetDeviceNode } = await import('./fleetEnrollments');
-    try {
-      await logoutFleetDeviceNode(deviceId);
-    } catch { res.status(503).json({ error: 'headscale_unavailable' }); return; }
-    getDb().prepare('DELETE FROM fleet_devices WHERE id = ?').run(deviceId);
-    if (!fleetConnections.closeDevice(deviceId)) notifyFleetNotice(ownerId, { kind: 'devices' });
-    await syncTailnetPolicy().catch(() => undefined);
+    try { await removeFleetDevice(deviceId, ownerId); }
+    catch { res.status(503).json({ error: 'device_removal_pending' }); return; }
     res.sendStatus(204); return;
   }
   // Engine unenroll follows the same lifecycle as an Admin enrollment revoke:
