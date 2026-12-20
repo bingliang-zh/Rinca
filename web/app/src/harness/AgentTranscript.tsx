@@ -53,8 +53,12 @@ function entries(messages: AgentMessage[], activityPreview: boolean): Entry[] {
       const previous = output.at(-1);
       const hasReply = activityPreview && message.role === 'assistant' && !!message.text.trim();
       const toolMessage = activityPreview ? { ...message, thinking: undefined, images: hasReply ? undefined : message.images } : message;
+      // The activity group and a text reply split from the same message are
+      // rendered as sibling entries; both would key on message.id and React
+      // mis-reconciles duplicate keys, so a prepended older page duplicates
+      // rendered bubbles. The activity group needs its own key space.
       if (previous?.kind === 'activity') previous.messages.push(toolMessage);
-      else output.push({ kind: 'activity', id: message.id, messages: [toolMessage] });
+      else output.push({ kind: 'activity', id: `activity-${message.id}`, messages: [toolMessage] });
       if (hasReply) output.push({ kind: 'reply', message });
     } else output.push({ kind: 'reply', message });
   }

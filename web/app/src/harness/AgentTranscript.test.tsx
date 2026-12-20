@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { LangProvider } from '../i18n/i18n';
 import { AgentTranscript } from './AgentTranscript';
+import type { AgentMessage } from './api';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -31,6 +32,35 @@ it('renders active thinking and tool output without crashing', () => {
   expect(activity?.open).toBe(true);
   expect(activity?.textContent).toContain('Planning');
   expect(activity?.textContent).toContain('Searching');
+});
+
+it('renders each tool-with-text message once when an older page is prepended while scrolling up', () => {
+  // The reported Fleet bug: scrolling a long chat pane upward pages older
+  // messages in above the viewport; at the top, messages appeared twice.
+  // An assistant message with both a tool call and visible text renders as
+  // an activity group and a reply bubble — two siblings. When both keyed on
+  // message.id, React mis-reconciled the prepended list and duplicated the
+  // activity nodes in the DOM.
+  const warnings: string[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); original(...args); };
+  try {
+    const withTools = (id: string): AgentMessage[] => [{
+      id, role: 'assistant', text: `checking ${id}`,
+      toolCalls: [{ id: `call-${id}`, name: 'bash', args: {} }],
+    }];
+    const transcript = [...withTools('1'), ...withTools('2')];
+    const view = render(<LangProvider><AgentTranscript markdown activityPreview
+      messages={transcript} loadAttachment={async () => new Blob()} onDownload={() => {}} /></LangProvider>);
+    view.rerender(<LangProvider><AgentTranscript markdown activityPreview
+      messages={[...withTools('0'), ...transcript]} loadAttachment={async () => new Blob()} onDownload={() => {}} /></LangProvider>);
+    const keyWarnings = warnings.filter(warning => warning.includes('same key'));
+    expect(keyWarnings, `React duplicate-key warnings: ${keyWarnings.join(' | ')}`).toEqual([]);
+    expect(view.container.querySelectorAll('details.fleet-chat-activity')).toHaveLength(3);
+    expect(view.container.querySelectorAll('article[data-agent-message="assistant"]')).toHaveLength(3);
+  } finally {
+    console.error = original;
+  }
 });
 
 it('previews completed tool images outside collapsed activity and releases the blob on unmount', async () => {
