@@ -72,10 +72,9 @@ type TransportDiscovery struct {
 	ProtocolVersion int      `json:"protocol_version"`
 	Transports      []string `json:"transports"`
 	Endpoints       *struct {
-		QUIC *struct {
-			Host string `json:"host"`
-			Port int    `json:"port"`
-		} `json:"quic"`
+		// Unknown transport endpoints are ignored: the device surface has
+		// exactly one transport.
+		Unknown json.RawMessage `json:"-"`
 	} `json:"endpoints"`
 }
 
@@ -96,7 +95,7 @@ type Connection struct {
 	// HubURL is the address this pairing dials: the persisted dial address on
 	// an auth-on Hub, the configured URL otherwise.
 	HubURL   string
-	Protocol string // optional explicit transport; never falls back
+	Protocol string // optional explicit websocket pin; any other value fails
 	Dial     TailnetDial
 	// Revision reports this gateway's release digest ("" publishes null).
 	Revision func() string
@@ -265,8 +264,8 @@ func (c *Connection) runOnce(ctx context.Context, deviceToken string) error {
 		return errors.New("hub advertises no WebSocket device transport")
 	}
 	if c.Protocol != "" && c.Protocol != "websocket" {
-		// An explicitly configured protocol that is not offered fails this
-		// attempt; it never silently falls back to another transport.
+		// A stale config from a retired transport fails honestly instead of
+		// pretending to speak it.
 		return fmt.Errorf("selected %s transport unavailable", strings.ToUpper(c.Protocol))
 	}
 	websocketURL, err := ConnectURL(hubURL)

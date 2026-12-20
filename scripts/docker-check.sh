@@ -20,7 +20,6 @@ docker compose --project-directory "$tmp_root" -f "$tmp_root/docker-compose.yml"
 # The opt-in single-container SearXNG bundle override must also stay valid.
 docker compose --project-directory "$tmp_root" -f "$tmp_root/docker-compose.yml" -f "$repo_root/docker-compose.searxng-bundle.yml" config --quiet
 # The opt-in QUIC override must stay valid without publishing UDP by default.
-docker compose --project-directory "$tmp_root" -f "$tmp_root/docker-compose.yml" -f "$repo_root/docker-compose.quic.yml" config --quiet
 docker compose -f "$repo_root/deploy/comfyui/docker-compose.yml" config --quiet
 bash "$repo_root/deploy/tests/deploy-scripts.test.sh"
 python3 -m unittest discover -s "$repo_root/deploy/comfyui-ops-agent" -p '*_test.py'

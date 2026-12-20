@@ -42,7 +42,6 @@ VERSION_EVIDENCE=""
 DATA_REFRESH="auto"
 PI_AGENT_TOKEN=""
 PI_SEARXNG_BUNDLE="auto"
-FLEET_QUIC="auto"
 PI_SEARXNG_URL=""
 APPROVE_GATE1=""
 UP_TO="deploy"
@@ -96,7 +95,6 @@ Options:
                            (default: auto-generated; an existing non-empty
                            token is always kept)
   --pi-searxng-bundle auto|1|0  single-container SearXNG bundle override
-  --fleet-quic auto|1|0        Fleet HTTP/3 UDP publishing override
                            (default: auto = keep current preview state)
   --pi-searxng-url <url>   external SearXNG base URL when bundle=0
   --allow-missing-control  accept an instance whose hardware runtime has no
@@ -184,7 +182,6 @@ while [[ $# -gt 0 ]]; do
     --no-integrity-check) shift ;; # Compatibility only; snapshots are always validated.
     --pi-agent-token) PI_AGENT_TOKEN="${2:-}"; shift 2 ;;
     --pi-searxng-bundle) PI_SEARXNG_BUNDLE="${2:-}"; shift 2 ;;
-    --fleet-quic) FLEET_QUIC="${2:-}"; shift 2 ;;
     --pi-searxng-url) PI_SEARXNG_URL="${2:-}"; shift 2 ;;
     --allow-missing-control) ALLOW_MISSING_CONTROL=1; shift ;;
     --skip-docker) SKIP_DOCKER=1; shift ;;
@@ -212,7 +209,6 @@ case "$DATA_REFRESH" in auto|keep) ;; *) die "--data-refresh must be auto|keep" 
 case "$VERSION_BUMP" in auto|major|minor|patch) ;; *) die "--version-bump must be auto|major|minor|patch" ;; esac
 if [[ $LIGHT -eq 1 && "$DATA_REFRESH" != keep ]]; then die "--light requires --data-refresh keep"; fi
 case "$PI_SEARXNG_BUNDLE" in auto|1|0) ;; *) die "--pi-searxng-bundle must be auto|1|0" ;; esac
-case "$FLEET_QUIC" in auto|1|0) ;; *) die "--fleet-quic must be auto|1|0" ;; esac
 if [[ $ROLLBACK -eq 1 && -z "$ROLLBACK_COMMIT" ]]; then
   die "--rollback requires --preview-commit <sha>"
 fi
@@ -281,8 +277,6 @@ HUB_BUNDLE="\$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}
 echo "@HUB_NAME \${HUB_NAME:-(none)}"
 echo "@HUB_IMAGE \${HUB_IMAGE:-(none)}"
 echo "@BUNDLE \${HUB_BUNDLE:-0}"
-echo "@QUIC \${HUB_QUIC:-0}"
-echo "@QUIC_ENV \${QUIC_ENV:-0}"
 echo "== containers =="
 docker ps -a --format '{{.Names}}\t{{.Status}}' 2>/dev/null | grep -E 'ai-proxy-hub|pi-agent' || true
 echo "== data sizes =="
@@ -388,13 +382,10 @@ PREVIEW_HEAD="$(probe_get '@HEAD')"
 PREVIEW_DIRTY="$(probe_get '@DIRTY')"
 PREVIEW_HUB_IMAGE="$(probe_get '@HUB_IMAGE')"
 PREVIEW_HUB_BUNDLE="$(probe_get '@BUNDLE')"
-PREVIEW_HUB_QUIC="$(probe_get '@QUIC')"
-PREVIEW_HUB_QUIC_CONFIG="$(probe_get '@QUIC_ENV')"
 PROD_CONTAINER_NAME="$(probe_get '@PROD_NAME')"
 PLANNED_PREVIEW_HEAD="$PREVIEW_HEAD"
 PLANNED_PREVIEW_HUB_IMAGE="$PREVIEW_HUB_IMAGE"
 PLANNED_PREVIEW_HUB_BUNDLE="$PREVIEW_HUB_BUNDLE"
-PLANNED_PREVIEW_HUB_QUIC="$PREVIEW_HUB_QUIC"
 
 if [[ $LIGHT -eq 1 ]]; then
   LIGHT_TARGET_REF="${CANDIDATE_SHA:-origin/$BRANCH}"
@@ -420,10 +411,6 @@ if [[ "$PREVIEW_HUB_BUNDLE" == "1" ]]; then BUNDLE=1; fi
 if [[ "$PI_SEARXNG_BUNDLE" == "1" ]]; then BUNDLE=1; fi
 if [[ "$PI_SEARXNG_BUNDLE" == "0" ]]; then BUNDLE=0; fi
 
-FLEET_QUIC_ENABLED=0
-if [[ "$FLEET_QUIC" == "auto" ]] && { [[ "$PREVIEW_HUB_QUIC" == "1" ]] || [[ "$PREVIEW_HUB_QUIC_CONFIG" == "1" ]]; }; then FLEET_QUIC_ENABLED=1; fi
-if [[ "$FLEET_QUIC" == "1" ]]; then FLEET_QUIC_ENABLED=1; fi
-
 PI_SVC_URL=""
 if [[ $BUNDLE -eq 1 ]]; then
   PI_SVC_URL="http://ai-proxy-hub:8080"
@@ -438,11 +425,6 @@ fi
 SEARXNG_DESC="external endpoint${PI_SEARXNG_URL:+ configured}"
 if [[ $BUNDLE -eq 1 ]]; then
   SEARXNG_DESC="single-container bundle (compose override, http://ai-proxy-hub:8080)"
-fi
-if [[ $FLEET_QUIC_ENABLED -eq 1 ]]; then
-  FLEET_QUIC_DESC="published (docker-compose.quic.yml override)"
-else
-  FLEET_QUIC_DESC="not published"
 fi
 
 # Shared remote snippet: the required Pi sidecar must be present and must
@@ -517,8 +499,6 @@ if [[ $ROLLBACK -eq 1 ]]; then
   ROLLBACK_TS="$(date -u +%Y%m%dT%H%M%SZ)"
   ROLLBACK_BUNDLE_FLAG=0
   if [[ $BUNDLE -eq 1 ]]; then ROLLBACK_BUNDLE_FLAG=1; fi
-  ROLLBACK_FLEET_QUIC_FLAG=0
-  if [[ $FLEET_QUIC_ENABLED -eq 1 ]]; then ROLLBACK_FLEET_QUIC_FLAG=1; fi
   ROLLBACK_VERSION="$(read_app_version "$REPO_DIR" "$ROLLBACK_COMMIT")"
   ROLLB_FILE="$(tmp_payload)"
   cat > "$ROLLB_FILE" <<ROLLB
@@ -529,7 +509,6 @@ ENV_BACKUP='$ROLLBACK_ENV_BACKUP'
 RESTORE_DATA='$ROLLBACK_RESTORE_DATA'
 TS='$ROLLBACK_TS'
 BUNDLE_FLAG='$ROLLBACK_BUNDLE_FLAG'
-FLEET_QUIC='$ROLLBACK_FLEET_QUIC_FLAG'
 SKIP_DOCKER='$SKIP_DOCKER'
 EXPECTED_VERSION='$ROLLBACK_VERSION'
 cd "\$PREVIEW_DIR"
@@ -569,7 +548,6 @@ fi
 echo "== compose up -d --build =="
 CF='-f docker-compose.yml'
 if [[ "\$BUNDLE_FLAG" == "1" ]]; then CF+=' -f docker-compose.searxng-bundle.yml'; fi
-if [[ "\$FLEET_QUIC" == "1" && -f docker-compose.quic.yml ]]; then CF+=' -f docker-compose.quic.yml'; fi
 # shellcheck disable=SC2086
 docker compose \$CF up -d --build
 HUB_CONTAINER="\$(grep -E '^CONTAINER_NAME=' .env | head -1 | cut -d= -f2)"
@@ -637,7 +615,6 @@ else
   add "  pi-agent             : required capability (token: auto-generated unless already set, base http://pi-agent:4317)"
 fi
 add "  searxng              : $SEARXNG_DESC"
-add "  fleet quic           : $FLEET_QUIC_DESC"
 if [[ $DATA_REFRESH == auto ]]; then
   add "  data refresh         : backup -> $BACKUP_ROOT/pre-refresh-<ts>; import allowlisted production catalog keys only; preserve Preview database, identity, Fleet and local files; migrate-data.sh"
 else
@@ -718,7 +695,6 @@ FINAL_PREVIEW_HEAD="$(printf '%s\n' "$FINAL_PROBE_OUT" | sed -n 's/^@HEAD //p' |
 FINAL_PREVIEW_DIRTY="$(printf '%s\n' "$FINAL_PROBE_OUT" | sed -n 's/^@DIRTY //p' | head -1)"
 FINAL_PREVIEW_HUB_IMAGE="$(printf '%s\n' "$FINAL_PROBE_OUT" | sed -n 's/^@HUB_IMAGE //p' | head -1)"
 FINAL_PREVIEW_HUB_BUNDLE="$(printf '%s\n' "$FINAL_PROBE_OUT" | sed -n 's/^@BUNDLE //p' | head -1)"
-FINAL_PREVIEW_HUB_QUIC="$(printf '%s\n' "$FINAL_PROBE_OUT" | sed -n 's/^@QUIC //p' | head -1)"
 if [[ "$FINAL_PREVIEW_HEAD" != "$PLANNED_PREVIEW_HEAD" ]]; then
   die "preview checkout changed after plan approval: expected $PLANNED_PREVIEW_HEAD, found $FINAL_PREVIEW_HEAD"
 fi
@@ -727,9 +703,6 @@ if [[ "$FINAL_PREVIEW_HUB_IMAGE" != "$PLANNED_PREVIEW_HUB_IMAGE" ]]; then
 fi
 if [[ "$FINAL_PREVIEW_HUB_BUNDLE" != "$PLANNED_PREVIEW_HUB_BUNDLE" ]]; then
   die "preview SearXNG bundle mode changed after plan approval: expected $PLANNED_PREVIEW_HUB_BUNDLE, found $FINAL_PREVIEW_HUB_BUNDLE"
-fi
-if [[ "$FINAL_PREVIEW_HUB_QUIC" != "$PLANNED_PREVIEW_HUB_QUIC" ]]; then
-  die "preview Fleet QUIC publishing changed after plan approval: expected $PLANNED_PREVIEW_HUB_QUIC, found $FINAL_PREVIEW_HUB_QUIC"
 fi
 if [[ "$FINAL_PREVIEW_DIRTY" == "1" ]]; then
   die "preview checkout is dirty immediately before deploy"
@@ -742,13 +715,13 @@ if [[ $BUNDLE -eq 1 ]]; then
   if [[ $LIGHT_HUB_ONLY -eq 1 ]]; then
     echo "  will: docker compose build ai-proxy-hub + up -d ai-proxy-hub (with searxng-bundle override)"
   else
-    echo "  will: docker compose build --parallel + up -d (with searxng-bundle$( [[ $FLEET_QUIC_ENABLED -eq 1 ]] && printf ', fleet-quic' ) override)"
+    echo "  will: docker compose build --parallel + up -d (with searxng-bundle override)"
   fi
 else
   if [[ $LIGHT_HUB_ONLY -eq 1 ]]; then
     echo "  will: docker compose build ai-proxy-hub + up -d ai-proxy-hub"
   else
-    echo "  will: docker compose build --parallel + up -d$( [[ $FLEET_QUIC_ENABLED -eq 1 ]] && printf ' (with fleet-quic override)' )"
+    echo "  will: docker compose build --parallel + up -d"
   fi
 fi
 echo "  deploy logs          : $SERVICE_ROOT/ai-proxy-hub-preview-deploy-logs (0600 files, keep newest 20)"
@@ -797,7 +770,6 @@ DEPLOY_ID='$DEPLOY_ID'
 SERVICE_ROOT='$SERVICE_ROOT'
 DATA_REFRESH='$DATA_REFRESH'
 LIGHT='$LIGHT'
-FLEET_QUIC='$FLEET_QUIC_ENABLED'
 PI_TOKEN='$PI_TOKEN'
 PI_SVC_URL='$PI_SVC_URL'
 SKIP_DOCKER='$SKIP_DOCKER'
@@ -912,7 +884,6 @@ for retired_key in \
   remove_env_key "\$retired_key"
 done
 set_env_key PI_AGENT_CONTAINER_NAME "\$(grep -E '^CONTAINER_NAME=' .env | head -1 | cut -d= -f2)-pi-agent"
-if [[ "\$FLEET_QUIC" == "0" ]]; then set_env_key FLEET_HTTP3_PUBLIC_HOST ''; fi
 if grep -q '^PI_AGENT_INTERNAL_TOKEN=.' .env; then
   echo 'pi token: keeping existing token'
 else
@@ -965,7 +936,6 @@ cd '$PREVIEW_DIR'
 DEPLOY_ID='$DEPLOY_ID'
 SERVICE_ROOT='$SERVICE_ROOT'
 BUNDLE='$DEPLOY_BUNDLE_FLAG'
-FLEET_QUIC='$FLEET_QUIC_ENABLED'
 EXPECTED_VERSION='$CANDIDATE_VERSION'
 LIGHT_HUB_ONLY='$LIGHT_HUB_ONLY'
 ALLOW_MISSING_CONTROL='$ALLOW_MISSING_CONTROL'
@@ -998,7 +968,6 @@ report_remote_compose_total() {
 trap report_remote_compose_total EXIT
 CF=(-f docker-compose.yml)
 if [[ "\$BUNDLE" == "1" ]]; then CF+=(-f docker-compose.searxng-bundle.yml); fi
-if [[ "\$FLEET_QUIC" == "1" ]]; then CF+=(-f docker-compose.quic.yml); fi
 if [[ "\$LIGHT_HUB_ONLY" == "1" ]]; then
   echo "== compose build ai-proxy-hub (Flow A Light) =="
   timed_phase preview.compose.build.hub-only docker compose "\${CF[@]}" build ai-proxy-hub

@@ -603,7 +603,7 @@ test_normalize_checkout_modes() {
     in_rollback { print }
   ' "$REPO_ROOT/deploy/scripts/deploy-preview.sh" > "$rollback_payload"
   assert_file_contains "$rollback_payload" 'normalize_tracked_modes'
-  assert_file_contains "$rollback_payload" 'docker-compose.quic.yml'
+  assert_file_not_contains "$rollback_payload" 'docker-compose.quic.yml'
 
   # The image must also refuse to publish an unreadable payload, checked as the
   # runtime uid (never root, where `test -r` passes on anything).
@@ -1160,7 +1160,7 @@ test_deploy_preview_script() {
   assert_file_contains "$up_payload" 'timed_phase() {'
   # Execute the generated remote payload through its first Docker command;
   # the data-refresh fixture below uses --skip-docker and cannot catch shell errors here.
-  local compose_root="$TMP_ROOT/preview-compose" quic compose_status compose_output compose_args
+  local compose_root="$TMP_ROOT/preview-compose" compose_status compose_output compose_args
   mkdir -p "$compose_root/bin" "$compose_root/ai-proxy-hub-preview-deploy-logs"
   touch "$compose_root/ai-proxy-hub-preview-deploy-logs/preview-deploy-test.log"
   cat > "$compose_root/bin/docker" <<'SH'
@@ -1169,24 +1169,20 @@ printf '%s\n' "$*" > "$COMPOSE_TEST_ARGS"
 exit 23
 SH
   chmod +x "$compose_root/bin/docker"
-  for quic in 0 1; do
-    compose_status=0
-    compose_args="$compose_root/args-$quic"
-    compose_output="$(
-      { printf 'cat <<PAYLOAD\n'; cat "$up_payload"; printf 'PAYLOAD\n'; } |
-        PREVIEW_DIR="$compose_root" SERVICE_ROOT="$compose_root" DEPLOY_ID=test \
-        DEPLOY_BUNDLE_FLAG=1 FLEET_QUIC_ENABLED="$quic" CANDIDATE_VERSION=test LIGHT_HUB_ONLY=0 \
-        ALLOW_MISSING_CONTROL=0 ENGINE_LINK=0 PREVIEW_URL=https://preview.example.test PI_CHECK_SNIPPET=: bash -eu |
-        env -u FLEET_QUIC PATH="$compose_root/bin:$PATH" COMPOSE_TEST_ARGS="$compose_args" bash 2>&1
-    )" || compose_status=$?
-    if [[ $compose_status -ne 23 ]]; then
-      printf 'Expected Docker build stub to stop the remote payload; got %s:\n%s\n' "$compose_status" "$compose_output" >&2
-      exit 1
-    fi
-    local overrides='-f docker-compose.searxng-bundle.yml'
-    if [[ $quic == 1 ]]; then overrides+=' -f docker-compose.quic.yml'; fi
-    [[ "$(cat "$compose_args")" == "compose -f docker-compose.yml $overrides build --parallel" ]]
-  done
+  compose_status=0
+  compose_args="$compose_root/args"
+  compose_output="$(
+    { printf 'cat <<PAYLOAD\n'; cat "$up_payload"; printf 'PAYLOAD\n'; } |
+      PREVIEW_DIR="$compose_root" SERVICE_ROOT="$compose_root" DEPLOY_ID=test \
+      DEPLOY_BUNDLE_FLAG=1 CANDIDATE_VERSION=test LIGHT_HUB_ONLY=0 \
+      ALLOW_MISSING_CONTROL=0 ENGINE_LINK=0 PREVIEW_URL=https://preview.example.test PI_CHECK_SNIPPET=: bash -eu |
+      PATH="$compose_root/bin:$PATH" COMPOSE_TEST_ARGS="$compose_args" bash 2>&1
+  )" || compose_status=$?
+  if [[ $compose_status -ne 23 ]]; then
+    printf 'Expected Docker build stub to stop the remote payload; got %s:\n%s\n' "$compose_status" "$compose_output" >&2
+    exit 1
+  fi
+  [[ "$(cat "$compose_args")" == 'compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml build --parallel' ]]
   local deploy_payload="$TMP_ROOT/deploy-preview-deploy-payload.sh"
   awk '
     /^cat > "\$DEPLOY_FILE" <<DEPLO$/ { in_deploy = 1; next }
@@ -1199,8 +1195,8 @@ SH
   assert_file_contains "$up_payload" 'build ai-proxy-hub'
   assert_file_contains "$up_payload" 'up -d ai-proxy-hub'
   assert_file_contains "$up_payload" 'LIGHT_HUB_ONLY'
-  assert_file_contains "$script" '--fleet-quic auto|1|0'
-  assert_file_contains "$up_payload" 'docker-compose.quic.yml'
+  assert_file_not_contains "$script" '--fleet-quic'
+  assert_file_not_contains "$up_payload" 'docker-compose.quic.yml'
   assert_file_contains "$script" 'merge-base --is-ancestor "$PREVIEW_HEAD" "$LIGHT_TARGET_REF"'
   assert_file_contains "$script" '--light requires --data-refresh keep'
   assert_file_contains "$up_payload" 'exec > >(tee -a'

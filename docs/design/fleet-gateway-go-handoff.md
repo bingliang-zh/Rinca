@@ -68,7 +68,7 @@ sidecar files.
 - `HUB_FLEET_GATEWAY_HOME` (default `~/.hub-fleet-gateway`), mode 0700.
 - `config.json` (0600): `version: 1`, `defaultWorkingDirectory`,
   `hubs: [{url, protocol?}]` (plain http(s) origin, no path/query/userinfo;
-  `protocol` pins `websocket`|`quic`, never falls back), optional
+  `protocol` pins `websocket` (the only device transport), never falls back), optional
   `nodePath`, optional `agentDirectory`.
 - `credentials.json` (0600, never logged): per Hub origin the 43-char
   base64url `deviceToken`, and on auth-on Hubs the persisted tailnet
@@ -80,10 +80,9 @@ sidecar files.
 
 ## 4. Unfinished / follow-ups
 
-- **QUIC transport**: `internal/fleetgateway` dials WebSocket; the QUIC
-  branch is discovery-only (quic-go not vendored yet). The Hub still offers
-  both; a `quic` pin fails honestly ("selected QUIC transport unavailable").
-  Wire QUIC when quic-go lands (spec 62 extended CONNECT).
+- **Device transport**: `internal/fleetgateway` dials WebSocket. The Hub
+  publishes no UDP/QUIC device listener; a stale `quic` pin fails honestly
+  ("selected QUIC transport unavailable").
 - **Windows verification**: `GOOS=windows` compiles (conpty + x/sys); the
   ConPTY launch and termination ladder run in the scripted os-matrix pack on
   Windows 11 (spec 63 "Real-world behavior is scripted"), not in CI here.

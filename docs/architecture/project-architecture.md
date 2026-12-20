@@ -62,7 +62,7 @@ flowchart TB
   apis <--> sidecars
   apis <--> hosts
   apis --> db
-  gateway <-->|"WebSocket / HTTP/3"| apis
+  gateway <-->|"WebSocket"| apis
 
 ```
 
@@ -102,7 +102,7 @@ flowchart TB
       unified_enroll["Unified device enrollment<br/>mint 24h single-use enrollment tokens (Admin + CSRF; Fleet UI for fleet)<br/>single device token per device, hashes only<br/>optional tailnet admission"]
       compat_headscale["Optional Preview Headscale<br/>private management API; HTTPS client control<br/>server-assigned tags; Hub-generated default-deny policy"]
       fleet_devices["Fleet device management<br/>/connect.sh + /connect.ps1<br/>Gateway manifest + archive, five bundled binaries<br/>/api/fleet/enroll, devices<br/>/api/fleet/device/* token auth<br/>per-key ownership + device token hashes"]
-      fleet_transport["Device transports<br/>standard WebSocket + RFC 9220 HTTP/3<br/>per-device connection registry (fleet and engine daemon)"]
+      fleet_transport["Device transports<br/>standard WebSocket over TCP<br/>per-device connection registry (fleet and engine daemon)"]
       fleet_browser["Fleet browser transport<br/>one ticket-authenticated WebSocket per Fleet tab<br/>owner-scoped topics + bounded terminal streams"]
       workspace_state["Workspace preferences<br/>/api/fleet/workspaces + devices-order<br/>per-key transactional pane tree<br/>shared device order"]
       history_sync["Client history APIs<br/>/api/chat/history + /api/image/history<br/>metadata / blobs / thumbnails"]
@@ -258,7 +258,7 @@ flowchart TB
   pi_provider_setup -- "user API key / GET models" --> model_catalog
   pi_provider_setup -- "user-only local configuration" --> device_pi
   device_gateway -- "enroll and transport discovery" --> fleet_devices
-  device_gateway -- "WebSocket or RFC 9220 over HTTP/3" --> fleet_transport
+  device_gateway -- "WebSocket over TCP" --> fleet_transport
   device_gateway -- "per-session SDK worker + PTY" --> device_pi
   app_spa <-->|"Fleet WebSocket: workspaces, devices, Chat UI and PTY I/O"| fleet_browser
   app_spa -- "HTTP snapshots, session images, prompts and deletion" --> fleet_devices
@@ -586,7 +586,7 @@ flowchart LR
     HUB["Hub 设备面 (auth-on: tailnet dial address / auth-off: LAN URL)"]
     subgraph GOM["hub-fleet-gateway: 单个 Go 二进制"]
         TS["tsnet 内嵌节点 (每 auth-on Hub 配对)"]
-        TR["WebSocket + QUIC 传输, 证书身份 = 拨号身份"]
+        TR["WebSocket 传输, 证书身份 = 拨号身份"]
         OPS["Fleet ops / session / 终端中继 / 升级"]
         LCH["worker 启动器"]
         PT["PTY: Unix pty (macOS/Linux) 或 charmbracelet ConPTY (Win10 1809+)"]
@@ -680,9 +680,9 @@ stateDiagram-v2
 ## Device Gateway migration
 
 The legacy device installer, tunnel, and harness routes have been removed. The
-replacement has WebSocket connectivity over TCP or HTTP/3, Pi session creation, listing, reading,
-deletion, change notifications and an ephemeral Pi state probe. The
-HTTP/3 client remains unimplemented. Its boundaries and API are in
+replacement has WebSocket connectivity over TCP, Pi session creation, listing, reading,
+deletion, change notifications and an ephemeral Pi state probe. The Hub
+publishes no separate UDP/QUIC device listener. Its boundaries and API are in
 [spec 61](../spec/61-hub-device-gateway.md) and
 [spec 62](../spec/62-hub-fleet-gateway-api-protocol.md). The separate request-scoped
 Pi web agent remains outside the device gateway.

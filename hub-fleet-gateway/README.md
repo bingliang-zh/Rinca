@@ -45,14 +45,9 @@ launchctl kickstart -k gui/$(id -u)/com.ai-proxy-hub.fleet-gateway
 systemctl --user restart com.ai-proxy-hub.fleet-gateway
 ```
 
-Gateway prefers WebSocket by default. To opt in to QUIC, use Node.js 24 or
-newer, install or upgrade the Gateway under that Node version, and set a Hub
-entry in `config.yaml` to `{ url: "https://hub.example.com", protocol: quic }`.
-Restart the Gateway so the service uses the new configuration. The Hub must
-advertise a reachable HTTP/3 UDP listener and present a trusted certificate for
-the configured Hub hostname. On Windows, set `FLEET_QUIC_CA_FILE` (or
-`NODE_EXTRA_CA_CERTS`) in the Gateway service environment to a trusted single
-PEM CA. See [Spec 62](../docs/spec/62-hub-fleet-gateway-api-protocol.md#传输协议发现与连接).
+The Gateway connects to every Hub over the standard WebSocket device
+transport; the Hub publishes no separate UDP/QUIC device listener. See
+[Spec 62](../docs/spec/62-hub-fleet-gateway-api-protocol.md#传输协议发现与连接).
 
 Enroll or unenroll additional Hubs without changing other connections:
 
@@ -142,7 +137,6 @@ node hub-fleet-gateway/cli.js run
 
 Send SIGHUP to reload edited configuration. Tokens are stored separately in a
 user-only credentials file. Plain HTTP exposes credentials in transit; use HTTPS
-except on a trusted network. QUIC is not included
-in this slice. Session summaries are available through `GET /api/fleet/devices/{id}/sessions`, and existing sessions can be opened and read. A Hub can request an
+except on a trusted network. Session summaries are available through `GET /api/fleet/devices/{id}/sessions`, and existing sessions can be opened and read. A Hub can request an
 ephemeral Pi `get_state` probe via `POST /api/fleet/devices/{id}/pi-state`.
 The probe launches Pi with `--no-session` and does not inspect existing sessions.

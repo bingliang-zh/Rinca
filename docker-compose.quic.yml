@@ -1,6 +1,0 @@
-# Explicitly opt this instance into Fleet HTTP/3 WebSocket publishing:
-#   docker compose -f docker-compose.yml -f docker-compose.quic.yml up -d
-services:
-  ai-proxy-hub:
-    ports:
-      - "${FLEET_HTTP3_BIND:-127.0.0.1}:${FLEET_HTTP3_PUBLIC_PORT:-4433}:${FLEET_HTTP3_PORT:-4433}/udp"

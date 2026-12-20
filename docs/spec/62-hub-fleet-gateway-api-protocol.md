@@ -54,23 +54,21 @@ sequenceDiagram
 
 注册后，发现和两种传输共享设备 token 认证：仅接受 32 字节 base64url token，查询其 SHA-256 校验值并返回设备 ID 和所属 key ID；无效、已撤销或所属 key 被禁用或删除时认证失败。trusted-LAN 设备只在该模式启用时可认证。不得记录或暴露 token，且禁止使用 Hub API key 代替设备 token。
 
-Fleet HTTP 和连接端点遵循服务端统一路径约定；WebSocket 与 HTTP/3 使用相同的连接路径常量。
+Fleet HTTP 和连接端点遵循服务端统一路径约定。
 
 ## 传输协议发现与连接
 
-`GET /api/fleet/device/transports` 使用 device token 认证，返回 `{ "protocol_version": 1, "transports": [...] }`。Hub 只声明实际可用的协议；HTTP/3 TLS 监听启动且显式配置外部可达地址前，即使配置了 QUIC 也只返回 `websocket`。可用时发现响应包含 `endpoints.quic.host` 和 `endpoints.quic.port`。协议版本不匹配时明确失败，不尝试更换协议。
+`GET /api/fleet/device/transports` 使用 device token 认证，返回 `{ "protocol_version": 1, "transports": ["websocket"] }`。Hub 不提供独立的设备 UDP/QUIC 监听器，发现响应不声明其他设备传输。协议版本不匹配时明确失败，不尝试更换协议。
 
 Gateway 使用公开标准协议库协商和切换：
 
-- 自动协商时，按 **WebSocket → QUIC/HTTP3** 选择双方都支持的第一个协议。Gateway 为 Go 程序，两种传输由其标准库与标准 QUIC 库原生支持，不依赖宿主 Node 运行时。
-- 每个 Hub 可显式配置一种协议；不支持或连接失败时本次失败，**不自动回退**到另一协议。
+- 设备传输只有 **WebSocket over TCP**。Gateway 为 Go 程序，使用其标准库原生支持，不依赖宿主 Node 运行时。
+- 每个 Hub 可显式声明 `protocol: websocket`；配置为其他（包括已移除的 `quic`）或连接失败时本次失败，**不自动回退**到其他传输。
 - 下次连接按当前配置重新协商；各 Hub 的重连相互独立。
 - 认证失败或协议版本不兼容不构成降级理由。
 
 - **WebSocket**：`GET /api/fleet/device/connect` 使用标准 RFC 6455 WebSocket upgrade、Bearer device token，不使用自定义 WebSocket 子协议；根据 URL 使用 TCP 或 TLS。
-- **QUIC / HTTP/3**：对 `/api/fleet/device/connect` 使用标准 [RFC 9220 extended CONNECT](https://www.rfc-editor.org/rfc/rfc9220.html)（`:protocol: websocket`）、Bearer device token，不使用自定义 WebSocket 子协议或 QUIC datagram。双方复用 WebSocket 传输的 Fleet 操作、请求应答、会话事件和关闭语义。Hub UDP/TLS 证书通过 `FLEET_HTTP3_CERT_FILE` 和 `FLEET_HTTP3_KEY_FILE` 配置；`FLEET_HTTP3_PUBLIC_HOST` 和 `FLEET_HTTP3_PUBLIC_PORT` 声明 Gateway 应连接的 UDP 目标，端口缺省为 4433；auth-on Hub 上该目标只能是拨号地址本身（tailnet 内地址或其名称），不得声明公网端点。Gateway 以设备面拨号身份校验证书——auth-on 为 dial address（其 IP SAN 或覆盖拨号 URL 的名称），auth-off 为配置的 LAN URL——而不是以 UDP 转发目标作为证书身份；`FLEET_HTTP3_PUBLIC_HOST` 仅改变 UDP 目标，不改变证书身份。Gateway 默认使用系统信任链；需要自签 CA 时，设置 `FLEET_QUIC_CA_FILE` 为受信任的单个 PEM CA，该配置属于设备服务环境。TLS 通过后才发送 device token，不使用 0-RTT。默认 Compose 不发布 UDP 端口；需要 QUIC 的实例使用显式 `docker-compose.quic.yml`，其 host 端口映射到 `FLEET_HTTP3_PORT`（默认 4433）指定的容器端口。
-
-Hub 在完成 device token 认证后才接受任一传输，并将连接绑定到设备记录。同一设备的新连接替换旧连接；失效的旧连接不得继续将设备标记为在线。应用消息上限为 1 MiB。标准 WebSocket 每 30 秒 ping，下一周期未收到 pong 则关闭；HTTP/3 使用 WebSocket ping/pong 保活和 HTTP/3 流控。Gateway 对 Hub 连接（WebSocket 与 QUIC 两种传输）每 10 秒发送 WebSocket ping，下一周期仍未收到 pong 即视为链路已静默失效（代理/NAT 丢弃而无 TCP 复位），强制断开并重连，避免本地 socket 长期保持 OPEN 的僵尸连接。撤销 token、删除设备或禁用/删除所属 key 时关闭现有连接。
+Hub 在完成 device token 认证后才接受该传输，并将连接绑定到设备记录。同一设备的新连接替换旧连接；失效的旧连接不得继续将设备标记为在线。应用消息上限为 1 MiB。标准 WebSocket 每 30 秒 ping，下一周期未收到 pong 则关闭。Gateway 对 Hub 连接每 10 秒发送 WebSocket ping，下一周期仍未收到 pong 即视为链路已静默失效（代理/NAT 丢弃而无 TCP 复位），强制断开并重连，避免本地 socket 长期保持 OPEN 的僵尸连接。撤销 token、删除设备或禁用/删除所属 key 时关闭现有连接。
 
 ## 消息封装
 
@@ -256,9 +254,9 @@ Gateway 建立快照与事件的边界，在订阅响应发出之前缓冲边界
 
 ## 版本与实现注意事项
 
-握手时需要声明能力和支持的 Pi 版本范围。冻结 v1 之前，需验证具体 schema、Pi SDK 兼容性、HTTP/3 库和分帧方式。应确认选择的服务端和反向代理支持 HTTP/3 CONNECT；未实际支持时不得对外声明。安装器路径和 Hub Pi provider extension 的分发方式独立于设备控制协议。不得通过该协议代理推理，也不得将其作为 Hub 标准模型 API 的替代品。
+握手时需要声明能力和支持的 Pi 版本范围。冻结 v1 之前，需验证具体 schema、Pi SDK 兼容性和分帧方式。安装器路径和 Hub Pi provider extension 的分发方式独立于设备控制协议。不得通过该协议代理推理，也不得将其作为 Hub 标准模型 API 的替代品。
 
-参考资料：[Pi RPC 命令](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc-commands.md)、[HTTP/3 RFC 9114](https://www.rfc-editor.org/rfc/rfc9114.html)。
+参考资料：[Pi RPC 命令](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc-commands.md)。
 
 ### Preparing a session
 
@@ -305,8 +303,7 @@ published `SessionManager.listAll()` API to enumerate local sessions, then
 returns bounded pages with a cursor. Pagination describes the list at load time; subsequent changes are reported separately. Responses contain only the
 session ID, optional name, timestamps, and message count; local paths and
 message content remain on the device. The Hub does not persist session data.
-Offline, timeout, and Pi errors return a bounded error. This first slice
-supports WebSocket only, not HTTP/3.
+Offline, timeout, and Pi errors return a bounded error.
 
 The Gateway periodically compares Pi's persisted session IDs and sends
 `{"v":1,"type":"event","op":"sessions.changed"}` to each connected Hub when
@@ -484,4 +481,3 @@ The Gateway starts an ephemeral worker using the installed Pi SDK, requests
 its state, and stops the process afterward. This is an ephemeral diagnostic,
 not a real session lookup. Concurrent outstanding Hub requests have unique IDs;
 they are rejected on disconnect or timeout and are never automatically replayed.
-The initial probe supports WebSocket only, not HTTP/3.

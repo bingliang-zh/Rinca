@@ -22,7 +22,6 @@ import { startTailnetNodeRetirementWorker } from './engineHeadscale';
 import { closeFleetWebSockets, registerFleetWebSocketUpgrade } from './fleetWebsocket';
 import { assertNetworkModeConfig, deviceNetworkGate, hubDeviceIngressServer, hubNetworkMode } from './networkMode';
 import { closeFleetBrowserSockets, issueFleetBrowserTicket, registerFleetBrowserUpgrade } from './fleetBrowserWebsocket';
-import { startFleetHttp3, stopFleetHttp3 } from './fleetHttp3';
 import { closeUpgradedSockets } from './upgradedConnections';
 import {
   ImageHistoryIntegrityError,
@@ -1079,9 +1078,6 @@ export function startServer(): void {
   startHardwareMonitorSampler();
   const runtimeServer = createRuntimeServer();
   const deviceServer = createDeviceSurfaceServer();
-  void startFleetHttp3().then(started => {
-    if (started) console.log(`[hub] Fleet HTTP/3 WebSocket on UDP port ${process.env.FLEET_HTTP3_PORT || 4433}`);
-  }).catch(error => console.error('[hub] Fleet HTTP/3 startup failed:', error instanceof Error ? error.message : error));
   runtimeServer.listen(PORT, () => {
     console.log(`[hub] HTTP server on port ${PORT}`);
     console.log(`[hub] Open: http://localhost:${PORT}/app/`);
@@ -1109,7 +1105,6 @@ export function startServer(): void {
         runtimeServer.closeIdleConnections();
         deviceServer?.closeIdleConnections();
         await Promise.all([
-          stopFleetHttp3(),
           new Promise<void>(resolve => runtimeServer.close(() => resolve())),
           new Promise<void>(resolve => (deviceServer ?? runtimeServer).close(() => resolve())),
         ]);

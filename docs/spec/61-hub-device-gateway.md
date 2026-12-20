@@ -314,7 +314,7 @@ creation fails without falling back to another directory:
 hubs:
   - http://ai.matrix.local.com  # matrix
   - url: https://ai.example.com  # prod
-    protocol: quic
+    protocol: websocket
   - https://preview.example.com # preview
   # - http://localhost:4000     # debug
 
@@ -353,12 +353,10 @@ removing `~/.hub-fleet-gateway`.
 
 ## Pluggable Hub-Fleet-Gateway transport
 
-The Hub-Fleet-Gateway transport is replaceable. Provide both WebSocket over TCP and
-an HTTP/3 transport over QUIC (UDP), with the same device operations, session
-semantics, authentication requirements, and event behavior at the application
-boundary. The local Pi SDK and terminal are independent of the selected
-Hub-Fleet-Gateway transport. This does not mean using raw, unreliable
-UDP datagrams for session operations.
+The Hub-Fleet-Gateway transport is WebSocket over TCP. The Hub does not open
+a separate UDP/QUIC device listener. The local Pi SDK and terminal are
+independent of the device transport. Browser HTTP/3, where enabled, belongs
+to the public HTTPS edge and is not a device transport.
 
 The Hub configures which transports it permits and exposes an authenticated
 protocol discovery interface. First-time enrollment happens before discovery
@@ -366,8 +364,8 @@ and redeems the Hub-minted enrollment token for a device token (or requires
 no token when Hub auth is off). The Gateway then authenticates discovery using
 that device token, both
 on the first connection and later connections. For a Hub configured as a
-URL string, the Gateway selects a mutually supported transport, using WebSocket
-then QUIC as the initial preference order. A Hub entry may instead be an object
+URL string, the Gateway selects the mutually supported WebSocket transport.
+A Hub entry may instead be an object
 with `url` and `protocol`, selecting that transport explicitly for that Hub; the
 Gateway checks it against the Hub's allowed transports. If the selected
 transport is not permitted or its connection fails, report the failure; do not
@@ -626,8 +624,8 @@ details, installer command syntax, and diagnostic details are not specified yet.
 
 ### Initial Gateway connection slice
 
-The initial standalone Gateway supports WebSocket only; explicit `quic` entries
-report unsupported without falling back. `hub-fleet-gateway enroll <url>` reads an
+The standalone Gateway supports WebSocket only; entries pinning a retired
+transport report unsupported without falling back. `hub-fleet-gateway enroll <url>` reads an
 optional enrollment token from standard input, exchanges it for a device token,
 and stores only the token (an auth-off Hub accepts a blank token). Configure
 `hubs` separately; `hub-fleet-gateway run` connects

@@ -464,8 +464,8 @@ func TestConnectionNeverFallsBackFromPinnedOrUnofferedTransports(t *testing.T) {
 		pin       string
 	}{
 		{name: "protocol mismatch", discovery: `{"protocol_version":2,"transports":["websocket"]}`},
-		{name: "no websocket offered", discovery: `{"protocol_version":1,"transports":["quic"]}`},
-		{name: "pinned transport missing", discovery: `{"protocol_version":1,"transports":["websocket"]}`, pin: "quic"},
+		{name: "no websocket offered", discovery: `{"protocol_version":1,"transports":[]}`},
+		{name: "pinned transport retired", discovery: `{"protocol_version":1,"transports":["websocket"]}`, pin: "quic"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			hub := newFakeHub(t)
