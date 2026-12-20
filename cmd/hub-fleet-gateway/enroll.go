@@ -176,7 +176,7 @@ func Enroll(target EnrollTarget) (*Pairing, error) {
 		return nil, errors.New("the Hub enrollment reply was unreadable")
 	}
 	if response.StatusCode != http.StatusOK {
-		return nil, enrollFailure(response.StatusCode)
+		return nil, enrollFailure(response.StatusCode, contents)
 	}
 	var accepted enrollReply
 	if json.Unmarshal(contents, &accepted) != nil || !fleetgateway.ValidDeviceToken(accepted.DeviceToken) {
@@ -223,12 +223,18 @@ func protocolMismatch(found int) error {
 }
 
 // enrollFailure maps a redeem failure to a message carrying no token or path.
-func enrollFailure(status int) error {
+func enrollFailure(status int, body []byte) error {
 	switch status {
 	case http.StatusUnauthorized:
 		return errors.New("the enrollment token was rejected or has expired; request a new one from the Hub")
 	case http.StatusConflict:
-		return errors.New("the Hub refused the enrollment (device quota, or the tailnet join was not verified)")
+		var reply struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(body, &reply) == nil && reply.Error == "device_quota_exceeded" {
+			return errors.New("the Fleet device limit was reached; remove an old device from Fleet → Devices, then retry enrollment")
+		}
+		return errors.New("the Hub could not verify the tailnet join; retry enrollment")
 	case http.StatusServiceUnavailable:
 		return errors.New("the Hub could not complete the enrollment right now; try again")
 	default:

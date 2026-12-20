@@ -2,8 +2,8 @@
 # Container entrypoint for the hermetic "open a large session in Fleet" E2E.
 #
 # Same shape as e2e/chat-paging: a fresh hub serves the real built /app SPA
-# and a mock Fleet device (e2e/chat-open-large/device.mjs) connects over the
-# real gateway protocol with the real gateway RPC layer. The difference is
+# and the production Go Fleet gateway connects with a scripted Pi worker.
+# The difference is
 # the transcript: ~12 MB spread over hundreds of chunky messages, the shape
 # of a day-long session whose chat pane used to spin forever. The vitest
 # process then opens the session in a host-side Chromium and asserts the
@@ -34,8 +34,15 @@ curl -fsS http://127.0.0.1:4000/app/ | grep -q '<div id="root">' \
   || { echo "the hub does not serve a built /app SPA — run 'pnpm --filter @hub/app run build:container' first"; tail -5 /tmp/hub.log; exit 1; }
 echo "hub is up and serves the app bundle"
 
-echo "=== [3/3] connect the mock device"
-node e2e/chat-open-large/device.mjs >/tmp/device.log 2>&1 &
+echo "=== [3/3] connect the Go gateway"
+export HUB_FLEET_GATEWAY_HOME=/tmp/fleet-gateway
+export HUB_FLEET_GATEWAY_APP_DIR=/tmp/fleet-worker
+export PI_CODING_AGENT_DIR=/tmp/mock-device-agent
+mkdir -p "$HUB_FLEET_GATEWAY_APP_DIR"
+cp e2e/chat-open-large/device.mjs "$HUB_FLEET_GATEWAY_APP_DIR/pi-native-worker.mjs"
+node e2e/chat-open-large/device.mjs --seed
+hub-fleet-gateway enroll http://127.0.0.1:4000 </dev/null
+hub-fleet-gateway run >/tmp/device.log 2>&1 &
 echo "environment ready"
 
 wait # Keep the container alive for the vitest assertions.

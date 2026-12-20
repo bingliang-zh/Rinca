@@ -55,7 +55,7 @@ type PiWorker interface {
 	StopAndWait() error
 	Exited() bool
 	State() (*WorkerState, error)
-	Messages() ([]map[string]any, error)
+	Messages(before *int) (*transcriptWindow, error)
 	Commands() ([]map[string]any, error)
 	Models() ([]map[string]string, error)
 	SetModel(provider, model string) error

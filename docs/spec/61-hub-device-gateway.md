@@ -568,16 +568,14 @@ a second file list; they select this
 platform's member from the manifest, and `hub-fleet-gateway upgrade` re-reads the
 manifest at runtime for every later update.
 
-An update is transactional: fetch and verify the download,
-expand it to a
-staging tree, swap the program tree as a
-unit with the previous tree kept aside,
-restart the service through the platform hook, and only then drop the rollback
-copy. A step that fails — including a service that does not report itself
-running — restores the previous Gateway and restarts it, so an interrupted or
-partially published update cannot leave the device running a half-installed
-program. The gateway revision a device reports covers every published file, so
-Hub-side "upgrade available" state cannot disagree with what a device installs.
+All platforms use the installed Go CLI for upgrades (on Windows, the Fleet
+command invokes the executable in `bin/`). The CLI verifies and stages the
+release, retains the previous sidecar and programs, and restores them on a
+swap or installed-revision failure. For a managed install it also restarts the
+service and checks that it stays running before removing the previous tree. If
+activation fails it restores and restarts the previous release. A manually
+managed install retains the previous tree and prints the restart instruction.
+The gateway revision covers every published file.
 
 `curl -fsSL '<hub>/connect.sh' | bash -s -- --uninstall` stops the Gateway,
 attempts to unregister its device from every Hub in the credentials file, and

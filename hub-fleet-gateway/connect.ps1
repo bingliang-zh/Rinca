@@ -76,6 +76,7 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 $existing = Get-ScheduledTask -TaskName '__TASK__' -ErrorAction SilentlyContinue
 if ($existing -and $existing.State -eq 'Running') { Stop-ScheduledTask -TaskName '__TASK__' }
 $null = Register-ScheduledTask -TaskName '__TASK__' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force
+Start-ScheduledTask -TaskName '__TASK__'
 '@
     # Reads the Go gateway's credentials file and asks each Hub to retire this
     # device (spec 63). Failures are reported but never block local deletion.
@@ -222,11 +223,14 @@ try {
     }
 
     $uninstall = $InstallerArguments.Count -eq 1 -and $InstallerArguments[0] -ceq '--uninstall'
-    # `--upgrade-gateway` is the non-interactive path: Gateway program files and the
-    # service only, no prompts and no pairing. Windows has no Gateway CLI, so
-    # Gateway-only updates re-run this connector (spec 61).
     $upgradingOnly = $InstallerArguments.Count -eq 1 -and $InstallerArguments[0] -ceq '--upgrade-gateway'
     if ($InstallerArguments.Count -gt 0 -and !$uninstall -and !$upgradingOnly) { throw 'Unsupported Gateway installer argument.' }
+    if ($upgradingOnly) {
+        $program = Join-Path (Join-Path $root 'bin') 'hub-fleet-gateway-windows-amd64.exe'
+        & $program upgrade --origin $hubUrl
+        if ($LASTEXITCODE -ne 0) { throw "Gateway upgrade failed (exit $LASTEXITCODE)." }
+        return
+    }
 
     if ($uninstall) {
         $null = Invoke-GatewayTask $stopTaskScript
@@ -264,7 +268,7 @@ try {
             $acl = [Security.AccessControl.DirectorySecurity]::new()
             $acl.SetOwner($identity.User)
             $acl.SetAccessRuleProtection($true, $false)
-            foreach ($value in @('S-1-5-18', 'S-1-5-19', 'S-1-5-32-544')) {
+            foreach ($value in @($identity.User.Value, 'S-1-5-18', 'S-1-5-19', 'S-1-5-32-544')) {
                 $sid = [Security.Principal.SecurityIdentifier]::new($value)
                 $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
             }
@@ -340,7 +344,7 @@ try {
                 # cannot enroll with leaves the installed files in place but never
                 # registers a task that would retry a credential the Hub refused. The
                 # one-time token rides stdin, never a command line (spec 63).
-                $enrollmentToken | & $node $program enroll $hubUrl
+                $enrollmentToken | & $program enroll $hubUrl
                 if ($LASTEXITCODE -ne 0) { throw "Gateway enrollment with $hubUrl failed (exit $LASTEXITCODE)." }
             }
 
@@ -369,7 +373,7 @@ try {
             }
             if ($connected) { Write-Host "Gateway is running and connected to $hubUrl." }
             else { Write-Warning "Gateway task is registered; it will keep trying to connect. Inspect $gatewayLog." }
-            Write-Host 'Gateway commands: upgrade by re-running this connector; uninstall by running the installed connect.ps1 with --uninstall.'
+            Write-Host "Gateway commands: upgrade with & '$program' upgrade; uninstall by running the installed connect.ps1 with --uninstall."
         } finally {
             if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
         }

@@ -326,7 +326,10 @@ one startup. The response contains the session ID, name, streaming state,
 temporary status and a page of messages, but no device-local path. When
 available, it includes the current `model` and Pi's effective `thinkingLevel`.
 `off` is a known level; an omitted `thinkingLevel` means unknown. The latest
-page is returned first with an approximately 128 KiB frame budget; an opaque `before`
+page is returned first with an approximately 128 KiB frame budget. The Go
+Gateway asks the Pi worker for byte-budgeted transcript windows (never a full
+transcript), preserving absolute message indices, timestamps, and older-history
+cursors across window boundaries. An opaque `before`
 cursor requests older content with a 700 KiB message budget.
 Pages currently contain user and assistant text; tool results and non-text
 content are not exposed by this view. Responses stay below the 1 MiB transport

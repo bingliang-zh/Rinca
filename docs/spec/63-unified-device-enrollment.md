@@ -358,7 +358,8 @@ identity independently of the network layer.
   key. The device limit is checked in the same transaction that consumes
   the token and inserts the device. Defaults are fixed,
   not admin-adjustable at runtime; only the environment variables override
-  them.
+  them. If the device quota blocks re-enrollment, the Gateway tells the
+  operator to remove an old device in Fleet → Devices and retry.
 - The Hub is the only principal that crosses tags. Every code path where
   user input influences a Hub-originated outbound request (target selection,
   base URLs, callbacks) is an isolation decision point and must be reviewed

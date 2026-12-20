@@ -78,7 +78,8 @@ func upgradeCLI(state *State, args []string) error {
 	if err != nil {
 		return err
 	}
-	revision, err := applyUpgrade(state, origin)
+	service := managedUpgradeService(state)
+	revision, err := applyUpgradeWithService(state, origin, service)
 	if err != nil {
 		return err
 	}
@@ -87,7 +88,7 @@ func upgradeCLI(state *State, args []string) error {
 	} else {
 		fmt.Printf("Gateway updated to revision %s.\n", revision)
 	}
-	if !runningBinaryIsCurrent(state) {
+	if service.start == nil {
 		fmt.Println(restartHint())
 	}
 	return nil
@@ -124,6 +125,22 @@ func upgradeOrigin(state *State, args []string) (string, error) {
 // applyUpgrade fetches, verifies, expands and swaps one release, and reports the
 // revision the Hub published ("" when it published none).
 func applyUpgrade(state *State, origin string) (string, error) {
+	return applyUpgradeWithService(state, origin, upgradeService{})
+}
+
+type upgradeService struct{ stop, start func() error }
+
+func applyUpgradeWithService(state *State, origin string, service upgradeService) (string, error) {
+	lock := filepath.Join(state.Home, "upgrade.lock")
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		return "", fmt.Errorf("cannot acquire Gateway upgrade lock: %w", err)
+	}
+	keepStaged := false
+	defer func() {
+		if !keepStaged {
+			_ = os.Remove(lock)
+		}
+	}()
 	client := &http.Client{Timeout: upgradeFetchTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
@@ -158,7 +175,11 @@ func applyUpgrade(state *State, origin string) (string, error) {
 	if err := os.MkdirAll(staged, 0o700); err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(staged)
+	defer func() {
+		if !keepStaged {
+			_ = os.RemoveAll(staged)
+		}
+	}()
 	for _, member := range fleetgateway.ArchiveMembers() {
 		contents, ok := members[member.Tar]
 		if !ok {
@@ -173,16 +194,40 @@ func applyUpgrade(state *State, origin string) (string, error) {
 		}
 	}
 	published, _ := manifest.revision()
-	if err := swapIn(state, staged); err != nil {
-		return "", err
-	}
-	// The installed layout must digest to what the Hub published, or the swap is
-	// incomplete and the reported revision would be a lie.
-	if published != "" {
-		installed := fleetgateway.Revision(state.Home, "installed")
-		if installed != published {
-			return "", fmt.Errorf("the installed Gateway layout does not match the published revision; the previous release is retained for rollback")
+	var undo upgradeUndo
+	rollback := func(failure error, activationAttempted bool) (string, error) {
+		if activationAttempted && service.stop != nil {
+			if err := service.stop(); err != nil {
+				failure = errors.Join(failure, fmt.Errorf("could not stop the failed Gateway before restoring it: %w", err))
+			}
 		}
+		if err := undo.rollback(); err != nil {
+			keepStaged = true
+			return "", errors.Join(failure, fmt.Errorf("Gateway rollback failed; recovery files were kept: %w", err))
+		}
+		if service.start != nil && (service.stop != nil || activationAttempted) {
+			if err := service.start(); err != nil {
+				return "", errors.Join(failure, fmt.Errorf("could not restart the restored Gateway: %w", err))
+			}
+		}
+		return "", failure
+	}
+	if service.stop != nil {
+		if err := service.stop(); err != nil {
+			return rollback(fmt.Errorf("could not stop the installed Gateway: %w", err), false)
+		}
+	}
+	if err := swapIn(state, staged, &undo); err != nil {
+		return rollback(err, false)
+	}
+	if published != "" && fleetgateway.Revision(state.Home, "installed") != published {
+		return rollback(errors.New("the installed Gateway layout does not match the published revision"), false)
+	}
+	if service.start != nil {
+		if err := service.start(); err != nil {
+			return rollback(fmt.Errorf("could not activate the new Gateway: %w", err), true)
+		}
+		_ = os.RemoveAll(filepath.Join(state.Home, "previous"))
 	}
 	return published, nil
 }
@@ -336,7 +381,26 @@ func safeArchiveName(name string) (string, error) {
 // installer copies by rename-into-place, since a running executable cannot be
 // truncated on Windows. The release it replaced survives in <home>/previous
 // until the new program has verified itself.
-func swapIn(state *State, staged string) error {
+type upgradeUndo []func() error
+
+func (u *upgradeUndo) rename(from, to string) error {
+	if err := os.Rename(from, to); err != nil {
+		return err
+	}
+	*u = append(*u, func() error { return os.Rename(to, from) })
+	return nil
+}
+
+func (u upgradeUndo) rollback() error {
+	for i := len(u) - 1; i >= 0; i-- {
+		if err := u[i](); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func swapIn(state *State, staged string, undo *upgradeUndo) error {
 	previous := filepath.Join(state.Home, "previous")
 	if err := os.RemoveAll(previous); err != nil {
 		return err
@@ -346,19 +410,14 @@ func swapIn(state *State, staged string) error {
 		if err := os.MkdirAll(previous, 0o700); err != nil {
 			return err
 		}
-		if err := os.Rename(app, filepath.Join(previous, filepath.Base(app))); err != nil {
+		if err := undo.rename(app, filepath.Join(previous, filepath.Base(app))); err != nil {
 			return err
 		}
 	}
-	movedModules := false
 	if installed := filepath.Join(previous, filepath.Base(app), "node_modules"); directoryExists(installed) {
-		if err := os.MkdirAll(filepath.Join(staged, "app"), 0o700); err != nil {
+		if err := undo.rename(installed, filepath.Join(staged, "app", "node_modules")); err != nil {
 			return err
 		}
-		if err := os.Rename(installed, filepath.Join(staged, "app", "node_modules")); err != nil {
-			return err
-		}
-		movedModules = true
 	}
 	if err := os.MkdirAll(filepath.Dir(app), 0o700); err != nil {
 		return err
@@ -369,21 +428,10 @@ func swapIn(state *State, staged string) error {
 	if err := removeEmptyDirectory(app); err != nil {
 		return err
 	}
-	if err := os.Rename(filepath.Join(staged, "app"), app); err != nil {
-		if movedModules {
-			_ = os.Rename(filepath.Join(staged, "app", "node_modules"),
-				filepath.Join(previous, filepath.Base(app), "node_modules"))
-		}
-		if saved := filepath.Join(previous, filepath.Base(app)); directoryExists(saved) {
-			_ = os.Rename(saved, app)
-		}
+	if err := undo.rename(filepath.Join(staged, "app"), app); err != nil {
 		return err
 	}
-	if saved := filepath.Join(previous, filepath.Base(app)); directoryExists(saved) {
-		// The swap took: the moved-aside copy is only rollback weight now.
-		_ = os.RemoveAll(saved)
-	}
-	return installPrograms(state, staged)
+	return installPrograms(state, staged, undo)
 }
 
 // installPrograms places every member the release keeps outside `app/` — one
@@ -392,7 +440,7 @@ func swapIn(state *State, staged string) error {
 // names are not cosmetic: the revision digest reads exactly the member names
 // the Hub published, so an installation that ships less than the release
 // publishes can never claim the revision the Hub published.
-func installPrograms(state *State, staged string) error {
+func installPrograms(state *State, staged string, undo *upgradeUndo) error {
 	for _, member := range fleetgateway.ArchiveMembers() {
 		if member.Kind == "sidecar" || member.Kind == "tool" {
 			// Both ship inside `app/`, which swapIn replaces as a unit, so they are
@@ -417,19 +465,29 @@ func installPrograms(state *State, staged string) error {
 			return err
 		}
 		target := filepath.Join(directory, member.Name)
-		if _, err := os.Stat(target); err == nil {
-			retained := filepath.Join(state.Home, "previous", "programs",
-				member.InstalledDirectory, member.Name)
+		retained := ""
+		if info, err := os.Stat(target); err == nil {
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("cannot replace Gateway program %s: not a regular file", target)
+			}
+			retained = filepath.Join(state.Home, "previous", "programs", member.InstalledDirectory, member.Name)
 			if member.Kind == "binary" {
 				retained = filepath.Join(state.Home, "previous", "bin", member.Name)
 			}
-			if err := os.MkdirAll(filepath.Dir(retained), 0o700); err == nil {
-				_ = copyFile(target, retained, fleetgateway.FileMode(member.Name))
+			if err := os.MkdirAll(filepath.Dir(retained), 0o700); err != nil {
+				return err
 			}
-		}
-		if err := writePrivateFile(target, contents, fleetgateway.FileMode(member.Name)); err != nil {
+			if err := undo.rename(target, retained); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+		mode := fleetgateway.FileMode(member.Name)
+		if err := writePrivateFile(target, contents, mode); err != nil {
+			return err
+		}
+		*undo = append(*undo, func() error { return os.Remove(target) })
 	}
 	return nil
 }
@@ -437,15 +495,6 @@ func installPrograms(state *State, staged string) error {
 // installedBinaryName is this platform's installed Gateway program name.
 func installedBinaryName() string {
 	return fleetgateway.BinaryReleaseName(runtime.GOOS, runtime.GOARCH)
-}
-
-// selfProgramPath is the executable this process was started from.
-func selfProgramPath() (string, error) {
-	path, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	return filepath.EvalSymlinks(path)
 }
 
 // download fetches one URL into target, refusing an oversized body.
@@ -500,14 +549,6 @@ func writePrivateFile(path string, contents []byte, mode os.FileMode) error {
 	return os.Rename(name, path)
 }
 
-func copyFile(source, target string, mode os.FileMode) error {
-	contents, err := os.ReadFile(source)
-	if err != nil {
-		return err
-	}
-	return writePrivateFile(target, contents, mode)
-}
-
 func directoryExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
@@ -534,16 +575,6 @@ func removeEmptyDirectory(path string) error {
 // the `gateway.revision` event every device connection publishes.
 func gatewayRevision(state *State) func() string {
 	return func() string { return fleetgateway.Revision(state.Home, "installed") }
-}
-
-// runningBinaryIsCurrent tells the operator whether the swapped-in program is
-// the one serving right now; the service restart is what activates it.
-func runningBinaryIsCurrent(state *State) bool {
-	current, err := selfProgramPath()
-	if err != nil {
-		return false
-	}
-	return filepath.Clean(current) == filepath.Clean(filepath.Join(state.BinaryDirectory(), installedBinaryName()))
 }
 
 // restartHint is the operator-facing next step after a swapped-in release.

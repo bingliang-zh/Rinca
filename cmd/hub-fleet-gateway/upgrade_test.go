@@ -15,6 +15,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -315,8 +316,8 @@ func TestUpgradeSwapsInPublishedRelease(t *testing.T) {
 	}
 	// The move-aside copy of the previous sidecar tree is dropped once the swap
 	// took, and no scratch tree is left in the state directory.
-	if directoryExists(filepath.Join(state.Home, "previous", filepath.Base(state.AppDirectory))) {
-		t.Error("the swapped-in release kept its rollback copy of the sidecar tree")
+	if !directoryExists(filepath.Join(state.Home, "previous", filepath.Base(state.AppDirectory))) {
+		t.Error("manual activation must retain its previous sidecar tree")
 	}
 	for _, scratch := range []string{"pending", "staged"} {
 		if directoryExists(filepath.Join(state.Home, scratch)) {
@@ -435,6 +436,56 @@ func TestUpgradeAbortsWhenTheInstalledLayoutCannotMatchThePublishedRevision(t *t
 	}
 	if got := mustRead(t, installedProgram); got != displaced {
 		t.Errorf("the previous program must survive a failed upgrade: %q", got)
+	}
+	if got := mustRead(t, filepath.Join(state.AppDirectory, "pi-native-worker.mjs")); !strings.HasPrefix(got, "previous") {
+		t.Errorf("the previous worker must survive a failed upgrade: %q", got)
+	}
+}
+
+func TestUpgradeRollsBackFailedActivation(t *testing.T) {
+	hub := newRelease(t, "published").serve(t)
+	state := gatewayState(t)
+	installRelease(t, state, "previous")
+	before := fleetgateway.Revision(state.Home, "installed")
+	if before == "" {
+		t.Fatal("missing old revision")
+	}
+	attempts, stops := 0, 0
+	_, err := applyUpgradeWithService(state, hub.URL, upgradeService{stop: func() error { stops++; return nil }, start: func() error {
+		attempts++
+		if attempts == 1 {
+			return fmt.Errorf("injected service startup failure")
+		}
+		if got := fleetgateway.Revision(state.Home, "installed"); got != before {
+			t.Errorf("restarting mixed layout: %s, want %s", got, before)
+		}
+		return nil
+	}})
+	if err == nil || !strings.Contains(err.Error(), "injected service startup failure") || attempts != 2 || stops != 2 {
+		t.Fatalf("upgrade = %v, service starts = %d, stops = %d", err, attempts, stops)
+	}
+	if got := fleetgateway.Revision(state.Home, "installed"); got != before {
+		t.Errorf("previous layout not restored: %s", got)
+	}
+	if _, err := os.Stat(filepath.Join(state.AppDirectory, "node_modules", "pi-goal-x", "package.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpgradeRollsBackFailedProgramInstall(t *testing.T) {
+	hub := newRelease(t, "published").serve(t)
+	state := gatewayState(t)
+	installRelease(t, state, "previous")
+	bin := filepath.Join(t.TempDir(), "blocked-bin")
+	if err := os.WriteFile(bin, []byte("not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HUB_FLEET_GATEWAY_BIN_DIR", bin)
+	if _, err := applyUpgrade(state, hub.URL); err == nil {
+		t.Fatal("expected install error")
+	}
+	if got := mustRead(t, filepath.Join(state.AppDirectory, "pi-native-worker.mjs")); !strings.HasPrefix(got, "previous") {
+		t.Errorf("old worker was replaced: %q", got)
 	}
 }
 

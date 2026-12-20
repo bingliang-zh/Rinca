@@ -340,7 +340,9 @@ func (w *fakeWorker) setStreaming(streaming bool) {
 	w.mu.Unlock()
 }
 
-func (w *fakeWorker) Messages() ([]map[string]any, error) { return []map[string]any{}, nil }
+func (w *fakeWorker) Messages(*int) (*transcriptWindow, error) {
+	return &transcriptWindow{Messages: []map[string]any{}}, nil
+}
 
 func (w *fakeWorker) Commands() ([]map[string]any, error) { return nil, nil }
 
