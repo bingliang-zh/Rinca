@@ -26,8 +26,8 @@ port=${port:-9193}
 runtime=.runtime/engine-headscale
 key="$runtime/hub-link.join-key"
 ingress_key="$runtime/hub-ingress.join-key"
-ingress_state=$data/hub-ingress-state
 data=server/data/hub-engine-daemon
+ingress_state=$data/hub-ingress-state
 headscale=$(value HUB_HEADSCALE_PREVIEW_CONTAINER)
 headscale=${headscale:-"$hub-headscale"}
 [[ $headscale =~ ^[a-zA-Z0-9_.-]+$ && $headscale == *preview* && $headscale != "$hub" ]] \
