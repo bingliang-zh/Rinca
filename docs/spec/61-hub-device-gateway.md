@@ -5,7 +5,9 @@ agreed; detailed interfaces and behavior are pending design.
 Fleet device enrollment and the device token are defined in
 [unified device enrollment](63-unified-device-enrollment.md): enrollment uses
 a Hub-minted one-time enrollment token instead of a Hub API key from the
-device, and fleet devices join the Hub-managed tailnet.
+device, and fleet devices join the Hub-managed tailnet where Headscale is
+configured. The binary is renamed `hub-fleet-gateway` → `hub-fleet-gateway` with
+`~/.hub-fleet-gateway/` state as a hard cut (63).
 This is a target design, not a description of the current implementation.
 
 ```text
@@ -27,7 +29,7 @@ This is a target design, not a description of the current implementation.
 ## Device control and model access
 
 ```text
-Device control: Hub device API <-> hub-gateway <-> Pi Agent
+Device control: Hub device API <-> hub-fleet-gateway <-> Pi Agent
 Model access:   Pi Agent <-> selected provider's standard model APIs
                               (which may be a Hub)
 ```
@@ -45,7 +47,7 @@ credentials remain separate concerns.
 ## Hub Device Gateway
 
 The device-side component and its command entry point are temporarily named
-`hub-gateway`. Hub-side device API and routing remain part of the Hub server;
+`hub-fleet-gateway`. Hub-side device API and routing remain part of the Hub server;
 they are not the device-side Gateway.
 
 - Runs on the device and connects one Pi Agent to one or more Hubs. A single
@@ -110,7 +112,7 @@ the pane indefinitely during continuous activity. Retain newer pushed UI
 state over an older in-flight snapshot. A lost stream makes the pane
 unavailable until a new subscription and its fresh snapshot have completed;
 keep the previous transcript and unsent input visible, disable session actions,
-and indicate reconnection without reflowing the pane. The [Fleet browser transport](62-hub-gateway-api-protocol.md#fleet-browser-transport)
+and indicate reconnection without reflowing the pane. The [Fleet browser transport](62-hub-fleet-gateway-api-protocol.md#fleet-browser-transport)
 owns connection retry, logical subscriptions, and TUI replay; a TUI-only pane
 does not keep a redundant Chat subscription open. If a
 connection breaks after a request was sent but before its outcome is known, do
@@ -125,7 +127,7 @@ action; never automatically replay a prompt or terminal input.
 Removing a device from Hub preserves its workspaces and layouts. Components
 bound to the removed or disconnected device remain in place, display
 `Disconnected`, and use the same disabled behavior. Reconnection restores the
-component when its device and session are available again. Pairing after a
+component when its device and session are available again. Enrollment after a
 device was removed creates a new device; it does not automatically rebind old
 components. Users may close and recreate a pane, or use the disconnected
 page to navigate to Devices and open a session there. No dedicated rebind
@@ -151,11 +153,11 @@ actions, the available pane split, close, and drag controls, and the Devices
 link clearing pane history. Include a `Loading` story using the production
 component to distinguish loading from disconnected.
 
-## Hub-Gateway session messages
+## Hub-Fleet-Gateway session messages
 
 The Gateway uses the installed Pi SDK for session state and execution, and
 hosts Pi's native interactive UI in a pseudo-terminal for commands and dialogs.
-The Hub-Gateway protocol transports session operations and terminal data; Pi's
+The Hub-Fleet-Gateway protocol transports session operations and terminal data; Pi's
 RPC mode is not used. Gateway capabilities such as listing persisted sessions
 use dedicated operations. Hub queries the Gateway
 for the session list when needed; Pi local data is the source of truth, and Hub
@@ -230,32 +232,32 @@ or deleting individual queued messages is not specified yet.
 The first command surface is:
 
 ```text
-hub-gateway status                Show Gateway version, service state, and connected Hubs
-hub-gateway doctor                Run diagnostics
-hub-gateway start                 Start the Gateway service
-hub-gateway stop                  Stop the Gateway service
-hub-gateway restart               Restart the Gateway service
-hub-gateway upgrade [--origin URL] Upgrade Gateway from a Hub
-hub-gateway reload                Reload Gateway configuration
-hub-gateway logs                  Show Gateway logs
-hub-gateway hub list              List configured Hubs
-hub-gateway hub add               Add a Hub
-hub-gateway hub remove            Remove a Hub
-hub-gateway pi provider list      List Pi providers
-hub-gateway pi provider set       Configure or switch the Hub provider and use it
-hub-gateway pi provider remove    Remove a Pi provider configuration
-hub-gateway --help                Show help
+hub-fleet-gateway status                Show Gateway version, service state, and connected Hubs
+hub-fleet-gateway doctor                Run diagnostics
+hub-fleet-gateway start                 Start the Gateway service
+hub-fleet-gateway stop                  Stop the Gateway service
+hub-fleet-gateway restart               Restart the Gateway service
+hub-fleet-gateway upgrade [--origin URL] Upgrade Gateway from a Hub
+hub-fleet-gateway reload                Reload Gateway configuration
+hub-fleet-gateway logs                  Show Gateway logs
+hub-fleet-gateway hub list              List configured Hubs
+hub-fleet-gateway hub add               Add a Hub
+hub-fleet-gateway hub remove            Remove a Hub
+hub-fleet-gateway pi provider list      List Pi providers
+hub-fleet-gateway pi provider set       Configure or switch the Hub provider and use it
+hub-fleet-gateway pi provider remove    Remove a Pi provider configuration
+hub-fleet-gateway --help                Show help
 ```
 
 The Gateway has no package version: its identity is the layout revision
-([spec 62](62-hub-gateway-api-protocol.md#gateway-revision-reporting)), and an
-upgrade always aligns the installed files with what a Hub serves. `hub-gateway status` therefore
+([spec 62](62-hub-fleet-gateway-api-protocol.md#gateway-revision-reporting)), and an
+upgrade always aligns the installed files with what a Hub serves. `hub-fleet-gateway status` therefore
 shows only whether the user service is running and its connected Hub URLs. A stale or unreadable
 connection report is shown as unavailable, not as an empty list. Color only the
 service state for interactive terminals; output plain text when redirected, when
 `NO_COLOR` is set, or when `TERM` is `dumb`.
 
-Gateway configuration is stored in `~/.hub-gateway/config.yaml`. The top-level
+Gateway configuration is stored in `~/.hub-fleet-gateway/config.yaml`. The top-level
 `hubs` field is a list of Hub URLs or objects; users can comment out an entry
 to omit it. A URL uses protocol negotiation; an object explicitly selects a
 protocol. `default_working_directory` is the working directory for all new Pi
@@ -282,7 +284,7 @@ file. Store `default_working_directory` as an absolute path in the device
 platform's native path format. The installer expands `~` to the home directory
 of the user whose Pi environment the Gateway uses before saving it. Users may
 edit the file directly. Manual edits take effect on
-`hub-gateway reload`; invalid configuration fails the reload with an error and
+`hub-fleet-gateway reload`; invalid configuration fails the reload with an error and
 leaves the previous valid configuration in use. A successful reload adjusts
 only changed Hub connections; unchanged connections and running Pi sessions
 are not interrupted.
@@ -291,33 +293,34 @@ are not interrupted.
 
 The installer registers and starts a user-level launchd service on macOS or
 systemd user service on Linux, as the installing user. The service uses the
-user's Pi configuration and sessions. Its platform registration file and a global `hub-gateway` command symlink may
-be stored outside `~/.hub-gateway`; Pi and its extensions use their normal
+user's Pi configuration and sessions. Its platform registration file and a global `hub-fleet-gateway` command symlink may
+be stored outside `~/.hub-fleet-gateway`; Pi and its extensions use their normal
 installation locations. The symlink is installed in npm’s global bin directory
 without replacing another command and removed on uninstall only if it points to
-the Gateway wrapper. On success the installer prints `hub-gateway -h` and
+the Gateway wrapper. On success the installer prints `hub-fleet-gateway -h` and
 common service commands. The wrapper offers help, status,
-start, stop, restart, logs, connect, disconnect, and uninstall. The installer succeeds only after the
+start, stop, restart, logs, enroll, unenroll, and uninstall. The installer succeeds only after the
 service is running and its live connection to the originating Hub is confirmed.
-It reports a bounded failure otherwise. Reinstallation follows the same pairing
-rules as `hub-gateway connect`. If the installed Gateway does not support these
-rules, require an explicit upgrade before prompting for a key. Uninstall stops
+It reports a bounded failure otherwise. Reinstallation follows the same enrollment
+rules as `hub-fleet-gateway enroll`. If the installed Gateway does not support these
+rules, require an explicit upgrade before prompting for an enrollment token. Uninstall stops
 and removes the service registration before unregistering the device and
-removing `~/.hub-gateway`.
+removing `~/.hub-fleet-gateway`.
 
-## Pluggable Hub-Gateway transport
+## Pluggable Hub-Fleet-Gateway transport
 
-The Hub-Gateway transport is replaceable. Provide both WebSocket over TCP and
+The Hub-Fleet-Gateway transport is replaceable. Provide both WebSocket over TCP and
 an HTTP/3 transport over QUIC (UDP), with the same device operations, session
 semantics, authentication requirements, and event behavior at the application
 boundary. The local Pi SDK and terminal are independent of the selected
-Hub-Gateway transport. This does not mean using raw, unreliable
+Hub-Fleet-Gateway transport. This does not mean using raw, unreliable
 UDP datagrams for session operations.
 
 The Hub configures which transports it permits and exposes an authenticated
-protocol discovery interface. First-time pairing happens before discovery and
-exchanges the Hub API key for a device token (or requires no key when Hub auth
-is off). The Gateway then authenticates discovery using that device token, both
+protocol discovery interface. First-time enrollment happens before discovery
+and redeems the Hub-minted enrollment token for a device token (or requires
+no token when Hub auth is off). The Gateway then authenticates discovery using
+that device token, both
 on the first connection and later connections. For a Hub configured as a
 URL string, the Gateway selects a mutually supported transport, using WebSocket
 then QUIC as the initial preference order. A Hub entry may instead be an object
@@ -327,14 +330,14 @@ transport is not permitted or its connection fails, report the failure; do not
 try another transport as a fallback during that attempt. Existing per-Hub retry
 behavior still applies. The protocol tags, discovery result, certificate
 identity and deployment requirements are owned by
-[spec 62](62-hub-gateway-api-protocol.md#传输协议发现与连接).
+[spec 62](62-hub-fleet-gateway-api-protocol.md#传输协议发现与连接).
 
 ## Connecting to a Hub
 
 The Gateway connects to all configured Hubs concurrently. Each connection is
 independent: a failure or disconnection does not affect the others. All
 connected Hubs have equal access to view and operate all Pi sessions; there is
-no per-Hub session permission restriction: pairing grants full trust. Concurrent
+no per-Hub session permission restriction: enrollment grants full trust. Concurrent
 requests from different Hubs for the same session go to its shared Pi process;
 Pi handles Steering and Follow-up without additional Hub priority or
 preemption. This includes sensitive session
@@ -344,69 +347,76 @@ Reconnect indefinitely using per-Hub Fibonacci backoff, starting at 1 second
 and capped at 120 seconds, with jitter that never exceeds the cap. Reset the
 backoff on successful connection. On device-token authentication failure, write
 the failure to the Gateway log without exposing credentials and keep retrying
-under the same policy. Do not require an interactive re-pairing prompt. A reload
+under the same policy. Do not require an interactive re-enrollment prompt. A reload
 or Gateway restart triggers an immediate connection attempt using the current
 valid configuration; shutdown stops retries.
 
-On first connection, the user supplies the Hub API key when required, or no key
-for an auth-off Hub. The Gateway obtains a device connection token specific to
-that Hub and uses it for subsequent connections. It does not retain the Hub API
-key or store a device ID; any device ID remains the Hub's responsibility.
-On first pairing, the Gateway sends the system hostname as the initial device
+On first connection, the user supplies the enrollment token minted in the
+Fleet UI, or no token for an auth-off Hub. The Gateway obtains a device
+connection token specific to that Hub and uses it for subsequent connections.
+It does not retain the enrollment token or store a device ID; any device ID
+remains the Hub's responsibility.
+On first enrollment, the Gateway sends the system hostname as the initial device
 display name. The user can rename the device in the Hub Fleet UI; the Hub stores
 the name in its own database. A later Gateway connection must not overwrite a
 name edited in the Hub. Different Hubs manage their display names independently;
 the name is not a Gateway configuration field or device ID, and renaming it
 does not change the system hostname.
 
-Store each Hub's device token by Hub URL in `~/.hub-gateway/credentials.yaml`,
+Store each Hub's device token by Hub URL in `~/.hub-fleet-gateway/credentials.yaml`,
 separate from the user-editable Hub URL list. Restrict credential file access to
 the current user (including a user-only ACL on Windows). Do not print tokens or
 include them in logs. Device tokens are not Pi provider credentials. Commenting
 out a Hub URL pauses its connection while retaining its local device token.
-Interactive installation and `hub-gateway connect <url>` use the same pairing
-rules. A non-empty Hub API key explicitly requests a new pairing for that Hub.
-With an empty key, validate any saved device token using transport discovery;
-reuse it if accepted and attempt keyless pairing if it is absent or returns
-401. Other discovery errors stop without re-pairing. Replace the saved token
-atomically only after successful pairing; a failed request must leave the
-previous token intact. Other Hub credentials are unchanged. The connect
+Interactive installation and `hub-fleet-gateway enroll <url>` use the same
+enrollment rules; with tailnet admission configured, enrollment also joins
+the Hub's Headscale with the Hub-assigned per-key tag (63). A non-empty
+enrollment token explicitly requests a new enrollment for that Hub.
+With an empty token, validate any saved device token using transport discovery;
+reuse it if accepted and attempt tokenless enrollment for an auth-off Hub if it
+is absent or returns 401. Other discovery errors stop without re-enrolling.
+Replace the saved token
+atomically only after successful enrollment; a failed request must leave the
+previous token intact. Other Hub credentials are unchanged. The enroll
 command adds the URL and reloads the running Gateway. It confirms the target
 Hub connection before reporting success; if disconnected or the service is stopped, it reports that
-the configuration was saved without claiming connection. `hub-gateway disconnect <url>` requests
-unregistration, removes only that URL and its credential, and reloads the
-Gateway. If the Hub is unreachable or rejects unregistration, report the failure
+the configuration was saved without claiming connection. `hub-fleet-gateway unenroll <url>` requests
+unenrollment, removes only that URL and its credential, and reloads the
+Gateway. If the Hub is unreachable or rejects unenrollment, report the failure
 and complete local removal. Neither command affects other Hub connections.
-Disconnect and ordinary connect leave Pi provider credentials untouched. When
+Unenroll and ordinary enroll leave Pi provider credentials untouched. When
 the Gateway is stopped the change applies on start.
 
 Deleting a device in Hub revokes its device token on that Hub and disconnects
 the device. It does not affect the Gateway's connections to other Hubs or Pi
 provider credentials. Subsequent authentication failures follow the existing
 logging and retry policy.
-To reconnect a deleted device, the user must pair it again and obtain a new
-device token.
+To reconnect a deleted device, the user must enroll it again with a fresh
+enrollment token and obtain a new device token.
 
-An auth-off Hub does not authenticate the initial pairing; a later device token
-does not make that initial pairing authenticated. HTTP also exposes credentials
+An auth-off Hub does not authenticate the initial enrollment; a later device
+token does not make that initial enrollment authenticated. HTTP also exposes
+credentials
 to observers on the network, so auth-off HTTP is appropriate only on a trusted
 network.
 
 ## Optional local Pi provider setup
 
-The Fleet Connect dialog offers one pairing command per shell: the root
+The Fleet Connect dialog offers one enrollment command per shell: the root
 `/connect.sh` script in macOS/Linux terminals and `/connect.ps1` in Windows
 PowerShell. There is no standalone Pi-only switch in either installer.
 
-After successful interactive pairing with a Hub API key, the standard
+After successful interactive enrollment, the standard
 installer asks whether to configure local Pi; pressing Enter selects No.
-An installed Gateway also offers `hub-gateway connect <url> --configure-pi`
+An installed Gateway also offers `hub-fleet-gateway enroll <url> --configure-pi`
 after its normal connection check. Both invoke the same Node helper with the
-selected Hub origin and the user API key already read for pairing. The key travels
-via stdin, not arguments or environment variables. A blank key still allows
-normal device-token reuse but skips Pi setup; device tokens never authorize the
+selected Hub origin and prompt separately for the user's Hub API key, which
+now serves only Pi model access (enrollment itself carries an enrollment
+token, 63). The key travels
+via stdin, not arguments or environment variables. A blank key skips
+Pi setup; device tokens never authorize the
 model catalog. The helper can also run directly with a Hub URL and a key on
-stdin or securely prompted in the terminal, without pairing. HTTP is supported on trusted networks and must warn
+stdin or securely prompted in the terminal, without enrollment. HTTP is supported on trusted networks and must warn
 before sending the key.
 
 The helper imports the authorized `/api/v1/models` rows into the Pi agent
@@ -426,12 +436,12 @@ existing standalone importer. Refreshes preserve unrelated configuration and
 refuse conflicts with unmanaged entries. Switching the one managed Pi Hub
 requires confirmation, even though Fleet can connect to multiple Hubs. No changes
 are made on a declined switch or an invalid catalog. Backup existing files before
-writing. Pi setup failure is reported separately and does not undo pairing.
+writing. Pi setup failure is reported separately and does not undo enrollment.
 
 ## Installation and uninstallation
 
 The Hub serves `GET /connect.sh` for macOS and Linux. It installs Gateway and
-its configuration, credentials, logs and process state under `~/.hub-gateway`.
+its configuration, credentials, logs and process state under `~/.hub-fleet-gateway`.
 Pi and Pi extensions are installed outside the Gateway directory. The
 interactive installer checks or installs Node.js using system package tools,
 installs missing Pi globally through npm and missing Pi packages through Pi.
@@ -439,7 +449,7 @@ If the npm global bin or package directory is not writable by the current
 user, install missing Pi with a per-command npm prefix of `~/.local`, without
 sudo or changes to npm configuration. Use `~/.local/bin` on the installer and
 service PATH without overriding an existing Pi on PATH. Register the
-`hub-gateway` launcher in the npm global bin directory when writable (or reuse
+`hub-fleet-gateway` launcher in the npm global bin directory when writable (or reuse
 an existing Gateway symlink there); otherwise register it in `~/.local/bin`
 without elevation. Report any launcher PATH addition needed in a new shell.
 The installer configures the working directory,
@@ -455,19 +465,19 @@ automatically. The default community packages are `pi-goal-x`, `pi-subagents`,
 installer does not install or update a third-party MCP package. Existing
 packages are preserved, so users migrating to built-in MCP must explicitly
 remove a previously installed MCP package to avoid a duplicate `/mcp` command.
-During interactive first-time pairing, offer to configure `pi-web-access` to
+During interactive first-time enrollment, offer to configure `pi-web-access` to
 use Exa as its default and only search provider. The prompt defaults to Yes
 when the user presses Enter. A No response leaves the Pi web-search config
 unchanged. On Yes, merge `searchProvider: "exa"` and
 `webSearch.allowedProviders: ["exa"]` into the user's
 `~/.pi/agent/web-search.json`, preserving unrelated settings and writing the
 file with user-only permissions. Do not prompt during Gateway-only upgrades.
-`hub-gateway upgrade [--origin URL]` fetches the published Gateway download set
+`hub-fleet-gateway upgrade [--origin URL]` fetches the published Gateway download set
 from the explicitly specified Hub, or tries configured Hubs in configuration
 order until one serves it. If no Hub is available, report failure without
 changing the installation. Upgrade only updates Gateway files and its
-service, retains existing configuration and credentials, and does not pair the
-installer's source Hub. The service is restarted and its running state is
+service, retains existing configuration and credentials, and does not enroll
+the installer's source Hub. The service is restarted and its running state is
 confirmed; if no configured Hub is connected, report that it will retry. The
 downloaded installer also accepts `--upgrade-gateway` for bootstrapping older
 installations that do not yet support the command.
@@ -497,7 +507,7 @@ Hub-side "upgrade available" state cannot disagree with what a device installs.
 
 `curl -fsSL '<hub>/connect.sh' | bash -s -- --uninstall` stops the Gateway,
 attempts to unregister its device from every Hub in the credentials file, and
-then deletes `~/.hub-gateway`. The installed copy can also run `--uninstall`
+then deletes `~/.hub-fleet-gateway`. The installed copy can also run `--uninstall`
 when a Hub cannot serve the script. Unreachable or failed Hubs are reported but do
 not prevent other attempts or local deletion. Uninstallation preserves Pi,
 Pi extensions and sessions. Device authentication identifies the exact record;
@@ -513,7 +523,7 @@ or installs it in the user's npm prefix, with the same default Pi packages.
 The Windows installer does not alter Pi's existing web-search settings.
 
 Gateway state lives in `%LOCALAPPDATA%\HubGateway`. Before installing or
-pairing, check that the state directory belongs to the current user, is not a
+enrollment, check that the state directory belongs to the current user, is not a
 reparse point, and grants access only to the current user, SYSTEM and local
 Administrators. Apply the same checks to an existing credentials file before
 reading it. Credentials are created inside that directory and inherit its ACL.
@@ -541,9 +551,10 @@ details, installer command syntax, and diagnostic details are not specified yet.
 ### Initial Gateway connection slice
 
 The initial standalone Gateway supports WebSocket only; explicit `quic` entries
-report unsupported without falling back. `hub-gateway onboard <url>` reads an
-optional API key from standard input, exchanges it for a device token, and
-stores only the token. Configure `hubs` separately; `hub-gateway run` connects
+report unsupported without falling back. `hub-fleet-gateway enroll <url>` reads an
+optional enrollment token from standard input, exchanges it for a device token,
+and stores only the token (an auth-off Hub accepts a blank token). Configure
+`hubs` separately; `hub-fleet-gateway run` connects
 configured entries concurrently. SIGHUP reloads valid configuration while
 leaving unchanged connections intact. This slice does not implement hub removal,
 Pi operations, or the HTTP/3 client. HTTP redirects are rejected for requests
