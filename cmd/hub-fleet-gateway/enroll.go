@@ -56,6 +56,13 @@ var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
 // its tailnet address. Production opens the embedded node; tests inject a fake.
 type TailnetJoiner interface {
 	Join(ctx context.Context, pairing *Pairing, key string) (netip.Addr, error)
+	// Route returns the dialer that reaches the pairing's Hub device surface
+	// through its node — the same route `run` installs for every request.
+	Route(ctx context.Context, pairing *Pairing) (fleetgateway.TailnetDial, error)
+	// DeviceTransport routes the pairing's device-surface HTTP requests
+	// through its node; production builds it from Route, tests inject a
+	// stand-in that reaches an in-process Hub.
+	DeviceTransport(ctx context.Context, pairing *Pairing) (http.RoundTripper, error)
 }
 
 // EnrollTarget is one enrollment request.
@@ -180,7 +187,23 @@ func Enroll(target EnrollTarget) (*Pairing, error) {
 	// The protocol handshake rides the device surface: discovery is the first
 	// request the pairing ever makes with its new credential, and a version
 	// mismatch is the Hub's "upgrade the agent and re-enroll" signal (spec 63).
-	discovery, err := fleetgateway.DiscoverTransports(context.Background(), client,
+	// On a managed pairing that request already belongs to the tailnet: it
+	// must reach the dial address through the node that was just joined, the
+	// same route `run` installs — there is no public-network fallback even
+	// mid-enrollment.
+	deviceClient := client
+	if pairing.managed() && target.Transport == nil && target.Node != nil {
+		transport, err := target.Node.DeviceTransport(context.Background(), pairing)
+		if err != nil {
+			return nil, fmt.Errorf("the pairing node could not route its first device request: %w", err)
+		}
+		if transport == nil {
+			return nil, errors.New("the pairing node offered no device route")
+		}
+		deviceClient = &http.Client{Timeout: enrollTimeout, Transport: transport,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	discovery, err := fleetgateway.DiscoverTransports(context.Background(), deviceClient,
 		pairing.deviceURL(hubURL), pairing.DeviceToken)
 	if err != nil {
 		return nil, err

@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -135,6 +136,20 @@ func (s *tailnetService) Route(ctx context.Context, pairing *Pairing) (fleetgate
 		}
 		return node.DialDevicePlane(dialCtx, destination)
 	}, nil
+}
+
+// DeviceTransport is the enroll-time device route: the production pairing
+// client reaches its dial address through the node's TCP dialer, plain HTTP
+// transport mechanics otherwise (the dial address is always https).
+func (s *tailnetService) DeviceTransport(ctx context.Context, pairing *Pairing) (http.RoundTripper, error) {
+	dial, err := s.Route(ctx, pairing)
+	if err != nil {
+		return nil, err
+	}
+	if dial == nil {
+		return nil, nil
+	}
+	return &http.Transport{DialContext: dial}, nil
 }
 
 // dialAddrPort parses the literal tailnet dial address the Hub published.

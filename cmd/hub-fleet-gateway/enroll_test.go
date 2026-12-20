@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -112,6 +113,10 @@ const (
 type fakeNode struct {
 	addr      netip.Addr
 	err       error
+	routeErr  error
+	dial      fleetgateway.TailnetDial
+	transport http.RoundTripper
+	dialed    []string
 	mu        sync.Mutex
 	joinCalls int
 	sawKey    string
@@ -133,6 +138,53 @@ func (f *fakeNode) calls() (int, string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.joinCalls, f.sawKey
+}
+
+func (f *fakeNode) Route(context.Context, *Pairing) (fleetgateway.TailnetDial, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.routeErr != nil {
+		return nil, f.routeErr
+	}
+	if f.dial == nil {
+		return nil, nil
+	}
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		f.mu.Lock()
+		f.dialed = append(f.dialed, address)
+		dialer := f.dial
+		f.mu.Unlock()
+		return dialer(ctx, network, address)
+	}, nil
+}
+
+func (f *fakeNode) DeviceTransport(context.Context, *Pairing) (http.RoundTripper, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.routeErr != nil {
+		return nil, f.routeErr
+	}
+	if f.transport == nil {
+		return nil, nil
+	}
+	return roundTripperFunc(func(request *http.Request) (*http.Response, error) {
+		f.mu.Lock()
+		f.dialed = append(f.dialed, request.URL.Host)
+		f.mu.Unlock()
+		return f.transport.RoundTrip(request)
+	}), nil
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func (f *fakeNode) dialAddresses() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.dialed...)
 }
 
 // tailnetRoute is the request-layer stand-in for the pairing's embedded node: a
@@ -308,24 +360,26 @@ func TestEnrollManagedHubJoinsTailnet(t *testing.T) {
 		})
 	})
 	state := gatewayState(t)
-	node := &fakeNode{addr: netip.MustParseAddr("100.64.5.6")}
-	route := &tailnetRoute{server: hub.server}
+	node := &fakeNode{addr: netip.MustParseAddr("100.64.5.6"), transport: &tailnetRoute{server: hub.server}}
 
+	// No Transport injected: this exercises the production branch where the
+	// post-redeem device request routes through the joiner's node route.
 	target := EnrollTarget{
 		HubURL: hub.server.URL, EnrollmentToken: enrollToken,
-		State: state, Node: node, Transport: route,
+		State: state, Node: node,
 	}
 	if _, err := Enroll(target); err != nil {
 		t.Fatalf("Enroll: %v", err)
 	}
 	// Every device-surface request after redeem rides the dial address through
 	// the pairing's node, never the public bootstrap URL (spec 63 mode binding).
-	for _, call := range route.dialed() {
-		if call == "100.100.100.7" {
+	routed := node.dialAddresses()
+	for _, call := range routed {
+		if strings.HasPrefix(call, "100.100.100.7") {
 			return
 		}
 	}
-	t.Errorf("the device surface was never reached through the pairing node: %v", route.dialed())
+	t.Errorf("the device surface was never reached through the pairing node: %v", routed)
 	joins, key := node.calls()
 	if joins != 1 || key != "admissionKEY0123456789abcdef" {
 		t.Fatalf("embedded node join calls = %d key = %q", joins, key)
