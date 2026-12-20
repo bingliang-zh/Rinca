@@ -199,8 +199,14 @@ for side in a b; do
   # dialed frame connection to be up and announcing control (spec 63). Retry
   # until the daemon's dialer has connected and reported the control surface.
   enroll_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/$side-enrollment.json")
-  retry 25 hub_request "$side" "/admin/api/engine/enrollments/$enroll_id/control-scope" \
-    -X PUT -H 'Content-Type: application/json' -d '{"enabled":true}' >/dev/null 2>&1
+  if ! retry 25 hub_request "$side" "/admin/api/engine/enrollments/$enroll_id/control-scope" \
+    -X PUT -H 'Content-Type: application/json' -d '{"enabled":true}' >/dev/null 2>&1; then
+    echo "Control scope grant never became grantable on $side for enrollment $enroll_id" >&2
+    hub_request "$side" /admin/api/engine/enrollments | python3 -m json.tool >&2 || true
+    docker exec "$device" journalctl --no-pager -n 40 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service >&2 || true
+    docker logs "$lab-hub-$side" 2>&1 | tail -20 >&2 || true
+    exit 1
+  fi
   hub_request "$side" /admin/api/hardware/topology > "$work/$side-topology.json"
   hub_request "$side" /admin/api/hardware/control > "$work/$side-control.json"
   python3 - "$work/$side-topology.json" "$work/$side-control.json" <<'PY'
