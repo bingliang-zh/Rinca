@@ -71,9 +71,11 @@ then restart the Hub container: both sections load once at startup. The
 Realtime view should then report targets as `fresh`.
 
 The Sailor reference config reaches the monitor agents on visitor ports
-`18192`-`18194` and the controllers on `18195` (Rebecca) and `18196` (Spark 2
-head). Each host controller binds `127.0.0.1:8192`; publish those through
-separate authenticated FRP STCP visitors. Never expose these ports publicly
+`18192`-`18194`; the former control visitors `18195` (Rebecca) and `18196`
+(Spark 2 head) are retired: the Hub now reaches every host controller through
+the device-compat headscale hub-link ([`../hardware-control-agent/README.md`](../hardware-control-agent/README.md),
+[`../../docs/spec/61-device-compat.md`](../../docs/spec/61-device-compat.md)).
+Each host controller binds `127.0.0.1:8192`. Never expose these ports publicly
 and never reuse a monitor token for control.
 
 ## Checking an instance, and adding control later

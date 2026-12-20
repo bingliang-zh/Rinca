@@ -129,6 +129,15 @@ set to `true` (the hub bridges Chat Completions to Codex Responses, so image
 support is endpoint-agnostic). Rows without an image declaration carry no
 image keys.
 
+TARGET: When an Admin-configured default LLM model is set, the list response
+additionally carries a top-level `default_model` string and a virtual row with
+`id: "default"` (`owned_by: "ai-proxy-hub"`, supporting all three LLM
+endpoints) so name-validating clients can discover and select the reserved
+`default` selector. The row is omitted while no default is set or when a
+provider model already owns the `default` id. Requests that omit `model` or
+name the `default` selector resolve to the configured model; the routing
+contract is owned by `12-target-provider-routing.md`.
+
 TARGET: Preserve OpenAI-compatible flat list shape:
 
 ```ts

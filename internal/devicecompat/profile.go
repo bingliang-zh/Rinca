@@ -144,8 +144,14 @@ var hostProfiles = map[string]map[string]*CompatProfile{
 				EndpointMessages:        {},
 			},
 			UpstreamPort:       8080,
-			ContextLengths:     map[string]int{"DeepSeek-V4.1-Flash-1017": 262144},
-			ImageInputModelIDs: map[string]bool{"DeepSeek-V4.1-Flash-1017": true},
+			ContextLengths: map[string]int{
+				"DeepSeek-V4.1-Flash-1017": 262144,
+				"DeepSeek-V4.1-Flash-1214": 1048576,
+			},
+			ImageInputModelIDs: map[string]bool{
+				"DeepSeek-V4.1-Flash-1017": true,
+				"DeepSeek-V4.1-Flash-1214": true,
+			},
 		},
 		"tensorfold-glm": {
 			ID:    "tensorfold-glm",

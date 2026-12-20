@@ -23,8 +23,8 @@ profile_env() {
         'TFQ38_MODEL_ID_REWRITES={"Qwen3.8-Flash-Next":"qwen3.8-flash-next"}' ;;
     tensorfold-dsv41)
       printf '%s\n' \
-        'DSV41_MODEL_CONTEXT_LENGTHS={"DeepSeek-V4.1-Flash-1017":262144}' \
-        'DSV41_IMAGE_INPUT_MODEL_IDS=["DeepSeek-V4.1-Flash-1017"]' ;;
+        'DSV41_MODEL_CONTEXT_LENGTHS={"DeepSeek-V4.1-Flash-1017":262144,"DeepSeek-V4.1-Flash-1214":1048576}' \
+        'DSV41_IMAGE_INPUT_MODEL_IDS=["DeepSeek-V4.1-Flash-1017","DeepSeek-V4.1-Flash-1214"]' ;;
     strata)
       printf '%s\n' \
         'STRATA_MODEL_CONTEXT_LENGTHS={"qwen3.8-flash-next":262144}' \
@@ -43,7 +43,26 @@ profile_env() {
 require_vision() {
   local rank
   case "$1" in
-    tensorfold-dsv41) rank=tfv41-r0 ;;
+    tensorfold-dsv41)
+      # Two DS launchers share this profile. The tfv41 recipe puts --vision in
+      # rank 0's command; the Mia-AiLab recipe runs vision as a separate
+      # dsv41-vision sidecar and marks rank 0 (dsv41-1017-exl3-tf) with
+      # TF_DSV41_VISION_ADDR instead. Either proves vision is live.
+      for rank in tfv41-r0 dsv41-1017-exl3-tf; do
+        if docker inspect --format '{{if .State.Running}}{{range .Config.Cmd}}{{println .}}{{end}}{{end}}' "$rank" 2>/dev/null \
+            | grep -Fxq -- '--vision'; then
+          return 0
+        fi
+        if docker inspect --format '{{if .State.Running}}{{range .Config.Env}}{{println .}}{{end}}{{end}}' "$rank" 2>/dev/null \
+            | grep -q '^TF_DSV41_VISION_ADDR='; then
+          return 0
+        fi
+      done
+      if [[ "$(docker inspect -f '{{.State.Running}}' dsv41-vision 2>/dev/null)" == true ]]; then
+        return 0
+      fi
+      echo "engine-compat: $1 requires a running rank 0 (tfv41-r0 --vision or dsv41-1017-exl3-tf with TF_DSV41_VISION_ADDR, or a running dsv41-vision sidecar)" >&2
+      return 1 ;;
     tensorfold-glm) rank=glm53-flash-tf ;;
     tensorfold-qwen38) rank=qwen38-flash-next-tf ;;
     basalt) return 0 ;;

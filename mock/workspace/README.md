@@ -175,12 +175,16 @@ pnpm --filter agent-workspace-mock build-storybook
 ```
 
 `test:sb:ui` uses a pinned Playwright image on `linux/amd64`. On macOS, start
-Docker or Colima for this command; keep day-to-day Storybook and HMR
+Docker Desktop for this command; keep day-to-day Storybook and HMR
 native. The first run pulls the image and installs dependencies. Later runs
-reuse Docker layers. On Apple Silicon, the Docker engine needs Rosetta-based
-amd64 emulation (QEMU can build the pinned image but crash when Chromium
-starts). A Colima engine started with at least `--cpu 4 --memory 6` meets the
-container requirements; the suite has not been validated below that size. The runner checks Chromium startup before running snapshots; it does
+reuse Docker layers. On Apple Silicon, the engine must translate amd64
+through Rosetta (QEMU can build the pinned image but crashes when Chromium
+starts): in Docker Desktop choose the Apple Virtualization Framework
+machine type with "Use Rosetta for x86/amd64 emulation" enabled — the
+default `docker-vmm` engine falls back to QEMU regardless of the Rosetta
+toggle. The test container inherits the Desktop VM resources (the validated
+reference sizing is at least 4 CPUs / 6 GB). The runner checks Chromium
+startup before running snapshots; it does
 not fall back to ARM or change the references.
 Use `pnpm test:sb:ui --vis src/Example.stories.tsx` for a quick comparison of
 one story's intermediate snapshots. The test container uses fixed loopback

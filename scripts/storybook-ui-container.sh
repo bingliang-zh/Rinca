@@ -33,8 +33,20 @@ case "${1:-}" in
   *) echo 'Usage: test:sb:ui [--update-goldens [--create-missing-vis] | {--vis|--create-missing-vis|--update-vis} [story filter]]' >&2; exit 2 ;;
 esac
 [[ $# == 0 ]] || { echo 'Unexpected arguments to test:sb:ui' >&2; exit 2; }
-if ! docker info --format '{{.OSType}}' | grep -qx linux; then
-  echo 'Pixel tests require a running Linux Docker engine (Docker Desktop or Colima on macOS).' >&2
+
+# Engine gate. Linux hosts run amd64 natively and go straight to Docker.
+# On Apple Silicon the pinned image is linux/amd64, so the engine must
+# actually *execute* amd64 binaries. Docker Desktop provides this through
+# the Virtualization.framework Rosetta setting (Settings > General > "Use
+# Rosetta for x86/amd64 emulation"), but a running VM can lose the binfmt
+# registration (colima#1389 class of bugs), so the gate verifies by running
+# an amd64 container instead of trusting the engine's configuration.
+if ! docker info --format '{{.OSType}}' 2>/dev/null | grep -qx linux; then
+  echo 'Pixel tests require a running Linux Docker engine (start Docker Desktop).' >&2
+  exit 1
+fi
+if [[ "$(uname -s)" == Darwin ]] && ! docker run --rm --platform linux/amd64 alpine uname -m 2>/dev/null | grep -qx x86_64; then
+  echo 'Docker engine cannot execute linux/amd64 containers (QEMU fallback is not enough: Chromium crashes). In Docker Desktop use the Apple Virtualization Framework engine (Settings > General > Virtual Machine Type: Apple) with "Use Rosetta for x86/amd64 emulation" enabled, then restart the engine.' >&2
   exit 1
 fi
 

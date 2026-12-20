@@ -1,8 +1,10 @@
 import { LLM_PROVIDER, EXTRA_PROVIDER, LLM_DISPLAY_ORDER, EXTRA_DISPLAY_ORDER, type Provider, type ExtraProvider } from './providerTypes';
 import { detectSavedSelfHostEndpoint, detectSelfHostEndpoint, getProviderCatalog } from './providerCatalog';
 import { listSelfHostEndpointRecords, getSelfHostEndpointRecord, type SelfHostEndpointRecord } from './selfHostEndpoints';
-import { pingService } from './servicePing';
+import { pingService, type ServicePingResult } from './servicePing';
 import type { ProviderPingResult } from './pingTypes';
+
+type PingInput = Parameters<typeof pingService>[1];
 
 function result(provider: Provider | ExtraProvider, target: string, started: number, ok: boolean, detail: string): ProviderPingResult {
   return { provider, target, ok, checkedAt: new Date().toISOString(), durationMs: Date.now() - started,
@@ -22,10 +24,11 @@ export async function pingSelfHost(endpoint: SelfHostEndpointRecord, draft = fal
   }
 }
 
-async function pingConnection(provider: typeof LLM_PROVIDER.azure | typeof LLM_PROVIDER.deepseek, input: Parameters<typeof pingService>[1] = {}): Promise<ProviderPingResult[]> {
+async function pingConnection(service: 'azure-llm' | 'deepseek' | 'gemini', input: PingInput = {}): Promise<ProviderPingResult[]> {
+  const provider: Provider = service === 'azure-llm' ? LLM_PROVIDER.azure : service === 'gemini' ? LLM_PROVIDER.gemini : LLM_PROVIDER.deepseek;
   const started = Date.now();
   try {
-    const checked = await pingService(provider === LLM_PROVIDER.azure ? 'azure-llm' : 'deepseek', input);
+    const checked = await pingService(service, input);
     return [{ ...result(provider, provider, started, checked.ok, checked.ok
       ? 'Authenticated model catalog is reachable; inference was not tested.'
       : `Model catalog check failed${checked.status ? ` (HTTP ${checked.status})` : '; check credentials and settings'}.`), status: checked.status }];
@@ -43,18 +46,37 @@ async function pingCatalog(provider: Provider): Promise<ProviderPingResult[]> {
     modelCount: catalog.models.length }];
 }
 
-const llmHandlers = {
-  [LLM_PROVIDER.selfHost]: async () => {
-    const endpoints = listSelfHostEndpointRecords().filter(endpoint => endpoint.enabled);
-    return endpoints.length ? Promise.all(endpoints.map(endpoint => pingSelfHost(endpoint)))
-      : [result(LLM_PROVIDER.selfHost, LLM_PROVIDER.selfHost, Date.now(), false, 'No enabled endpoints are configured.')];
-  },
-  [LLM_PROVIDER.azure]: () => pingConnection(LLM_PROVIDER.azure),
-  [LLM_PROVIDER.copilot]: () => pingCatalog(LLM_PROVIDER.copilot),
-  [LLM_PROVIDER.deepseek]: () => pingCatalog(LLM_PROVIDER.deepseek),
-  [LLM_PROVIDER.gemini]: () => pingCatalog(LLM_PROVIDER.gemini),
-  [LLM_PROVIDER.openaiCodex]: () => pingCatalog(LLM_PROVIDER.openaiCodex),
-} satisfies Record<Provider, () => Promise<ProviderPingResult[]>>;
+/* One registration point per LLM provider. Providers whose settings form
+ * holds typed credentials (API key / endpoint) MUST register as
+ * draft-connection so the draft in the request body is honored; pinging
+ * only saved settings is what made users Apply before Ping worked.
+ * Subscription (OAuth) providers have no draft and keep catalog pings. */
+type LlmPingKind =
+  | { kind: 'draft-connection'; service: 'azure-llm' | 'deepseek' | 'gemini' }
+  | { kind: 'catalog' }
+  | { kind: 'self-host' };
+
+const llmPingKinds = {
+  [LLM_PROVIDER.selfHost]: { kind: 'self-host' },
+  [LLM_PROVIDER.azure]: { kind: 'draft-connection', service: 'azure-llm' },
+  [LLM_PROVIDER.deepseek]: { kind: 'draft-connection', service: 'deepseek' },
+  [LLM_PROVIDER.gemini]: { kind: 'draft-connection', service: 'gemini' },
+  [LLM_PROVIDER.copilot]: { kind: 'catalog' },
+  [LLM_PROVIDER.openaiCodex]: { kind: 'catalog' },
+} as const satisfies Record<Provider, LlmPingKind>;
+
+function pingLlmProvider(provider: Provider, input: PingInput = {}): Promise<ProviderPingResult[]> {
+  switch (llmPingKinds[provider].kind) {
+    case 'self-host': {
+      const endpoints = listSelfHostEndpointRecords().filter(endpoint => endpoint.enabled);
+      return endpoints.length ? Promise.all(endpoints.map(endpoint => pingSelfHost(endpoint)))
+        : Promise.resolve([result(LLM_PROVIDER.selfHost, LLM_PROVIDER.selfHost, Date.now(), false, 'No enabled endpoints are configured.')]);
+    }
+    case 'draft-connection': return pingConnection(llmPingKinds[provider].service, input);
+    case 'catalog': return pingCatalog(provider);
+    default: { const exhaustive: never = llmPingKinds[provider]; return exhaustive; }
+  }
+}
 
 const extraHandlers = {
   [EXTRA_PROVIDER.azureFoundry]: 'azure',
@@ -78,7 +100,7 @@ export async function pingExtraProvider(provider: ExtraProvider, input: Paramete
 
 export async function pingProviders(category: 'llm' | 'all' = 'all'): Promise<ProviderPingResult[]> {
   const rows = await Promise.all(LLM_DISPLAY_ORDER.map(async provider => {
-    try { return await llmHandlers[provider](); }
+    try { return await pingLlmProvider(provider); }
     catch { return [result(provider, provider, Date.now(), false, 'Connection check failed.')]; }
   }));
   if (category === 'all') rows.push(...await Promise.all(EXTRA_DISPLAY_ORDER.map(provider => pingExtraProvider(provider))));
@@ -91,8 +113,7 @@ export async function pingSavedEndpoint(id: string): Promise<ProviderPingResult>
   return pingSelfHost(endpoint);
 }
 
-export function pingProvider(provider: Provider | ExtraProvider, input: Parameters<typeof pingService>[1] = {}): Promise<ProviderPingResult[]> {
-  if (provider === LLM_PROVIDER.azure || provider === LLM_PROVIDER.deepseek) return pingConnection(provider, input);
-  if (Object.hasOwn(llmHandlers, provider)) return llmHandlers[provider as Provider]();
+export function pingProvider(provider: Provider | ExtraProvider, input: PingInput = {}): Promise<ProviderPingResult[]> {
+  if ([...LLM_DISPLAY_ORDER].includes(provider as Provider)) return pingLlmProvider(provider as Provider, input);
   return pingExtraProvider(provider as ExtraProvider, input);
 }

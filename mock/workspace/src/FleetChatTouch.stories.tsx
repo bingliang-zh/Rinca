@@ -146,7 +146,7 @@ export const Walkthrough = {
         await waitFor(() => expect(canvas.queryByRole('group', { name: 'Choose a model' })).toBeNull());
         // The answer lands on the session the way a real Pi response would.
         await waitFor(async () => {
-          const detail = await (await fetch('/__mock/gateway/sessions/story-session-1', { headers: { 'X-Runtime-Id': 'managed' } })).json();
+          const detail = await (await fetch('/__mock/gateway/sessions/01a27de1-3dbe-7550-b59d-000000000001', { headers: { 'X-Runtime-Id': 'managed' } })).json();
           expect(detail.state?.selection?.modelKey).toBe('anthropic/model-03-with-a-long-name-for-overflow-testing');
         });
         if (!screen.textContent?.includes('❯')) throw new Error('Terminal stays the transcript of record');

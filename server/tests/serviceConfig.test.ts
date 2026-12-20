@@ -55,6 +55,23 @@ afterEach(async () => {
 });
 
 describe('extra/media config', () => {
+  it('persists, preserves, and clears the default LLM model and rejects the reserved selector', async () => {
+    const { getServiceConfig, saveServiceConfig, publicServiceConfig } = await import('../src/serviceConfig');
+    expect(getServiceConfig().defaultLlmModel).toBe('');
+    saveServiceConfig({ defaultLlmModel: ' gemma-3 ' });
+    expect(getServiceConfig().defaultLlmModel).toBe('gemma-3');
+    expect(publicServiceConfig().defaultLlmModel).toBe('gemma-3');
+    // Unrelated patches never clear the saved default.
+    saveServiceConfig({ azureSpeechRegion: 'eastus' });
+    expect(getServiceConfig().defaultLlmModel).toBe('gemma-3');
+    for (const reserved of ['default', 'Default', ' DEFAULT ']) {
+      expect(() => saveServiceConfig({ defaultLlmModel: reserved })).toThrow(/reserved/i);
+    }
+    expect(getServiceConfig().defaultLlmModel).toBe('gemma-3');
+    saveServiceConfig({ defaultLlmModel: '' });
+    expect(publicServiceConfig().defaultLlmModel).toBe('');
+  });
+
   it('persists the exact Azure LLM model list independently and clears it explicitly', async () => {
     const { getServiceConfig, saveServiceConfig, publicServiceConfig } = await import('../src/serviceConfig');
     expect(getServiceConfig().azureLlmModels).toEqual([]);

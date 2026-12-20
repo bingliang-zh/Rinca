@@ -513,6 +513,33 @@ describe('GET /admin/api/providers', () => {
     expect(withoutCsrf.status).toBe(403);
     const preserved = await realFetch(`${baseUrl}/admin/api/services`, { headers: { cookie } });
     await expect(preserved.json()).resolves.toMatchObject({ comfyuiOps: { configured: true, hasToken: true } });
+
+    // The default LLM model is a free-form string (the Admin combobox allows
+    // ids outside the current catalog); saving any non-reserved value works.
+    const savedDefault = await realFetch(`${baseUrl}/admin/api/services`, {
+      method: 'PATCH',
+      headers: { cookie, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ defaultLlmModel: 'model-not-in-any-catalog' }),
+    });
+    expect(savedDefault.status).toBe(200);
+    await expect(savedDefault.json()).resolves.toMatchObject({ defaultLlmModel: 'model-not-in-any-catalog' });
+
+    const reservedDefault = await realFetch(`${baseUrl}/admin/api/services`, {
+      method: 'PATCH',
+      headers: { cookie, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ defaultLlmModel: 'default' }),
+    });
+    expect(reservedDefault.status).toBe(400);
+    await expect((await realFetch(`${baseUrl}/admin/api/services`, { headers: { cookie } })).json())
+      .resolves.toMatchObject({ defaultLlmModel: 'model-not-in-any-catalog' });
+
+    const clearedDefault = await realFetch(`${baseUrl}/admin/api/services`, {
+      method: 'PATCH',
+      headers: { cookie, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ defaultLlmModel: '' }),
+    });
+    expect(clearedDefault.status).toBe(200);
+    await expect(clearedDefault.json()).resolves.toMatchObject({ defaultLlmModel: '' });
   });
 });
 

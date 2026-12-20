@@ -1,3 +1,11 @@
+/** Reserved public model selector: requests naming 'default' (or omitting
+ * model entirely) resolve to the admin-configured default LLM model. */
+export const DEFAULT_LLM_MODEL_ALIAS = 'default';
+
+export function isDefaultLlmModelAlias(value: string): boolean {
+  return value.trim().toLowerCase() === DEFAULT_LLM_MODEL_ALIAS;
+}
+
 /** Canonical provider identifiers, shared by server and admin clients. */
 export const LLM_PROVIDER = {
   selfHost: 'self-host',

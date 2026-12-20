@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LLMCatalog } from './LLMCatalog';
 import { ApiKeyNameVisibilityProvider } from '../apiKeyNameVisibility';
 import pingStyles from '../components/ProviderPingResults.module.css';
@@ -239,4 +239,90 @@ it('preserves connection edits made while a save is in flight', async () => {
   await waitFor(() => expect((input as HTMLInputElement).value).toBe('https://newer.test'));
   expect(save).toHaveBeenCalledWith({ azureLlmEndpoint: 'https://submitted.test' });
   expect((within(dialog).getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+describe('default LLM model combobox', () => {
+  function catalog() {
+    return [{ id: 'self-host', name: 'Self-Host', configured: true, available: true, catalogModelCount: 2,
+      models: [{ id: 'gemma-3', supportedEndpoints: ['/chat/completions'] }, { id: 'shared-model', supportedEndpoints: ['/chat/completions'] }] },
+    ] as ProviderInfo[];
+  }
+  function datalistValues() {
+    return [...document.querySelectorAll('#default-llm-model-options option')].map((option) => (option as HTMLOptionElement).value);
+  }
+
+  it('suggests catalog models and saves a picked or typed value', async () => {
+    vi.mocked(api.providers).mockResolvedValue(catalog());
+    vi.mocked(api.services).mockResolvedValue({ defaultLlmModel: 'gemma-3' } as any);
+    const save = vi.spyOn(api, 'saveServices').mockResolvedValue({ defaultLlmModel: 'shared-model' } as any);
+    render(<ApiKeyNameVisibilityProvider><LLMCatalog /></ApiKeyNameVisibilityProvider>);
+    const input = await screen.findByLabelText('Default LLM model');
+    await waitFor(() => expect((input as HTMLInputElement).value).toBe('gemma-3'));
+    expect(datalistValues()).toEqual(['gemma-3', 'shared-model']);
+    fireEvent.change(input, { target: { value: 'shared-model' } });
+    fireEvent.click(screen.getByRole('button', { name: "Apply" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ defaultLlmModel: 'shared-model' }));
+    await waitFor(() => expect((input as HTMLInputElement).value).toBe('shared-model'));
+  });
+
+  it('accepts a free-typed id outside the current catalog', async () => {
+    vi.mocked(api.providers).mockResolvedValue(catalog());
+    vi.mocked(api.services).mockResolvedValue({ defaultLlmModel: '' } as any);
+    const save = vi.spyOn(api, 'saveServices').mockResolvedValue({ defaultLlmModel: 'brand-new-model' } as any);
+    render(<ApiKeyNameVisibilityProvider><LLMCatalog /></ApiKeyNameVisibilityProvider>);
+    const input = await screen.findByLabelText('Default LLM model');
+    fireEvent.change(input, { target: { value: 'brand-new-model' } });
+    fireEvent.click(screen.getByRole('button', { name: "Apply" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ defaultLlmModel: 'brand-new-model' }));
+    await waitFor(() => expect((input as HTMLInputElement).value).toBe('brand-new-model'));
+  });
+
+  it('keeps a saved default outside the catalog suggested', async () => {
+    vi.mocked(api.providers).mockResolvedValue(catalog());
+    vi.mocked(api.services).mockResolvedValue({ defaultLlmModel: 'retired-model' } as any);
+    render(<ApiKeyNameVisibilityProvider><LLMCatalog /></ApiKeyNameVisibilityProvider>);
+    const input = await screen.findByLabelText('Default LLM model');
+    await waitFor(() => expect((input as HTMLInputElement).value).toBe('retired-model'));
+    expect(datalistValues()).toContain('retired-model');
+  });
+
+  it('clears the default by emptying the field', async () => {
+    vi.mocked(api.providers).mockResolvedValue(catalog());
+    vi.mocked(api.services).mockResolvedValue({ defaultLlmModel: 'gemma-3' } as any);
+    const save = vi.spyOn(api, 'saveServices').mockResolvedValue({ defaultLlmModel: '' } as any);
+    render(<ApiKeyNameVisibilityProvider><LLMCatalog /></ApiKeyNameVisibilityProvider>);
+    const input = await screen.findByLabelText('Default LLM model');
+    await waitFor(() => expect((input as HTMLInputElement).value).toBe('gemma-3'));
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: "Apply" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ defaultLlmModel: '' }));
+    await waitFor(() => expect((input as HTMLInputElement).value).toBe(''));
+  });
+
+  it('trims whitespace before comparing and saving', async () => {
+    vi.mocked(api.providers).mockResolvedValue(catalog());
+    vi.mocked(api.services).mockResolvedValue({ defaultLlmModel: 'gemma-3' } as any);
+    const save = vi.spyOn(api, 'saveServices').mockResolvedValue({ defaultLlmModel: 'gemma-3' } as any);
+    render(<ApiKeyNameVisibilityProvider><LLMCatalog /></ApiKeyNameVisibilityProvider>);
+    const input = await screen.findByLabelText('Default LLM model');
+    const apply = screen.getByRole('button', { name: "Apply" }) as HTMLButtonElement;
+    await waitFor(() => expect((input as HTMLInputElement).value).toBe('gemma-3'));
+    fireEvent.change(input, { target: { value: ' gemma-3 ' } });
+    expect(apply.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: ' gemma-4 ' } });
+    expect(apply.disabled).toBe(false);
+    fireEvent.click(apply);
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ defaultLlmModel: 'gemma-4' }));
+  });
+
+  it('surfaces a rejected default from the server', async () => {
+    vi.mocked(api.providers).mockResolvedValue(catalog());
+    vi.mocked(api.services).mockResolvedValue({ defaultLlmModel: '' } as any);
+    vi.spyOn(api, 'saveServices').mockRejectedValue(new Error('400 {"error":"defaultLlmModel must not be the reserved selector \"default\""}'));
+    render(<ApiKeyNameVisibilityProvider><LLMCatalog /></ApiKeyNameVisibilityProvider>);
+    const input = await screen.findByLabelText('Default LLM model');
+    fireEvent.change(input, { target: { value: 'default' } });
+    fireEvent.click(screen.getByRole('button', { name: "Apply" }));
+    await screen.findByText(/reserved selector/);
+  });
 });

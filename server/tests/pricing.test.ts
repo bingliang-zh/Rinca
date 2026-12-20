@@ -44,6 +44,7 @@ describe('public pricing catalog', () => {
       'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra',
       'mai-code-1.1-flash', 'mai-code-2', 'mai-code-2-flash',
       'grok-4.7', 'qwen3.8-flash-next', 'GLM-5.3-Flash-EXL3',
+      'DeepSeek-V4.1-Flash-1214',
       'deepseek-flash', 'deepseek-v4-pro',
     ]);
     // The catalog only shows served models: the unpriced avocet deployment,

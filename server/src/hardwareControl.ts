@@ -29,7 +29,8 @@ const TARGETS = new Map([
   ['spark2', {
     label: 'Spark cluster',
     modes: [
-      { id: 'dsv41', label: 'DS V4.1f', compactLabel: 'DS V4.1f' },
+      { id: 'dsv41', label: 'DS 4.1f 1017', compactLabel: 'DS 1017' },
+      { id: 'dsv41-1214', label: 'DS 4.1f 1214', compactLabel: 'DS 1214' },
       { id: 'glm', label: 'GLM 5.3', compactLabel: 'GLM 5.3' },
     ],
   }],

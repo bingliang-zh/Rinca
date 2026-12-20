@@ -401,6 +401,101 @@ describe('provider model resolution', () => {
   });
 });
 
+describe('configured default LLM model', () => {
+  async function setDefault(model: string) {
+    (await import('../../src/serviceConfig')).saveServiceConfig({ defaultLlmModel: model });
+  }
+
+  it('still rejects model-less requests when no default is configured', async () => {
+    const { resolveProviderRoute } = await import('../../src/providerResolver');
+    await expect(resolveProviderRoute({
+      apiKey: apiKey(),
+      endpointKind: 'chat',
+      body: { messages: [] },
+      publicPath: '/api/v1/chat/completions',
+    })).rejects.toMatchObject({ status: 400, code: 'missing_model' });
+  });
+
+  it('routes model-less requests to the configured default', async () => {
+    await setDefault('gemma-3');
+    const { resolveProviderRoute } = await import('../../src/providerResolver');
+    await expect(resolveProviderRoute({
+      apiKey: apiKey(),
+      endpointKind: 'chat',
+      body: { messages: [] },
+      publicPath: '/api/v1/chat/completions',
+    })).resolves.toMatchObject({ providerId: 'self-host', modelId: 'gemma-3', upstreamModelId: 'gemma-3' });
+  });
+
+  it('routes the reserved default selector case-insensitively to the configured default', async () => {
+    await setDefault('gemma-3');
+    const { resolveProviderRoute } = await import('../../src/providerResolver');
+    for (const selector of ['default', 'Default', 'DEFAULT', ' default ']) {
+      await expect(resolveProviderRoute({
+        apiKey: apiKey(),
+        endpointKind: 'chat',
+        body: { model: selector },
+        publicPath: '/api/v1/chat/completions',
+      })).resolves.toMatchObject({ providerId: 'self-host', modelId: 'gemma-3' });
+    }
+  });
+
+  it('keeps an explicit model selection over the configured default', async () => {
+    await setDefault('gemma-3');
+    const { resolveProviderRoute } = await import('../../src/providerResolver');
+    await expect(resolveProviderRoute({
+      apiKey: apiKey(),
+      endpointKind: 'chat',
+      body: { model: 'shared-model' },
+      publicPath: '/api/v1/chat/completions',
+    })).resolves.toMatchObject({ modelId: 'shared-model' });
+  });
+
+  it('reports a configured default outside every catalog as model_not_allowed', async () => {
+    await setDefault('retired-default-model');
+    const { resolveProviderRoute } = await import('../../src/providerResolver');
+    await expect(resolveProviderRoute({
+      apiKey: apiKey(),
+      endpointKind: 'chat',
+      body: { model: 'default' },
+      publicPath: '/api/v1/chat/completions',
+    })).rejects.toMatchObject({ status: 400, code: 'model_not_allowed' });
+  });
+
+  it('reports endpoint incompatibility for a chat-only configured default on responses', async () => {
+    await setDefault('gemma-3');
+    const { resolveProviderRoute } = await import('../../src/providerResolver');
+    await expect(resolveProviderRoute({
+      apiKey: apiKey(),
+      endpointKind: 'responses',
+      body: {},
+      publicPath: '/api/v1/responses',
+    })).rejects.toMatchObject({ status: 400, code: 'model_not_allowed' });
+  });
+
+  it('applies the configured default on provider-scoped routes too', async () => {
+    await setDefault('gemma-3');
+    const { resolveProviderRoute } = await import('../../src/providerResolver');
+    await expect(resolveProviderRoute({
+      apiKey: apiKey(),
+      requestedProvider: 'self-host',
+      endpointKind: 'chat',
+      body: { model: 'default' },
+      publicPath: '/api/self-host/v1/chat/completions',
+    })).resolves.toMatchObject({ providerId: 'self-host', modelId: 'gemma-3' });
+  });
+
+  it('matches a literal default model id exactly when no default is configured', async () => {
+    const { resolveProviderRoute } = await import('../../src/providerResolver');
+    await expect(resolveProviderRoute({
+      apiKey: apiKey(),
+      endpointKind: 'chat',
+      body: { model: 'default' },
+      publicPath: '/api/v1/chat/completions',
+    })).rejects.toMatchObject({ status: 400, code: 'model_not_allowed' });
+  });
+});
+
 describe('DeepSeek routing isolation', () => {
   it('prefers self-host for collisions while resolving the Codex selector to DeepSeek', async () => {
     const { saveServiceConfig } = await import('../../src/serviceConfig');

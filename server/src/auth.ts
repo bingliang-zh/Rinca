@@ -123,6 +123,9 @@ export const MODEL_PRICING: Record<string, ModelPricing> = {
   // (verified 2026-12-18, https://openrouter.ai/models).
   'qwen3.8-flash-next': { input: 0.15, output: 0.47, cacheRead: 0.016, cacheWrite: 0.20 },
   'GLM-5.3-Flash-EXL3': { input: 0.042, output: 0.184, cacheRead: 0.041, cacheWrite: 0 },
+  // The served 1214 dual-Spark build bills on the 1017 deployment row's
+  // listing (same model family and rates).
+  'DeepSeek-V4.1-Flash-1214': { input: 0.10, output: 0.40, cacheRead: 0.002, cacheWrite: 0 },
   // DeepSeek rows match DEEPSEEK_OFFICIAL_PRICING so the same model bills the
   // same on the deepseek provider and as a self-host deployment
   // (OpenRouter deepseek/deepseek-flash-latest and deepseek/deepseek-v4-pro,

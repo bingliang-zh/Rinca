@@ -48,6 +48,36 @@ it('checks a draft without saving it and does not expose credential-bearing erro
   expect(JSON.stringify(result)).not.toContain('draft-secret');
 });
 
+it('pings Gemini with the typed draft key and endpoint before anything is saved', async () => {
+  const { saveServiceConfig, getServiceConfig } = await import('../src/serviceConfig');
+  saveServiceConfig({ geminiApiKey: 'stored-gemini', geminiBaseUrl: 'https://stored.test/v1beta/openai' });
+  const fetcher = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ data: [{ id: 'gemini-x' }] })));
+  vi.stubGlobal('fetch', fetcher);
+  const [result] = await (await import('../src/providerPing')).pingProvider('gemini', {
+    geminiBaseUrl: 'https://draft.test/v1beta/openai', geminiApiKey: 'typed-gemini',
+  });
+  expect(result.ok).toBe(true);
+  expect(fetcher).toHaveBeenCalledWith('https://draft.test/v1beta/openai/models', expect.objectContaining({
+    method: 'GET', headers: expect.objectContaining({ Authorization: 'Bearer typed-gemini' }),
+  }));
+  expect(JSON.stringify(result)).not.toContain('typed-gemini');
+  const saved = getServiceConfig();
+  expect(saved.geminiApiKey).toBe('stored-gemini');
+  expect(saved.geminiBaseUrl).toBe('https://stored.test/v1beta/openai');
+});
+
+it('pings Gemini with the stored key when no draft is submitted', async () => {
+  const { saveServiceConfig } = await import('../src/serviceConfig');
+  saveServiceConfig({ geminiApiKey: 'stored-gemini', geminiBaseUrl: 'https://stored.test/v1beta/openai' });
+  const fetcher = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ data: [{ id: 'gemini-x' }] })));
+  vi.stubGlobal('fetch', fetcher);
+  const [result] = await (await import('../src/providerPing')).pingProvider('gemini', {});
+  expect(result.ok).toBe(true);
+  expect(fetcher).toHaveBeenCalledWith('https://stored.test/v1beta/openai/models', expect.objectContaining({
+    headers: expect.objectContaining({ Authorization: 'Bearer stored-gemini' }),
+  }));
+});
+
 it('preserves untouched settings fields and rejects unknown or invalid nested patches atomically', async () => {
   const { saveServiceConfig, getServiceConfig } = await import('../src/serviceConfig');
   saveServiceConfig({ ttsModelFamilies: { first: 'tts-1', second: 'tts-1-hd' }, comfyuiBaseUrl: 'http://saved:8188' });
