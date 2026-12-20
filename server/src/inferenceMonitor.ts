@@ -222,12 +222,19 @@ export class InferenceMonitor {
     const controller = new AbortController();
     this.controllers.add(controller);
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    // Node's fetch rejects pending calls on abort in practice, but a dropped
+    // rejection would silently void the sampler's hard bound; race every
+    // await against the signal so TIMEOUT_MS is a guarantee, not a hope.
+    const aborted = new Promise<never>((_, reject) => {
+      if (controller.signal.aborted) reject(new CollectionError('timeout'));
+      else controller.signal.addEventListener('abort', () => reject(new CollectionError('timeout')), { once: true });
+    });
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     try {
-      const response = await fetcher(url, {
+      const response = await Promise.race([fetcher(url, {
         method: 'GET', redirect: 'error', signal: controller.signal,
         headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
-      });
+      }), aborted]);
       if (!response.ok) throw new CollectionError('unavailable');
       if (Number(response.headers.get('content-length')) > MAX_BYTES) throw new CollectionError('response_too_large');
       reader = response.body?.getReader();
@@ -235,7 +242,7 @@ export class InferenceMonitor {
       let size = 0;
       const chunks: Uint8Array[] = [];
       while (true) {
-        const { value, done } = await reader.read();
+        const { value, done } = await Promise.race([reader.read(), aborted]);
         if (done) break;
         size += value.byteLength;
         if (size > MAX_BYTES) throw new CollectionError('response_too_large');

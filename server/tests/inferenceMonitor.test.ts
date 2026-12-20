@@ -148,7 +148,9 @@ describe('bounded endpoint sampler', () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-  });
+    // The stalled endpoint burns the sampler's full 3 s fetch timeout, so the
+    // default 5 s budget is tight under parallel load; keep a documented margin.
+  }, 15_000);
 });
 
 describe('sampler lifecycle and optional metadata', () => {
