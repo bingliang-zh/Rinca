@@ -291,7 +291,7 @@ func (p *Pairing) managed() bool {
 		return false
 	}
 	address, err := url.Parse(p.DialURL)
-	return err == nil && address.Scheme == "https" && address.User == nil && address.Path == ""
+	return err == nil && address.Scheme == "http" && address.User == nil && address.Path == ""
 }
 
 // writePrivateJSON writes a private file atomically: a crash never leaves a

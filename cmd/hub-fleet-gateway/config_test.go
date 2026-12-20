@@ -259,7 +259,7 @@ func TestHubProtocolPinsStayNarrow(t *testing.T) {
 // invalidation clears exactly that Hub's credential).
 func TestPairingRoundTrip(t *testing.T) {
 	state := gatewayState(t)
-	first := &Pairing{DeviceToken: deviceTokenA, DialURL: "https://100.100.100.7", HubID: "hub-1"}
+	first := &Pairing{DeviceToken: deviceTokenA, DialURL: "http://100.100.100.7", HubID: "hub-1"}
 	second := &Pairing{DeviceToken: deviceTokenB}
 	if err := state.SavePairing("https://first.example/", first); err != nil {
 		t.Fatalf("SavePairing: %v", err)

@@ -10,6 +10,7 @@
 ## 2. 移除独立的设备 QUIC 入口
 
 - Fleet Gateway 和 Engine Daemon 继续使用 TCP WebSocket。认证模式下通过 tailnet 到 Hub 的设备 TLS 入口；Trusted-LAN 模式下通过配置的 LAN URL 直连。不改变设备令牌认证、Engine 推理链路或浏览器 WebSocket。
+  - 2026-12 修订（本分支）：tailnet 内的设备入口改为明文 HTTP。WireGuard tailnet 本身提供传输加密与节点身份，设备面证书（CGNAT 地址无公网 CA 可签、需自建 CA 并维护轮换）的密码学收益有限、运维成本明显，故取消 tailnet 内的 TLS 终止：`hub-ingress` 只做 TCP splice，`dial_url` 发布 `http://<tailnet IPv4>`，设备面不再部署证书。设备令牌认证、ACL、`tailnet_required` 到达网络门均不变。
 - 删除 Hub 的设备 QUIC/HTTP/3 监听器、依赖、发现响应里的 QUIC 声明、设备 UDP 端口及 Compose/部署配置。认证模式的设备入口仍须按现有计划校验 tailnet，不因设备传输移除而放宽。
 - 同批更新 Spec 61/62/63、架构图、部署文档和配置示例。验收：设备发现只返回 `websocket`；部署不再发布设备 UDP 端口；认证模式和 Trusted-LAN 的设备 WebSocket 仍能工作。
 

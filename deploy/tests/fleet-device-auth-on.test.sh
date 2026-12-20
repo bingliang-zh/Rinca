@@ -73,9 +73,6 @@ sign() {
 }
 sign "$work/hs" 'DNS:hs,DNS:compat-headscale.test'
 sign "$work/hub" 'DNS:compat-hub.test'
-# The dial address certificate must be valid for the address the ingress node
-# actually gets; sequential allocation makes the first tailnet node 100.64.0.1.
-sign "$work/ingress" 'IP:100.64.0.1,IP:100.64.0.2,IP:100.64.0.3'
 start_seconds=$SECONDS
 retry() {
   local count=$1; shift
@@ -207,7 +204,7 @@ chmod 0600 "$work/hub-data/credentials.json"
 
 docker run -d --name "$hub" --network "$lab" --network-alias compat-hub.test --user 0 \
   -v "$work/hub:/lab-hub:ro" -v "$work/public:/lab-public:ro" -v "$work/hub-data:/lab-state/data" \
-  -v "$work/ingress:/lab-ingress:ro" -v "$fixtures:/lab-fixtures:ro" \
+  -v "$fixtures:/lab-fixtures:ro" \
   -v "$ROOT/server/dist:/app/server/dist:ro" -v "$ROOT/server/engine:/app/server/engine:ro" \
   -e AI_PROXY_HUB_DATA_DIR=/lab-state/data \
   -e HUB_DEVICE_LISTEN_PORT=4100 -e HUB_ENGINE_INSTANCE_ID_FILE=/lab-hub/hub-id \
@@ -222,8 +219,6 @@ docker run -d --name "$hub" --network "$lab" --network-alias compat-hub.test --u
 docker exec -d -e HUB_ENGINE_INSTANCE_ID_FILE=/lab-hub/hub-id \
   -e HUB_INGRESS_STATE_DIR=/lab-state/ingress -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443 \
   -e HUB_INGRESS_JOIN_KEY_FILE=/lab-hub/ingress-key -e HUB_INGRESS_UPSTREAM=127.0.0.1:4100 \
-  -e HUB_INGRESS_CERT_FILE=/lab-ingress/server.pem -e HUB_INGRESS_KEY_FILE=/lab-ingress/server.key \
-  -e HUB_INGRESS_CA_FILE=/lab-public/ca.pem \
   "$hub" bash -ec 'echo $$ > /lab-state/ingress.pid; exec /lab-public/hub-engine-daemon-linux-* hub-ingress'
 retry 40 hub_node_ready 2>/dev/null || { docker logs "$hub" | tail -30; docker logs "$hs" | tail -20; exit 1; }
 
@@ -283,7 +278,7 @@ pairing = pairings["https://compat-hub.test:4443"]
 assert re.fullmatch(r"[A-Za-z0-9_-]{43}", pairing["deviceToken"]), pairing
 # Spec 63 mode binding: the tailnet dial address is persisted at redeem and
 # is what every later device request uses — not the bootstrap URL.
-assert re.fullmatch(r"https://100\.64\.\d+\.\d+", pairing.get("dialUrl", "")), pairing
+assert re.fullmatch(r"http://100\.64\.\d+\.\d+", pairing.get("dialUrl", "")), pairing
 assert pairing.get("hubId"), pairing
 PY
 fleet_request /api/fleet/enrollments | python3 -c 'import json,re,sys

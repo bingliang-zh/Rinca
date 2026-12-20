@@ -55,7 +55,7 @@ function requireTag(value: string, label: string): string {
 export function renderTailnetPolicy(input: TailnetPolicyInput): HeadscaleAclPolicy {
   const hub = requireTag(input.hubTag, 'hub');
   const engine = requireTag(input.engineTag, 'engine');
-  const port = input.hubPort ?? 443;
+  const port = input.hubPort ?? 80;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid_tailnet_device_port');
   const fleetTags = [...new Set([...input.fleetOwnerKeyIds].map(owner => {
     const tag = fleetOwnerTag(owner);

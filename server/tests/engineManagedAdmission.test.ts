@@ -57,7 +57,7 @@ it('replays a saved grant, repairs only an orphaned node, fences a raced commit 
     vi.stubEnv('HUB_HEADSCALE_TOKEN_FILE', secretFile);
     vi.stubEnv('HUB_HEADSCALE_USER_ID', '7');
     vi.stubEnv('HUB_HEADSCALE_TAG', 'tag:compat');
-    vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.9');
+    vi.stubEnv('HUB_TAILNET_DIAL_URL', 'http://100.64.9.9');
     vi.stubEnv('HUB_ENGINE_LINK_PORT', '19193');
     const { hubId } = engineInstanceConfig()!;
     const proof = 'p'.repeat(43);

@@ -52,10 +52,6 @@ sign() {
 }
 sign "$work/hs" 'DNS:hs,DNS:compat-headscale.test'
 sign "$work/hub" 'DNS:compat-hub.test'
-# The dial address certificate must be valid for the address the ingress
-# node actually gets; sequential allocation makes the first tailnet node
-# 100.64.0.1, and the suite asserts that exact publish below.
-sign "$work/ingress" 'IP:100.64.0.1,IP:100.64.0.2,IP:100.64.0.3'
 retry() {
   local count=$1; shift
   local i
@@ -192,7 +188,7 @@ chmod 0600 "$work/hub-data/credentials.json"
 
 docker run -d --name "$hub" --network "$lab" --network-alias compat-hub.test --user 0 \
   -v "$work/hub:/lab-hub:ro" -v "$work/public:/lab-public:ro" -v "$work/hub-data:/lab-state/data" \
-  -v "$work/ingress:/lab-ingress:ro" -v "$fixtures:/lab-fixtures:ro" \
+  -v "$fixtures:/lab-fixtures:ro" \
   -v "$ROOT/server/dist:/app/server/dist:ro" -v "$ROOT/server/engine:/app/server/engine:ro" \
   -e AI_PROXY_HUB_DATA_DIR=/lab-state/data -e HUB_ENGINE_LINK_PORT=9193 \
   -e HUB_DEVICE_LISTEN_PORT=4100 \
@@ -210,9 +206,7 @@ spawn_ingress_with_env() {
   docker exec -d -e HUB_ENGINE_INSTANCE_ID_FILE=/lab-hub/hub-id \
     -e HUB_INGRESS_STATE_DIR=/lab-state/ingress -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443 \
     -e HUB_INGRESS_JOIN_KEY_FILE=/lab-hub/ingress-key -e HUB_INGRESS_UPSTREAM=127.0.0.1:4100 \
-    -e HUB_INGRESS_CERT_FILE=/lab-ingress/server.pem -e HUB_INGRESS_KEY_FILE=/lab-ingress/server.key \
     -e HUB_ENGINE_LINK_BIND=127.0.0.1:9193 -e HUB_ENGINE_LINK_FAULT_FILE=/lab-state/link-fault \
-    -e HUB_INGRESS_CA_FILE=/lab-public/ca.pem \
     "$hub" bash -ec 'echo $$ > /lab-state/ingress.pid; exec /lab-public/hub-engine-daemon-linux-* hub-ingress'
 }
 spawn_ingress_with_env
@@ -271,7 +265,7 @@ hub_id=$(<"$work/hub/hub-id")
 # Redeem carried the Hub tailnet dial address and the agent persisted it:
 # every later device request goes to that address, not the bootstrap URL.
 dial_url=$(device_json "$pair_root/$hub_id/enrollment.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["dial_url"])')
-[[ $dial_url == https://100.64.0.1 ]] || { echo "dial_url = $dial_url, want https://100.64.0.1" >&2; exit 1; }
+[[ $dial_url == http://100.64.0.1 ]] || { echo "dial_url = $dial_url, want http://100.64.0.1" >&2; exit 1; }
 engine_ip=$(device_json "$pair_root/$hub_id/tailnet-address")
 [[ $engine_ip == 100.64.0.* ]] || { echo "engine tailnet address = $engine_ip" >&2; exit 1; }
 

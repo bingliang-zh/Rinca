@@ -127,15 +127,16 @@ Consequences of the binding:
   through its Headscale (an optional `HUB_TAILNET_DIAL_URL` overrides); an
   auth-on Hub that cannot determine it is misconfigured and must say so at
   enrollment rather than hand out an unusable enrollment. The device surface
-  is served at that address over TLS with a certificate valid for it (a
-  certificate must have an IP SAN for the dial address). Overrides must be
-  HTTPS origins with a literal tailnet IPv4 address; the Hub rejects hostname
+  is served at that address over plain HTTP (WebSocket for `connect`): the
+  WireGuard tailnet already provides transport encryption and peer
+  authentication, so no TLS certificate is terminated inside the tailnet
+  and no CA is deployed for the device plane. Overrides must be HTTP
+  origins with a literal tailnet IPv4 address; the Hub rejects hostname
   overrides at startup because embedded device routes require a literal IP.
-  A plain-HTTP reverse proxy never
-  terminates device traffic, and forwarded headers do not make a request
-  count as TLS for the mode gate. The gate itself is the arrival network —
-  the device-surface listener bound to the dial address, or a tailnet source
-  address — never a header.
+  No reverse proxy terminates device traffic, and forwarded headers do not
+  make a request count as a tailnet arrival for the mode gate. The gate
+  itself is the arrival network — the device-surface listener bound to the
+  dial address, or a tailnet source address — never a header.
 - One daemon or gateway holds one embedded tailnet node per auth-on Hub
   pairing under that pairing's private state directory — its own identity,
   joined with the Hub-issued tagged PreAuthKey, logged out at unenroll.
@@ -422,8 +423,9 @@ identity independently of the network layer.
 - Device tokens carry no scopes; per-device capability (control enabled or
   not) lives only on the device row, so a leaked device token never
   silently grants control.
-- Transport-level post-quantum exposure is managed by TLS/Headscale choices
-  (Tailscale's hybrid KEM), not by hash selection.
+- Transport-level confidentiality and integrity are provided by the
+  WireGuard tailscale protocol (hybrid KEM by default), not by a
+  device-plane TLS terminator or by hash selection.
 
 ## Compatibility policy
 

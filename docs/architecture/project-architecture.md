@@ -552,7 +552,7 @@ flowchart TB
     subgraph ON["auth-on Hub (默认, TRUSTED_LAN_MODE 未设)"]
         HS["Headscale (启动强制配置 HUB_HEADSCALE_*)"]
         BS["普通网络: 仅注册 bootstrap + 重新注册 (安装命令/脚本/二进制/tailnet-key/redeem)"]
-        DS["设备面 @ Hub tailnet dial address, TLS + IP SAN: confirm-enrollment, transports, connect, revoke, unenroll; 普通网络到达 = 403 tailnet_required"]
+        DS["设备面 @ Hub tailnet dial address, 明文 HTTP（WireGuard 承载加密）: confirm-enrollment, transports, connect, revoke, unenroll; 普通网络到达 = 403 tailnet_required"]
         RT["目标路由: OpenAI HTTP/SSE 经 tailnet 转发到 engine:8192"]
         PLS["策略渲染器: 默认拒绝 + 3 条允许规则"]
     end

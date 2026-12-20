@@ -140,7 +140,8 @@ func (s *tailnetService) Route(ctx context.Context, pairing *Pairing) (fleetgate
 
 // DeviceTransport is the enroll-time device route: the production pairing
 // client reaches its dial address through the node's TCP dialer, plain HTTP
-// transport mechanics otherwise (the dial address is always https).
+// transport mechanics otherwise (the dial address is always plain http on
+// the tailnet; WireGuard carries the encryption).
 func (s *tailnetService) DeviceTransport(ctx context.Context, pairing *Pairing) (http.RoundTripper, error) {
 	dial, err := s.Route(ctx, pairing)
 	if err != nil {
@@ -160,10 +161,10 @@ func dialAddrPort(dialURL string) (netip.AddrPort, error) {
 	}
 	port := address.Port()
 	if port == "" {
-		if address.Scheme == "https" || address.Scheme == "wss" {
-			port = "443"
-		} else {
+		if address.Scheme == "http" || address.Scheme == "ws" {
 			port = "80"
+		} else {
+			port = "443"
 		}
 	}
 	var parsed uint16

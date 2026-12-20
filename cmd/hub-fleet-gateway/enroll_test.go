@@ -358,7 +358,7 @@ func TestEnrollManagedHubJoinsTailnet(t *testing.T) {
 	hub.on("POST /api/fleet/enroll", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"device_token": deviceTokenA,
-			"dial_url":     "https://100.100.100.7",
+			"dial_url":     "http://100.100.100.7",
 		})
 	})
 	state := gatewayState(t)
@@ -404,7 +404,7 @@ func TestEnrollManagedHubJoinsTailnet(t *testing.T) {
 	if stored == nil {
 		t.Fatal("the managed pairing was not persisted")
 	}
-	if stored.DialURL != "https://100.100.100.7" || stored.HeadscaleURL != "https://headscale.example" {
+	if stored.DialURL != "http://100.100.100.7" || stored.HeadscaleURL != "https://headscale.example" {
 		t.Errorf("persisted pairing = %+v", stored)
 	}
 	// The embedded-node identity pins the bootstrap origin from the first
@@ -424,7 +424,7 @@ func TestEnrollManagedHubJoinsTailnet(t *testing.T) {
 	if !stored.managed() {
 		t.Error("a pairing with a tailnet dial address must route through its node")
 	}
-	if stored.deviceURL(hub.server.URL) != "https://100.100.100.7" {
+	if stored.deviceURL(hub.server.URL) != "http://100.100.100.7" {
 		t.Error("device traffic must use the dial address, never the bootstrap URL")
 	}
 }
@@ -471,7 +471,7 @@ func TestEnrollRejectsMalformedDeviceToken(t *testing.T) {
 			hub := newHubRecorder(t)
 			hub.on("POST /api/fleet/enroll", func(w http.ResponseWriter, _ *http.Request) {
 				if name == "absent" {
-					writeJSON(w, http.StatusOK, map[string]any{"dial_url": "https://100.100.100.7"})
+					writeJSON(w, http.StatusOK, map[string]any{"dial_url": "http://100.100.100.7"})
 					return
 				}
 				writeJSON(w, http.StatusOK, map[string]any{"device_token": token})

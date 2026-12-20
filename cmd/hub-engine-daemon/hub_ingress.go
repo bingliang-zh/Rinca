@@ -1,12 +1,14 @@
 // The Hub device-surface ingress (spec 63 mode binding): an auth-on Hub
 // serves its device surface at its tailnet dial address. This process embeds
 // the Hub's own tsnet node (tagged tag:hub), listens on that node's address
-// with TLS, and splices every session to the Hub's dedicated device-surface
-// listener over loopback. The arrival network is decided structurally, not
-// by a header: the only path to the device surface is this tailnet listener
-// — the Hub's public listener keeps refusing plain-network arrivals with 403
-// tailnet_required, and nothing in the splice lets a public request choose
-// the device listener.
+// with plain HTTP, and splices every session to the Hub's dedicated
+// device-surface listener over loopback. The WireGuard tailnet itself
+// provides transport encryption and peer identity, so no TLS certificate is
+// terminated inside the tailnet. The arrival network is decided structurally,
+// not by a header: the only path to the device surface is this tailnet
+// listener — the Hub's public listener keeps refusing plain-network arrivals
+// with 403 tailnet_required, and nothing in the splice lets a public request
+// choose the device listener.
 //
 // The node identity, state directory, and lifecycle are the same
 // enginetailnet contract every device pairing uses: one node per Hub, under
@@ -17,7 +19,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -41,10 +42,8 @@ type ingressConfig struct {
 	instanceID  string // the Hub's stable UUID: also the node's pinned identity
 	controlURL  string // https Headscale origin
 	authKeyFile string
-	listen      string // tailnet port to serve, e.g. 443
+	listen      string // tailnet port to serve, e.g. 80
 	upstream    string // the Hub's device-surface listener, host:port
-	certFile    string
-	keyFile     string
 	linkBind    string // optional loopback engine-link listener, host:port
 	linkFault   string // when this file exists the link refuses (lab hook)
 }
@@ -57,16 +56,14 @@ func ingressConfigFromEnv() (ingressConfig, error) {
 		instanceID:  strings.TrimSpace(readFirstLine(os.Getenv("HUB_ENGINE_INSTANCE_ID_FILE"))),
 		controlURL:  os.Getenv("HUB_HEADSCALE_LOGIN_URL"),
 		authKeyFile: os.Getenv("HUB_INGRESS_JOIN_KEY_FILE"),
-		listen:      env("HUB_INGRESS_TAILNET_PORT", "443"),
+		listen:      env("HUB_INGRESS_TAILNET_PORT", "80"),
 		upstream:    os.Getenv("HUB_INGRESS_UPSTREAM"),
-		certFile:    os.Getenv("HUB_INGRESS_CERT_FILE"),
-		keyFile:     os.Getenv("HUB_INGRESS_KEY_FILE"),
 		linkBind:    os.Getenv("HUB_ENGINE_LINK_BIND"),
 		linkFault:   os.Getenv("HUB_ENGINE_LINK_FAULT_FILE"),
 	}
 	if !filepath.IsAbs(config.stateDir) || config.controlURL == "" || config.upstream == "" ||
-		config.certFile == "" || config.keyFile == "" || !ingressUUID.MatchString(config.instanceID) {
-		return config, errors.New("hub-ingress requires a private state dir, the Hub instance id, an https Headscale origin, an upstream address, and a TLS keypair")
+		!ingressUUID.MatchString(config.instanceID) {
+		return config, errors.New("hub-ingress requires a private state dir, the Hub instance id, an https Headscale origin, and an upstream address")
 	}
 	if _, err := net.LookupPort("tcp", config.listen); err != nil {
 		return config, fmt.Errorf("invalid ingress tailnet port: %w", err)
@@ -93,14 +90,10 @@ func runHubIngress() {
 	if err != nil {
 		log.Fatalf("hub-ingress: %v", err)
 	}
-	certificate, err := tls.LoadX509KeyPair(config.certFile, config.keyFile)
-	if err != nil {
-		log.Fatalf("hub-ingress: TLS keypair: %v", err)
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	for attempt := 0; ; attempt++ {
-		err := serveHubIngress(ctx, config, certificate)
+		err := serveHubIngress(ctx, config)
 		if ctx.Err() != nil {
 			return
 		}
@@ -150,7 +143,7 @@ func hubIngressNode(ctx context.Context, config ingressConfig, authKey string) (
 	return hubIngressHandle{node}, nil
 }
 
-func serveHubIngress(ctx context.Context, config ingressConfig, certificate tls.Certificate) error {
+func serveHubIngress(ctx context.Context, config ingressConfig) error {
 	if err := os.Mkdir(config.stateDir, 0o700); err != nil && !os.IsExist(err) {
 		return err
 	}
@@ -210,30 +203,24 @@ func serveHubIngress(ctx context.Context, config ingressConfig, certificate tls.
 		log.Printf("hub-ingress: engine link on %s", config.linkBind)
 	}
 	log.Printf("hub-ingress: device surface on %s:%s for %s", node.Address(), config.listen, config.upstream)
-	return forwardTLS(listener, config.upstream, certificate)
+	return forwardTCP(listener, config.upstream)
 }
 
-// forwardTLS terminates TLS on the tailnet listener and splices each session
+// forwardTCP splices each plain-HTTP session on the tailnet listener
 // byte-for-byte to the Hub's device-surface listener. WebSocket upgrades ride
 // the same splice untouched; no header is added, and none is trusted.
-func forwardTLS(listener net.Listener, upstream string, certificate tls.Certificate) error {
-	tlsConfig := &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12}
+func forwardTCP(listener net.Listener, upstream string) error {
 	for {
 		accepted, err := listener.Accept()
 		if err != nil {
 			return err
 		}
-		go serveIngressSession(accepted, upstream, tlsConfig)
+		go serveIngressSession(accepted, upstream)
 	}
 }
 
-func serveIngressSession(accepted net.Conn, upstream string, tlsConfig *tls.Config) {
+func serveIngressSession(accepted net.Conn, upstream string) {
 	defer accepted.Close()
-	session := tls.Server(accepted, tlsConfig)
-	if err := session.HandshakeContext(context.Background()); err != nil {
-		return
-	}
-	defer session.Close()
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	target, err := dialer.DialContext(context.Background(), "tcp", upstream)
 	if err != nil {
@@ -245,7 +232,7 @@ func serveIngressSession(accepted net.Conn, upstream string, tlsConfig *tls.Conf
 		_, _ = io.Copy(to, from)
 		done <- struct{}{}
 	}
-	go splice(session, target)
-	go splice(target, session)
+	go splice(accepted, target)
+	go splice(target, accepted)
 	<-done
 }
