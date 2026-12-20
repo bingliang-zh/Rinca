@@ -148,7 +148,6 @@ func TestDescribeUnenrollClassification(t *testing.T) {
 		err    error
 	}{
 		{http.StatusNoContent, nil},          // confirmed removal
-		{http.StatusUnauthorized, nil},       // already retired: local uninstall stands
 		{http.StatusServiceUnavailable, nil}, // Hub queued the removal
 	} {
 		if line, failed := probe(proceed.status, proceed.err); failed || line == "" {
@@ -159,11 +158,29 @@ func TestDescribeUnenrollClassification(t *testing.T) {
 		status int
 		err    error
 	}{
-		{http.StatusForbidden, nil},   // an unexpected answer
-		{0, context.DeadlineExceeded}, // an unreachable Hub
+		{http.StatusUnauthorized, nil}, // rejected credential is not evidence of removal
+		{http.StatusForbidden, nil},    // an unexpected answer
+		{0, context.DeadlineExceeded},  // an unreachable Hub
 	} {
 		if line, failed := probe(warn.status, warn.err); !failed || line == "" {
 			t.Fatalf("status %d err %v must warn the operator: %q, failed=%v", warn.status, warn.err, line, failed)
+		}
+	}
+}
+
+func TestUnenrollRequiresHubReceiptForQueuedRemoval(t *testing.T) {
+	for _, reply := range []struct {
+		body   string
+		queued bool
+	}{{`{"error":"device_removal_pending"}`, true}, {`<html>proxy unavailable</html>`, false}, {`{"error":"unavailable"}`, false}} {
+		hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(reply.body))
+		}))
+		status, err := unenrollPairing(context.Background(), hub.URL, &Pairing{DeviceToken: unenrollDeviceToken}, nil)
+		hub.Close()
+		if status != http.StatusServiceUnavailable || (err == nil) != reply.queued {
+			t.Fatalf("%s: status=%d err=%v", reply.body, status, err)
 		}
 	}
 }

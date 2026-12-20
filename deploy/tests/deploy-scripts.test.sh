@@ -1406,6 +1406,26 @@ with sqlite3.connect(sys.argv[1]) as db:
     db.execute('SELECT continuation_token_hash, tailnet_key_box, tailnet_key_expires_at, tailnet_recovering, finalize_token_box FROM engine_enrollments').fetchall()
     db.execute("INSERT INTO tailnet_node_retirements VALUES ('42', 'tag:engine', 100)")
 PYTEST
+  # Upgrade an actual .11 shape with existing Fleet credentials and pending tokens.
+  local pre_confirmation="$root/pre-confirmation"
+  mkdir "$pre_confirmation"
+  cp "$legacy_fleet/hub.db" "$pre_confirmation/hub.db"
+  printf '20260702.11\n' > "$pre_confirmation/DATA_VERSION"
+  python3 - "$pre_confirmation/hub.db" <<'PYTEST'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute('DROP INDEX idx_fleet_staged_token')
+    db.execute('ALTER TABLE fleet_enrollments DROP COLUMN staged_token_hash')
+    db.execute("INSERT INTO fleet_enrollments (id, api_key_id, token_hash, tag, created_at) VALUES ('pending', 'retained', 'enroll-hash', 'tag:fleet-a', 1)")
+    db.execute("UPDATE fleet_devices SET token_hash = 'current-hash' WHERE id = 'riko-device'")
+PYTEST
+  "$REPO_ROOT/deploy/scripts/migrate-data.sh" --data-dir "$pre_confirmation"
+  python3 - "$pre_confirmation/hub.db" <<'PYTEST'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    assert db.execute("SELECT token_hash, staged_token_hash FROM fleet_enrollments WHERE id = 'pending'").fetchone() == ('enroll-hash', None)
+    assert db.execute("SELECT token_hash FROM fleet_devices WHERE id = 'riko-device'").fetchone() == ('current-hash',)
+PYTEST
   # Production stays on the pre-enrollment schema while Preview already
   # owes a node logout. Refresh must retain that Preview-owned work.
   python3 "$REPO_ROOT/deploy/scripts/preview-data.py" refresh "$legacy_fleet/hub.db" "$prod/server/data/hub.db"

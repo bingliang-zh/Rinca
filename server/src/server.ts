@@ -16,7 +16,7 @@ import { EXTRA_PROVIDER, type ExtraProvider } from './providerTypes';
 import { historyRouter } from './historyRoutes';
 import { workspaceRouter } from './workspaceRoutes';
 import { fleetDeviceRouter, fleetPublicDeviceRouter, fleetDeviceAuth } from './fleetDevices';
-import { fleetEnrollHandler, fleetEnrollTailnetKeyHandler, fleetEnrollmentsRouter } from './fleetEnrollments';
+import { fleetConfirmEnrollmentHandler, fleetEnrollHandler, fleetEnrollTailnetKeyHandler, fleetEnrollmentsRouter } from './fleetEnrollments';
 import { engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineBinaryHandler, engineTailnetKeyHandler } from './engineEnroll';
 import { startTailnetNodeRetirementWorker } from './engineHeadscale';
 import { closeFleetWebSockets, registerFleetWebSocketUpgrade } from './fleetWebsocket';
@@ -981,6 +981,7 @@ app.post(paths.fleet.enrollTailnetKey, fleetEnrollTailnetKeyHandler);
 // the arrival-network gate is the outermost device-surface middleware and
 // ignores forwarded headers entirely.
 app.use(pathBase.fleetDevice, deviceNetworkGate);
+app.post(paths.fleet.device.confirmEnrollment, fleetConfirmEnrollmentHandler);
 app.use(pathBase.fleetDevice, fleetDeviceAuth);
 app.use(fleetPublicDeviceRouter);
 app.use(pathBase.fleetDevice, (_req, res) => { res.sendStatus(404); });

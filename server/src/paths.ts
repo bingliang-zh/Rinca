@@ -183,6 +183,7 @@ export const paths = {
       ticket:  `${pathBase.fleet}/browser/ticket`,
     },
     device: {
+      confirmEnrollment: `${pathBase.fleetDevice}/confirm-enrollment`,
       connect:    `${pathBase.fleetDevice}/connect`,
       revoke:     `${pathBase.fleetDevice}/revoke`,
       transports: `${pathBase.fleetDevice}/transports`,

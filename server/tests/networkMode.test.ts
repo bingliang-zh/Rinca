@@ -131,10 +131,17 @@ describe('hub tailnet dial address publication', () => {
   });
 
   it('prefers the operator override over node resolution', async () => {
-    vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://hub.tail.example.test:8443');
+    vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.10:8443');
     hubNodes.push({ id: '9', tags: ['tag:hub'], ipAddresses: ['100.64.9.9'], registered: true, loggedOut: false });
     const { resolveHubDialUrl } = await import('../src/networkMode');
-    await expect(resolveHubDialUrl()).resolves.toBe('https://hub.tail.example.test:8443');
+    await expect(resolveHubDialUrl()).resolves.toBe('https://100.64.9.10:8443');
+  });
+
+  it('rejects hostname overrides at startup rather than enrolling undialable devices', async () => {
+    vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://hub.tail.example.test:8443');
+    const { assertNetworkModeConfig, resolveHubDialUrl } = await import('../src/networkMode');
+    expect(() => assertNetworkModeConfig()).toThrow('literal tailnet IPv4 address');
+    await expect(resolveHubDialUrl()).rejects.toThrow('literal tailnet IPv4 address');
   });
 
   it('yields null when no Hub tailnet node is registered', async () => {
@@ -332,9 +339,23 @@ describe('device surface and redeem over HTTP (mode binding end to end)', () => 
       body: JSON.stringify({ hostname: 'dial-probe', platform: 'macOS', tailnetAddress: '100.64.0.55' }),
     });
     expect(response.status).toBe(200);
-    const body = await response.json() as Record<string, unknown>;
+    const body = await response.json() as { device_token: string; dial_url: string };
     expect(body.device_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(body.dial_url).toBe('https://100.64.9.9');
+    const { confirmFleetDevice } = await import('./helpers/confirmFleetDevice');
+    expect((await confirmFleetDevice(baseUrl, body.device_token)).status).toBe(403);
+    expect(getDb().prepare('SELECT used_at FROM fleet_enrollments').get()).toEqual({ used_at: null });
+
+    // Mark a real loopback server as the same ingress surface the tsnet process splices to.
+    const { createApp } = await import('../src/server');
+    const { hubDeviceIngressServer } = await import('../src/networkMode');
+    const ingress = Object.assign(createServer(createApp()), { [hubDeviceIngressServer]: true });
+    await new Promise<void>(resolve => ingress.listen(0, '127.0.0.1', resolve));
+    try {
+      const deviceOrigin = `http://127.0.0.1:${(ingress.address() as { port: number }).port}`;
+      expect((await confirmFleetDevice(deviceOrigin, body.device_token)).status).toBe(204);
+      expect(getDb().prepare('SELECT used_at FROM fleet_enrollments').get()).toEqual({ used_at: expect.any(Number) });
+    } finally { await new Promise<void>(resolve => ingress.close(() => resolve())); }
   });
 
   it('omits the dial address on an auth-off redeem', async () => {

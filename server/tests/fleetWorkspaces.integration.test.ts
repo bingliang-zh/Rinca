@@ -127,14 +127,17 @@ it('scopes transaction sequences to each workspace and preserves same-workspace 
 });
 
 
-async function enroll(key: string, body: Record<string, unknown>): Promise<{ device_token: string }> {
+async function enroll(key: string, body: { hostname: string; platform: string }): Promise<{ device_token: string }> {
   const mint = await fetch(`${base}/enrollments`, { method: 'POST', headers: { authorization: `Bearer ${key}` } });
   expect(mint.status).toBe(200);
   const { token } = await mint.json();
   const redeemed = await fetch(`${base}/enroll`, { method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   expect(redeemed.status).toBe(200);
-  return redeemed.json();
+  const pairing = await redeemed.json();
+  const { confirmFleetDevice } = await import('./helpers/confirmFleetDevice');
+  expect((await confirmFleetDevice(new URL(base).origin, pairing.device_token, body)).status).toBe(204);
+  return pairing;
 }
 
 it('isolates devices by key and revokes credentials when the owning key is disabled or deleted', async () => {

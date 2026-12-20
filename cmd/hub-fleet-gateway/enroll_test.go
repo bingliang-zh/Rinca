@@ -83,6 +83,8 @@ func (h *hubRecorder) serve(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/fleet/enroll":
 			writeJSON(w, http.StatusOK, map[string]any{"device_token": deviceTokenA})
+		case "/api/fleet/device/confirm-enrollment":
+			w.WriteHeader(http.StatusNoContent)
 		case "/api/fleet/device/transports":
 			writeJSON(w, http.StatusOK, map[string]any{
 				"protocol_version": fleetgateway.ProtocolVersion,
@@ -265,7 +267,7 @@ func TestEnrollRedeemsAndPersists(t *testing.T) {
 			}
 		case "/api/fleet/enroll":
 			redeem = &call
-		case "/api/fleet/device/transports":
+		case "/api/fleet/device/confirm-enrollment":
 			discovery = &call
 		}
 	}
@@ -374,12 +376,9 @@ func TestEnrollManagedHubJoinsTailnet(t *testing.T) {
 	// Every device-surface request after redeem rides the dial address through
 	// the pairing's node, never the public bootstrap URL (spec 63 mode binding).
 	routed := node.dialAddresses()
-	for _, call := range routed {
-		if strings.HasPrefix(call, "100.100.100.7") {
-			return
-		}
+	if len(routed) != 1 || !strings.HasPrefix(routed[0], "100.100.100.7") {
+		t.Errorf("the device surface was never reached through the pairing node: %v", routed)
 	}
-	t.Errorf("the device surface was never reached through the pairing node: %v", routed)
 	joins, key := node.calls()
 	if joins != 1 || key != "admissionKEY0123456789abcdef" {
 		t.Fatalf("embedded node join calls = %d key = %q", joins, key)
@@ -489,7 +488,7 @@ func TestEnrollRejectsMalformedDeviceToken(t *testing.T) {
 				t.Errorf("a rejected device token persisted credentials (%v)", err)
 			}
 			for _, call := range hub.requests() {
-				if call.path == "/api/fleet/device/transports" {
+				if strings.HasPrefix(call.path, "/api/fleet/device/") {
 					t.Error("a malformed token must never reach the device surface")
 				}
 			}
@@ -502,11 +501,8 @@ func TestEnrollRejectsMalformedDeviceToken(t *testing.T) {
 // "upgrade the agent and re-enroll" signal — no credential is kept.
 func TestEnrollProtocolMismatch(t *testing.T) {
 	hub := newHubRecorder(t)
-	hub.on("GET /api/fleet/device/transports", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"protocol_version": fleetgateway.ProtocolVersion + 1,
-			"transports":       []string{"websocket"},
-		})
+	hub.on("POST /api/fleet/device/confirm-enrollment", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "protocol_version_mismatch"})
 	})
 	state := gatewayState(t)
 
@@ -522,6 +518,41 @@ func TestEnrollProtocolMismatch(t *testing.T) {
 	}
 	if _, statErr := os.Stat(state.CredentialsPath()); !os.IsNotExist(statErr) {
 		t.Errorf("a protocol-mismatched pairing must persist no credentials (%v)", statErr)
+	}
+}
+
+func TestEnrollmentRetriesConfirmationWithoutRebootstrapping(t *testing.T) {
+	hub := newHubRecorder(t)
+	state := gatewayState(t)
+	hub.on("POST /api/fleet/device/confirm-enrollment", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	if _, err := enrollHub(t, state, hub.server.URL, nil); err == nil {
+		t.Fatal("expected confirmation failure")
+	}
+	if _, err := os.Stat(state.CredentialsPath()); !os.IsNotExist(err) {
+		t.Fatalf("staged pairing replaced active credentials: %v", err)
+	}
+	hub.on("POST /api/fleet/device/confirm-enrollment", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if _, err := enrollHub(t, state, hub.server.URL, nil); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	var bootstraps, confirmations int
+	for _, call := range hub.requests() {
+		switch call.path {
+		case "/api/fleet/enroll":
+			bootstraps++
+		case "/api/fleet/device/confirm-enrollment":
+			confirmations++
+			if call.auth != "Bearer "+deviceTokenA {
+				t.Fatal("retry did not reuse the staged device credential")
+			}
+		}
+	}
+	if bootstraps != 1 || confirmations != 2 {
+		t.Fatalf("got %d bootstrap calls and %d confirmations", bootstraps, confirmations)
 	}
 }
 

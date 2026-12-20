@@ -17,7 +17,7 @@ it('connects the Gateway and runs a Pi request over TCP WebSocket', async () => 
   const db = await import('../src/db');
   const server = (await import('../src/server')).createRuntimeServer();
   const { createKey } = await import('../src/auth');
-  const { Gateway, ensureDeviceCredential } = require('../../e2e/vendor/hub-fleet-gateway-legacy/index.js');
+  const { Gateway } = require('../../e2e/vendor/hub-fleet-gateway-legacy/index.js');
   const piState = { version: 'integration-test' };
   const gateway = new Gateway(gatewayDir, {
     log: () => {},
@@ -31,7 +31,15 @@ it('connects the Gateway and runs a Pi request over TCP WebSocket', async () => 
     const headers = { authorization: `Bearer ${key}` };
     const mint = await fetch(`${base}/api/fleet/enrollments`, { method: 'POST', headers });
     const { token: enrollmentToken } = await mint.json();
-    await ensureDeviceCredential(gatewayDir, base, enrollmentToken);
+    const metadata = { hostname: 'fixture-gateway', platform: 'Linux' };
+    const staged = await fetch(`${base}${paths.fleet.enroll}`, { method: 'POST',
+      headers: { authorization: `Bearer ${enrollmentToken}`, 'content-type': 'application/json' }, body: JSON.stringify(metadata) });
+    expect(staged.status).toBe(200);
+    const { device_token: token } = await staged.json();
+    // The frozen test double consumes the resulting credential, not the modern enroll protocol.
+    writeFileSync(join(gatewayDir, 'credentials.yaml'), `${base}: ${token}\n`, { mode: 0o600 });
+    const { confirmFleetDevice } = await import('./helpers/confirmFleetDevice');
+    expect((await confirmFleetDevice(base, token, metadata)).status).toBe(204);
     writeFileSync(join(gatewayDir, 'config.yaml'), `hubs:\n  - url: ${base}\n    protocol: websocket\n`);
     await gateway.reload();
     await vi.waitFor(() => expect([...gateway.connections.values()][0].socket?.readyState).toBe(1), { timeout: 4000 });

@@ -504,6 +504,7 @@ function createStructuredTables(): void {
       used_at INTEGER,
       revoked_at INTEGER,
       device_id TEXT,
+      staged_token_hash TEXT,
       tailnet_key_id TEXT,
       tailnet_key_box TEXT,
       tailnet_key_expires_at INTEGER
@@ -876,12 +877,14 @@ export function getDb(): DatabaseSync {
   }
   const fleetAdmission = columnNames('fleet_enrollments');
   for (const [column, type] of [
-    ['tailnet_key_id', 'TEXT'], ['tailnet_key_box', 'TEXT'], ['tailnet_key_expires_at', 'INTEGER'],
+    ['tailnet_key_id', 'TEXT'], ['tailnet_key_box', 'TEXT'], ['tailnet_key_expires_at', 'INTEGER'], ['staged_token_hash', 'TEXT'],
   ] as const) {
     if (!fleetAdmission.has(column)) db!.exec(`ALTER TABLE fleet_enrollments ADD COLUMN ${column} ${type}`);
   }
   db!.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_engine_device_token
-    ON engine_devices(token_hash) WHERE token_hash IS NOT NULL`);
+    ON engine_devices(token_hash) WHERE token_hash IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_fleet_staged_token
+    ON fleet_enrollments(staged_token_hash) WHERE staged_token_hash IS NOT NULL`);
   ensureFleetWorkspacePositionSchema();
   ensureFleetStorage(db);
   db.exec(`

@@ -137,6 +137,8 @@ it('keeps fleet and engine device rows addressable through joint dispatch withou
   const redeemed = await (await fetch(`${base}/api/fleet/enroll`, { method: 'POST',
     headers: { authorization: `Bearer ${mint.token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ hostname: 'laptop', platform: 'macOS' }) })).json();
+  const { confirmFleetDevice } = await import('./helpers/confirmFleetDevice');
+  expect((await confirmFleetDevice(base, redeemed.device_token, { hostname: 'laptop', platform: 'macOS' })).status).toBe(204);
   const fleet = authenticateDeviceConnection(redeemed.device_token);
   const engine = await enrollEngineDevice('spark-joint');
   expect(fleet).toMatchObject({ kind: 'fleet', ownerId: expect.any(String) });

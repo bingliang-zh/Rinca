@@ -132,6 +132,8 @@ it('keeps the frame plane isolated between engine and fleet devices', async () =
     headers: { authorization: `Bearer ${mint.token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ hostname: 'macbook', platform: 'macOS' }) })).json();
   const fleetToken = redeemed.device_token as string;
+  const { confirmFleetDevice } = await import('./helpers/confirmFleetDevice');
+  expect((await confirmFleetDevice(base, fleetToken, { hostname: 'macbook', platform: 'macOS' })).status).toBe(204);
   const engineSocket = await connectDaemon(engine.token, { 'hardware.get_snapshot': snapshotResult });
   const fleetSocket = new WebSocket(base.replace('http', 'ws') + '/api/fleet/device/connect', { headers: { authorization: `Bearer ${fleetToken}` } });
   await new Promise<void>((resolve, reject) => { fleetSocket.once('open', resolve); fleetSocket.once('error', reject); });

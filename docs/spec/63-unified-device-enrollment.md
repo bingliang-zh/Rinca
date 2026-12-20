@@ -65,6 +65,15 @@ joining is shared.
    enrollment do not qualify. A routine reconnect resumes its existing
    pairing; a new Fleet enrollment joins a fresh node.
 
+For token-bearing Fleet enrollment, the bootstrap reply stages an inactive
+Hub-generated device token and returns the dial address. The Gateway saves
+the staged credential privately, then confirms on the device surface using
+that credential and its protocol version. Only a successful confirmation
+creates the device row and consumes the enrollment token, atomically. A
+failed attempt leaves the enrollment token usable until its original expiry;
+a new bootstrap replaces the staged credential. Confirmation with the same
+active device credential is idempotent if its reply was lost.
+
 Fleet enrollment no longer accepts a Hub API key from the device. The
 key↔device binding is remembered server-side in the `enrollments` row.
 Trusted-LAN/auth-off keeps its zero-token direct join as the existing special
@@ -119,8 +128,10 @@ Consequences of the binding:
   auth-on Hub that cannot determine it is misconfigured and must say so at
   enrollment rather than hand out an unusable enrollment. The device surface
   is served at that address over TLS with a certificate valid for it (a
-  hostname certificate needs an IP SAN for the dial address, or the operator
-  overrides with a matching dial URL); a plain-HTTP reverse proxy never
+  certificate must have an IP SAN for the dial address). Overrides must be
+  HTTPS origins with a literal tailnet IPv4 address; the Hub rejects hostname
+  overrides at startup because embedded device routes require a literal IP.
+  A plain-HTTP reverse proxy never
   terminates device traffic, and forwarded headers do not make a request
   count as TLS for the mode gate. The gate itself is the arrival network —
   the device-surface listener bound to the dial address, or a tailnet source
@@ -358,7 +369,11 @@ identity independently of the network layer.
   Failure leaves removal pending and retryable, including after restart. No
   wait for an online device or a grace period for delivering a 401 is required.
   Device-initiated unenroll uses the same Hub cleanup; local unpairing does not
-  require the Hub to be reachable. LAN-only has no node to remove. Deleting the
+  require the Hub to be reachable. Uninstall reports remote success only on
+  204, and reports queued cleanup only on the Hub's 503
+  `device_removal_pending`. A 401 establishes credential rejection, not node
+  removal. Both device kinds also queue admissions from naturally expired,
+  unused enrollments for durable cleanup and read-back. LAN-only has no node to remove. Deleting the
   owner's API key cascades the same guarantee: every admission its enrollment
   rows still name — joined or not — is durably queued for expiry and node
   removal inside the key-deletion transaction, so a Headscale outage or a Hub
@@ -514,9 +529,13 @@ sequenceDiagram
     alt tag or address mismatch
         Hub-->>GW: 409 tailnet_registration_unverified, token not consumed
     else verified
-        Hub->>Hub: consume the token, insert fleet_devices, store only the device-token hash
-        Hub-->>GW: device_token plus the Hub tailnet dial address (auth-on), returned exactly once
-        GW->>GW: store it under the Hub URL in credentials.yaml, neither the enrollment token nor any device id is stored
+        Hub->>Hub: stage only the inactive device-token hash, keep enrollment unused
+        Hub-->>GW: staged device_token plus the Hub tailnet dial address (auth-on)
+        GW->>GW: save a private staged pairing without the raw enrollment token
+        GW->>Hub: POST /api/fleet/device/confirm-enrollment with device_token and protocol_version (device surface)
+        Hub->>Hub: atomically consume enrollment and activate device in fleet_devices
+        Hub-->>GW: 204 (idempotent for the same active credential)
+        GW->>GW: promote the pairing under its Hub URL
     end
 ```
 
@@ -620,6 +639,7 @@ flowchart TB
     T4 --> A1
     T4 --> P1
     T3 --> P1
+    T7["unused enrollment reaches its expiry (either kind)"] --> P1
     T5 --> R{"enrollment already redeemed?"}
     R -->|"yes: device row, token, live connection exist"| A1
     R -->|"no: pending, never redeemed"| P1
@@ -628,7 +648,7 @@ flowchart TB
     A2 -->|"not confirmed"| A6["503 removal pending; the fenced row persists, a restart-retryable sweep finishes the job"]
     A2 -->|"confirmed"| A3["device row removed; engine devices ride the enrollment row as a cascade, and the self_host_endpoints row plus catalog cache are removed with it"]
     A3 --> A5["policy re-sync: the last device of an owner removes that fleet tag from the rendered document"]
-    P1["pending enrollment revoked: the token expires unused, the enrollment row is removed, a joined-but-unredeemed admission is retired with its node"]
+    P1["unused token is fenced; expire its admission and delete any joined node, with durable retry for natural expiry"]
 ```
 
 ### Full lifecycle state machine
@@ -637,16 +657,22 @@ flowchart TB
 stateDiagram-v2
     [*] --> Pending: browser mints the enrollment token, tag fixed
     Pending --> Joined: admission issued, device joined the Hub tailnet
-    Pending --> Registered: auth-off redeem, LAN address, zero tailnet ever involved (token or zero-token trusted-LAN join)
+    Pending --> Registered: auth-off Engine or zero-token Fleet, LAN only
+    Pending --> Staged: auth-off Fleet bootstrap with token
     Joined --> Pending: key expired or reply lost, Hub retires the node and reissues
-    Joined --> Registered: redeem verified tag and address, token consumed, device row created
+    Joined --> Registered: Engine redeem verified tag and address, token consumed
+    Joined --> Staged: Fleet bootstrap verified tag and address, token still usable
+    Staged --> Registered: Fleet confirms on device surface, token consumed and device row created
+    Staged --> Staged: retry confirmation or bootstrap again before expiry
+    Staged --> Unenrolled: expired or revoked before confirmation, queue joined-node cleanup
     Registered --> Online: device dials transports and connect with its device token
     Online --> Online: transient failure, backoff and retry, credential untouched
     Online --> RetiredLocally: authoritative invalidation (a 401 on dial, or the Hub closing the live connection as unauthorized) clears only this Hub pairing (gateway credential entry or daemon state file), the pairing's embedded tailnet node is retained for the next re-enroll, other Hubs stay
     RetiredLocally --> Pending: operator mints a fresh token and re-enrolls
     Online --> Unenrolled: unenroll or revoke pipeline above
     Unenrolled --> [*]
-    Pending --> [*]: token expired or revoked before redeem, node logged out if it had joined
+    Pending --> [*]: token expired or revoked before redeem, queue cleanup if an admission exists
+    Joined --> Unenrolled: enrollment expired or revoked before redeem, queue node cleanup
 ```
 
 ## Open questions

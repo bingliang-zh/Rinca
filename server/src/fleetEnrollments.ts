@@ -1,8 +1,8 @@
 /**
  * Unified fleet enrollment (spec 63). The Fleet UI mints a 24 h single-use
- * enrollment token bound to the authenticated owner key; the device redeems
- * it once for a Hub-generated device token. The key↔device binding is
- * remembered server-side in the enrollment row — no Hub API key travels from
+ * enrollment token bound to the authenticated owner key. Bootstrap stages
+ * a Hub-generated device token, and device-surface confirmation consumes the
+ * enrollment. The owner binding lives on the enrollment — no Hub API key travels from
  * the device. auth-off / trusted-LAN keeps the zero-token direct join.
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -15,12 +15,13 @@ import { notifyFleetNotice } from './fleetBrowserEvents';
 import { syncTailnetPolicy, syncTailnetPolicyAfterChange } from './tailnetPolicySync';
 import { isTailnetIpv4 } from './tailnet';
 import { openAdmission, sealAdmission } from './engineAdmission';
-import { engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, revokeAdmissionKey } from './engineHeadscale';
+import { DEVICE_ENROLLMENT_TTL_MS, engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, revokeAdmissionKey } from './engineHeadscale';
 import { hubNetworkMode, resolveHubDialUrl } from './networkMode';
+import { FLEET_PROTOCOL_VERSION } from './fleetTransports';
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
-export const ENROLLMENT_TTL = 24 * 60 * 60 * 1000;
+export const ENROLLMENT_TTL = DEVICE_ENROLLMENT_TTL_MS;
 const ADMISSION_TTL = 10 * 60 * 1000;
 const issuingFleetAdmissions = new Set<string>();
 
@@ -60,7 +61,7 @@ export function listFleetEnrollments(ownerKeyId: string) {
  * that retry and can never redeem again either way.
  */
 export async function revokeFleetEnrollment(ownerKeyId: string, id: string): Promise<boolean> {
-  let row = getDb().prepare(`UPDATE fleet_enrollments SET revoked_at = ?, tailnet_key_box = NULL, tailnet_key_expires_at = NULL
+  let row = getDb().prepare(`UPDATE fleet_enrollments SET revoked_at = ?, tailnet_key_box = NULL, tailnet_key_expires_at = NULL, staged_token_hash = NULL
     WHERE id = ? AND api_key_id = ? AND used_at IS NULL AND revoked_at IS NULL
     RETURNING id, tag, tailnet_key_id`).get(Date.now(), id, ownerKeyId) as
     { id: string; tag: string; tailnet_key_id: string | null } | undefined;
@@ -134,7 +135,7 @@ export async function fleetEnrollTailnetKeyHandler(req: Request, res: Response) 
       // expired: retire the spent key and its node, then issue a fresh one.
       await revokeAdmissionKey(config, keyId, pending.tag);
       const fenced = getDb().prepare(`UPDATE fleet_enrollments
-        SET tailnet_key_id = NULL, tailnet_key_box = NULL, tailnet_key_expires_at = NULL
+        SET tailnet_key_id = NULL, tailnet_key_box = NULL, tailnet_key_expires_at = NULL, staged_token_hash = NULL
         WHERE id = ? AND tailnet_key_id = ? AND used_at IS NULL AND revoked_at IS NULL`).run(pending.id, keyId);
       if (fenced.changes !== 1) { res.status(409).json({ error: 'tailnet_admission_changed' }); return; }
     }
@@ -175,16 +176,15 @@ const cleanName = (value: unknown): string | null => {
  */
 export async function fleetEnrollHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
-  const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
-  let enrollmentId: string | null = null;
+  const authorization = req.get('authorization');
+  const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(authorization ?? '')?.[1];
   let ownerKeyId: string;
   let pending: PendingFleetEnrollment | undefined;
   if (bearer) {
     pending = pendingEnrollment(bearer);
     if (!pending || !ownerUsable(pending.api_key_id)) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
-    enrollmentId = pending.id;
     ownerKeyId = pending.api_key_id;
-  } else if (isTrustedLanMode()) {
+  } else if (authorization === undefined && isTrustedLanMode()) {
     ownerKeyId = TRUSTED_LAN_API_KEY_ID;
   } else {
     res.status(401).json({ error: 'invalid_enrollment_token' }); return;
@@ -193,8 +193,8 @@ export async function fleetEnrollHandler(req: Request, res: Response) {
   const name = cleanName(req.body?.hostname), platform = req.body?.platform;
   if (!name || !['macOS', 'Linux', 'Windows'].includes(platform)) { res.status(400).json({ error: 'invalid_device' }); return; }
 
-  // Spec 63 step 5: the Hub verifies the Headscale node carries the expected
-  // tag and address before consuming the enrollment token. A token-bearing
+  // Spec 63 step 5: verify the admission's exact Headscale node before
+  // issuing a credential eligible for device-surface confirmation. A token-bearing
   // redemption on a Hub that manages a Headscale must present the tailnet
   // address of the node that joined with this enrollment's tagged key; the
   // zero-token trusted-LAN join predates any admission and stays exempt.
@@ -232,41 +232,82 @@ export async function fleetEnrollHandler(req: Request, res: Response) {
     }
   }
 
-  const deviceId = randomUUID();
   const deviceToken = randomBytes(32).toString('base64url');
+  const error = enrollmentTransaction((db) => {
+    if (!ownerUsable(ownerKeyId)) return { status: 401, error: 'invalid_enrollment_token' };
+    if (overDeviceQuota(ownerKeyId)) return { status: 409, error: 'device_quota_exceeded' };
+    if (pending) {
+      if (issuingFleetAdmissions.has(pending.id)) return { status: 409, error: 'tailnet_admission_busy' };
+      const staged = db.prepare(`UPDATE fleet_enrollments SET staged_token_hash = ?
+        WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND created_at > ? AND tailnet_key_id IS ?`)
+        .run(hash(deviceToken), pending.id, Date.now() - ENROLLMENT_TTL, pending.tailnet_key_id);
+      if (staged.changes !== 1) return { status: 401, error: 'invalid_enrollment_token' };
+    } else {
+      insertDevice(randomUUID(), ownerKeyId, name, platform, hash(deviceToken));
+    }
+    return null;
+  });
+  if (error) { res.status(error.status).json({ error: error.error }); return; }
+  if (!pending) notifyFleetNotice(ownerKeyId, { kind: 'devices' });
+  res.json(dialUrl ? { device_token: deviceToken, dial_url: dialUrl } : { device_token: deviceToken });
+}
+
+function enrollmentTransaction<T>(run: (db: ReturnType<typeof getDb>) => T): T {
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');
   try {
-    if (!ownerUsable(ownerKeyId)) {
-      db.exec('ROLLBACK'); res.status(401).json({ error: 'invalid_enrollment_token' }); return;
-    }
-    const devices = db.prepare('SELECT COUNT(*) AS c FROM fleet_devices WHERE api_key_id = ?').get(ownerKeyId) as { c: number };
-    if (devices.c >= quota('HUB_MAX_DEVICES_PER_KEY', 20)) {
-      db.exec('ROLLBACK'); res.status(409).json({ error: 'device_quota_exceeded' }); return;
-    }
-    if (enrollmentId) {
-      if (issuingFleetAdmissions.has(enrollmentId)) {
-        db.exec('ROLLBACK'); res.status(409).json({ error: 'tailnet_admission_busy' }); return;
-      }
-      const consumed = db.prepare(`UPDATE fleet_enrollments SET used_at = ?, device_id = ?,
-          tailnet_key_box = NULL, tailnet_key_expires_at = NULL
-        WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?
-          AND tailnet_key_id IS ? RETURNING id`).get(Date.now(), deviceId, enrollmentId, Date.now() - ENROLLMENT_TTL, pending?.tailnet_key_id ?? null);
-      if (!consumed) { db.exec('ROLLBACK'); res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
-    }
-    db.prepare('INSERT INTO fleet_devices (id, api_key_id, name, platform, token_hash) VALUES (?, ?, ?, ?, ?)')
-      .run(deviceId, ownerKeyId, name, platform, hash(deviceToken));
+    const result = run(db);
     db.exec('COMMIT');
+    return result;
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
   }
-  notifyFleetNotice(ownerKeyId, { kind: 'devices' });
-  // The policy document gained this owner's tag (or it was already there);
-  // a failed upload does not invalidate the device token, and the next
-  // enrollment or removal retries.
-  await syncTailnetPolicyAfterChange();
-  res.json(dialUrl ? { device_token: deviceToken, dial_url: dialUrl } : { device_token: deviceToken });
+}
+
+function overDeviceQuota(owner: string): boolean {
+  const devices = getDb().prepare('SELECT COUNT(*) AS c FROM fleet_devices WHERE api_key_id = ?').get(owner) as { c: number };
+  return devices.c >= quota('HUB_MAX_DEVICES_PER_KEY', 20);
+}
+
+function insertDevice(id: string, owner: string, name: string, platform: string, tokenHash: string): void {
+  getDb().prepare('INSERT INTO fleet_devices (id, api_key_id, name, platform, token_hash) VALUES (?, ?, ?, ?, ?)')
+    .run(id, owner, name, platform, tokenHash);
+}
+
+/** Only the device surface can activate a staged credential and consume its enrollment. */
+export function fleetConfirmEnrollmentHandler(req: Request, res: Response): void {
+  res.setHeader('Cache-Control', 'no-store');
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
+  if (!token) { res.sendStatus(401); return; }
+  if (req.body?.protocol_version !== FLEET_PROTOCOL_VERSION) {
+    res.status(409).json({ error: 'protocol_version_mismatch' }); return;
+  }
+  const name = cleanName(req.body?.hostname), platform = req.body?.platform;
+  if (!name || !['macOS', 'Linux', 'Windows'].includes(platform)) { res.status(400).json({ error: 'invalid_device' }); return; }
+  const tokenHash = hash(token), now = Date.now();
+  const result = enrollmentTransaction((db) => {
+    const active = db.prepare('SELECT api_key_id FROM fleet_devices WHERE token_hash = ? AND removing_at IS NULL')
+      .get(tokenHash) as { api_key_id: string } | undefined;
+    if (active && ownerUsable(active.api_key_id)) return { status: 204 };
+    const pending = db.prepare(`SELECT id, api_key_id FROM fleet_enrollments
+      WHERE staged_token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`)
+      .get(tokenHash, now - ENROLLMENT_TTL) as { id: string; api_key_id: string } | undefined;
+    if (!pending || !ownerUsable(pending.api_key_id)) return { status: 401 };
+    if (issuingFleetAdmissions.has(pending.id)) return { status: 409, error: 'tailnet_admission_busy' };
+    if (overDeviceQuota(pending.api_key_id)) return { status: 409, error: 'device_quota_exceeded' };
+    const id = randomUUID();
+    db.prepare(`UPDATE fleet_enrollments SET used_at = ?, device_id = ?, staged_token_hash = NULL,
+      tailnet_key_box = NULL, tailnet_key_expires_at = NULL WHERE id = ?`).run(now, id, pending.id);
+    insertDevice(id, pending.api_key_id, name, platform, tokenHash);
+    return { status: 204, owner: pending.api_key_id };
+  });
+  if (result.owner) {
+    notifyFleetNotice(result.owner, { kind: 'devices' });
+    void syncTailnetPolicyAfterChange();
+  }
+  if (result.error) res.status(result.status).json({ error: result.error });
+  else res.sendStatus(result.status);
 }
 
 fleetEnrollmentsRouter.post(paths.fleet.enrollments, (req: Request, res: Response) => {
