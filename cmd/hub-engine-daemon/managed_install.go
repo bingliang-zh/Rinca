@@ -308,5 +308,5 @@ func runManagedInstallCLI(stage bool) {
 	if _, err := Enroll(target); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("Compat pairing verified by the Hub")
+	fmt.Println("Engine pairing verified by the Hub")
 }
