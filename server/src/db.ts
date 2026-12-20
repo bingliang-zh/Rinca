@@ -308,6 +308,12 @@ function createStructuredTables(): void {
       revoked_at INTEGER
     );
 
+    CREATE TABLE IF NOT EXISTS tailnet_node_retirements (
+      key_id TEXT PRIMARY KEY,
+      tag TEXT NOT NULL,
+      not_before INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS engine_devices (
       id TEXT PRIMARY KEY,
       enrollment_id TEXT NOT NULL UNIQUE REFERENCES engine_enrollments(id) ON DELETE CASCADE,
@@ -485,7 +491,7 @@ function createStructuredTables(): void {
 
     CREATE TABLE IF NOT EXISTS fleet_devices (
       id TEXT PRIMARY KEY, api_key_id TEXT NOT NULL, name TEXT NOT NULL,
-      platform TEXT NOT NULL, token_hash TEXT UNIQUE
+      platform TEXT NOT NULL, token_hash TEXT UNIQUE, removing_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS fleet_devices_owner ON fleet_devices(api_key_id);
 
@@ -854,10 +860,20 @@ export function getDb(): DatabaseSync {
   if (!columnNames('hardware_sample').has('cpu_power_milli')) {
     db!.exec('ALTER TABLE hardware_sample ADD COLUMN cpu_power_milli INTEGER');
   }
+  const engineColumns = columnNames('engine_enrollments');
+  for (const [column, type] of [
+    ['continuation_token_hash', 'TEXT'], ['tailnet_key_box', 'TEXT'],
+    ['tailnet_key_expires_at', 'INTEGER'], ['tailnet_recovering', 'INTEGER'], ['finalize_token_box', 'TEXT'],
+  ]) {
+    if (!engineColumns.has(column)) db.exec(`ALTER TABLE engine_enrollments ADD COLUMN ${column} ${type}`);
+  }
   ensureDeviceRowSchema();
   // Fleet tailnet admission (spec 63): the enrollment row holds the minted
   // PreAuthKey id plus the key sealed to the enrollment-token holder, so a
   // lost admission reply replays and the join stays verifiable.
+  if (!columnNames('fleet_devices').has('removing_at')) {
+    db!.exec('ALTER TABLE fleet_devices ADD COLUMN removing_at INTEGER');
+  }
   const fleetAdmission = columnNames('fleet_enrollments');
   for (const [column, type] of [
     ['tailnet_key_id', 'TEXT'], ['tailnet_key_box', 'TEXT'], ['tailnet_key_expires_at', 'INTEGER'],

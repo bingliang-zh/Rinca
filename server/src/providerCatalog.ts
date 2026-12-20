@@ -526,11 +526,12 @@ async function fetchJson(
   headers: Record<string, string> = {},
   signal?: AbortSignal,
   missingAsNull = false,
+  redirect: RequestRedirect = 'follow',
 ): Promise<any> {
   const maxBytes = 4 * 1024 * 1024;
   let response: Response;
   try {
-    response = await fetchWithUpstreamTimeout(url, { headers, signal });
+    response = await fetchWithUpstreamTimeout(url, { headers, signal, redirect });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     throw new Error(message.split(url).join(sanitizedUrl(url)));
@@ -658,7 +659,9 @@ async function discoverSelfHostRoutes(
 ): Promise<SelfHostRouteDiscovery | null> {
   let raw: any;
   try {
-    raw = await fetchJson(selfHostOpenApiUrl(baseUrl), headers, signal);
+    // A registered engine must be changed by re-registration, not by an
+    // HTTP redirect leading the Hub to an unregistered target (spec 63).
+    raw = await fetchJson(selfHostOpenApiUrl(baseUrl), headers, signal, false, 'error');
   } catch {
     signal?.throwIfAborted();
     return null;
@@ -758,6 +761,7 @@ async function probeSelfHostImageSupport(
   try {
     response = await fetchWithUpstreamTimeout(selfHostAbsoluteRouteUrl(baseUrl, renderPath), {
       method: 'POST',
+      redirect: 'error',
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: modelId,
@@ -830,8 +834,9 @@ async function loadSelfHostCatalogFromBaseUrl(
   headers: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<LoadedSelfHostCatalog> {
+  // Self-host catalogs are direct registered-engine surfaces: no redirects.
   const [raw, routeDiscovery] = await Promise.all([
-    fetchJson(`${baseUrl}/models`, headers, signal),
+    fetchJson(`${baseUrl}/models`, headers, signal, false, 'error'),
     discoverSelfHostRoutes(baseUrl, headers, signal),
   ]);
   const rows = rowsFromRawCatalog(raw);
@@ -1298,6 +1303,7 @@ async function verifySelfHostEndpointRequest(
       method: 'POST',
       headers,
       body: JSON.stringify(body),
+      redirect: 'error',
       signal: controller.signal,
     });
     const raw = (await readUpstreamFetchBody(response, 1 * 1024 * 1024)).toString('utf8');

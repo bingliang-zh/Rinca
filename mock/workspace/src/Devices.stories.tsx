@@ -102,7 +102,17 @@ export const PopulatedFleet = {
 };
 
 export const EnrollDeviceModal = {
-  render: () => <LangProvider><div className="ws" style={{ width: 900, height: 520 }}><ConnectDialog origin="https://hub.example.test" close={() => {}} /></div></LangProvider>,
+  render: () => {
+    // The enrollment dialog mints a one-time token (spec 63); stub the mint
+    // so the captured command is deterministic and no storybook 404 occurs
+    // (same pattern as FleetCommandDialog/Enroll).
+    const original = window.fetch;
+    window.fetch = (input, init) => new URL(input instanceof Request ? input.url : input, window.location.href)
+      .pathname.endsWith('/enrollments')
+      ? Promise.resolve(Response.json({ token: 'a'.repeat(43) }))
+      : original.call(window, input, init);
+    return <LangProvider><div className="ws" style={{ width: 900, height: 520 }}><ConnectDialog origin="https://hub.example.test" close={() => {}} /></div></LangProvider>;
+  },
   tags: ['test'],
   play: async () => {
     const dialog = await within(document.body).findByRole('dialog');

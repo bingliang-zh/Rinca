@@ -11,7 +11,7 @@ import { engineInstanceConfig, hubInstanceIdentity } from './engineInstance';
 import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } from './engineAdmission';
 import { engineHardwareControlReady } from './engineHardwareFrames';
 import { hubNetworkMode, resolveHubDialUrl } from './networkMode';
-import { syncTailnetPolicy } from './tailnetPolicySync';
+import { syncTailnetPolicyAfterChange } from './tailnetPolicySync';
 import { engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, retireDeviceNode, revokeAdmissionKey, type EngineHeadscaleConfig } from './engineHeadscale';
 
 const hash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
@@ -266,7 +266,7 @@ export async function revokeEngineEnrollment(id: string): Promise<boolean> {
   }
   getDb().prepare('DELETE FROM engine_enrollments WHERE id = ? AND revoked_at IS NOT NULL').run(id);
   publishEnrollments();
-  await syncTailnetPolicy().catch(() => undefined);
+  await syncTailnetPolicyAfterChange();
   return true;
 }
 
@@ -467,7 +467,7 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   if (!id) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
   clearSelfHostEndpointCatalog(engineEndpointId(id));
   publishEnrollments();
-  await syncTailnetPolicy().catch(() => undefined);
+  await syncTailnetPolicyAfterChange();
   res.setHeader('Cache-Control', 'no-store');
   res.json(hubDialAddress ? { device_token: deviceToken, dial_url: hubDialAddress } : { device_token: deviceToken });
 }

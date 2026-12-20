@@ -603,7 +603,7 @@ test_normalize_checkout_modes() {
     in_rollback { print }
   ' "$REPO_ROOT/deploy/scripts/deploy-preview.sh" > "$rollback_payload"
   assert_file_contains "$rollback_payload" 'normalize_tracked_modes'
-  assert_file_contains "$rollback_payload" 'docker-compose.quic.yml'
+  assert_file_not_contains "$rollback_payload" 'docker-compose.quic.yml'
 
   # The image must also refuse to publish an unreadable payload, checked as the
   # runtime uid (never root, where `test -r` passes on anything).
@@ -1160,7 +1160,7 @@ test_deploy_preview_script() {
   assert_file_contains "$up_payload" 'timed_phase() {'
   # Execute the generated remote payload through its first Docker command;
   # the data-refresh fixture below uses --skip-docker and cannot catch shell errors here.
-  local compose_root="$TMP_ROOT/preview-compose" quic compose_status compose_output compose_args
+  local compose_root="$TMP_ROOT/preview-compose" compose_status compose_output compose_args
   mkdir -p "$compose_root/bin" "$compose_root/ai-proxy-hub-preview-deploy-logs"
   touch "$compose_root/ai-proxy-hub-preview-deploy-logs/preview-deploy-test.log"
   cat > "$compose_root/bin/docker" <<'SH'
@@ -1169,24 +1169,20 @@ printf '%s\n' "$*" > "$COMPOSE_TEST_ARGS"
 exit 23
 SH
   chmod +x "$compose_root/bin/docker"
-  for quic in 0 1; do
-    compose_status=0
-    compose_args="$compose_root/args-$quic"
-    compose_output="$(
-      { printf 'cat <<PAYLOAD\n'; cat "$up_payload"; printf 'PAYLOAD\n'; } |
-        PREVIEW_DIR="$compose_root" SERVICE_ROOT="$compose_root" DEPLOY_ID=test \
-        DEPLOY_BUNDLE_FLAG=1 FLEET_QUIC_ENABLED="$quic" CANDIDATE_VERSION=test LIGHT_HUB_ONLY=0 \
-        ALLOW_MISSING_CONTROL=0 ENGINE_LINK=0 PREVIEW_URL=https://preview.example.test PI_CHECK_SNIPPET=: bash -eu |
-        env -u FLEET_QUIC PATH="$compose_root/bin:$PATH" COMPOSE_TEST_ARGS="$compose_args" bash 2>&1
-    )" || compose_status=$?
-    if [[ $compose_status -ne 23 ]]; then
-      printf 'Expected Docker build stub to stop the remote payload; got %s:\n%s\n' "$compose_status" "$compose_output" >&2
-      exit 1
-    fi
-    local overrides='-f docker-compose.searxng-bundle.yml'
-    if [[ $quic == 1 ]]; then overrides+=' -f docker-compose.quic.yml'; fi
-    [[ "$(cat "$compose_args")" == "compose -f docker-compose.yml $overrides build --parallel" ]]
-  done
+  compose_status=0
+  compose_args="$compose_root/args"
+  compose_output="$(
+    { printf 'cat <<PAYLOAD\n'; cat "$up_payload"; printf 'PAYLOAD\n'; } |
+      PREVIEW_DIR="$compose_root" SERVICE_ROOT="$compose_root" DEPLOY_ID=test \
+      DEPLOY_BUNDLE_FLAG=1 CANDIDATE_VERSION=test LIGHT_HUB_ONLY=0 \
+      ALLOW_MISSING_CONTROL=0 ENGINE_LINK=0 PREVIEW_URL=https://preview.example.test PI_CHECK_SNIPPET=: bash -eu |
+      PATH="$compose_root/bin:$PATH" COMPOSE_TEST_ARGS="$compose_args" bash 2>&1
+  )" || compose_status=$?
+  if [[ $compose_status -ne 23 ]]; then
+    printf 'Expected Docker build stub to stop the remote payload; got %s:\n%s\n' "$compose_status" "$compose_output" >&2
+    exit 1
+  fi
+  [[ "$(cat "$compose_args")" == 'compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml build --parallel' ]]
   local deploy_payload="$TMP_ROOT/deploy-preview-deploy-payload.sh"
   awk '
     /^cat > "\$DEPLOY_FILE" <<DEPLO$/ { in_deploy = 1; next }
@@ -1199,8 +1195,8 @@ SH
   assert_file_contains "$up_payload" 'build ai-proxy-hub'
   assert_file_contains "$up_payload" 'up -d ai-proxy-hub'
   assert_file_contains "$up_payload" 'LIGHT_HUB_ONLY'
-  assert_file_contains "$script" '--fleet-quic auto|1|0'
-  assert_file_contains "$up_payload" 'docker-compose.quic.yml'
+  assert_file_not_contains "$script" '--fleet-quic'
+  assert_file_not_contains "$up_payload" 'docker-compose.quic.yml'
   assert_file_contains "$script" 'merge-base --is-ancestor "$PREVIEW_HEAD" "$LIGHT_TARGET_REF"'
   assert_file_contains "$script" '--light requires --data-refresh keep'
   assert_file_contains "$up_payload" 'exec > >(tee -a'
@@ -1407,6 +1403,16 @@ import sqlite3, sys
 with sqlite3.connect(sys.argv[1]) as db:
     assert db.execute("SELECT id, position FROM fleet_workspaces WHERE api_key_id = 'retained' ORDER BY position").fetchall() == [("first-tab", 0), ("old-link", 1)]
     assert "order_key" not in {column[1] for column in db.execute("PRAGMA table_info(fleet_workspaces)")}
+    db.execute('SELECT continuation_token_hash, tailnet_key_box, tailnet_key_expires_at, tailnet_recovering, finalize_token_box FROM engine_enrollments').fetchall()
+    db.execute("INSERT INTO tailnet_node_retirements VALUES ('42', 'tag:engine', 100)")
+PYTEST
+  # Production stays on the pre-enrollment schema while Preview already
+  # owes a node logout. Refresh must retain that Preview-owned work.
+  python3 "$REPO_ROOT/deploy/scripts/preview-data.py" refresh "$legacy_fleet/hub.db" "$prod/server/data/hub.db"
+  python3 - "$legacy_fleet/hub.db" <<'PYTEST'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    assert db.execute('SELECT key_id, tag, not_before FROM tailnet_node_retirements').fetchall() == [('42', 'tag:engine', 100)]
 PYTEST
 
   mkdir -p "$backup_root"/pre-{cleanup-20261102T162746Z,fleet-recovery-20261202T201322Z-huytgi28,riko-restore-20261208T032942Z-p30qfhm7,refresh-20261101T000000Z}
@@ -1475,7 +1481,7 @@ PY
 import sqlite3, sys
 with sqlite3.connect(sys.argv[1]) as db:
     assert db.execute("SELECT id, api_key_id, name, platform, token_hash FROM fleet_devices").fetchall() == [
-        ("riko-device", "retained", "riko", "macOS", "riko-token-hash")]
+        ("riko-device", "retained", "riko", "macOS", None)]
     assert db.execute("SELECT api_key_id, id, is_default, data, position FROM fleet_workspaces WHERE api_key_id = 'retained' ORDER BY position").fetchall() == [
         ("retained", "first-tab", 0, None, 0), ("retained", "old-link", 1, '{"root":{"id":"pane"}}', 1),
     ]

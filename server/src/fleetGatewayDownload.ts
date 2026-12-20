@@ -13,9 +13,9 @@
 //
 // Layout sources: the Node Pi worker sidecar files and the installer scripts are
 // the checked-in `hub-fleet-gateway/` assets; the per-platform Gateway programs
-// are cross-compiled binaries dropped into `<dataDir>/hub-fleet-gateway/`, the
-// same delivery shape `hub-engine-daemon` uses. A Hub that is missing any member
-// publishes nothing, so an installer never applies a half-deployed layout.
+// are cross-compiled into the image. `<dataDir>/hub-fleet-gateway/` can override
+// the entire binary set. A Hub missing any member of the selected set publishes
+// nothing, so an installer never applies a half-deployed layout.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -90,7 +90,9 @@ function archiveMembers(): FleetGatewayLayoutMember[] {
 
 /** Where this Hub keeps the cross-compiled Gateway programs it publishes. */
 function gatewayBinarySourceDir(): string {
-  return path.resolve(process.env.AI_PROXY_HUB_DATA_DIR || path.join(__dirname, '..', 'data'), gatewayBinaryDirectory);
+  const override = path.resolve(process.env.AI_PROXY_HUB_DATA_DIR || path.join(__dirname, '..', 'data'), gatewayBinaryDirectory);
+  const bundled = process.env.HUB_FLEET_GATEWAY_BUNDLED_DIR;
+  return !bundled || existsSync(override) ? override : path.resolve(bundled);
 }
 
 /** Where the Hub keeps one published member's bytes. */
@@ -184,7 +186,7 @@ function sourceSignature(): string {
     const file = memberSourceFile(member);
     if (!existsSync(file)) return `missing:${member.name}`;
     const stat = statSync(file);
-    hash.update(member.tar).update(':').update(`${stat.size}:${stat.mtimeMs}`).update('\n');
+    hash.update(member.tar).update(':').update(file).update(':').update(`${stat.size}:${stat.mtimeMs}`).update('\n');
   }
   return hash.digest('hex');
 }

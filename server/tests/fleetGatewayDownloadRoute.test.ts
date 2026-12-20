@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -246,6 +246,22 @@ describe('Gateway program downloads', () => {
     module.resetFleetGatewayDownloadCache();
     expect(module.fleetGatewayDownload().archive.equals(first.archive)).toBe(true);
     expect(module.latestFleetGatewayRevision()).toBe(first.revision);
+  });
+
+  it('serves bundled binaries on a fresh data volume without mixing partial overrides', async () => {
+    const empty = mkdtempSync(join(tmpdir(), 'gateway-bundled-layout-'));
+    vi.stubEnv('AI_PROXY_HUB_DATA_DIR', empty);
+    vi.stubEnv('HUB_FLEET_GATEWAY_BUNDLED_DIR', join(dataDir, 'hub-fleet-gateway'));
+    try {
+      await startApp();
+      const manifest = () => realFetch(`${baseUrl}/downloads/fleet-gateway/manifest.json`).then(response => response.json());
+      expect(await manifest()).toMatchObject({ revision: expect.stringMatching(/^[0-9a-f]{64}$/) });
+      mkdirSync(join(empty, 'hub-fleet-gateway'));
+      expect(await manifest()).toEqual({ unavailable: true });
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(empty, { recursive: true, force: true });
+    }
   });
 
   it('publishes nothing when a Gateway program is missing, so a Hub cannot ship half a layout', async () => {

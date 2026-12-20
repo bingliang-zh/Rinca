@@ -72,10 +72,9 @@ type TransportDiscovery struct {
 	ProtocolVersion int      `json:"protocol_version"`
 	Transports      []string `json:"transports"`
 	Endpoints       *struct {
-		QUIC *struct {
-			Host string `json:"host"`
-			Port int    `json:"port"`
-		} `json:"quic"`
+		// Unknown transport endpoints are ignored: the device surface has
+		// exactly one transport.
+		Unknown json.RawMessage `json:"-"`
 	} `json:"endpoints"`
 }
 
@@ -96,12 +95,14 @@ type Connection struct {
 	// HubURL is the address this pairing dials: the persisted dial address on
 	// an auth-on Hub, the configured URL otherwise.
 	HubURL   string
-	Protocol string // optional explicit transport; never falls back
+	Protocol string // optional explicit websocket pin; any other value fails
 	Dial     TailnetDial
 	// Revision reports this gateway's release digest ("" publishes null).
 	Revision func() string
 	// Log records connection state, never credentials or session content.
 	Log func(string)
+	// OnConnect observes an accepted device connection after revision publication.
+	OnConnect func()
 
 	ops       *Ops
 	closeOnce sync.Once
@@ -263,8 +264,8 @@ func (c *Connection) runOnce(ctx context.Context, deviceToken string) error {
 		return errors.New("hub advertises no WebSocket device transport")
 	}
 	if c.Protocol != "" && c.Protocol != "websocket" {
-		// An explicitly configured protocol that is not offered fails this
-		// attempt; it never silently falls back to another transport.
+		// A stale config from a retired transport fails honestly instead of
+		// pretending to speak it.
 		return fmt.Errorf("selected %s transport unavailable", strings.ToUpper(c.Protocol))
 	}
 	websocketURL, err := ConnectURL(hubURL)
@@ -308,11 +309,20 @@ func (c *Connection) runOnce(ctx context.Context, deviceToken string) error {
 		return errors.New("hub rejected the revision event")
 	}
 	c.log("hub connected")
+	if c.OnConnect != nil {
+		c.OnConnect()
+	}
 	for {
 		_, raw, err := conn.Read(sessionCtx)
 		if err != nil {
 			if sessionCtx.Err() != nil {
 				return sessionCtx.Err()
+			}
+			if isHubUnauthorizedClosure(err) {
+				// The Hub confirmed the credential is gone by closing the live
+				// connection; the node may already be off the tailnet, so a
+				// later 401 is not guaranteed to arrive.
+				return fmt.Errorf("%w: the Hub closed this device connection as unauthorized", errCredentialRetired)
 			}
 			return fmt.Errorf("read from %s: %w", hubURL, err)
 		}
@@ -323,6 +333,17 @@ func (c *Connection) runOnce(ctx context.Context, deviceToken string) error {
 			return c.send(mustMarshal(frame))
 		})
 	}
+}
+
+// isHubUnauthorizedClosure recognises the Hub's authoritative invalidation
+// over the live socket: close code 1008 with the reason the Hub uses after
+// the device token was revoked or the device was removed (confirm-before-
+// delete unenroll). The pairing's tailnet node can be gone the instant the
+// Hub confirms removal, so this closure — not a later HTTP 401 — is what a
+// removed device reliably observes.
+func isHubUnauthorizedClosure(err error) bool {
+	var closeErr websocket.CloseError
+	return errors.As(err, &closeErr) && closeErr.Code == websocket.StatusPolicyViolation && closeErr.Reason == "Unauthorized"
 }
 
 // reportedRevision publishes the release digest; an unavailable digest goes out

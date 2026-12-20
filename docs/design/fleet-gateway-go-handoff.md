@@ -68,7 +68,7 @@ sidecar files.
 - `HUB_FLEET_GATEWAY_HOME` (default `~/.hub-fleet-gateway`), mode 0700.
 - `config.json` (0600): `version: 1`, `defaultWorkingDirectory`,
   `hubs: [{url, protocol?}]` (plain http(s) origin, no path/query/userinfo;
-  `protocol` pins `websocket`|`quic`, never falls back), optional
+  `protocol` pins `websocket` (the only device transport), never falls back), optional
   `nodePath`, optional `agentDirectory`.
 - `credentials.json` (0600, never logged): per Hub origin the 43-char
   base64url `deviceToken`, and on auth-on Hubs the persisted tailnet
@@ -80,10 +80,9 @@ sidecar files.
 
 ## 4. Unfinished / follow-ups
 
-- **QUIC transport**: `internal/fleetgateway` dials WebSocket; the QUIC
-  branch is discovery-only (quic-go not vendored yet). The Hub still offers
-  both; a `quic` pin fails honestly ("selected QUIC transport unavailable").
-  Wire QUIC when quic-go lands (spec 62 extended CONNECT).
+- **Device transport**: `internal/fleetgateway` dials WebSocket. The Hub
+  publishes no UDP/QUIC device listener; a stale `quic` pin fails honestly
+  ("selected QUIC transport unavailable").
 - **Windows verification**: `GOOS=windows` compiles (conpty + x/sys); the
   ConPTY launch and termination ladder run in the scripted os-matrix pack on
   Windows 11 (spec 63 "Real-world behavior is scripted"), not in CI here.
@@ -116,23 +115,16 @@ sidecar files.
   pi-ui-component/pi-ui-dialogs(+integration)/pi-native-client), which no
   CI runner executes. Re-home them (node --test in some workspace) without
   editing the frozen copies.
-- **Kanban write RPCs (OWED)**: main's `feat(kanban): device-resolved board
-  truth` added `kanban.move` / `kanban.order` device commands and
-  `kanban-db.js` to the Node gateway (`gateway/`, spec 62). The Go gateway
-  only reads the `.fleet-kanban.json` snapshot (diagnostics.go); the fleet
-  Kanban drag-write degrades to an unsupported-command error against a Go
-  device until `internal/fleetgateway` implements both commands against the
-  same board truth rules (two judgment columns, transcript-fingerprint
-  check). The vendored double carries kanban-db.js for the Node protocol
-  suites meanwhile.
+- **Kanban (DONE)**: Go serves the projection and both write RPCs against
+  the device-local SQLite contract in [spec 66](../spec/66-fleet-kanban-truth.md).
+  The vendored double is still used by the frozen Node protocol suites.
 - **`hub-fleet-gateway pi provider` CLI**: spec 61's provider list/set is
   not ported into the Go binary; until then the installer runs
   `node app/pi-provider.js <hub>` (shipped as a `tool`-kind layout member)
   for the local-Pi import.
-- **Binary delivery**: the Hub publishes per-platform Go binaries from
-  `<AI_PROXY_HUB_DATA_DIR>/hub-fleet-gateway/`; a Hub with no mounted
+- **Binary delivery (DONE)**: both Hub image targets ship cross-compiled
+  binaries. The Hub also accepts a complete per-platform override from
+  `<AI_PROXY_HUB_DATA_DIR>/hub-fleet-gateway/`; a Hub with neither mounted nor bundled
   binaries publishes `unavailable` (null revision) — asserted by
   `server/tests/fleetGatewayDownloadRoute.test.sh`. Release packs drop the
-  cross-compiled binaries there.
-  together with the download/installer switch and the `pnpm test` script
-  updates in one commit so no state ships half a program.
+  cross-compiled binaries into the image.

@@ -314,7 +314,7 @@ creation fails without falling back to another directory:
 hubs:
   - http://ai.matrix.local.com  # matrix
   - url: https://ai.example.com  # prod
-    protocol: quic
+    protocol: websocket
   - https://preview.example.com # preview
   # - http://localhost:4000     # debug
 
@@ -353,12 +353,10 @@ removing `~/.hub-fleet-gateway`.
 
 ## Pluggable Hub-Fleet-Gateway transport
 
-The Hub-Fleet-Gateway transport is replaceable. Provide both WebSocket over TCP and
-an HTTP/3 transport over QUIC (UDP), with the same device operations, session
-semantics, authentication requirements, and event behavior at the application
-boundary. The local Pi SDK and terminal are independent of the selected
-Hub-Fleet-Gateway transport. This does not mean using raw, unreliable
-UDP datagrams for session operations.
+The Hub-Fleet-Gateway transport is WebSocket over TCP. The Hub does not open
+a separate UDP/QUIC device listener. The local Pi SDK and terminal are
+independent of the device transport. Browser HTTP/3, where enabled, belongs
+to the public HTTPS edge and is not a device transport.
 
 The Hub configures which transports it permits and exposes an authenticated
 protocol discovery interface. First-time enrollment happens before discovery
@@ -366,8 +364,8 @@ and redeems the Hub-minted enrollment token for a device token (or requires
 no token when Hub auth is off). The Gateway then authenticates discovery using
 that device token, both
 on the first connection and later connections. For a Hub configured as a
-URL string, the Gateway selects a mutually supported transport, using WebSocket
-then QUIC as the initial preference order. A Hub entry may instead be an object
+URL string, the Gateway selects the mutually supported WebSocket transport.
+A Hub entry may instead be an object
 with `url` and `protocol`, selecting that transport explicitly for that Hub; the
 Gateway checks it against the Hub's allowed transports. If the selected
 transport is not permitted or its connection fails, report the failure; do not
@@ -558,23 +556,25 @@ Node Pi worker sidecar files (`app/`), and the installer/launcher scripts
 those lists. The Hub builds the archive and the gateway revision digest from that
 inventory, and the Gateway installs, digests and rolls back the same layout, so a
 source file that is not in the inventory neither downloads nor digests and nothing
-outside it is reachable as a download. The per-platform programs arrive in the
-Hub's release source tree under `<dataDir>/hub-fleet-gateway/`, the same delivery
-shape `hub-engine-daemon` uses; a Hub missing any member publishes nothing rather
-than half a layout. Installers never carry a second file list; they select this
+outside it is reachable as a download. Both Hub container targets build and
+ship the five platform binaries outside the mounted data directory. An operator
+or development fixture can supply a complete replacement set under
+`<dataDir>/hub-fleet-gateway/`; if that directory exists, it must contain all
+members. The Hub never mixes bundled and overridden binaries. A Hub missing
+any member publishes nothing rather than half a layout. Installers never carry
+a second file list; they select this
 platform's member from the manifest, and `hub-fleet-gateway upgrade` re-reads the
 manifest at runtime for every later update.
 
-An update is transactional: fetch and verify the download,
-expand it to a
-staging tree, swap the program tree as a
-unit with the previous tree kept aside,
-restart the service through the platform hook, and only then drop the rollback
-copy. A step that fails — including a service that does not report itself
-running — restores the previous Gateway and restarts it, so an interrupted or
-partially published update cannot leave the device running a half-installed
-program. The gateway revision a device reports covers every published file, so
-Hub-side "upgrade available" state cannot disagree with what a device installs.
+All platforms use the installed Go CLI for upgrades (on Windows, the Fleet
+command invokes the executable in `bin/`). The CLI verifies and stages the
+release, retains the previous sidecar and programs, and restores them on a
+swap or installed-revision failure. For a managed install it also restarts the
+service, checks that it stays running, and waits for its device connection to the
+Hub that supplied the release before removing the previous tree. If activation
+fails it restores and restarts the previous release. A manually
+managed install retains the previous tree and prints the restart instruction.
+The gateway revision covers every published file.
 
 `curl -fsSL '<hub>/connect.sh' | bash -s -- --uninstall` stops the Gateway,
 attempts to unregister its device from every Hub in the credentials file, and
@@ -624,8 +624,8 @@ details, installer command syntax, and diagnostic details are not specified yet.
 
 ### Initial Gateway connection slice
 
-The initial standalone Gateway supports WebSocket only; explicit `quic` entries
-report unsupported without falling back. `hub-fleet-gateway enroll <url>` reads an
+The standalone Gateway supports WebSocket only; entries pinning a retired
+transport report unsupported without falling back. `hub-fleet-gateway enroll <url>` reads an
 optional enrollment token from standard input, exchanges it for a device token,
 and stores only the token (an auth-off Hub accepts a blank token). Configure
 `hubs` separately; `hub-fleet-gateway run` connects

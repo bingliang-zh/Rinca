@@ -23,7 +23,7 @@ test('onboard, authenticate discovery, connect and reconnect', async t => {
     } else {
       assert.equal(req.url, '/api/fleet/device/transports');
       assert.equal(req.headers.authorization, `Bearer ${token}`);
-      res.end(JSON.stringify({ protocol_version: 1, transports: ['quic', 'websocket'] }));
+      res.end(JSON.stringify({ protocol_version: 1, transports: ['websocket'] }));
     }
   });
   const wss = new WebSocketServer({ server });
@@ -42,22 +42,22 @@ test('onboard, authenticate discovery, connect and reconnect', async t => {
   assert.equal(connections, 2);
 });
 
-test('reload keeps a valid configuration and rejects unadvertised QUIC without fallback', async t => {
+test('reload keeps a valid configuration and fails when WebSocket is not advertised', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-reload-'));
   let upgrades = 0;
-  const server = http.createServer((_req, res) => res.end(JSON.stringify({ protocol_version: 1, transports: ['websocket'] })));
+  const server = http.createServer((_req, res) => res.end(JSON.stringify({ protocol_version: 1, transports: [] })));
   server.on('upgrade', (_req, socket) => { upgrades++; socket.destroy(); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { server.close(); await fs.rm(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${server.address().port}`;
   await fs.writeFile(path.join(dir, 'credentials.yaml'), `${url}: ${'a'.repeat(43)}\n`);
-  await fs.writeFile(path.join(dir, 'config.yaml'), `hubs:\n  - url: ${url}\n    protocol: quic\n`);
+  await fs.writeFile(path.join(dir, 'config.yaml'), `hubs:\n  - ${url}\n`);
   let failure;
   const failed = new Promise(resolve => { failure = resolve; });
   const gateway = new Gateway(dir, { log: message => { if (message.startsWith('Hub connection failed')) failure(message); }, retryDelay: () => 60000 });
   t.after(() => gateway.stop());
   await gateway.reload();
-  assert.match(await failed, /Selected QUIC transport unavailable/);
+  assert.match(await failed, /No compatible Fleet transport available/);
   assert.equal(upgrades, 0);
   const state = [...gateway.connections.values()][0];
   await gateway.reload();

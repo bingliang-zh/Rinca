@@ -69,6 +69,7 @@ func NewGateway(state *State, config Config) (*Gateway, error) {
 	gateway.ops = fleetgateway.NewOps(fleetgateway.OpsOptions{
 		WorkingDirectory: func() string { return workingDirectory },
 		Catalog:          catalog,
+		KanbanDBPath:     filepath.Join(state.Home, "kanban.db"),
 		NewWorker:        newWorker,
 		OnSessionsChanged: func() {
 			gateway.publish("sessions.changed", nil)
@@ -138,6 +139,7 @@ func (g *Gateway) Serve(ctx context.Context) error {
 			continue
 		}
 		connection := fleetgateway.NewConnection(hubURL, hub.Protocol, route, revision, g.ops)
+		connection.OnConnect = upgradeConnectionSignal(g.state.Home, hub.URL)
 		g.mu.Lock()
 		if previous := g.connections[hub.URL]; previous != nil {
 			previous.Close()

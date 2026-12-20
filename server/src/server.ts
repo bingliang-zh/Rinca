@@ -18,10 +18,12 @@ import { workspaceRouter } from './workspaceRoutes';
 import { fleetDeviceRouter, fleetPublicDeviceRouter, fleetDeviceAuth } from './fleetDevices';
 import { fleetEnrollHandler, fleetEnrollTailnetKeyHandler, fleetEnrollmentsRouter } from './fleetEnrollments';
 import { engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineBinaryHandler, engineTailnetKeyHandler } from './engineEnroll';
+import { startTailnetNodeRetirementWorker } from './engineHeadscale';
 import { closeFleetWebSockets, registerFleetWebSocketUpgrade } from './fleetWebsocket';
 import { assertNetworkModeConfig, deviceNetworkGate, hubDeviceIngressServer, hubNetworkMode } from './networkMode';
 import { closeFleetBrowserSockets, issueFleetBrowserTicket, registerFleetBrowserUpgrade } from './fleetBrowserWebsocket';
-import { startFleetHttp3, stopFleetHttp3 } from './fleetHttp3';
+import { syncTailnetPolicyAtStartup } from './tailnetPolicySync';
+import { startFleetDeviceRemovalWorker } from './fleetRemoval';
 import { closeUpgradedSockets } from './upgradedConnections';
 import {
   ImageHistoryIntegrityError,
@@ -1067,19 +1069,21 @@ export function createRuntimeServer(): HttpServer {
   return server;
 }
 
-export function startServer(): void {
+export async function startServer(): Promise<void> {
   // Spec 63: the network mode is fixed at startup — auth-on requires a
   // managed Headscale, auth-off forbids one. A mis-bound Hub must fail here,
   // not serve a half-tailnet state.
   assertNetworkModeConfig();
+  // Auth-on is fail-closed: don't listen until Headscale has accepted the
+  // current policy and read-back confirms it (startup gate, spec 63).
+  if (hubNetworkMode() === 'auth-on') await syncTailnetPolicyAtStartup();
+  startTailnetNodeRetirementWorker();
+  startFleetDeviceRemovalWorker();
   recoverInterruptedAdminPreflightJob();
   startComfyUIJobMonitor();
   startHardwareMonitorSampler();
   const runtimeServer = createRuntimeServer();
   const deviceServer = createDeviceSurfaceServer();
-  void startFleetHttp3().then(started => {
-    if (started) console.log(`[hub] Fleet HTTP/3 WebSocket on UDP port ${process.env.FLEET_HTTP3_PORT || 4433}`);
-  }).catch(error => console.error('[hub] Fleet HTTP/3 startup failed:', error instanceof Error ? error.message : error));
   runtimeServer.listen(PORT, () => {
     console.log(`[hub] HTTP server on port ${PORT}`);
     console.log(`[hub] Open: http://localhost:${PORT}/app/`);
@@ -1107,7 +1111,6 @@ export function startServer(): void {
         runtimeServer.closeIdleConnections();
         deviceServer?.closeIdleConnections();
         await Promise.all([
-          stopFleetHttp3(),
           new Promise<void>(resolve => runtimeServer.close(() => resolve())),
           new Promise<void>(resolve => (deviceServer ?? runtimeServer).close(() => resolve())),
         ]);
@@ -1123,5 +1126,8 @@ export function startServer(): void {
 }
 
 if (require.main === module) {
-  startServer();
+  void startServer().catch(error => {
+    console.error('[hub] Startup blocked:', error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
 }

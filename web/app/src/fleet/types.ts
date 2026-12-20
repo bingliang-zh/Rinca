@@ -40,6 +40,7 @@ export interface Device {
   platform: string;
   online: boolean;
   managed: boolean;
+  removing?: boolean;
   gatewayUpgradable?: boolean;
 }
 

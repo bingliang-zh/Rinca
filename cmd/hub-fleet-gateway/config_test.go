@@ -76,7 +76,7 @@ func TestConfigRoundTrip(t *testing.T) {
 		Hubs: []Hub{
 			{URL: "https://hub.example"},
 			{URL: "https://other.example:8443", Protocol: "websocket"},
-			{URL: "http://lan.example:3000", Protocol: "quic"},
+			{URL: "http://lan.example:3000"},
 		},
 		NodePath:       "/usr/local/bin/node",
 		AgentDirectory: "/Users/riko/.pi/agent",
@@ -152,7 +152,7 @@ func TestInvalidConfigsRejected(t *testing.T) {
 		"empty Hub URL":        {Hubs: []Hub{{}}},
 		"unknown transport":    {Hubs: []Hub{{URL: "https://hub.example", Protocol: "http3"}}},
 		"duplicate Hub": {Hubs: []Hub{
-			{URL: "https://hub.example"}, {URL: "https://hub.example", Protocol: "quic"},
+			{URL: "https://hub.example"}, {URL: "https://hub.example", Protocol: "websocket"},
 		}},
 		"relative working directory": {
 			DefaultWorkingDirectory: "pi-work", Hubs: []Hub{{URL: "https://hub.example"}},
@@ -236,13 +236,12 @@ func TestConfigFileMustBeReadable(t *testing.T) {
 }
 
 // TestHubProtocolPinsStayNarrow documents the transport contract: an empty pin
-// lets discovery choose, and only the two published transports are valid.
+// and the one published device transport are the only valid spellings.
 func TestHubProtocolPinsStayNarrow(t *testing.T) {
 	state := gatewayState(t)
 	if err := state.SaveConfig(Config{Hubs: []Hub{
 		{URL: "https://hub.example"},
 		{URL: "https://ws.example", Protocol: "websocket"},
-		{URL: "https://q.example", Protocol: "quic"},
 	}}); err != nil {
 		t.Fatalf("SaveConfig: %v", err)
 	}

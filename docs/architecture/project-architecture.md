@@ -62,7 +62,7 @@ flowchart TB
   apis <--> sidecars
   apis <--> hosts
   apis --> db
-  gateway <-->|"WebSocket / HTTP/3"| apis
+  gateway <-->|"WebSocket"| apis
 
 ```
 
@@ -75,6 +75,7 @@ flowchart TB
   admin["Admin operator"]
   api_clients["API clients<br/>(OpenAI / Anthropic / SDKs)"]
   preflight_cli["Preflight CLI<br/>authenticated HTTP client; no SQLite access"]
+  subgraph hub["Hub runtime"]
     subgraph services["HTTP API and domain services"]
       utility_routes["Health / downloads /<br/>public metadata"]
       model_catalog["Authenticated model catalog<br/>one set of upstream facts<br/>general rows + Codex field adapter<br/>provider-qualified duplicate selectors + source notes"]
@@ -100,8 +101,8 @@ flowchart TB
       hw_control["Hardware Control API<br/>Admin session + CSRF<br/>device catalog with legacy enum fallback"]
       unified_enroll["Unified device enrollment<br/>mint 24h single-use enrollment tokens (Admin + CSRF; Fleet UI for fleet)<br/>single device token per device, hashes only<br/>optional tailnet admission"]
       compat_headscale["Optional Preview Headscale<br/>private management API; HTTPS client control<br/>server-assigned tags; Hub-generated default-deny policy"]
-      fleet_devices["Fleet device management<br/>/connect.sh + Gateway download set<br/>(manifest.json + hub-fleet-gateway.tar.gz)<br/>/connect.ps1 (Windows Fleet setup)<br/>/api/fleet/enroll, devices<br/>/api/fleet/device/* token auth<br/>per-key ownership + device token hashes"]
-      fleet_transport["Device transports<br/>standard WebSocket + RFC 9220 HTTP/3<br/>per-device connection registry (fleet and engine daemon)"]
+      fleet_devices["Fleet device management<br/>/connect.sh + /connect.ps1<br/>Gateway manifest + archive, five bundled binaries<br/>/api/fleet/enroll, devices<br/>/api/fleet/device/* token auth<br/>per-key ownership + device token hashes"]
+      fleet_transport["Device transports<br/>standard WebSocket over TCP<br/>per-device connection registry (fleet and engine daemon)"]
       fleet_browser["Fleet browser transport<br/>one ticket-authenticated WebSocket per Fleet tab<br/>owner-scoped topics + bounded terminal streams"]
       workspace_state["Workspace preferences<br/>/api/fleet/workspaces + devices-order<br/>per-key transactional pane tree<br/>shared device order"]
       history_sync["Client history APIs<br/>/api/chat/history + /api/image/history<br/>metadata / blobs / thumbnails"]
@@ -118,7 +119,7 @@ flowchart TB
     end
 
     comfy_staging["Persistent ComfyUI staging<br/>verified shared blobs + owned references<br/>retry-aware 90-day retention"]
-    db[("SQLite<br/>server/data/hub.db")]
+    db[("SQLite<br/>server/data/hub.db<br/>durable tailnet retirement queue")]
     inference_cache["Bounded in-memory engine cache<br/>unified snapshots; 15 s freshness"]
     endpoint_registry["Existing self-host registry<br/>endpoint URL + own upstream key"]
     azure_connections["service_config<br/>Azure LLM credentials + ordered model IDs<br/>independent Foundry media credentials<br/>one-time legacy connection copy"]
@@ -257,7 +258,7 @@ flowchart TB
   pi_provider_setup -- "user API key / GET models" --> model_catalog
   pi_provider_setup -- "user-only local configuration" --> device_pi
   device_gateway -- "enroll and transport discovery" --> fleet_devices
-  device_gateway -- "WebSocket or RFC 9220 over HTTP/3" --> fleet_transport
+  device_gateway -- "WebSocket over TCP" --> fleet_transport
   device_gateway -- "per-session SDK worker + PTY" --> device_pi
   app_spa <-->|"Fleet WebSocket: workspaces, devices, Chat UI and PTY I/O"| fleet_browser
   app_spa -- "HTTP snapshots, session images, prompts and deletion" --> fleet_devices
@@ -585,7 +586,7 @@ flowchart LR
     HUB["Hub 设备面 (auth-on: tailnet dial address / auth-off: LAN URL)"]
     subgraph GOM["hub-fleet-gateway: 单个 Go 二进制"]
         TS["tsnet 内嵌节点 (每 auth-on Hub 配对)"]
-        TR["WebSocket + QUIC 传输, 证书身份 = 拨号身份"]
+        TR["WebSocket 传输, 证书身份 = 拨号身份"]
         OPS["Fleet ops / session / 终端中继 / 升级"]
         LCH["worker 启动器"]
         PT["PTY: Unix pty (macOS/Linux) 或 charmbracelet ConPTY (Win10 1809+)"]
@@ -595,9 +596,11 @@ flowchart LR
         WKR["pi-native-worker.mjs"]
         SDK["Pi SDK in-process + InteractiveMode TUI"]
     end
+    KB[("设备本地 SQLite: kanban.db<br/>Gateway 和本地分类器共享")]
     NOTE["Windows: 直启 node.exe + Pi bundle 入口, 永不走 .cmd 包装或 cmd.exe /c"]
     HUB <-->|"transports / connect, op 帧"| TR
     TR --- TS
+    OPS -->|"读取和写入 Kanban"| KB
     OPS --> LCH
     LCH -->|"交互式 TUI worker 入 PTY"| PT
     LCH -->|"非交互操作"| PP
@@ -651,10 +654,13 @@ flowchart TB
     R -->|"是: 有设备行/token/活连接"| A1
     R -->|"否: pending"| P1
     T6["engine 设备自 unenroll"] --> A1
-    A1["device token 失效: 下次拨号得权威 401"] --> A2["删设备行 (engine 随注册行级联), 连同 self_host_endpoints 与目录缓存"]
-    A2 --> A3["立即断开活连接"]
-    A3 --> A4["Headscale 节点登出 + 准入 key 作废; 失败则留 fenced 行重试"]
+    A1["device token 失效 + 立即断开活连接, 设备行标记 removing"] --> A2{"设备面?"}
+    A2 -->|"fleet"| A3["作废本注册准入 key, 删除确切节点并读回确认"]
+    A3 -->|"未确认"| A6["503 removal pending; fenced 行持久保留, 重启后清扫重试"]
+    A3 -->|"已确认"| A4["删 fleet 设备行, 随附 owner 目录缓存"]
+    A2 -->|"engine"| A7["随注册行级联删设备行与 self_host_endpoints + 目录缓存; 准入 key 立即作废, 节点宽限后登出"]
     A4 --> A5["策略重渲染: owner 最后一个设备移除其 fleet tag"]
+    A7 --> A5
     P1["pending 撤销: token 未用即失效, 删注册行, 已加入未 redeem 的节点一并退役"]
 ```
 
@@ -677,9 +683,9 @@ stateDiagram-v2
 ## Device Gateway migration
 
 The legacy device installer, tunnel, and harness routes have been removed. The
-replacement has WebSocket connectivity over TCP or HTTP/3, Pi session creation, listing, reading,
-deletion, change notifications and an ephemeral Pi state probe. The
-HTTP/3 client remains unimplemented. Its boundaries and API are in
+replacement has WebSocket connectivity over TCP, Pi session creation, listing, reading,
+deletion, change notifications and an ephemeral Pi state probe. The Hub
+publishes no separate UDP/QUIC device listener. Its boundaries and API are in
 [spec 61](../spec/61-hub-device-gateway.md) and
 [spec 62](../spec/62-hub-fleet-gateway-api-protocol.md). The separate request-scoped
 Pi web agent remains outside the device gateway.

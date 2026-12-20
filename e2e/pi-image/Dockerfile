@@ -1,7 +1,16 @@
 # Hermetic Fleet Pi image E2E: NOTHING is taken from the host machine.
 # Pi, the gateway dependencies and the hub runtime are all installed fresh
 # inside this image, then the full device chain is exercised in one container.
+FROM golang:1.27-alpine AS fleet-gateway
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY cmd/hub-fleet-gateway ./cmd/hub-fleet-gateway
+COPY internal ./internal
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -o /out/hub-fleet-gateway ./cmd/hub-fleet-gateway
+
 FROM node:22-bookworm
+COPY --from=fleet-gateway /out/hub-fleet-gateway /usr/local/bin/hub-fleet-gateway
 
 # Toolchain for gateway's native node-pty build.
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \

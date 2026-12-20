@@ -39,7 +39,8 @@ neither has privilege.
 
 ### Hub Gateway — the only truth, zero LLM
 
-- Owns `~/.hub-gateway/kanban.db` (SQLite, single file, device-local).
+- Owns `<gateway-state>/kanban.db` under `~/.hub-fleet-gateway/` by default
+  (SQLite, device-local). Local agents and the gateway must use the same path.
 - On `sessions.list`, merges the live lease, the stored rows and the default
   into `status: running | todo | done` and returns stored `position` values.
 - Serves drag writes; validates them; performs no model calls, no retries,
@@ -104,7 +105,8 @@ re-derive `done` or not. Same rule for machine-written rows.
 - New gateway operations (Hub forwards drags):
   - `kanban.move { session, column, before }` — `column ∈ {todo, done}`,
     writes `kanban_status` (current fingerprint) and the resulting position.
-  - `kanban.order { column, ids }` — bulk reorder, same column restriction.
+  - `kanban.order { column, ids }` — bulk reorder of a complete judgment
+    column. A stale order or invalid neighbor makes no persistent changes.
 - Hub server and web become transports: no status vocabulary beyond the enum.
 
 ## Retirements

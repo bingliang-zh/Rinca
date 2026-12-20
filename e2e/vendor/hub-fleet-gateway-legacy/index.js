@@ -4,7 +4,6 @@ const path = require('node:path');
 const os = require('node:os');
 const YAML = require('yaml');
 const WebSocket = require('ws');
-const { openQuic } = require('./quic');
 const { createPiHandler } = require('./pi-state');
 const { fleetGatewayRevision } = require('./fleet-gateway-manifest');
 const { joinFleetTailnet } = require('./tailnet');
@@ -78,7 +77,7 @@ async function configuration(dir) {
   const entries = data.hubs.map(entry => {
     const url = hubUrl(typeof entry === 'string' ? entry : entry?.url);
     const protocol = typeof entry === 'string' ? undefined : entry.protocol;
-    if (protocol !== undefined && !['websocket', 'quic'].includes(protocol)) throw Error('Invalid transport');
+    if (protocol !== undefined && protocol !== 'websocket') throw Error('Invalid transport');
     return { url, protocol };
   });
   if (new Set(entries.map(x => x.url)).size !== entries.length) throw Error('Duplicate Hub URL');
@@ -147,18 +146,11 @@ class Gateway {
       const discovery = await request(`${url}/api/fleet/device/transports`, token, { signal: state.abort.signal });
       if (state.closed) return;
       if (discovery.protocol_version !== 1 || !Array.isArray(discovery.transports)) throw Error('Incompatible Fleet transport discovery');
-      const preferred = Number(process.versions.node.split('.')[0]) >= 24 ? ['websocket', 'quic'] : ['websocket'];
-      const selected = protocol || preferred.find(candidate => discovery.transports.includes(candidate));
-      if (!selected || !discovery.transports.includes(selected)) throw Error(protocol ? `Selected ${protocol.toUpperCase()} transport unavailable` : 'No compatible Fleet transport available');
-      let socket, quic, heartbeat;
-      if (selected === 'quic') {
-        quic = await openQuic(url, discovery.endpoints?.quic, token, state.abort.signal);
-        if (state.closed) { quic.cancel(); return; }
-        socket = quic.socket;
-      } else {
-        const wsUrl = new URL('/api/fleet/device/connect', url); wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
-        socket = new WebSocket(wsUrl, { headers: { Authorization: `Bearer ${token}` }, handshakeTimeout: 10000, maxPayload: 1024 * 1024, followRedirects: false });
-      }
+      if (protocol !== undefined && protocol !== 'websocket') throw Error(`Selected ${protocol.toUpperCase()} transport unavailable`);
+      if (!discovery.transports.includes('websocket')) throw Error('No compatible Fleet transport available');
+      let socket;
+      const wsUrl = new URL('/api/fleet/device/connect', url); wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+      socket = new WebSocket(wsUrl, { headers: { Authorization: `Bearer ${token}` }, handshakeTimeout: 10000, maxPayload: 1024 * 1024, followRedirects: false });
       state.socket = socket;
       socket.on('message', data => {
         void this.handlePi(data, reply => {
@@ -170,29 +162,13 @@ class Gateway {
       socket.on('open', () => {
         state.a = 1; state.b = 1;
         socket.send(JSON.stringify({ v: 1, type: 'event', op: 'gateway.revision', revision: fleetGatewayRevision(this.dir) }));
-        if (quic) {
-          let alive = true;
-          socket.on('pong', () => { alive = true; });
-          heartbeat = setInterval(() => {
-            if (socket.readyState !== WebSocket.OPEN) return;
-            if (!alive) { socket.terminate(); return; }
-            alive = false;
-            socket.ping();
-          }, 10000);
-          heartbeat.unref();
-        }
         this.log('Hub connected');
       });
       socket.on('error', () => this.log('Hub transport connection failed'));
       socket.on('close', () => {
-        clearInterval(heartbeat);
         this.handlePi.releaseScope(socket);
         if (!state.closed) { this.log('Hub disconnected'); this.retry(state); }
       });
-      if (quic) {
-        try { quic.start(); }
-        catch (error) { if (socket.readyState === WebSocket.CONNECTING) state.socket = undefined; throw error; }
-      }
     } catch (error) {
       if (!state.closed) { this.log(`Hub connection failed: ${error.message}`); this.retry(state); }
     }

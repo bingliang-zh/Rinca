@@ -62,10 +62,10 @@ it('offers the gateway upgrade command only on upgradable devices', async () => 
   fireEvent.click(ui.getByRole('button', { name: 'Gateway update available' }));
   const dialog = await waitFor(() => ui.getByRole('dialog', { name: 'Upgrade device gateway' }));
   expect(ui.getByRole('textbox', { name: 'Gateway upgrade command' }).value)
-    .toBe(`~/.hub-fleet-gateway/hub-fleet-gateway upgrade --origin ${window.location.origin}`);
+    .toBe(`hub-fleet-gateway upgrade --origin '${window.location.origin}'`);
   fireEvent.click(ui.getByRole('button', { name: 'Windows', exact: true }));
   expect(ui.getByRole('textbox', { name: 'Gateway upgrade command' }).value)
-    .toBe(`irm '${window.location.origin}/connect.ps1' | iex`);
+    .toBe(`& "$HOME\\.hub-fleet-gateway\\bin\\hub-fleet-gateway-windows-amd64.exe" upgrade --origin '${window.location.origin}'`);
   fireEvent.click(ui.getByRole('button', { name: 'Copy command' }));
   await waitFor(() => expect(writeText).toHaveBeenCalled());
   vi.unstubAllGlobals();

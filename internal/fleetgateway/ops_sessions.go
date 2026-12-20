@@ -292,7 +292,22 @@ func (o *Ops) snapshot(item *sessionItem, id, scope, reference string, params ma
 	if err != nil || state == nil {
 		return nil, &ErrorBody{Code: CodeUnavailable, Message: "Session unavailable"}
 	}
-	messages, err := item.worker.Messages()
+	before, valid := paramString(params, "before", 64, false)
+	if !valid {
+		return nil, &ErrorBody{Code: CodeInvalidRequest, Message: "Invalid cursor"}
+	}
+	var rawBefore *int
+	if before != "" {
+		index, _, err := cursorParts(before)
+		if err != nil {
+			return nil, &ErrorBody{Code: CodeInvalidRequest, Message: "Invalid cursor"}
+		}
+		rawBefore = &index
+	}
+	window, err := fetchTranscriptWindow(item.worker, rawBefore)
+	if err == ErrInvalidCursor {
+		return nil, &ErrorBody{Code: CodeInvalidRequest, Message: "Invalid cursor"}
+	}
 	if err != nil {
 		return nil, &ErrorBody{Code: CodeUnavailable, Message: "Session unavailable"}
 	}
@@ -328,7 +343,6 @@ func (o *Ops) snapshot(item *sessionItem, id, scope, reference string, params ma
 	if !item.persistedFlag() && state.SessionFile != "" && fileExists(state.SessionFile) {
 		item.setPersisted(true)
 	}
-	before, _ := paramString(params, "before", 64, false)
 	var piBlock map[string]any
 	if before == "" {
 		piBlock = map[string]any{
@@ -346,7 +360,7 @@ func (o *Ops) snapshot(item *sessionItem, id, scope, reference string, params ma
 			}
 		}
 	}
-	page, err := messagePage(messages, before, jsonBytes(piBlock))
+	page, err := windowPage(window, before, jsonBytes(piBlock))
 	if err != nil {
 		return nil, &ErrorBody{Code: CodeInvalidRequest, Message: "Invalid cursor"}
 	}

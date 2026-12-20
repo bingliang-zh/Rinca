@@ -45,9 +45,9 @@ type Hub struct {
 	// stays the bootstrap and re-enrollment address; device traffic uses the
 	// persisted dial address instead (spec 63 mode binding).
 	URL string `json:"url"`
-	// Protocol optionally pins one device transport ("websocket" or "quic").
-	// A pinned transport that the Hub does not offer fails the attempt; it
-	// never falls back to another protocol.
+	// Protocol optionally pins the device transport. WebSocket is the only
+	// supported spelling; another value fails configuration validation
+	// rather than silently selecting a transport the device cannot serve.
 	Protocol string `json:"protocol,omitempty"`
 }
 
@@ -249,7 +249,7 @@ func (c Config) validate() error {
 		if !hubURLPattern.MatchString(hub.URL) {
 			return fmt.Errorf("invalid Hub URL %q", hub.URL)
 		}
-		if hub.Protocol != "" && hub.Protocol != "websocket" && hub.Protocol != "quic" {
+		if hub.Protocol != "" && hub.Protocol != "websocket" {
 			return fmt.Errorf("Hub %s selects an unknown transport %q", hub.URL, hub.Protocol)
 		}
 		if seen[hub.URL] {

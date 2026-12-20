@@ -76,26 +76,7 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 $existing = Get-ScheduledTask -TaskName '__TASK__' -ErrorAction SilentlyContinue
 if ($existing -and $existing.State -eq 'Running') { Stop-ScheduledTask -TaskName '__TASK__' }
 $null = Register-ScheduledTask -TaskName '__TASK__' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force
-'@
-    # Reads the Go gateway's credentials file and asks each Hub to retire this
-    # device (spec 63). Failures are reported but never block local deletion.
-    $unenrollScript = @'
-const { readFileSync } = require('node:fs');
-const file = process.argv[2];
-let hubs = {};
-try { hubs = JSON.parse(readFileSync(file, 'utf8')).hubs ?? {}; }
-catch { console.error('Could not read Gateway credentials; remote unregistration was skipped.'); process.exit(0); }
-for (const [raw, pairing] of Object.entries(hubs)) {
-  const token = typeof pairing?.deviceToken === 'string' ? pairing.deviceToken : '';
-  try {
-    if (!/^https?:\/\/[^/?#@]+$/.test(raw) || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('invalid credential');
-    const response = await fetch(`${raw}/api/fleet/device/unenroll`, {
-      method: 'POST', headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    console.log(`Unregistered from ${raw}.`);
-  } catch { console.error(`Could not unenroll from ${raw}; continuing.`); }
-}
+Start-ScheduledTask -TaskName '__TASK__'
 '@
     # Verifies the downloaded release and installs it: the archive digest and size
     # the manifest publishes, then every member digest inside it, then the whole
@@ -222,21 +203,35 @@ try {
     }
 
     $uninstall = $InstallerArguments.Count -eq 1 -and $InstallerArguments[0] -ceq '--uninstall'
-    # `--upgrade-gateway` is the non-interactive path: Gateway program files and the
-    # service only, no prompts and no pairing. Windows has no Gateway CLI, so
-    # Gateway-only updates re-run this connector (spec 61).
     $upgradingOnly = $InstallerArguments.Count -eq 1 -and $InstallerArguments[0] -ceq '--upgrade-gateway'
     if ($InstallerArguments.Count -gt 0 -and !$uninstall -and !$upgradingOnly) { throw 'Unsupported Gateway installer argument.' }
+    if ($upgradingOnly) {
+        $program = Join-Path (Join-Path $root 'bin') 'hub-fleet-gateway-windows-amd64.exe'
+        & $program upgrade --origin $hubUrl
+        if ($LASTEXITCODE -ne 0) { throw "Gateway upgrade failed (exit $LASTEXITCODE)." }
+        return
+    }
 
     if ($uninstall) {
         $null = Invoke-GatewayTask $stopTaskScript
         $null = Invoke-GatewayTask $removeTaskScript
         if (!(Test-Path -LiteralPath $root)) { Write-Host 'Gateway is not installed.'; return }
-        if (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue) {
-            $node = (Get-Command node.exe -CommandType Application).Source
-            Invoke-GatewayNode $unenrollScript @('-r', (Join-Path $root 'credentials.json')) | ForEach-Object { Write-Host $_ }
-        } else {
-            Write-Warning 'Node.js or the Gateway credential file is unavailable; remote unregistration could not be attempted.'
+        if (Test-Path -LiteralPath (Join-Path $root 'credentials.json')) {
+            $preferred = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+            $program = @($preferred, 'amd64', 'arm64') | ForEach-Object {
+                Join-Path (Join-Path $root 'bin') "hub-fleet-gateway-windows-$_.exe"
+            } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            $oldHome = $env:HUB_FLEET_GATEWAY_HOME
+            try {
+                $env:HUB_FLEET_GATEWAY_HOME = $root
+                if (!$program) { throw 'Gateway program not found.' }
+                & $program unenroll
+                if ($LASTEXITCODE -ne 0) { throw 'Gateway could not confirm remote removal.' }
+            } catch {
+                Write-Warning 'Remote removal could not be confirmed for all pairings; check Fleet > Devices on each Hub.'
+            } finally {
+                $env:HUB_FLEET_GATEWAY_HOME = $oldHome
+            }
         }
         Remove-Item -LiteralPath $root -Recurse -Force
         Write-Host 'Gateway directory removed; Pi and its packages were preserved.'
@@ -264,7 +259,7 @@ try {
             $acl = [Security.AccessControl.DirectorySecurity]::new()
             $acl.SetOwner($identity.User)
             $acl.SetAccessRuleProtection($true, $false)
-            foreach ($value in @('S-1-5-18', 'S-1-5-19', 'S-1-5-32-544')) {
+            foreach ($value in @($identity.User.Value, 'S-1-5-18', 'S-1-5-19', 'S-1-5-32-544')) {
                 $sid = [Security.Principal.SecurityIdentifier]::new($value)
                 $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
             }
@@ -340,7 +335,7 @@ try {
                 # cannot enroll with leaves the installed files in place but never
                 # registers a task that would retry a credential the Hub refused. The
                 # one-time token rides stdin, never a command line (spec 63).
-                $enrollmentToken | & $node $program enroll $hubUrl
+                $enrollmentToken | & $program enroll $hubUrl
                 if ($LASTEXITCODE -ne 0) { throw "Gateway enrollment with $hubUrl failed (exit $LASTEXITCODE)." }
             }
 
@@ -369,7 +364,7 @@ try {
             }
             if ($connected) { Write-Host "Gateway is running and connected to $hubUrl." }
             else { Write-Warning "Gateway task is registered; it will keep trying to connect. Inspect $gatewayLog." }
-            Write-Host 'Gateway commands: upgrade by re-running this connector; uninstall by running the installed connect.ps1 with --uninstall.'
+            Write-Host "Gateway commands: upgrade with & '$program' upgrade; uninstall by running the installed connect.ps1 with --uninstall."
         } finally {
             if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
         }

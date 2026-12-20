@@ -46,9 +46,22 @@ async function initializeClient(item) {
   return state;
 }
 
-function messagePage(messages, before, metadataBytes = 0) {
-  let userTimestamp;
-  const visible = messages.map((message, index) => {
+/* Display page over a worker-paged transcript window.
+
+   `transcript` is either a full message array (a worker predating transcript
+   paging) or the `{ messages, startIndex, prevUserTimestamp, historyComplete }`
+   window that fetchTranscript assembled. Absolute indices, the seeding user
+   timestamp for page-local e2e timing, and whether the walk reached the very
+   beginning come from the window; `historyComplete: false` must never be
+   reported to the browser as “start of the conversation”, so an exhausted
+   window with older history still hands back the oldest fetched index. */
+function messagePage(transcript, before, metadataBytes = 0) {
+  const { messages, startIndex = 0, prevUserTimestamp, historyComplete = true } =
+    Array.isArray(transcript) ? { messages: transcript } : transcript;
+  const rawEnd = startIndex + messages.length - 1;
+  let userTimestamp = prevUserTimestamp;
+  const visible = messages.map((message, offset) => {
+    const index = startIndex + offset;
     if (message.role === 'user') userTimestamp = Number.isFinite(message.timestamp) ? message.timestamp : undefined;
     const assistant = message.role === 'assistant';
     const duration = message.durationMs;
@@ -67,6 +80,8 @@ function messagePage(messages, before, metadataBytes = 0) {
       ...(assistant && typeof message.model === 'string' && message.model ? { model: message.model.slice(0, 256) } : {}),
       ...(assistant && typeof message.thinkingLevel === 'string' && message.thinkingLevel ? { thinkingLevel: message.thinkingLevel.slice(0, 32) } : {}),
       ...(Number.isSafeInteger(elapsed) && elapsed >= 0 ? { e2eMs: elapsed } : {}),
+      ...(Number.isSafeInteger(message.timestamp) && message.timestamp >= 0 ? { timestamp: message.timestamp } : {}),
+      ...(Number.isSafeInteger(message.timestamp) && message.timestamp >= 0 && Number.isFinite(duration) && duration >= 0 ? { endTime: message.timestamp + duration } : {}),
       ...(typeof message.toolCallId === 'string' ? { toolCallId: message.toolCallId.slice(0, 256) } : {}),
       ...(typeof message.toolName === 'string' ? { toolName: message.toolName.slice(0, 128) } : {}),
       ...(message.partial ? { partial: true } : {}) };
@@ -76,9 +91,33 @@ function messagePage(messages, before, metadataBytes = 0) {
     if (typeof before !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(before)) throw Error('Invalid cursor');
     const match = /^(0|[1-9]\d*):(0|[1-9]\d*)$/.exec(Buffer.from(before, 'base64url').toString());
     if (!match) throw Error('Invalid cursor');
-    position = visible.findIndex(message => message.index === Number(match[1]));
-    end = Number(match[2]);
-    if (position < 0 || end > visible[position].text.length) throw Error('Invalid cursor');
+    const [cursorIndex, cursorEnd] = [Number(match[1]), Number(match[2])];
+    position = visible.findIndex(message => message.index === cursorIndex);
+    end = cursorEnd;
+    if (position >= 0 && end > visible[position].text.length) throw Error('Invalid cursor');
+    if (position < 0 || end === 0) {
+      // An offset-0 cursor was only ever minted for window exhaustion: it
+      // addresses the oldest unserved raw message, served in full by the
+      // page this cursor requests. Resolve it to that message (visible-role
+      // filtering may have dropped it from the list, in which case the
+      // newest visible message under the cursor is the next candidate) or
+      // reject it: a mid-text offset into a missing message, or an index
+      // outside the fetched window — a rebuilt transcript invalidated it.
+      if (end !== 0) throw Error('Invalid cursor');
+      if (cursorIndex < startIndex || cursorIndex > rawEnd) throw Error('Invalid cursor');
+      if (position >= 0) {
+        end = visible[position].text.length;
+      } else {
+        position = -1;
+        for (let candidate = visible.length - 1; candidate >= 0; candidate--) {
+          if (visible[candidate].index < cursorIndex) {
+            position = candidate;
+            end = visible[candidate].text.length;
+            break;
+          }
+        }
+      }
+    }
   }
   // Leave room for the response envelope and session metadata.
   let remaining = before === undefined ? Math.max(1024, 126 * 1024 - metadataBytes) : 700 * 1024;
@@ -107,7 +146,65 @@ function messagePage(messages, before, metadataBytes = 0) {
     position--;
     end = position >= 0 ? visible[position].text.length : 0;
   }
-  return { messages: page, before: position >= 0 ? Buffer.from(`${visible[position].index}:${end}`).toString('base64url') : null };
+  return { messages: page, before: position >= 0
+    ? Buffer.from(`${visible[position].index}:${end}`).toString('base64url')
+    // The walk consumed everything fetched: when the oldest fetched raw
+    // message is visible it was served, so the history is claimed complete
+    // only at index 0; otherwise hand back the next older raw index — every
+    // cursor keeps the walk strictly shrinking, so paging terminates.
+    : historyComplete ? null
+      : Buffer.from(`${Math.max(0, (visible.length ? visible[0].index : startIndex) - 1)}:0`).toString('base64url') };
+}
+
+/* Fetch the transcript window a snapshot needs, newest-first.
+
+   One raw window rarely fills the display budget: projection strips tool
+   arguments, thinking and images, so a tool-heavy session can shrink an
+   order of magnitude. Older windows are therefore fetched until the raw
+   bytes covering the window bound the display budget (projection only ever
+   shrinks), the history runs out, or the round cap trips — a capped walk
+   still pages correctly, just from a cursor. A worker that does not know
+   the paging parameters answers with the full array (or an error), and the
+   snapshot falls back to the pre-paging path. */
+const RAW_WINDOW_BYTES = 768 * 1024, RAW_WINDOW_ROUNDS = 8;
+async function fetchTranscript(client, before) {
+  let cursorIndex;
+  if (typeof before === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(before)) {
+    const match = /^(0|[1-9]\d*):(0|[1-9]\d*)$/.exec(Buffer.from(before, 'base64url').toString());
+    if (match) cursorIndex = Number(match[1]);
+  }
+  const merged = { messages: [], startIndex: 0, prevUserTimestamp: undefined, historyComplete: true };
+  for (let round = 0; round < RAW_WINDOW_ROUNDS; round++) {
+    let raw;
+    try {
+      raw = await client.getMessages({ maxBytes: RAW_WINDOW_BYTES, ...(cursorIndex === undefined ? {} : { before: cursorIndex }) });
+    } catch (error) {
+      if (round > 0 && merged.messages.length) break; // Keep the newer windows already fetched.
+      raw = await client.getMessages(); // A worker predating transcript paging answers with everything.
+      merged.messages = Array.isArray(raw) ? raw : [];
+      merged.startIndex = 0;
+      break;
+    }
+    if (Array.isArray(raw)) { // A worker that ignored the paging parameters.
+      merged.messages = raw;
+      merged.startIndex = 0;
+      break;
+    }
+    if (!raw || !Array.isArray(raw.messages) || !Number.isSafeInteger(raw.startIndex) || raw.startIndex < 0) throw Error('Invalid transcript window');
+    if (merged.messages.length) merged.messages = [...raw.messages, ...merged.messages];
+    else merged.messages = raw.messages;
+    // The seed is the last user message before this (now oldest) window:
+    // exactly the page-local boundary the merged array starts at.
+    merged.prevUserTimestamp = raw.prevUserTimestamp;
+    merged.startIndex = raw.startIndex;
+    if (raw.startIndex === 0 || !raw.messages.length) break;
+    merged.historyComplete = false;
+    cursorIndex = raw.startIndex - 1;
+    const bytes = Number.isSafeInteger(raw.bytes) ? raw.bytes : Buffer.byteLength(JSON.stringify(raw.messages));
+    if (bytes >= (before === undefined ? 126 * 1024 : 700 * 1024)) break;
+  }
+  merged.historyComplete ||= merged.startIndex === 0;
+  return merged;
 }
 
 async function defaultClient() {
@@ -457,7 +554,7 @@ function createPiHandler(createClient = defaultClient, options = {}) {
         }
         try {
           const state = await item.client.getState();
-          const messages = await item.client.getMessages();
+          const transcript = await fetchTranscript(item.client, request.params?.before);
           if (item.closing || mutations.get(id) === 'delete') return reply(false, { code: 'conflict', message: 'Session is being deleted' });
           // Messages typed into a running Pi (for example via its TUI) wait in
           // the steering/follow-up queues until Pi consumes them; expose them
@@ -485,7 +582,7 @@ function createPiHandler(createClient = defaultClient, options = {}) {
             commands: item.commands, diagnostics, events: item.events, ...(state.ui ? { ui: state.ui } : {}),
           } : undefined;
           let page;
-          try { page = messagePage(messages, request.params?.before, Buffer.byteLength(JSON.stringify(pi || {}))); }
+          try { page = messagePage(transcript, request.params?.before, Buffer.byteLength(JSON.stringify(pi || {}))); }
           catch { return reply(false, { code: 'invalid_request', message: 'Invalid cursor' }); }
           return reply(true, {
             id: state.sessionId, name: state.sessionName?.slice(0, 256), streaming: state.isStreaming, temporary: !item.persisted,

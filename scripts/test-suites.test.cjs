@@ -76,7 +76,7 @@ test('all overlaps AI review with one main suite at a time, then runs Fleet brow
       if (suite === 'test:sb:ui') { pixelStarted.resolve(); return pixel.promise; }
       return ok;
     },
-    log: line => { if (line.startsWith('[PASS] Deployment scripts')) mainFinished.resolve(); },
+    log: line => { if (line.startsWith('[PASS] Deployment: scripts')) mainFinished.resolve(); },
   });
   await pixelStarted.promise;
   assert.equal(reviewStarted, true);

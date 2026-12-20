@@ -36,6 +36,8 @@ type hubStage struct {
 	discovery    string        // transports body; "" publishes protocol_version 1 + websocket
 	upgradeCode  int           // non-zero refuses the WebSocket upgrade with that status
 	hangUpAfter  time.Duration // hang up on the connection after it opens (0: keep open)
+	kickOut      bool          // close as 1008 Unauthorized once the pairing connects:
+	                            // the Hub invalidated the credential on the live socket
 	readThenIdle bool          // read a few frames, then stop reading: the peer falls behind
 }
 
@@ -184,6 +186,13 @@ func (h *fakeHub) accept(r *http.Request, w http.ResponseWriter, stage hubStage)
 func (h *fakeHub) serveSocket(ctx context.Context, socket *websocket.Conn, stage hubStage) {
 	defer socket.CloseNow()
 	if !h.readRevision(socket) {
+		return
+	}
+	if stage.kickOut {
+		// The Hub removed the device (confirm-before-delete unenroll): the
+		// live connection dies with the Hub's authoritative closure, and the
+		// tailnet node may be gone before any later HTTP 401 could arrive.
+		_ = socket.Close(websocket.StatusPolicyViolation, "Unauthorized")
 		return
 	}
 	idle := time.AfterFunc(2*time.Minute, func() {
@@ -437,6 +446,47 @@ func TestConnectionStopsDialingWhenTheHubRetiresTheCredential(t *testing.T) {
 	}
 }
 
+// TestConnectionTreatsAnUnauthorizedClosureAsRetirement covers the
+// confirm-before-delete unenroll: once the Hub confirms node removal the
+// pairing's route is gone, so the 1008 "Unauthorized" close on the live
+// socket — not a future 401 — is what the device reliably observes. It must
+// end the dial loop like an HTTP 401 does.
+func TestConnectionTreatsAnUnauthorizedClosureAsRetirement(t *testing.T) {
+	hub := newFakeHub(t)
+	hub.stage(hubStage{kickOut: true})
+	ops := NewOps(OpsOptions{})
+	connection := NewConnection(hub.origin(), "", nil, func() string { return testRevision }, ops)
+	err := connection.Serve(context.Background(), testDeviceToken)
+	if !errors.Is(err, ErrCredentialRetired) {
+		t.Fatalf("Serve = %v, want ErrCredentialRetired", err)
+	}
+	if got := hub.upgradeCount(); got != 1 {
+		t.Fatalf("the retired pairing upgraded %d times; the authoritative close must stop dialing", got)
+	}
+}
+
+// TestConnectionKeepsDialingOnOtherClosures keeps the close-code contract
+// narrow: an ordinary Hub restart (TryAgainLater) is transient and must not
+// clear the credential.
+func TestConnectionKeepsDialingOnOtherClosures(t *testing.T) {
+	hub := newFakeHub(t)
+	hub.stage(hubStage{hangUpAfter: 10 * time.Millisecond}, hubStage{upgradeCode: http.StatusServiceUnavailable})
+	ops := NewOps(OpsOptions{})
+	connection := NewConnection(hub.origin(), "", nil, func() string { return testRevision }, ops)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	err := connection.Serve(ctx, testDeviceToken)
+	if errors.Is(err, ErrCredentialRetired) {
+		t.Fatalf("Serve = %v; a routine Hub hang-up must not retire the credential", err)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Serve = %v, want the test deadline", err)
+	}
+	if hub.upgradeCount() < 2 {
+		t.Fatalf("only %d upgrades; the pairing must keep retrying a transient close", hub.upgradeCount())
+	}
+}
+
 // TestConnectionRefusesToDialAnUnenrolledPairing pins the local credential
 // gate: without a well-formed device token the gateway never touches the
 // network and reports the re-enroll hint instead.
@@ -464,8 +514,8 @@ func TestConnectionNeverFallsBackFromPinnedOrUnofferedTransports(t *testing.T) {
 		pin       string
 	}{
 		{name: "protocol mismatch", discovery: `{"protocol_version":2,"transports":["websocket"]}`},
-		{name: "no websocket offered", discovery: `{"protocol_version":1,"transports":["quic"]}`},
-		{name: "pinned transport missing", discovery: `{"protocol_version":1,"transports":["websocket"]}`, pin: "quic"},
+		{name: "no websocket offered", discovery: `{"protocol_version":1,"transports":[]}`},
+		{name: "pinned transport retired", discovery: `{"protocol_version":1,"transports":["websocket"]}`, pin: "quic"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			hub := newFakeHub(t)

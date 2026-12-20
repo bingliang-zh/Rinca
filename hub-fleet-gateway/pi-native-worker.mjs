@@ -124,9 +124,16 @@ readline.createInterface({ input: socket }).on('line', async line => {
         result = {};
         break;
       }
-      case 'messages': result = request.before === undefined && request.maxBytes === undefined
-        ? images.projectMessages([...session.messages, ...liveTools.values()])
-        : images.pageMessages([...session.messages, ...liveTools.values()], request.before, request.maxBytes); break;
+      case 'messages': {
+        try {
+          result = images.pageMessages([...session.messages, ...liveTools.values()], request.before, request.maxBytes);
+        } catch (error) {
+          if (error?.message !== 'Invalid cursor') throw error;
+          send({ id: request.id, error: 'Invalid cursor' });
+          return;
+        }
+        break;
+      }
       case 'image': result = request.session === session.sessionId ? images.imageChunk(session.messages, request.image, request.offset) : null; break;
       case 'commands': result = [
         ...session.extensionRunner.getRegisteredCommands().map(command => ({ name: command.invocationName, description: command.description, source: 'extension' })),

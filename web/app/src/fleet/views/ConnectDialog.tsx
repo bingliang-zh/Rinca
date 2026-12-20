@@ -23,10 +23,9 @@ export default function ConnectDialog({ close, origin = window.location.origin, 
     return () => { live = false; };
   }, [mode]);
   const connector = (script: string) => `${origin}/${script}${mode === 'enroll' && token ? `?token=${encodeURIComponent(token)}` : ''}`;
-  // Windows has no hub-fleet-gateway CLI; its Gateway-only update path is re-running
-  // the Hub's connector, which drives the same packaged updater as every platform.
   const command = mode === 'upgrade'
-    ? windows ? `irm '${connector('connect.ps1')}' | iex` : `~/.hub-fleet-gateway/hub-fleet-gateway upgrade --origin ${origin}`
+    ? windows ? `& "$HOME\\.hub-fleet-gateway\\bin\\hub-fleet-gateway-windows-amd64.exe" upgrade --origin '${origin}'`
+      : `hub-fleet-gateway upgrade --origin '${origin}'`
     : windows ? `irm '${connector('connect.ps1')}' | iex` : `curl -fsSL '${connector('connect.sh')}' | bash`;
   return <Modal open onClose={close} title={t(mode === 'upgrade' ? 'fleet.upgrade_gateway' : 'fleet.enroll_a_device')}>
     <div className={styles.connectPlatforms} role="group" aria-label={t('fleet.device_operating_system')}>

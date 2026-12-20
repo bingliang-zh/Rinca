@@ -180,9 +180,6 @@ importers:
       '@connectrpc/connect-web':
         specifier: 2.3.0
         version: 2.3.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.3.0(@bufbuild/protobuf@2.16.0))
-      '@http3-server/server':
-        specifier: 0.3.2
-        version: 0.3.2
       '@hub/agent-contract':
         specifier: workspace:*
         version: link:../shared/agent-contract
@@ -1269,62 +1266,6 @@ packages:
     engines: {node: '>=20'}
     peerDependencies:
       hono: ^4 || ^5.0.0-0
-
-  '@http3-server/darwin-arm64@0.3.2':
-    resolution: {integrity: sha512-HI2wyzQGSa470F9e5XYwitaxjaFcrXEi52EKfarBrUYEVL9J/lsLUkNQscxwUcdji8kELdESKP3+W/RDlqqyBg==}
-    engines: {node: '>=22'}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@http3-server/darwin-x64@0.3.2':
-    resolution: {integrity: sha512-H+gsPayxjCRKWNIExelQop/8nSmm7SHUlTgOShJAf73ldHvlm5o21R4sU6p+aALMg8aI930ZcIXsgcm0i3XalQ==}
-    engines: {node: '>=22'}
-    cpu: [x64]
-    os: [darwin]
-
-  '@http3-server/linux-arm64-gnu@0.3.2':
-    resolution: {integrity: sha512-N444VLOrLAWonmK9s/fs42BB2puASCMwj8cASODAYRA3hPtssDVAJOGodnMGWR1aqwvGIRtdO1oqsg/1rJzOhg==}
-    engines: {node: '>=22'}
-    cpu: [arm64]
-    os: [linux]
-
-  '@http3-server/linux-arm64-musl@0.3.2':
-    resolution: {integrity: sha512-Kil+wfvnDanAZqNFNbAlyQ4Ks9aAumKWQFVboRFlawPWiMs/7bBKomofkWfuZyAYZbRjE7+kCBnosfSMKUk3Lg==}
-    engines: {node: '>=22'}
-    cpu: [arm64]
-    os: [linux]
-
-  '@http3-server/linux-x64-gnu@0.3.2':
-    resolution: {integrity: sha512-AS2A1melekoXTCsfRU+q5m0XTbmsmLDiM7BG5HdGHsuj0jqH9LbG0Y7LV/iZnkdgugwer+RKlgwmLTe9h0juBw==}
-    engines: {node: '>=22'}
-    cpu: [x64]
-    os: [linux]
-
-  '@http3-server/linux-x64-musl@0.3.2':
-    resolution: {integrity: sha512-vjXwxVSFvRrNVsMHI2GQAA99dQiArfItJPErjdTIH/d6r3DlrpoRB7xV1aFE6LRM/wjuHwwsDihstVBZKUpg1g==}
-    engines: {node: '>=22'}
-    cpu: [x64]
-    os: [linux]
-
-  '@http3-server/native@0.3.2':
-    resolution: {integrity: sha512-/Pkr1IeY7i6Lg5i5uqwUtg927h1rOSrM+ISHgtr3m2BaA3DS91NrMvJKviZK9YjWrqBZmZEue3Y9OGO3FNbGsw==}
-    engines: {node: '>=22'}
-
-  '@http3-server/server@0.3.2':
-    resolution: {integrity: sha512-+vzBa8M8X41ST4xa+aj0Srl05/myxU6V3qJUvkYyl1L8JPp0q0df8zK62yjdo0JE1EmRCgbOqwY3sBB5+XTVKQ==}
-    engines: {node: '>=22'}
-
-  '@http3-server/win32-arm64@0.3.2':
-    resolution: {integrity: sha512-yfK2edn5O3289DhBdI6rDwydVonOsAYoZlrfhhThvhjlRKtw7CKyP4La5HdVPO+9r1j1vjkX/Lm8HBojMRTvKg==}
-    engines: {node: '>=22'}
-    cpu: [arm64]
-    os: [win32]
-
-  '@http3-server/win32-x64@0.3.2':
-    resolution: {integrity: sha512-l4cLxbgzon6bZr/20Go2NewVoIACvCt2Yoz+OJjY7kxi3Fc3joqIqoYJZJQ8id5Tx45Iuu4uwJnKsOub7sRF5Q==}
-    engines: {node: '>=22'}
-    cpu: [x64]
-    os: [win32]
 
   '@iconify/types@2.0.0':
     resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
@@ -6752,45 +6693,6 @@ snapshots:
   '@hono/node-server@2.1.6(hono@4.13.17)':
     dependencies:
       hono: 4.13.17
-
-  '@http3-server/darwin-arm64@0.3.2':
-    optional: true
-
-  '@http3-server/darwin-x64@0.3.2':
-    optional: true
-
-  '@http3-server/linux-arm64-gnu@0.3.2':
-    optional: true
-
-  '@http3-server/linux-arm64-musl@0.3.2':
-    optional: true
-
-  '@http3-server/linux-x64-gnu@0.3.2':
-    optional: true
-
-  '@http3-server/linux-x64-musl@0.3.2':
-    optional: true
-
-  '@http3-server/native@0.3.2':
-    optionalDependencies:
-      '@http3-server/darwin-arm64': 0.3.2
-      '@http3-server/darwin-x64': 0.3.2
-      '@http3-server/linux-arm64-gnu': 0.3.2
-      '@http3-server/linux-arm64-musl': 0.3.2
-      '@http3-server/linux-x64-gnu': 0.3.2
-      '@http3-server/linux-x64-musl': 0.3.2
-      '@http3-server/win32-arm64': 0.3.2
-      '@http3-server/win32-x64': 0.3.2
-
-  '@http3-server/server@0.3.2':
-    dependencies:
-      '@http3-server/native': 0.3.2
-
-  '@http3-server/win32-arm64@0.3.2':
-    optional: true
-
-  '@http3-server/win32-x64@0.3.2':
-    optional: true
 
   '@iconify/types@2.0.0': {}
 

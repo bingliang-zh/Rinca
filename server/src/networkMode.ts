@@ -63,6 +63,16 @@ function normalizeOverride(value: string): string {
  * non-logged-out node carrying the Hub tag resolves through Headscale.
  * auth-off runs zero tailnet and publishes nothing.
  */
+export function hubTailnetDevicePort(): number {
+  const override = process.env.HUB_TAILNET_DIAL_URL?.trim();
+  const dialPort = override ? Number(new URL(normalizeOverride(override)).port || 443) : null;
+  const configured = process.env.HUB_INGRESS_TAILNET_PORT?.trim();
+  const port = configured ? Number(configured) : (dialPort ?? 443);
+  if ((configured && !/^\d+$/.test(configured)) || !Number.isInteger(port) || port < 1 || port > 65535
+    || (dialPort !== null && port !== dialPort)) throw new Error('invalid_tailnet_device_port');
+  return port;
+}
+
 export async function resolveHubDialUrl(): Promise<string | null> {
   if (hubNetworkMode() === 'auth-off') return null;
   const override = process.env.HUB_TAILNET_DIAL_URL?.trim();
@@ -92,7 +102,10 @@ export async function resolveHubDialUrl(): Promise<string | null> {
     if (!Array.isArray(node.tags) || !node.tags.includes(hubTag)) continue;
     const address = (Array.isArray(node.ipAddresses) ? node.ipAddresses : [])
       .find((candidate): candidate is string => typeof candidate === 'string' && isTailnetIpv4(candidate));
-    if (address) return `https://${address}`;
+    if (address) {
+      const port = hubTailnetDevicePort();
+      return port === 443 ? `https://${address}` : `https://${address}:${port}`;
+    }
   }
   return null;
 }

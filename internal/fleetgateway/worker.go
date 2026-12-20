@@ -518,14 +518,17 @@ func (w *Worker) TerminalFlushed(listener func()) func() { return w.OnTerminal(l
 // State requests the worker's Pi state.
 func (w *Worker) State() (*WorkerState, error) { return callInto[WorkerState](w, "state", nil) }
 
-// Messages requests the projected transcript; the worker already replaced
-// raster image blocks with `images: [{id}]` references.
-func (w *Worker) Messages() ([]map[string]any, error) {
-	page, err := callInto[[]map[string]any](w, "messages", nil)
-	if page == nil {
-		return nil, err
+// Messages requests one bounded window from the bundled Pi worker.
+func (w *Worker) Messages(before *int) (*transcriptWindow, error) {
+	params := map[string]any{"maxBytes": 768 * 1024}
+	if before != nil {
+		params["before"] = *before
 	}
-	return *page, err
+	window, err := callInto[transcriptWindow](w, "messages", params)
+	if err != nil && err.Error() == "Invalid cursor" {
+		return nil, ErrInvalidCursor
+	}
+	return window, err
 }
 
 // Commands requests the discoverable skill/prompt/extension catalog.

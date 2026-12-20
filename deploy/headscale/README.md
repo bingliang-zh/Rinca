@@ -68,6 +68,19 @@ docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.device \
 bash deploy/tests/engine-auth-on.test.sh
 ```
 
+## Fleet-device mode-matrix suites
+
+`fleet-device-auth-on.test.sh` and `fleet-device-auth-off.test.sh` reuse the
+Hub image above and add the fleet fixture — a Node + Pi runtime whose gateway
+embeds its own tailnet node (no system Tailscale client):
+
+```sh
+docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.fleet-device \
+  -t compat-lab-fleet-device:ubuntu24 deploy/tests/fixtures/compat-lab
+bash deploy/tests/fleet-device-auth-on.test.sh
+bash deploy/tests/fleet-device-auth-off.test.sh
+```
+
 Use a disposable Linux Docker VM with private cgroup namespaces: the Ubuntu
 fixture needs `--privileged --cgroupns=private` to run real systemd and reboot.
 No ports are published and the lab never joins a host Tailnet. The script runs

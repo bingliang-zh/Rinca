@@ -10,7 +10,11 @@ import { join } from 'node:path';
 import express from 'express';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { closeDbForTests, getDb } from '../src/db';
+import * as fleetEnrollments from '../src/fleetEnrollments';
+import * as networkMode from '../src/networkMode';
 import { createFleetEnrollment, fleetEnrollHandler, fleetEnrollTailnetKeyHandler, fleetOwnerTag, revokeFleetEnrollment } from '../src/fleetEnrollments';
+import { deleteKey } from '../src/auth';
+import { drainNodeRetirementsForTests } from '../src/engineHeadscale';
 import { fleetDeviceRouter } from '../src/fleetDevices';
 import { paths } from '../src/paths';
 
@@ -57,14 +61,20 @@ function fakeHeadscale(tags: string[]) {
     res.json({ preAuthKey: { id: '42', key: admissionKey } });
   });
   upstream.get('/api/v1/node', (_req, res) => res.json({ nodes }));
+  // Headscale stores and echoes back the last accepted ACL document.
+  let aclPolicy = '{}';
+  upstream.put('/api/v1/policy', (req, res) => { aclPolicy = String(req.body?.policy ?? '{}'); res.sendStatus(204); });
+  upstream.get('/api/v1/policy', (_req, res) => res.json({ policy: aclPolicy }));
   upstream.post('/api/v1/preauthkey/expire', (req, res) => { expect(req.body.id).toBe('42'); res.json({}); });
+  const fault = { deleting: false };
   upstream.delete('/api/v1/node/:id', (req, res) => {
+    if (fault.deleting) { res.sendStatus(503); return; }
     const index = nodes.findIndex(node => node.id === req.params.id);
     if (index >= 0) nodes.splice(index, 1);
     res.json({});
   });
   const server = upstream.listen(0, '127.0.0.1');
-  return { server, requests, nodes };
+  return { server, requests, nodes, fault };
 }
 
 async function withHeadscale(tags: string[], run: (origin: string, headscale: ReturnType<typeof fakeHeadscale>) => Promise<void>) {
@@ -154,26 +164,92 @@ it('mints the per-owner tagged key, replays it, and redeems only for the joined 
   });
 });
 
-it('unenrolling a device logs its Headscale node out', async () => {
+it('keeps a failed device removal pending through a DB reopen and retries it', async () => {
   const ownerTag = fleetOwnerTag('key-a');
   await withHeadscale([ownerTag], async (origin, headscale) => {
     const { token } = createFleetEnrollment('key-a');
     await admission(origin, token);
     headscale.nodes.push({ id: '12', preAuthKey: { id: '42' }, tags: [ownerTag], ipAddresses: ['100.64.0.9'] });
     const enrolled = await redeem(origin, token, { hostname: 'mac-laptop', platform: 'macOS', tailnetAddress: '100.64.0.9' });
+    expect(enrolled.status).toBe(200);
     const deviceId = getDb().prepare('SELECT id FROM fleet_devices').get() as { id: string };
 
-    // Graceful retirement: the DELETE sweep lands after the (zero) grace
-    // window, so the assertion drains the in-flight sweep first.
-    vi.stubEnv('HUB_TAILNET_NODE_GRACE_MS', '0');
+    // Confirm-before-delete: a failing Headscale node sweep leaves the row
+    // fenced (token already invalidated) and the removal retryable.
+    headscale.fault.deleting = true;
+    const failed = await fetch(`${origin}${paths.fleet.devices}/${deviceId.id}`, { method: 'DELETE' });
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toEqual({ error: 'device_removal_pending' });
+    expect(getDb().prepare('SELECT removing_at AS removingAt, token_hash AS tokenHash FROM fleet_devices WHERE id = ?').get(deviceId.id))
+      .toEqual({ removingAt: expect.any(Number), tokenHash: null });
+    expect(headscale.requests).toContain('POST /api/v1/preauthkey/expire');
+    expect(headscale.nodes).toHaveLength(1);
+    // The owner's list keeps the row visible and fenced until confirmation.
+    const listed = await (await fetch(`${origin}${paths.fleet.devices}`)).json() as { devices: Array<Record<string, unknown>> };
+    expect(listed.devices).toEqual([expect.objectContaining({ id: deviceId.id, removing: true, online: false })]);
+
+    // A Hub restart keeps the pending removal (durable removing_at).
+    closeDbForTests();
+    expect(getDb().prepare('SELECT removing_at FROM fleet_devices WHERE id = ?').get(deviceId.id)).toBeTruthy();
+    headscale.fault.deleting = false;
     const removed = await fetch(`${origin}${paths.fleet.devices}/${deviceId.id}`, { method: 'DELETE' });
     expect(removed.status).toBe(204);
-    const { drainNodeRetirementsForTests } = await import('../src/engineHeadscale');
-    await drainNodeRetirementsForTests();
-    expect(headscale.requests).toContain('POST /api/v1/preauthkey/expire');
     expect(headscale.requests).toContain('DELETE /api/v1/node/12');
     expect(headscale.nodes).toEqual([]);
     expect(getDb().prepare('SELECT COUNT(*) AS c FROM fleet_devices').get()).toEqual({ c: 0 });
+  });
+});
+
+it('reports 404 for a missing device without touching Headscale', async () => {
+  await withHeadscale([], async (origin, headscale) => {
+    expect((await fetch(`${origin}${paths.fleet.devices}/missing`, { method: 'DELETE' })).status).toBe(404);
+    expect(headscale.requests.filter(request => request.startsWith('DELETE'))).toEqual([]);
+    expect(headscale.requests).not.toContain('POST /api/v1/preauthkey/expire');
+  });
+});
+
+it('checks the device limit after concurrent dial discovery and preserves the rejected token', async () => {
+  const ownerTag = fleetOwnerTag('key-a');
+  vi.stubEnv('HUB_MAX_DEVICES_PER_KEY', '1');
+  await withHeadscale([ownerTag], async (origin, headscale) => {
+    const tokens = [createFleetEnrollment('key-a').token, createFleetEnrollment('key-a').token];
+    // Every redemption joins through its own enrollment's admission key.
+    for (const token of tokens) expect((await admission(origin, token)).status).toBe(200);
+    headscale.nodes.push({ id: '12', preAuthKey: { id: '42' }, tags: [ownerTag], ipAddresses: ['100.64.0.9'] });
+    const wait = Promise.withResolvers<string>();
+    let waiting = 0;
+    const dial = vi.spyOn(networkMode, 'resolveHubDialUrl').mockImplementation(() => {
+      if (++waiting === 2) wait.resolve('https://100.64.9.9');
+      return wait.promise;
+    });
+    try {
+      const results = await Promise.all(tokens.map(token => redeem(origin, token, { hostname: 'device', platform: 'Linux', tailnetAddress: '100.64.0.9' })));
+      expect(results.map(result => result.status).sort()).toEqual([200, 409]);
+      expect(await results.find(result => result.status === 409)?.json()).toEqual({ error: 'device_quota_exceeded' });
+      expect(getDb().prepare('SELECT COUNT(*) AS c FROM fleet_enrollments WHERE used_at IS NULL').get()).toEqual({ c: 1 });
+    } finally { dial.mockRestore(); }
+  });
+});
+
+it('deleting the owner key queues its joined node for durable cleanup even when Headscale is momentarily down', async () => {
+  const ownerTag = fleetOwnerTag('key-a');
+  await withHeadscale([ownerTag], async (origin, headscale) => {
+    const { token } = createFleetEnrollment('key-a');
+    expect((await admission(origin, token)).status).toBe(200);
+    headscale.nodes.push({ id: '12', preAuthKey: { id: '42' }, tags: [ownerTag], ipAddresses: ['100.64.0.9'] });
+    // Headscale is unreachable at the instant of deletion: the local cascade
+    // must still commit, and the owed node must survive in the queue.
+    headscale.fault.deleting = true;
+    deleteKey('key-a');
+    expect(getDb().prepare('SELECT COUNT(*) AS c FROM fleet_devices').get()).toEqual({ c: 0 });
+    expect(getDb().prepare('SELECT COUNT(*) AS c FROM fleet_enrollments').get()).toEqual({ c: 0 });
+    expect(getDb().prepare('SELECT key_id FROM tailnet_node_retirements').all()).toEqual([{ key_id: '42' }]);
+    // Recovery: the restart-retryable sweep finishes the job from the queue.
+    headscale.fault.deleting = false;
+    await drainNodeRetirementsForTests();
+    expect(headscale.requests).toContain('DELETE /api/v1/node/12');
+    expect(headscale.nodes).toEqual([]);
+    expect(getDb().prepare('SELECT COUNT(*) AS c FROM tailnet_node_retirements').get()).toEqual({ c: 0 });
   });
 });
 

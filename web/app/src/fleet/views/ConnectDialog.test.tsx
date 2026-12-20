@@ -58,10 +58,8 @@ it('presents the gateway upgrade command in an upgrade dialog', () => {
   const ui = render(<LangProvider><ConnectDialog mode="upgrade" origin="https://hub.example.test" close={() => {}} /></LangProvider>);
   expect(ui.getByRole('dialog', { name: 'Upgrade device gateway' })).toBeTruthy();
   expect(ui.getByRole('textbox', { name: 'Gateway upgrade command' }).value)
-    .toBe('~/.hub-fleet-gateway/hub-fleet-gateway upgrade --origin https://hub.example.test');
+    .toBe("hub-fleet-gateway upgrade --origin 'https://hub.example.test'");
   fireEvent.click(ui.getByRole('button', { name: 'Windows', exact: true }));
-  // Windows has no hub-fleet-gateway CLI; re-running the connector performs the same
-  // packaged, transactional update every platform's upgrade command drives.
   expect(ui.getByRole('textbox', { name: 'Gateway upgrade command' }).value)
-    .toBe("irm 'https://hub.example.test/connect.ps1' | iex");
+    .toBe(`& "$HOME\\.hub-fleet-gateway\\bin\\hub-fleet-gateway-windows-amd64.exe" upgrade --origin 'https://hub.example.test'`);
 });

@@ -19,7 +19,6 @@
     "@connectrpc/connect": "2.3.0",
     "@connectrpc/connect-node": "2.3.0",
     "@connectrpc/connect-web": "2.3.0",
-    "@http3-server/server": "0.3.2",
     "@hub/agent-contract": "workspace:*",
     "@hub/proto": "workspace:*",
     "busboy": "1.6.0",

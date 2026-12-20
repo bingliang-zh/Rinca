@@ -63,11 +63,70 @@ func jsonBytes(value any) int {
 	return len(bytes.TrimRight(buffer.Bytes(), "\n"))
 }
 
-// messagePage projects and pages the worker's message array.
+type transcriptWindow struct {
+	Messages          []map[string]any `json:"messages"`
+	StartIndex        int              `json:"startIndex"`
+	PrevUserTimestamp *float64         `json:"prevUserTimestamp"`
+	Bytes             int              `json:"bytes"`
+}
+
+func fetchTranscriptWindow(worker interface {
+	Messages(*int) (*transcriptWindow, error)
+}, before *int) (transcriptWindow, error) {
+	var merged transcriptWindow
+	budget := latestPageBytes
+	if before != nil {
+		budget = olderPageBytes
+	}
+	for round := 0; round < 8; round++ {
+		page, err := worker.Messages(before)
+		if err != nil {
+			return transcriptWindow{}, err
+		}
+		if page == nil || page.Messages == nil || page.StartIndex < 0 || (before != nil && page.StartIndex > *before+1) || (round > 0 && page.StartIndex+len(page.Messages) != merged.StartIndex) {
+			return transcriptWindow{}, fmt.Errorf("invalid transcript window")
+		}
+		merged.Messages = append(page.Messages, merged.Messages...)
+		merged.StartIndex, merged.PrevUserTimestamp = page.StartIndex, page.PrevUserTimestamp
+		merged.Bytes += page.Bytes
+		if page.StartIndex == 0 || len(page.Messages) == 0 || merged.Bytes >= budget {
+			break
+		}
+		index := page.StartIndex - 1
+		before = &index
+	}
+	return merged, nil
+}
+
+func cursorParts(before string) (int, int, error) {
+	if !cursorTokenPattern.MatchString(before) {
+		return 0, 0, ErrInvalidCursor
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(before)
+	if err != nil {
+		return 0, 0, ErrInvalidCursor
+	}
+	match := cursorPattern.FindStringSubmatch(string(decoded))
+	if match == nil {
+		return 0, 0, ErrInvalidCursor
+	}
+	index, indexErr := strconv.Atoi(match[1])
+	end, endErr := strconv.Atoi(match[2])
+	if indexErr != nil || endErr != nil {
+		return 0, 0, ErrInvalidCursor
+	}
+	return index, end, nil
+}
+
 func messagePage(messages []map[string]any, before string, metadataBytes int) (MessagePage, error) {
-	visible := make([]map[string]any, 0, len(messages))
-	var userTimestamp *float64
-	for index, message := range messages {
+	return windowPage(transcriptWindow{Messages: messages}, before, metadataBytes)
+}
+
+func windowPage(window transcriptWindow, before string, metadataBytes int) (MessagePage, error) {
+	visible := make([]map[string]any, 0, len(window.Messages))
+	userTimestamp := window.PrevUserTimestamp
+	for offset, message := range window.Messages {
+		index := window.StartIndex + offset
 		role, _ := message["role"].(string)
 		if role == "user" {
 			if timestamp, ok := numberField(message, "timestamp"); ok {
@@ -140,6 +199,12 @@ func messagePage(messages []map[string]any, before string, metadataBytes int) (M
 		if elapsed != nil && *elapsed >= 0 && *elapsed == math.Trunc(*elapsed) && math.Abs(*elapsed) <= 9007199254740991 {
 			entries["e2eMs"] = int64(*elapsed)
 		}
+		if hasTimestamp && timestamp >= 0 && timestamp <= 9007199254740991 && timestamp == math.Trunc(timestamp) {
+			entries["timestamp"] = int64(timestamp)
+			if hasDuration && duration >= 0 && !math.IsInf(duration, 0) {
+				entries["endTime"] = timestamp + duration
+			}
+		}
 		if toolCallID := stringField(message, "toolCallId"); toolCallID != "" {
 			entries["toolCallId"] = truncate(toolCallID, 256)
 		}
@@ -166,31 +231,23 @@ func messagePage(messages []map[string]any, before string, metadataBytes int) (M
 		end = utf16Len(visible[position]["text"].(string))
 	}
 	if before != "" {
-		if !cursorTokenPattern.MatchString(before) {
+		wanted, offset, err := cursorParts(before)
+		if err != nil || wanted < window.StartIndex || wanted-window.StartIndex >= len(window.Messages) {
 			return MessagePage{}, ErrInvalidCursor
 		}
-		decoded, err := base64.RawURLEncoding.DecodeString(before)
-		if err != nil {
-			return MessagePage{}, ErrInvalidCursor
-		}
-		match := cursorPattern.FindStringSubmatch(string(decoded))
-		if match == nil {
-			return MessagePage{}, ErrInvalidCursor
-		}
-		wanted, _ := strconv.Atoi(match[1])
-		offset, _ := strconv.Atoi(match[2])
-		found := -1
-		for index, entry := range visible {
-			if entry["index"] == wanted {
-				found = index
+		position = -1
+		for index := len(visible) - 1; index >= 0; index-- {
+			if visible[index]["index"].(int) <= wanted {
+				position = index
 				break
 			}
 		}
-		if found < 0 || offset > utf16Len(visible[found]["text"].(string)) {
+		end = offset
+		if offset == 0 && position >= 0 {
+			end = utf16Len(visible[position]["text"].(string))
+		} else if offset != 0 && (position < 0 || visible[position]["index"] != wanted || offset > utf16Len(visible[position]["text"].(string))) {
 			return MessagePage{}, ErrInvalidCursor
 		}
-		position = found
-		end = offset
 	}
 
 	remaining := latestPageBytes - metadataBytes
@@ -268,6 +325,8 @@ func messagePage(messages []map[string]any, before string, metadataBytes int) (M
 	if position >= 0 {
 		cursor = base64.RawURLEncoding.EncodeToString(
 			[]byte(fmt.Sprintf("%d:%d", visible[position]["index"], end)))
+	} else if window.StartIndex > 0 {
+		cursor = base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf("%d:0", window.StartIndex-1)))
 	}
 	return MessagePage{Messages: page, Before: cursor}, nil
 }

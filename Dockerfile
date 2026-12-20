@@ -1,4 +1,18 @@
 # ─── Build stage ────────────────────────────────────────────────────────────
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS fleet-gateway-build
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY cmd/hub-fleet-gateway ./cmd/hub-fleet-gateway
+COPY internal ./internal
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    set -eu; mkdir -p /fleet-gateway-binaries; \
+    for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64 windows/amd64; do \
+      os=${target%/*}; arch=${target#*/}; suffix=; \
+      if [ "$os" = windows ]; then suffix=.exe; fi; \
+      CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags='-s -w' \
+        -o "/fleet-gateway-binaries/hub-fleet-gateway-$os-$arch$suffix" ./cmd/hub-fleet-gateway; \
+    done
+
 FROM node:22-slim AS build
 
 WORKDIR /app
@@ -113,6 +127,8 @@ COPY --from=build /app/runtime-package/src           ./src
 # SPAs served by Express live one level up at /app/public.
 COPY --from=build /app/public               /app/public
 COPY --from=build /app/hub-fleet-gateway  /app/hub-fleet-gateway
+COPY --from=fleet-gateway-build /fleet-gateway-binaries /app/fleet-gateway-binaries
+ENV HUB_FLEET_GATEWAY_BUNDLED_DIR=/app/fleet-gateway-binaries
 COPY --from=build --chmod=644 /app/app-metadata.json /app/app-metadata.json
 
 COPY --from=build /app/server/engine/ ./engine/
@@ -164,6 +180,8 @@ COPY --from=build /app/runtime-package/src           ./src
 # SPAs served by Express live one level up at /app/public.
 COPY --from=build /app/public               /app/public
 COPY --from=build /app/hub-fleet-gateway  /app/hub-fleet-gateway
+COPY --from=fleet-gateway-build /fleet-gateway-binaries /app/fleet-gateway-binaries
+ENV HUB_FLEET_GATEWAY_BUNDLED_DIR=/app/fleet-gateway-binaries
 COPY --from=build --chmod=644 /app/app-metadata.json /app/app-metadata.json
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

@@ -39,15 +39,41 @@ esac
 # actually *execute* amd64 binaries. Docker Desktop provides this through
 # the Virtualization.framework Rosetta setting (Settings > General > "Use
 # Rosetta for x86/amd64 emulation"), but a running VM can lose the binfmt
-# registration (colima#1389 class of bugs), so the gate verifies by running
-# an amd64 container instead of trusting the engine's configuration.
+# registration, so the gate verifies execution rather than trusting settings.
+probe_amd64() {
+  probe_output=$(docker run --rm --platform "$platform" alpine uname -m 2>&1) &&
+    grep -qx x86_64 <<< "$probe_output"
+}
+
+can_restart_local_desktop() {
+  [[ ${STORYBOOK_DOCKER_AUTO_RESTART:-0} == 1 && $probe_output == *'exec format error'* ]] || return 1
+  [[ $(sysctl -n hw.optional.arm64 2>/dev/null) == 1 ]] || return 1
+  [[ -z ${DOCKER_HOST:-} && $(docker context show 2>/dev/null) == desktop-linux ]] || return 1
+  [[ $(docker context inspect desktop-linux --format '{{.Endpoints.docker.Host}}' 2>/dev/null) == "unix://$HOME/.docker/run/docker.sock" ]] || return 1
+  local running
+  running=$(docker ps --quiet) && [[ -z $running ]]
+}
 if ! docker info --format '{{.OSType}}' 2>/dev/null | grep -qx linux; then
   echo 'Pixel tests require a running Linux Docker engine (start Docker Desktop).' >&2
   exit 1
 fi
-if [[ "$(uname -s)" == Darwin ]] && ! docker run --rm --platform linux/amd64 alpine uname -m 2>/dev/null | grep -qx x86_64; then
-  echo 'Docker engine cannot execute linux/amd64 containers (QEMU fallback is not enough: Chromium crashes). In Docker Desktop use the Apple Virtualization Framework engine (Settings > General > Virtual Machine Type: Apple) with "Use Rosetta for x86/amd64 emulation" enabled, then restart the engine.' >&2
-  exit 1
+if [[ $(uname -s) == Darwin ]] && ! probe_amd64; then
+  printf '[test:sb:ui] linux/amd64 execution probe failed:\n%s\n' "$probe_output" >&2
+  if can_restart_local_desktop; then
+    echo '[test:sb:ui] Restarting local Docker Desktop once (opt-in, no running containers).' >&2
+    if docker desktop restart --timeout 180 && probe_amd64; then
+      echo '[test:sb:ui] amd64 execution restored.' >&2
+    else
+      printf '[test:sb:ui] Could not confirm amd64 execution after restart:\n%s\n' "$probe_output" >&2
+      exit 1
+    fi
+  else
+    if [[ $probe_output == *'exec format error'* ]]; then
+      echo 'On Apple Silicon, check the Apple Virtualization Framework and Rosetta settings in Docker Desktop, then restart the engine when safe.' >&2
+      echo 'To allow one automatic restart of idle local Docker Desktop, set STORYBOOK_DOCKER_AUTO_RESTART=1.' >&2
+    fi
+    exit 1
+  fi
 fi
 
 mkdir -p .runtime/storybook-ui

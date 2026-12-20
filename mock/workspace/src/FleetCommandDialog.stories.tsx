@@ -1,4 +1,4 @@
-import { within } from 'storybook/test';
+import { userEvent, within } from 'storybook/test';
 import ConnectDialog from '../../../web/app/src/fleet/views/ConnectDialog';
 import { LangProvider } from '../../../web/app/src/i18n/i18n';
 import { captureInRunner, screenshotViewport } from './acceptance';
@@ -37,5 +37,7 @@ export const UpgradeNarrow = {
     await screenshotViewport(380, 700);
     await within(document.body).findByRole('dialog');
     await captureInRunner('[data-modal]', 'fleet-upgrade-command-narrow');
+    await userEvent.click(await within(document.body).findByRole('button', { name: 'Windows' }));
+    await captureInRunner('[data-modal]', 'fleet-upgrade-windows-command-narrow');
   },
 };
