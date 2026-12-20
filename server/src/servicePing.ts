@@ -1,7 +1,7 @@
 import { cleanBreezeTtsUrl, cleanOpsUrl, getServiceConfig } from './serviceConfig';
 import { fetchWithUpstreamTimeout, readUpstreamFetchBody } from './upstream';
 
-export type PingableService = 'azure-llm' | 'deepseek' | 'azure' | 'azure-speech' | 'breeze' | 'comfyui' | 'comfyui-queue' | 'comfyui-ops';
+export type PingableService = 'azure-llm' | 'deepseek' | 'gemini' | 'azure' | 'azure-speech' | 'breeze' | 'comfyui' | 'comfyui-queue' | 'comfyui-ops';
 
 export interface ServicePingResult {
   service: PingableService;
@@ -18,6 +18,8 @@ type ServicePingInput = {
   azureLlmEndpoint?: unknown;
   azureLlmKey?: unknown;
   deepseekApiKey?: unknown;
+  geminiApiKey?: unknown;
+  geminiBaseUrl?: unknown;
   foundryImageEndpoint?: unknown;
   foundryImageKey?: unknown;
   azureSpeechRegion?: unknown;
@@ -91,6 +93,11 @@ export async function pingService(
   } else if (service === 'deepseek') {
     endpoint = 'https://api.deepseek.com';
     path = '/models';
+  } else if (service === 'gemini') {
+    const stored = getServiceConfig().geminiBaseUrl;
+    const candidate = typeof input.geminiBaseUrl === 'string' ? input.geminiBaseUrl : stored;
+    endpoint = normalizeUrl(candidate, 'geminiBaseUrl');
+    path = '/models';
   } else if (service === 'azure') {
     endpoint = normalizeUrl(input.foundryImageEndpoint ?? config.foundryImageEndpoint, 'foundryImageEndpoint');
     path = '/models';
@@ -113,9 +120,10 @@ export async function pingService(
   const url = `${endpoint}${path}`;
   const headers: Record<string, string> = { Accept: service === 'azure-speech' ? 'text/plain' : 'application/json' };
 
-  if (service === 'azure-llm' || service === 'deepseek') {
-    const candidate = service === 'azure-llm' ? input.azureLlmKey : input.deepseekApiKey;
-    const key = draftSecret(candidate, service === 'azure-llm' ? config.azureLlmKey : config.deepseekApiKey);
+  if (service === 'azure-llm' || service === 'deepseek' || service === 'gemini') {
+    const candidate = service === 'azure-llm' ? input.azureLlmKey : service === 'deepseek' ? input.deepseekApiKey : input.geminiApiKey;
+    const stored = service === 'azure-llm' ? config.azureLlmKey : service === 'deepseek' ? config.deepseekApiKey : config.geminiApiKey;
+    const key = draftSecret(candidate, stored);
     if (!key) return failed(service, endpoint, path, startedAt, 'API key is required');
     headers[service === 'azure-llm' ? 'api-key' : 'Authorization'] = service === 'azure-llm' ? key : `Bearer ${key}`;
   } else if (service === 'azure') {
@@ -153,7 +161,7 @@ export async function pingService(
         service === 'azure-speech' || service === 'breeze' || service === 'comfyui-ops' || service === 'comfyui-queue' ? undefined : preview(body),
       );
     }
-    if (service === 'azure-llm' || service === 'deepseek') {
+    if (service === 'azure-llm' || service === 'deepseek' || service === 'gemini') {
       const raw = JSON.parse(body.toString('utf8'));
       if (!Array.isArray(raw?.data) && !Array.isArray(raw?.models)) return failed(service, endpoint, path, startedAt, 'Invalid model catalog');
       return { service, ok: true, status: response.status, durationMs: Date.now() - startedAt, endpoint, path, responsePreview: 'Authenticated model catalog is reachable' };
