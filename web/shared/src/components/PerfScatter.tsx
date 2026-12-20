@@ -128,6 +128,13 @@ export interface PerfScatterProps {
   loadingLabel?: string;
   /** Hover line appended to burst dots (consumer-localized). Optional. */
   burstLabel?: string;
+  /**
+   * Decode panel only: when false, server-flagged burst points are dropped
+   * from the plot entirely and the y scale is recomputed from the remaining
+   * points (spec 30 burst-sample visibility toggle). Ignored for other
+   * metrics — bursts draw normally there.
+   */
+  showBurst?: boolean;
 }
 
 /** Dot radius / hover halo in plot pixels (viewBox = CSS px). */
@@ -149,10 +156,16 @@ export function PerfScatter({
   loading = false,
   loadingLabel = '',
   burstLabel,
+  showBurst = true,
 }: PerfScatterProps) {
   const { tip, handlers } = useChartTip();
   const modelSet = new Set(models);
-  const visible = points.filter((pt) => modelSet.has(pt.model) && pt[metric] !== null);
+  // Burst samples toggle (decode panel): hidden bursts leave the visible set
+  // before the scale basis is taken, so the y scale re-derives from what
+  // remains.
+  const hiddenBurst = metric === 'decode' && !showBurst;
+  const visible = points.filter((pt) =>
+    modelSet.has(pt.model) && pt[metric] !== null && !(hiddenBurst && pt.burst === true));
   // Every dot draws at its literal measured value (no display cap).
   // Decode bursts are hollowed because their decode window cannot
   // represent engine throughput.

@@ -91,3 +91,4 @@
 :where(.root) :global(.usage-panel) [data-chart-empty] { min-height: 100%; }
 :where(.root) :global(.usage) [data-chart-box] { margin-bottom: 0; }
 :where(.root) :global(.usage-perf-panel) [data-chart-grid] { height: 100%; min-height: 220px; max-height: 280px; }
+.root :global(.usage-panel-header h3 .usage-panel-burst-switch) { margin-left: auto; }

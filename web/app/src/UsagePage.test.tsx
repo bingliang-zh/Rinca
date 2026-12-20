@@ -311,6 +311,25 @@ describe('Usage request performance (shared-layer parity with the admin)', () =>
     expect(view.container.querySelectorAll('.usage-filter-model')).toHaveLength(1);
   });
 
+  it('ships the decode panel burst switch off by default and toggles it', async () => {
+    mockUsageFetch();
+    const view = renderPage();
+
+    await view.findByText('Decode throughput (estimated)');
+    // Exactly one burst switch on the page — in the decode panel header.
+    const decodePanel = Array.from(view.container.querySelectorAll('.usage-perf-panel'))
+      .find((panel) => panel.textContent?.includes('Decode throughput (estimated)'))!;
+    expect(view.container.querySelectorAll('.usage-perf-panel [data-knob-switch]')).toHaveLength(1);
+    expect(decodePanel.querySelector('.usage-panel-burst-switch')).toBeTruthy();
+    const toggle = view.getByRole('switch', { name: 'Show burst samples' }) as HTMLInputElement;
+    // Default off: burst samples stay out of the decode plot.
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.checked).toBe(true));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.checked).toBe(false));
+  });
+
   it('renders the section subtitles (daily/model-share/perf captions)', async () => {
     mockUsageFetch();
     const view = renderPage();

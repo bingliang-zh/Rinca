@@ -530,16 +530,32 @@ app.get(paths.connectPs1, connectInstaller('connect.ps1', 'text/plain', (encoded
 // One Gateway download set: the manifest that describes the published layout and
 // one gzip tar archive of the whole program. Everything else stays unlisted and
 // unreachable; see internal/fleetgateway/release.go for the inventory.
-app.get(paths.downloads.fleetGateway.manifest, (_req, res) => {
-  const { manifest } = fleetGatewayDownload();
+app.get(paths.downloads.fleetGateway.manifest, (req, res) => {
+  const platform = typeof req.query.platform === 'string' ? req.query.platform : undefined;
+  const { manifest } = fleetGatewayDownload(platform);
   res.setHeader('Cache-Control', 'no-store');
   res.type('application/json').send(manifest);
 });
-app.get(paths.downloads.fleetGateway.archive, (_req, res) => {
-  const archive = fleetGatewayArchiveBytes();
+app.get(paths.downloads.fleetGateway.archive, (req, res) => {
+  const platform = typeof req.query.platform === 'string' ? req.query.platform : undefined;
+  const archive = fleetGatewayArchiveBytes(platform);
   if (!archive) { res.sendStatus(404); return; }
   res.setHeader('Cache-Control', 'no-store');
-  res.type('application/gzip').send(archive);
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.type('application/gzip');
+  const range = req.get('range');
+  if (range) {
+    const match = /^bytes=(\d+)-$/.exec(range);
+    const start = match ? Number(match[1]) : NaN;
+    if (!Number.isSafeInteger(start) || start < 0 || start >= archive.length) {
+      res.status(416).set('Content-Range', `bytes */${archive.length}`).end();
+      return;
+    }
+    res.status(206).set('Content-Range', `bytes ${start}-${archive.length - 1}/${archive.length}`)
+      .set('Content-Length', String(archive.length - start)).end(archive.subarray(start));
+    return;
+  }
+  res.setHeader('Content-Length', String(archive.length)).end(archive);
 });
 
 app.get(paths.downloads.codex.installSh, (_req: Request, res: Response) => {

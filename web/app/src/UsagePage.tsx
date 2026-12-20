@@ -211,6 +211,7 @@ export function UsagePage({ token }: { token: string }) {
         caption: t('usage.perf.decode.caption'),
         empty: t('usage.perf.decode.empty'),
         estimatedHelp: t('usage.perf.decode.estimatedHelp'),
+        showBurst: t('usage.perf.decode.showBurst'),
       },
       e2e: { title: t('usage.perf.e2e.title'), caption: t('usage.perf.e2e.caption'), empty: t('usage.perf.e2e.empty') },
     },

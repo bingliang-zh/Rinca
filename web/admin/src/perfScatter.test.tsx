@@ -257,6 +257,60 @@ describe('PerfScatter burst drawing (spec 30, uncapped)', () => {
     );
   });
 
+  it('drops burst points and re-derives the scale when showBurst is false (decode)', () => {
+    render(
+      <PerfScatter
+        fromMs={from}
+        toMs={to}
+        points={points}
+        models={['m1']}
+        metric="decode"
+        colorFor={() => '#f38ba8'}
+        yFormat={(v) => `${v}/s`}
+        timeLabel={(ts) => `${ts - from}`}
+        emptyLabel="No data"
+        ariaLabel="burst off"
+        burstLabel="burst — no resolved decode window"
+        showBurst={false}
+      />,
+    );
+    const circles = [...document.querySelectorAll('circle')];
+    // 2 visible dots + 2 hover halos — the flagged burst point is gone.
+    expect(circles.length).toBe(4);
+    expect(circles.filter((c) => c.getAttribute('fill') === 'none').length).toBe(0);
+    // Scale re-derives from the remaining {30, 300}.
+    const scaleTop = niceIntScale(300, 4).top;
+    expect([...document.querySelectorAll('[data-chart-yaxis] span')].map((el) => el.textContent)).toEqual(
+      Array.from({ length: 5 }, (_, i) => `${scaleTop * (1 - i / 4)}/s`),
+    );
+  });
+
+  it('shrinks the y scale when hiding bursts removes the scale-dominating point', () => {
+    render(
+      <PerfScatter
+        fromMs={from}
+        toMs={to}
+        points={[
+          { ts: from + H, model: 'm1', ttft: 1, prefill: null, decode: 30, e2e: 6, burst: false },
+          { ts: from + 2 * H, model: 'm1', ttft: 2, prefill: null, decode: 900, e2e: 2, burst: true },
+        ]}
+        models={['m1']}
+        metric="decode"
+        colorFor={() => '#f38ba8'}
+        yFormat={(v) => `${v}/s`}
+        timeLabel={(ts) => `${ts - from}`}
+        emptyLabel="No data"
+        ariaLabel="burst rescale"
+        showBurst={false}
+      />,
+    );
+    // Burst (900) hidden: the scale basis is {30}, not {30, 900}.
+    const scaleTop = niceIntScale(30, 4).top;
+    expect([...document.querySelectorAll('[data-chart-yaxis] span')].map((el) => el.textContent)).toEqual(
+      Array.from({ length: 5 }, (_, i) => `${scaleTop * (1 - i / 4)}/s`),
+    );
+  });
+
   it('leaves non-rate metrics untouched (no hollowing, no capping)', () => {
     render(
       <PerfScatter

@@ -154,6 +154,16 @@ func Revision(root, layout string) string {
 	if layout != "installed" && layout != "source" {
 		return ""
 	}
+	if layout == "installed" {
+		if marker, err := os.ReadFile(filepath.Join(root, "release-revision")); err == nil {
+			value := strings.TrimSpace(string(marker))
+			if len(value) == 64 {
+				if _, err := hex.DecodeString(value); err == nil {
+					return value
+				}
+			}
+		}
+	}
 	digest := sha256.New()
 	for _, member := range ArchiveMembers() {
 		dir := ""

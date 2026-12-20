@@ -147,6 +147,11 @@ export interface UsagePerfPanelStrings {
   caption: string;
   empty: string;
   /**
+   * Decode panel only: accessible label for the header's burst-sample
+   * visibility switch (spec 30). Absent on the other panels.
+   */
+  showBurst?: string;
+  /**
    * Tooltip copy for the panel header's info affordance. Present only on
    * estimated (inferred) panels: explains why the metric is inferred from
    * proxy-side stream timing instead of engine telemetry.

@@ -517,8 +517,13 @@ export function engineBinaryHandler(req: Request, res: Response) {
   if (!pendingEnrollment(token)) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
   const arch = req.query.arch;
   if (arch !== 'amd64' && arch !== 'arm64') { res.status(400).json({ error: 'invalid_arch' }); return; }
-  const binary = path.resolve(process.env.AI_PROXY_HUB_DATA_DIR || path.join(__dirname, '..', 'data'), 'hub-engine-daemon', `hub-engine-daemon-linux-${arch}`);
+  const base = path.resolve(process.env.AI_PROXY_HUB_DATA_DIR || path.join(__dirname, '..', 'data'), 'hub-engine-daemon', `hub-engine-daemon-linux-${arch}`);
+  // Preview publishes stripped binaries with deterministic gzip sidecars. The
+  // installer transparently expands them; Range requests let curl resume a
+  // timed-out transfer without retransmitting the bytes already received.
+  const compressed = `${base}.gz`;
+  const binary = fs.existsSync(compressed) ? compressed : base;
   if (!fs.existsSync(binary)) { res.status(503).json({ error: 'binary_unavailable' }); return; }
   res.setHeader('Cache-Control', 'no-store');
-  res.type('application/octet-stream').sendFile(binary);
+  res.type(binary === compressed ? 'application/gzip' : 'application/octet-stream').sendFile(binary);
 }

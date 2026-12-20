@@ -3,15 +3,11 @@ set -euo pipefail
 
 # macOS/Linux Hub Gateway connector for the Go gateway (spec 63).
 #
-# The Gateway program is not installed file by file. A Hub publishes one manifest
-# plus one gzip tar of its whole release layout, and `internal/fleetgateway/release.go`
-# is that layout's inventory: the `hub-fleet-gateway` program for every supported
-# platform under `bin/`, the unchanged Node Pi program files under `app/`, and the
-# installer copies at the Gateway root. This script downloads that pair, verifies
-# the archive digest, every member digest and the `sha256-layout-v1` revision, and
-# installs the verified tree; `hub-fleet-gateway upgrade` applies every later
-# release the same way. The script never carries a file list of its own: the
-# manifest names the members, their sizes, their digests and the revision.
+# The Gateway program is not installed file by file. A Hub publishes a manifest
+# plus a gzip tar containing this platform's binary and shared assets. The manifest
+# still describes the full release inventory in `internal/fleetgateway/release.go`,
+# so this script can verify the global revision without fetching other binaries.
+# `hub-fleet-gateway upgrade` uses the same platform-targeted release and digest.
 #
 # Node.js stays a prerequisite because Pi is a Node application and the Gateway
 # launches the unchanged Pi worker sidecar through it; the Gateway program itself
@@ -274,35 +270,45 @@ chmod 700 "$gateway_dir"
 
 work_dir="$(mktemp -d "$gateway_dir/.connect.XXXXXXXX")"
 trap 'rm -rf -- "$work_dir"' EXIT
+case "$(uname -s)" in Darwin) goos=darwin ;; Linux) goos=linux ;; *) echo 'macOS or Linux is required.' >&2; exit 1 ;; esac
+case "$(uname -m)" in x86_64) goarch=amd64 ;; arm64|aarch64) goarch=arm64 ;; *) echo 'Unsupported Gateway architecture.' >&2; exit 1 ;; esac
+platform="$goos-$goarch"
 
-# One release pair: the manifest that describes the layout and the archive that
-# carries it. Nothing else is fetched, so nothing outside the published layout can
-# reach this device.
-curl -fsSL --max-time 60 -o "$work_dir/manifest.json" "$hub_url/downloads/fleet-gateway/manifest.json" \
-  || { echo "Download failed: $hub_url/downloads/fleet-gateway/manifest.json" >&2; exit 1; }
+# The Hub sends only this device's platform binary plus the shared Pi assets.
+manifest_url="$hub_url/downloads/fleet-gateway/manifest.json?platform=$platform"
+curl -fsSL --retry 3 --retry-all-errors --max-time 30 -o "$work_dir/manifest.json" "$manifest_url" \
+  || { echo 'Gateway manifest download failed.' >&2; exit 1; }
 if node -e 'process.exit(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).unavailable ? 0 : 1)' "$work_dir/manifest.json"; then
   echo "This Hub publishes no Gateway release; nothing was installed." >&2
   exit 1
 fi
-archive_name="$(node --input-type=module - "$work_dir/manifest.json" <<'NODE'
+archive_download="$(node --input-type=module - "$work_dir/manifest.json" <<'NODE'
 import { readFileSync } from 'node:fs';
 const manifest = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 if (manifest.version !== 1 || manifest.algorithm !== 'sha256-layout-v1') {
   console.error(`Unsupported Gateway manifest (${manifest.algorithm} version ${manifest.version}).`);
   process.exit(1);
 }
-process.stdout.write(manifest.archive?.name ?? '');
+process.stdout.write(manifest.archive?.download ?? '');
 NODE
 )"
-[[ "$archive_name" == hub-fleet-gateway.tar.gz ]] || { echo "Unexpected Gateway archive name: $archive_name" >&2; exit 1; }
-archive_file="$work_dir/$archive_name"
-curl -fsSL --max-time 600 -o "$archive_file" "$hub_url/downloads/fleet-gateway/$archive_name" \
-  || { echo "Download failed: $hub_url/downloads/fleet-gateway/$archive_name" >&2; exit 1; }
+[[ "$archive_download" == "/downloads/fleet-gateway/hub-fleet-gateway.tar.gz?platform=$platform" ]] \
+  || { echo 'Unexpected Gateway archive target.' >&2; exit 1; }
+archive_file="$work_dir/hub-fleet-gateway.tar.gz"
+: > "$archive_file"
+printf 'Downloading Gateway for %s (platform-specific release)...\n' "$platform"
+if [[ -t 2 ]]; then
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --max-time 600 --continue-at - --progress-bar \
+    -o "$archive_file" "$hub_url$archive_download" || { echo 'Gateway download failed.' >&2; exit 1; }
+else
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --max-time 600 --continue-at - \
+    -o "$archive_file" "$hub_url$archive_download" || { echo 'Gateway download failed.' >&2; exit 1; }
+fi
 
-# Verify before anything on disk changes: the archive digest and size the manifest
-# publishes, then every member's digest inside it, then the whole layout digest
-# against the published revision. A Hub that shipped half a layout, or a download
-# that was tampered with, stops here with the previous installation untouched.
+# Verify before anything on disk changes: the archive digest and size, then every
+# platform-specific member digest. Hashes for all architectures in the manifest
+# independently prove the global layout revision without downloading binaries this
+# device cannot execute.
 expected_archive_sha256="$(node --input-type=module - "$work_dir/manifest.json" <<'NODE'
 import { readFileSync } from 'node:fs';
 const manifest = JSON.parse(readFileSync(process.argv[2], 'utf8'));
@@ -331,18 +337,22 @@ const [manifestFile, stagedDir, planFile] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
 if (!Array.isArray(manifest.members) || manifest.members.length === 0) throw new Error('the Hub published no Gateway layout members');
 const sha256 = body => createHash('sha256').update(body).digest('hex');
-const rawSha256 = body => createHash('sha256').update(body).digest();
-// `sha256-layout-v1`: each member feeds `tar name || ':' || raw SHA-256(content)`
-// into one SHA-256, in the order the manifest publishes.
-const revisionDigest = createHash('sha256');
-for (const member of manifest.members) {
-  let body;
-  try { body = readFileSync(join(stagedDir, member.name)); }
-  catch { throw new Error(`the Gateway archive is missing ${member.name}`); }
-  if (body.length !== member.size) throw new Error(`${member.name} is ${body.length} bytes; the manifest says ${member.size}`);
-  if (sha256(body) !== member.sha256) throw new Error(`${member.name} does not match the published digest`);
-  revisionDigest.update(member.name).update(':').update(rawSha256(body));
+const included = manifest.archive?.members;
+if (!Array.isArray(included) || included.length === 0) throw new Error('the Hub published no platform-specific Gateway members');
+const listed = new Map(manifest.members.map(member => [member.name, member]));
+const includedSet = new Set(included);
+if (includedSet.size !== included.length || included.some(name => !listed.has(name))) throw new Error('invalid platform-specific Gateway member list');
+for (const name of included) {
+  const member = listed.get(name);
+  const body = readFileSync(join(stagedDir, name));
+  if (body.length !== member.size) throw new Error(`${name} is ${body.length} bytes; the manifest says ${member.size}`);
+  if (sha256(body) !== member.sha256) throw new Error(`${name} does not match the published digest`);
 }
+// The manifest lists hashes for every supported platform. This lets the
+// current platform verify the global release identity without downloading
+// unrelated architecture binaries.
+const revisionDigest = createHash('sha256');
+for (const member of manifest.members) revisionDigest.update(member.name).update(':').update(Buffer.from(member.sha256, 'hex'));
 const revision = revisionDigest.digest('hex');
 if (manifest.revision !== revision) {
   throw new Error(`the Gateway release digests to ${revision}, not the published revision ${manifest.revision}`);
@@ -350,15 +360,17 @@ if (manifest.revision !== revision) {
 // Installed modes mirror `FileMode` in internal/fleetgateway/release.go: Gateway
 // programs and the POSIX installer are executable, everything else is plain data.
 const executable = name => name === 'hub-fleet-gateway' || name.startsWith('hub-fleet-gateway-') || name === 'connect.sh';
-const targets = manifest.members.map(member => {
-  const name = basename(member.name);
-  return `${member.name}\t${executable(name) ? '755' : '644'}\t${join(stagedDir, member.name)}`;
+const targets = included.map(name => {
+  const base = basename(name);
+  return `${name}\t${executable(base) ? '755' : '644'}\t${join(stagedDir, name)}`;
 }).sort();
 writeFileSync(planFile, `${targets.join('\n')}\n`);
 const goos = { darwin: 'darwin', linux: 'linux' }[process.platform] ?? process.platform;
 const goarch = { x64: 'amd64', arm64: 'arm64' }[process.arch] ?? process.arch;
 const program = `hub-fleet-gateway-${goos}-${goarch}`;
-if (!manifest.members.some(member => basename(member.name) === program)) {
+const expected = manifest.members.filter(member => !member.name.startsWith('bin/') || basename(member.name) === program).map(member => member.name).sort();
+if (JSON.stringify([...included].sort()) !== JSON.stringify(expected)) throw new Error('the Gateway archive contains an incomplete platform layout');
+if (!included.some(name => basename(name) === program)) {
   throw new Error(`the Hub publishes no ${goos}/${goarch} Gateway program`);
 }
 process.stdout.write(join(stagedDir, 'bin', program));
@@ -383,6 +395,9 @@ while IFS=$'\t' read -r member mode source; do
   chmod "$mode" "$target.connect.tmp"
   mv -f "$target.connect.tmp" "$target"
 done <"$install_plan"
+printf '%s\n' "$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).revision)' "$work_dir/manifest.json")" > "$gateway_dir/release-revision.tmp"
+chmod 600 "$gateway_dir/release-revision.tmp"
+mv -f "$gateway_dir/release-revision.tmp" "$gateway_dir/release-revision"
 
 installed_program="$gateway_dir/bin/$(basename "$gateway_program")"
 chmod 755 "$installed_program"

@@ -8,7 +8,7 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 : "${HUB_HEADSCALE_LOGIN_URL:?Missing Headscale origin}"
 : "${HUB_ENGINE_ENROLL_TOKEN:?Missing installation token}"
 [[ $(uname -s) == Linux ]] || fail 'Linux is required.'
-for tool in curl systemctl loginctl flock; do command -v "$tool" >/dev/null || fail "$tool is required."; done
+for tool in curl gzip systemctl loginctl flock; do command -v "$tool" >/dev/null || fail "$tool is required."; done
 case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) fail 'Unsupported architecture.' ;; esac
 [[ $HUB_ENGINE_HUB_INSTANCE_ID =~ ^[a-f0-9-]{36}$ && $HUB_ENGINE_ENROLLMENT_ID =~ ^[a-f0-9-]{36}$ ]] || fail 'Invalid managed pairing identity.'
 binary_url="$HUB_ENGINE_HUB_URL/engine/binary?arch=$arch&token=$HUB_ENGINE_ENROLL_TOKEN"
@@ -33,9 +33,27 @@ fi
 if [[ ! -f $binary ]]; then
   printf 'Fetching hub-engine-daemon for %s...\n' "$arch"
   scratch=$(mktemp "$root/.binary.XXXXXXXX")
-  trap 'rm -f -- "$scratch"' EXIT
-  curl --proto '=https' -fsS --retry 3 --max-time 120 \
-    "$binary_url" -o "$scratch"
+  trap 'rm -f -- "$scratch" "${unpacked:-}"' EXIT
+  # Show a compact progress bar on the terminal while downloading the
+  # architecture-specific binary; keep non-interactive logs quiet. curl's
+  # progress meter is written to stderr and never contaminates the binary.
+  if [[ -t 2 ]]; then
+    curl --proto '=https' --fail --show-error --location --retry 5 --retry-all-errors \
+      --retry-delay 2 --max-time 600 --continue-at - --progress-bar \
+      "$binary_url" --output "$scratch"
+  else
+    curl --proto '=https' --fail --silent --show-error --location --retry 5 --retry-all-errors \
+      --retry-delay 2 --max-time 600 --continue-at - \
+      "$binary_url" --output "$scratch"
+  fi
+  unpacked=$(mktemp "$root/.binary.XXXXXXXX")
+  if gzip -t "$scratch" 2>/dev/null; then
+    gzip -dc "$scratch" > "$unpacked"
+    rm -f -- "$scratch"
+    scratch=$unpacked
+  else
+    rm -f -- "$unpacked"
+  fi
   chmod 0700 "$scratch"
   mv -f -- "$scratch" "$binary"
   trap - EXIT

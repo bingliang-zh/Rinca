@@ -1,8 +1,9 @@
 // Gateway program downloads (spec 63: the Go gateway's published release layout).
 //
-// The Hub ships the whole Gateway program as ONE manifest plus ONE gzip tar
-// archive: `GET /downloads/fleet-gateway/manifest.json` describes the layout and
-// `GET /downloads/fleet-gateway/hub-fleet-gateway.tar.gz` carries it. The
+// The Hub ships ONE manifest plus a gzip tar archive. Installers request the
+// manifest with their platform, so the archive carries that platform's Gateway
+// binary plus common assets; unqualified legacy requests still receive all
+// supported platform binaries. The
 // authoritative inventory is `internal/fleetgateway/release.go`; the lists below
 // are that file's mirror, and `internal/fleetgateway/release_test.go` plus
 // `server/tests/fleetGatewayDownloadRoute.test.ts` pin both spellings, so a
@@ -44,7 +45,7 @@ const SUPPORTED_PLATFORMS: Array<[goos: string, goarch: string]> = [
 
 const revisionAlgorithm = 'sha256-layout-v1';
 const manifestVersion = 1;
-/** The single Gateway download: a gzip tar of the whole layout. */
+/** The Gateway download: a gzip tar of the platform layout (or full legacy layout). */
 const archiveName = 'hub-fleet-gateway.tar.gz';
 /** Directory name of the cross-compiled Gateway programs inside the Hub data dir. */
 const gatewayBinaryDirectory = 'hub-fleet-gateway';
@@ -198,25 +199,31 @@ let cached: { signature: string; download: FleetGatewayDownload } | null = null;
  * changes. A Hub missing any member publishes `{ unavailable: true }` with a
  * null revision, which the installers read as "this Hub cannot update Gateway".
  */
-export function fleetGatewayDownload(): FleetGatewayDownload {
-  const signature = sourceSignature();
+export function fleetGatewayDownload(platform?: string): FleetGatewayDownload {
+  const supported = SUPPORTED_PLATFORMS.map(([goos, goarch]) => `${goos}-${goarch}`);
+  if (platform && !supported.includes(platform)) return { archive: Buffer.alloc(0), manifest: { unavailable: true }, revision: null };
+  const signature = `${sourceSignature()}:${platform ?? 'all'}`;
   if (cached && cached.signature === signature) return cached.download;
   const sources = publishedSources();
   let download: FleetGatewayDownload;
   if (!sources) {
     download = { archive: Buffer.alloc(0), manifest: { unavailable: true }, revision: null };
   } else {
-    const bytes = zlib.gzipSync(buildTar(archiveMembers().map(member => ({
+    const allMembers = archiveMembers();
+    const included = allMembers.filter(member => member.kind !== 'binary' || !platform
+      || member.name === `hub-fleet-gateway-${platform}${platform.startsWith('windows-') ? '.exe' : ''}`);
+    const bytes = zlib.gzipSync(buildTar(included.map(member => ({
       tar: member.tar, mode: fileMode(member.name), content: sources.get(member.name)!,
     }))), { level: 9 });
+    const query = platform ? `?platform=${encodeURIComponent(platform)}` : '';
     download = {
       archive: bytes,
       manifest: {
         version: manifestVersion,
         algorithm: revisionAlgorithm,
         revision: layoutRevision(sources),
-        archive: { name: archiveName, download: `/downloads/fleet-gateway/${archiveName}`, size: bytes.length, sha256: sha256(bytes) },
-        members: archiveMembers().map(member => ({
+        archive: { name: archiveName, download: `/downloads/fleet-gateway/${archiveName}${query}`, size: bytes.length, sha256: sha256(bytes), members: included.map(member => member.tar) },
+        members: allMembers.map(member => ({
           name: member.tar, size: sources.get(member.name)!.length, sha256: sha256(sources.get(member.name)!),
         })),
       },
@@ -238,7 +245,7 @@ export function resetFleetGatewayDownloadCache(): void {
 }
 
 /** The published archive, or null when this Hub cannot ship the Gateway. */
-export function fleetGatewayArchiveBytes(): Buffer | null {
-  const { archive, manifest } = fleetGatewayDownload();
+export function fleetGatewayArchiveBytes(platform?: string): Buffer | null {
+  const { archive, manifest } = fleetGatewayDownload(platform);
   return manifest.unavailable ? null : archive;
 }

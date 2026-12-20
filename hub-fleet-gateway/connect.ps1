@@ -3,15 +3,10 @@
     $ErrorActionPreference = 'Stop'
     # Native Windows connector for the Go gateway (spec 63).
     #
-    # The Gateway program is not downloaded file by file. The Hub publishes one
-    # manifest plus one gzip tar of its whole release layout, and
-    # internal/fleetgateway/release.go is that layout's inventory: the
-    # hub-fleet-gateway program for every supported platform under bin/, the
-    # unchanged Node Pi program files under app/, and the installer copies at the
-    # Gateway root. This script fetches that pair, verifies the archive digest,
-    # every member digest and the sha256-layout-v1 revision, and installs the
-    # verified tree; the installed hub-fleet-gateway program applies every later
-    # release the same way. The script never carries a file list of its own.
+    # The Gateway program is not downloaded file by file. The Hub publishes a
+    # manifest plus a gzip tar with this platform's binary and shared assets.
+    # The manifest carries hashes for the full release inventory, so this script
+    # can verify the global revision without fetching other platform binaries.
     #
     # Node.js stays a prerequisite because Pi is a Node application and the Gateway
     # launches the unchanged Pi worker sidecar through it; the Gateway program
@@ -139,30 +134,37 @@ function expandTar(buffer) {
 }
 
 const files = expandTar(zlib.gunzipSync(archive));
-// `sha256-layout-v1`: each member feeds `tar name || ':' || raw SHA-256(content)`
-// into one SHA-256, in the order the manifest publishes.
-const revisionDigest = createHash('sha256');
-for (const member of manifest.members) {
-  const body = files.get(member.name);
-  if (body === undefined) throw new Error(`the Gateway archive is missing ${member.name}`);
-  if (body.length !== member.size) throw new Error(`${member.name} is ${body.length} bytes; the manifest says ${member.size}`);
-  if (digest(body) !== member.sha256) throw new Error(`${member.name} does not match the published digest`);
-  revisionDigest.update(member.name).update(':').update(createHash('sha256').update(body).digest());
+const included = manifest.archive?.members;
+if (!Array.isArray(included) || included.length === 0) throw new Error('the Hub published no platform-specific Gateway members');
+const listed = new Map(manifest.members.map(member => [member.name, member]));
+const includedSet = new Set(included);
+if (includedSet.size !== included.length || included.some(name => !listed.has(name))) throw new Error('invalid platform-specific Gateway member list');
+for (const name of included) {
+  const member = listed.get(name), body = files.get(name);
+  if (body === undefined) throw new Error(`the Gateway archive is missing ${name}`);
+  if (body.length !== member.size) throw new Error(`${name} is ${body.length} bytes; the manifest says ${member.size}`);
+  if (digest(body) !== member.sha256) throw new Error(`${name} does not match the published digest`);
 }
+const revisionDigest = createHash('sha256');
+for (const member of manifest.members) revisionDigest.update(member.name).update(':').update(Buffer.from(member.sha256, 'hex'));
+if (revisionDigest.digest('hex') !== manifest.revision) throw new Error('the Gateway release digest does not match the manifest');
 const goos = 'windows';
 const goarch = { x64: 'amd64', arm64: 'arm64' }[process.arch] ?? process.arch;
 const program = `hub-fleet-gateway-${goos}-${goarch}.exe`;
-if (!manifest.members.some(member => basename(member.name) === program)) {
+const expected = manifest.members.filter(member => !member.name.startsWith('bin/') || basename(member.name) === program).map(member => member.name).sort();
+if (JSON.stringify([...included].sort()) !== JSON.stringify(expected)) throw new Error('the Gateway archive contains an incomplete platform layout');
+if (!included.some(name => basename(name) === program)) {
   throw new Error(`the Hub publishes no ${goos}/${goarch} Gateway program`);
 }
-for (const member of manifest.members) {
-  const target = join(root, member.name);
+for (const name of included) {
+  const target = join(root, name);
   mkdirSync(dirname(target), { recursive: true });
   const temporary = `${target}.connect.tmp`;
   rmSync(temporary, { force: true });
-  writeFileSync(temporary, files.get(member.name));
+  writeFileSync(temporary, files.get(name));
   renameSync(temporary, target);
 }
+writeFileSync(join(root, 'release-revision'), `${manifest.revision}\n`, { mode: 0o600 });
 process.stdout.write(`${program}\t${manifest.revision}\n`);
 '@
     # The operator configuration is the Go gateway's config.json: the working
@@ -283,20 +285,24 @@ try {
         if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
         $null = New-Item -Path $work -ItemType Directory
         try {
-            # One release pair: the manifest that describes the layout and the
-            # archive that carries it. Nothing else is fetched, so nothing outside
-            # the published layout can reach this device.
+            $goarch = & $node -e 'process.stdout.write(({x64:"amd64",arm64:"arm64"})[process.arch] ?? process.arch)'
+            if ($LASTEXITCODE -ne 0 -or $goarch -notin @('amd64', 'arm64')) { throw 'Unsupported Windows Gateway architecture.' }
+            $platform = "windows-$goarch"
+            # Fetch only the matching Windows Gateway plus shared Pi assets.
             $manifestFile = Join-Path $work 'manifest.json'
-            Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -MaximumRedirection 0 `
-                -Uri "$hubUrl/downloads/fleet-gateway/manifest.json" -OutFile $manifestFile
+            Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -MaximumRedirection 0 `
+                -Uri "$hubUrl/downloads/fleet-gateway/manifest.json?platform=$platform" -OutFile $manifestFile
             $unavailable = & $node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).unavailable ? "yes" : "no")' $manifestFile
             if ($LASTEXITCODE -ne 0) { throw 'This Hub publishes an unreadable Gateway manifest.' }
             if ($unavailable -eq 'yes') { throw 'This Hub publishes no Gateway release; nothing was installed.' }
-            $archiveName = & $node -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).archive?.name ?? ""))' $manifestFile
-            if ($LASTEXITCODE -ne 0 -or $archiveName -ne 'hub-fleet-gateway.tar.gz') { throw "Unexpected Gateway archive name: $archiveName" }
-            $archiveFile = Join-Path $work $archiveName
-            Invoke-WebRequest -UseBasicParsing -TimeoutSec 600 -MaximumRedirection 0 `
-                -Uri "$hubUrl/downloads/fleet-gateway/$archiveName" -OutFile $archiveFile
+            $archiveDownload = & $node -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).archive?.download ?? ""))' $manifestFile
+            if ($LASTEXITCODE -ne 0 -or $archiveDownload -ne "/downloads/fleet-gateway/hub-fleet-gateway.tar.gz?platform=$platform") { throw 'Unexpected Gateway archive target.' }
+            $archiveFile = Join-Path $work 'hub-fleet-gateway.tar.gz'
+            [IO.File]::WriteAllBytes($archiveFile, [byte[]]@())
+            if (!(Get-Command curl.exe -ErrorAction SilentlyContinue)) { throw 'curl.exe is required to download the Gateway.' }
+            & curl.exe --fail --show-error --location --retry 5 --retry-all-errors --retry-delay 2 `
+                --max-time 600 --continue-at - --progress-bar --output $archiveFile "$hubUrl$archiveDownload"
+            if ($LASTEXITCODE -ne 0) { throw 'Gateway download failed.' }
 
             $installed = Invoke-GatewayNode $installReleaseScript @('-e', $manifestFile, $archiveFile, $root)
             if ($installed -notmatch "^(hub-fleet-gateway-windows-[a-z0-9_]+\.exe)\t([0-9a-f]{64})$") {

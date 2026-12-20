@@ -62,7 +62,7 @@ interface PublishedManifest {
   version: number;
   algorithm: string;
   revision: string | null;
-  archive: { name: string; download: string; size: number; sha256: string };
+  archive: { name: string; download: string; size: number; sha256: string; members?: string[] };
   members: Array<{ name: string; size: number; sha256: string }>;
   tools?: unknown;
   unavailable?: boolean;
@@ -152,6 +152,10 @@ describe('Gateway program downloads', () => {
     expect(bytes.subarray(0, 2).toString('hex')).toBe('1f8b');
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(manifest.archive.sha256);
     expect(bytes.length).toBe(manifest.archive.size);
+    const resumed = await realFetch(`${baseUrl}${manifest.archive.download}`, { headers: { Range: 'bytes=10-' } });
+    expect(resumed.status).toBe(206);
+    expect(resumed.headers.get('content-range')).toBe(`bytes 10-${bytes.length - 1}/${bytes.length}`);
+    expect(Buffer.from(await resumed.arrayBuffer())).toEqual(bytes.subarray(10));
 
     // Expanding the download yields exactly the layout the Gateway installs:
     // every member present, at the manifest digest and the published mode, and
@@ -293,6 +297,23 @@ describe('Gateway program downloads', () => {
     const restored = await import('../src/fleetGatewayDownload');
     restored.resetFleetGatewayDownloadCache();
     expect(restored.latestFleetGatewayRevision()).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('publishes a platform-targeted archive while retaining the global revision manifest', async () => {
+    await startApp();
+    const response = await realFetch(`${baseUrl}/downloads/fleet-gateway/manifest.json?platform=linux-amd64`);
+    expect(response.status).toBe(200);
+    const manifest = await response.json() as PublishedManifest;
+    const all = expectedMembers();
+    const expected = all.filter(member => !member.tar.startsWith('bin/') || member.tar === 'bin/hub-fleet-gateway-linux-amd64');
+    expect(manifest.archive.members?.sort()).toEqual(expected.map(member => member.tar).sort());
+    expect(manifest.members.map(member => member.name).sort()).toEqual(all.map(member => member.tar).sort());
+    const archive = await realFetch(`${baseUrl}${manifest.archive.download}`);
+    expect(archive.status).toBe(200);
+    const bytes = Buffer.from(await archive.arrayBuffer());
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(manifest.archive.sha256);
+    const extracted = expandTar(await import('node:zlib').then(zlib => zlib.gunzipSync(bytes)));
+    expect([...extracted.keys()].sort()).toEqual(expected.map(member => member.tar).sort());
   });
 
   it('exposes nothing outside the published layout as a Gateway download', async () => {
