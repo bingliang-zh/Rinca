@@ -533,7 +533,9 @@ flowchart TB
     T4 --> A1
     T4 --> P1
     T3 --> P1
-    T5 --> A1
+    T5 --> R{"enrollment already redeemed?"}
+    R -->|"yes: device row, token, live connection exist"| A1
+    R -->|"no: pending, never redeemed"| P1
     T6 --> A1
     A1["device token invalidated: the next dial gets an authoritative 401"] --> A2["device row removed; engine devices ride the enrollment row as a cascade, and the self_host_endpoints row plus catalog cache are removed with it"]
     A2 --> A3["live connection is closed immediately"]
