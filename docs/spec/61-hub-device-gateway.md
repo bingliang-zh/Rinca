@@ -332,11 +332,12 @@ are not interrupted.
 
 The installer registers and starts a user-level launchd service on macOS or
 systemd user service on Linux, as the installing user. The service uses the
-user's Pi configuration and sessions. Its platform registration file and a global `hub-fleet-gateway` command symlink may
+user's Pi configuration and sessions. Its platform registration file and a global `hub-fleet-gateway` command launcher may
 be stored outside `~/.hub-fleet-gateway`; Pi and its extensions use their normal
-installation locations. The symlink is installed in npm’s global bin directory
-without replacing another command and removed on uninstall only if it points to
-the Gateway wrapper. On success the installer prints `hub-fleet-gateway -h` and
+installation locations. The launcher — the Gateway's own executable, not an npm
+shim — is installed in `~/.local/bin` (created when needed) without elevation,
+without replacing another command, and removed on uninstall only if it points to
+the Gateway. On success the installer prints `hub-fleet-gateway -h` and
 common service commands. The wrapper offers help, status,
 start, stop, restart, logs, enroll, unenroll, and uninstall. The installer succeeds only after the
 service is running and its live connection to the originating Hub is confirmed.
@@ -459,8 +460,9 @@ PowerShell. There is no standalone Pi-only switch in either installer.
 After successful interactive enrollment, the standard
 installer asks whether to configure local Pi; pressing Enter selects No.
 An installed Gateway also offers `hub-fleet-gateway enroll <url> --configure-pi`
-after its normal connection check. Both invoke the same Node helper with the
-selected Hub origin and prompt separately for the user's Hub API key, which
+after its normal connection check. Both invoke the same Pi setup step built
+into the Gateway binary, and
+prompt separately for the user's Hub API key, which
 now serves only Pi model access (enrollment itself carries an enrollment
 token, 63). The key travels
 via stdin, not arguments or environment variables. A blank key skips
@@ -505,9 +507,8 @@ If the npm global bin or package directory is not writable by the current
 user, install missing Pi with a per-command npm prefix of `~/.local`, without
 sudo or changes to npm configuration. Use `~/.local/bin` on the installer and
 service PATH without overriding an existing Pi on PATH. Register the
-`hub-fleet-gateway` launcher in the npm global bin directory when writable (or reuse
-an existing Gateway symlink there); otherwise register it in `~/.local/bin`
-without elevation. Report any launcher PATH addition needed in a new shell.
+`hub-fleet-gateway` launcher in `~/.local/bin` without elevation; the Gateway
+binary itself never depends on the npm layout. Report any launcher PATH addition needed in a new shell.
 The installer configures the working directory,
 displays the originating Hub URL before requesting its enrollment token,
 enrolls that Hub without retaining the token in Gateway storage, registers and starts its user service, confirms its connection, and reports incomplete steps. Re-running preserves
