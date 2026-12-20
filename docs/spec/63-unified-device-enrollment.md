@@ -26,7 +26,8 @@ joining is shared.
 | Isolation unit on the tailnet | **tag** | `tag:engine` for engine devices; `tag:fleet-<key>` for one owner key's fleet devices. |
 | Removal | **unenroll** | Replaces `unregister`, `revoke`, and `unenroll` as appropriate; token revocation without device removal stays available as an admin action on the device row. |
 | Device rows | `fleet_devices` and the engine device table, two structurally parallel tables (decided). No `class` column; the table identity is the distinction |
-| Device agents | `hub-gateway` (fleet, name retained for now), device-compat binary for engine devices | Engine-agent renaming is an open question below; `compat` survives only as the name of the engine-compatibility package/layer. |
+| Engine-device binary | **`hub-engine-daemon`** (renamed from `device-compat`) | Hard cut per the compatibility policy: new release artifacts, unit `hub-engine-daemon.service`, env prefix `HUB_ENGINE_DAEMON_*` (replacing `DEVICE_COMPAT_*`), state dir `~/.hub-engine-daemon/`. `compat` survives only as the name of the engine-compatibility package/layer inside it (`internal/devicecompat`). |
+| Fleet-device binary | **`hub-fleet-gateway`** (renamed from `hub-gateway`) | Same hard cut: package `hub-fleet-gateway`, home `~/.hub-fleet-gateway/` (replacing `~/.hub-gateway/`, `HUB_GATEWAY_HOME` renamed accordingly), commands `hub-fleet-gateway enroll|run|upgrade`. |
 
 ## Enrollment flow (both kinds)
 
@@ -188,27 +189,31 @@ by re-enrolling is a hard cut:
   rejects with "upgrade the agent and re-enroll".
 - `/api/fleet/onboard` and the `compat` route families are renamed to the
   enroll vocabulary without legacy aliases.
+- Binary/package renames (`device-compat` → `hub-engine-daemon`,
+  `hub-gateway` → `hub-fleet-gateway`) include their env prefixes, state
+  directories, unit names, and release artifact names; existing installs are
+  replaced, not migrated in place.
 
 ## Naming reconciliation for existing specs
 
 When reconciling owner specs with this document: "onboard/pair" → "enroll";
 "device-compat device" → "engine device"; the `device-compat`
-binary/role keeps its name until the rename lands, but specs must not extend
-`compat` to mean the engine-device kind; `unregister/revoke` (device) →
-"unenroll";
+binary → `hub-engine-daemon` and the `hub-gateway` binary →
+`hub-fleet-gateway` (rename lands with this refactor; until then specs must
+not extend `compat` to mean the engine-device kind); `unregister/revoke`
+(device) → "unenroll";
 `registration token` → "device token".
 
 ## Open questions
 
-1. Target name for the engine-device agent binary (currently
-   `device-compat`); candidate `engine-agent`. The existing
-   `hub.hardware.*` proto namespace and the Admin HardwareMonitor page
-   predate this rename and may adopt engine-device vocabulary in a later
-   pass.
+None open. The existing `hub.hardware.*` proto namespace and the Admin
+HardwareMonitor page predate this vocabulary and may adopt engine-device
+naming in a later pass.
 
 Resolved decisions (previously open):
 
-- `hub-gateway` keeps its name for now.
+- Device binaries: `hub-engine-daemon` (from `device-compat`) and
+  `hub-fleet-gateway` (from `hub-gateway`), both under the `hub-` prefix.
 - Two structurally identical device tables during the transition; single
   table later.
 - auth-off / trusted-LAN deployments may enroll without tailnet admission
