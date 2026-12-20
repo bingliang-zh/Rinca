@@ -10,7 +10,12 @@ fs.mkdirSync(home, { recursive: true });
 fs.writeFileSync(`${home}/config.yaml`, `hubs:\n  - ${url}\n`);
 const { owner } = JSON.parse(fs.readFileSync('/tmp/keys.json', 'utf8'));
 
-await ensureDeviceCredential(home, url, owner);
+// Spec 63 hard cut: a fleet device redeems a single-use enrollment token
+// minted by its owner, never the owner API key itself.
+const mint = await fetch(`${url}/api/fleet/enrollments`, { method: 'POST', headers: { authorization: `Bearer ${owner}` } });
+if (!mint.ok) throw Error(`enrollment mint failed (HTTP ${mint.status})`);
+const { token } = await mint.json();
+await ensureDeviceCredential(home, url, token);
 const gateway = new Gateway(home, { retryDelay: () => 5000, log: (line) => console.error('[gateway]', line) });
 await gateway.reload();
 setInterval(() => {}, 60_000); // Keep the event loop alive.
