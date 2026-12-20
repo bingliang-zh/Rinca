@@ -654,10 +654,13 @@ flowchart TB
     R -->|"是: 有设备行/token/活连接"| A1
     R -->|"否: pending"| P1
     T6["engine 设备自 unenroll"] --> A1
-    A1["device token 失效: 下次拨号得权威 401"] --> A2["删设备行 (engine 随注册行级联), 连同 self_host_endpoints 与目录缓存"]
-    A2 --> A3["立即断开活连接"]
-    A3 --> A4["Headscale 节点登出 + 准入 key 作废; 失败则留 fenced 行重试"]
+    A1["device token 失效 + 立即断开活连接, 设备行标记 removing"] --> A2{"设备面?"}
+    A2 -->|"fleet"| A3["作废本注册准入 key, 删除确切节点并读回确认"]
+    A3 -->|"未确认"| A6["503 removal pending; fenced 行持久保留, 重启后清扫重试"]
+    A3 -->|"已确认"| A4["删 fleet 设备行, 随附 owner 目录缓存"]
+    A2 -->|"engine"| A7["随注册行级联删设备行与 self_host_endpoints + 目录缓存; 准入 key 立即作废, 节点宽限后登出"]
     A4 --> A5["策略重渲染: owner 最后一个设备移除其 fleet tag"]
+    A7 --> A5
     P1["pending 撤销: token 未用即失效, 删注册行, 已加入未 redeem 的节点一并退役"]
 ```
 
