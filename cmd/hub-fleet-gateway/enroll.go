@@ -64,7 +64,14 @@ type EnrollTarget struct {
 	EnrollmentToken string
 	State           *State
 	Node            TailnetJoiner
-	Log             func(string)
+	// Log records one enrollment status line; production output stays one line.
+	Log func(string)
+	// Transport routes the Gateway's own requests. A managed pairing reaches
+	// its Hub only through the pairing's embedded tailnet node (spec 63 mode
+	// binding), so this is where that route is supplied; tests inject a
+	// stand-in for the node and the ceremony runs with no network at all.
+	// Empty reaches the Hub directly.
+	Transport http.RoundTripper
 }
 
 // enrollReply is the Hub redeem response.
@@ -98,7 +105,7 @@ func Enroll(target EnrollTarget) (*Pairing, error) {
 	if err != nil {
 		return nil, err
 	}
-	client := &http.Client{Timeout: enrollTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+	client := &http.Client{Timeout: enrollTimeout, Transport: target.Transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	enrollmentToken := strings.TrimSpace(target.EnrollmentToken)

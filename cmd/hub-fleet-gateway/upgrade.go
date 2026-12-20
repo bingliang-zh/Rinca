@@ -164,9 +164,11 @@ func applyUpgrade(state *State, origin string) (string, error) {
 		if !ok {
 			return "", fmt.Errorf("the release archive is missing %s", member.Tar)
 		}
-		// The staged tree mirrors the release source layout: every member at the
-		// top level under its published name.
-		if err := writePrivateFile(filepath.Join(staged, member.Name), contents, fleetgateway.FileMode(member.Name)); err != nil {
+		// The staged tree mirrors the installation layout: sidecar files under
+		// `app/`, Gateway programs under `bin/`, installer copies at the root,
+		// so the swap can move the sidecar tree as a unit.
+		stagedPath := filepath.Join(staged, member.InstalledDirectory, member.Name)
+		if err := writePrivateFile(stagedPath, contents, fleetgateway.FileMode(member.Name)); err != nil {
 			return "", err
 		}
 	}
@@ -330,16 +332,13 @@ func safeArchiveName(name string) (string, error) {
 }
 
 // swapIn installs the staged layout: the sidecar program tree as a unit
-// (retaining the installed node_modules) and this platform's Gateway program by
-// rename, because a running executable cannot be overwritten in place on
-// Windows. The release it replaced survives in <home>/previous until the new
-// program has verified itself.
+// (retaining the installed node_modules) and the published Gateway programs and
+// installer copies by rename-into-place, since a running executable cannot be
+// truncated on Windows. The release it replaced survives in <home>/previous
+// until the new program has verified itself.
 func swapIn(state *State, staged string) error {
 	previous := filepath.Join(state.Home, "previous")
 	if err := os.RemoveAll(previous); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(state.AppDirectory, 0o700); err != nil {
 		return err
 	}
 	app := state.AppDirectory
@@ -364,6 +363,12 @@ func swapIn(state *State, staged string) error {
 	if err := os.MkdirAll(filepath.Dir(app), 0o700); err != nil {
 		return err
 	}
+	// rename(2) replaces a file but refuses to move a directory onto a
+	// directory on macOS and Windows, so an empty `app/` placeholder — from a
+	// first install or an interrupted upgrade — must not stand in the way.
+	if err := removeEmptyDirectory(app); err != nil {
+		return err
+	}
 	if err := os.Rename(filepath.Join(staged, "app"), app); err != nil {
 		if movedModules {
 			_ = os.Rename(filepath.Join(staged, "app", "node_modules"),
@@ -378,30 +383,53 @@ func swapIn(state *State, staged string) error {
 		// The swap took: the moved-aside copy is only rollback weight now.
 		_ = os.RemoveAll(saved)
 	}
-	return installBinary(state, staged)
+	return installPrograms(state, staged)
 }
 
-// installBinary places this platform's Gateway program in the installed layout
-// under its published member name, keeping the copy it displaced for rollback.
-// The name is not cosmetic: the revision digest reads exactly the member names
-// the Hub published, so the installed tree must carry them.
-func installBinary(state *State, staged string) error {
-	name := fleetgateway.BinaryReleaseName(runtime.GOOS, runtime.GOARCH)
-	contents, err := os.ReadFile(filepath.Join(staged, name))
-	if err != nil {
-		return fmt.Errorf("the release publishes no %s Gateway program", runtime.GOOS+"/"+runtime.GOARCH)
-	}
-	if err := os.MkdirAll(state.BinaryDirectory(), 0o700); err != nil {
-		return err
-	}
-	target := filepath.Join(state.BinaryDirectory(), name)
-	if _, err := os.Stat(target); err == nil {
-		retained := filepath.Join(state.Home, "previous", "bin", name)
-		if err := os.MkdirAll(filepath.Dir(retained), 0o700); err == nil {
-			_ = copyFile(target, retained, 0o755)
+// installPrograms places every member the release keeps outside `app/` — one
+// Gateway program per supported platform and the installer copies — under the
+// names the Hub published, keeping the copies they displace for rollback. The
+// names are not cosmetic: the revision digest reads exactly the member names
+// the Hub published, so an installation that ships less than the release
+// publishes can never claim the revision the Hub published.
+func installPrograms(state *State, staged string) error {
+	for _, member := range fleetgateway.ArchiveMembers() {
+		if member.Kind == "sidecar" {
+			continue
+		}
+		directory := filepath.Join(state.Home, member.InstalledDirectory)
+		if member.Kind == "binary" {
+			// This platform's program is the one the service is about to run, and
+			// a running executable cannot be truncated on Windows: it is placed by
+			// rename into the directory the service launches from.
+			directory = state.BinaryDirectory()
+		}
+		contents, err := os.ReadFile(filepath.Join(staged, member.InstalledDirectory, member.Name))
+		if err != nil {
+			if member.Name == installedBinaryName() {
+				return fmt.Errorf("the release publishes no %s Gateway program", runtime.GOOS+"/"+runtime.GOARCH)
+			}
+			return err
+		}
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			return err
+		}
+		target := filepath.Join(directory, member.Name)
+		if _, err := os.Stat(target); err == nil {
+			retained := filepath.Join(state.Home, "previous", "programs",
+				member.InstalledDirectory, member.Name)
+			if member.Kind == "binary" {
+				retained = filepath.Join(state.Home, "previous", "bin", member.Name)
+			}
+			if err := os.MkdirAll(filepath.Dir(retained), 0o700); err == nil {
+				_ = copyFile(target, retained, fleetgateway.FileMode(member.Name))
+			}
+		}
+		if err := writePrivateFile(target, contents, fleetgateway.FileMode(member.Name)); err != nil {
+			return err
 		}
 	}
-	return writePrivateFile(target, contents, 0o755)
+	return nil
 }
 
 // installedBinaryName is this platform's installed Gateway program name.
@@ -481,6 +509,23 @@ func copyFile(source, target string, mode os.FileMode) error {
 func directoryExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
+}
+
+// removeEmptyDirectory retires a directory the sidecar swap has to take the
+// place of. A directory that holds anything is a sidecar tree and stays put:
+// only an empty placeholder is dropped.
+func removeEmptyDirectory(path string) error {
+	entries, err := os.ReadDir(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if len(entries) != 0 {
+		return nil
+	}
+	return os.Remove(path)
 }
 
 // installedRevision reports the digest of the layout currently installed, for

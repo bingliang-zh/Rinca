@@ -34,8 +34,10 @@ import (
 )
 
 // hubURLPattern accepts a plain http(s) origin: no credentials, path, query or
-// fragment, so a Hub URL doubles as the identity of a pairing.
-var hubURLPattern = regexp.MustCompile(`^https?://[^/?#\s]+$`)
+// fragment, so a Hub URL doubles as the identity of a pairing. Credentials are
+// excluded because the device surface authenticates with the device token
+// alone: userinfo in a Hub URL would ride every request as basic auth.
+var hubURLPattern = regexp.MustCompile(`^https?://[^/?#@\s]+$`)
 
 // Hub is one configured pairing.
 type Hub struct {
