@@ -21,7 +21,7 @@ import (
 // Run via deploy/tests/hub-engine-daemon-tailnet-lab.sh. Unlike the registry unit
 // test, this binds and dials two real, independently authenticated Tailnets.
 func TestIndependentHeadscaleTransport(t *testing.T) {
-	fixture := os.Getenv("COMPAT_HEADSCALE_FIXTURE")
+	fixture := os.Getenv("HEADSCALE_LAB_FIXTURE")
 	if fixture == "" {
 		t.Skip("requires the isolated Headscale lab")
 	}

@@ -16,7 +16,7 @@ for the first implementation of the managed workflow and its current limits.
 One Linux Go binary per architecture (`amd64` or `arm64`), released as
 `hub-engine-daemon-linux-{amd64,arm64}`, runs in the systemd user unit
 `hub-engine-daemon.service` with state in `~/.hub-engine-daemon/` and env
-prefix `HUB_ENGINE_DAEMON_*`. One authenticated TCP listener (`8192`) serves
+prefix `HUB_ENGINE_*`. One authenticated TCP listener (`8192`) serves
 inference and model discovery only. The former pull-based HardwareMonitor and
 HardwareControl Connect services are retired as inbound surfaces: monitor
 snapshots, mode transitions, control commands, and events run over the
@@ -87,11 +87,11 @@ do not manage Headscale still require a device that is already on the Tailnet.
 
 On the device,
 the installer asks the operator to select `rebecca` or `spark` independently of
-the hostname, unless `HUB_ENGINE_DAEMON_HOST` is already set. Non-interactive
+the hostname, unless `HUB_ENGINE_HOST` is already set. Non-interactive
 installs require that variable; an unsupported profile fails locally without
 consuming the token. The installer also prompts for the display name; Enter
 accepts the short hostname. Without a terminal, the installer uses the short
-hostname unless `HUB_ENGINE_DAEMON_DEVICE_NAME` is provided. The enrolled name
+hostname unless `HUB_ENGINE_DEVICE_NAME` is provided. The enrolled name
 is admin-only display metadata (63): shown in Admin and used for the self-host
 endpoint record, never exposed in user-facing model catalogs. The
 installer checks the host configuration and verifies the local service before
@@ -138,10 +138,12 @@ daemon and set up reboot recovery. It still requires a logged-out system
 Tailscale client; existing logins are left alone. The initial command needs
 Bash and curl. Unmanaged enrollment continues to use an existing Tailnet.
 
-Managed registration verifies models, hardware and inference telemetry, and
-control status when advertised, before committing the registration and
-creating a pairing-owned card. It provisions independent credentials and
-never publishes controls merely because sudo exists. The Spark profile
+Managed registration verifies models and inference telemetry locally, and
+probes whether mode control is operable, before committing the registration
+and creating a pairing-owned card. Control is never published automatically:
+the Admin grants it per device on the Hub (63), and the probe only decides
+whether the grant can ever succeed. The daemon never publishes controls merely
+because sudo exists. The Spark profile
 publishes mode controls only if both supported units and non-interactive
 permissions for their configured operations are available. Rebecca also
 checks its user units, writable and valid Strata reserve configuration,
@@ -149,7 +151,7 @@ ComfyUI container access and unattended Breeze permissions when that unit
 is installed. These checks don't start or stop an inference service. When the
 necessary checks fail, the daemon uses the discovered fixed inference profile
 without mounting the control service.
-When local model discovery is ambiguous, rerun with `HUB_ENGINE_DAEMON_STATIC_PROFILE`
+When local model discovery is ambiguous, rerun with `HUB_ENGINE_STATIC_PROFILE`
 set to the intended known inference profile. Existing manual targets are not
 migrated. A verified pairing can override the live card as described below.
 
@@ -157,8 +159,8 @@ After local readiness, a failed Hub check retains the prepared service and
 managed node. The same enrollment command can resume on the original Hub and
 Tailnet while its enrollment token is unexpired and unredeemed; a consumed or
 expired token requires a fresh token (63: reconnection replaces resumption;
-the former device-generated registration receipt and continuation proof are
-removed). Failures before the local readiness checkpoint may
+the former device-generated registration receipt is removed; the continuation
+proof stays only inside the tailnet-admission recovery). Failures before the local readiness checkpoint may
 still require revoking the incomplete enrollment and issuing a new command.
 
 ## Complete enrollment and multiple Hubs
@@ -195,12 +197,13 @@ config, and do not guess replacements by hostname, profile, or display name.
 With no unambiguous match, create a pairing-owned card. No Fleet or device-side
 Admin login is involved.
 
-The Hub verifies model discovery, a hardware sample, supported inference
-telemetry, and control status when advertised, over the daemon's authenticated
-connection (inference probes over the pairing's tailnet endpoint). The
-installer reports completion only after the Hub confirms readiness. The check
-never triggers a mode switch and accepts missing rate values when the engine
-is idle. An explicitly selected monitor-only worker has no inference endpoint:
+Enrollment finalize runs no inbound Hub probe: the daemon proves its engine
+profile and telemetry locally (the installer's readiness loop), and from the
+first dial onward the Hub re-validates fresh, contract-conformant snapshots on
+the device-initiated connection — a device that cannot deliver them simply
+reads as offline. The installer reports completion when the Hub accepts the
+enrollment and returns the device token. The flow never triggers a mode
+switch. An explicitly selected monitor-only worker has no inference endpoint:
 its authenticated, fresh hardware snapshot is required, and model and inference
 metrics probes are omitted. It must not publish a self-host inference endpoint
 or control capability. Persist this choice across retries and additional Hub

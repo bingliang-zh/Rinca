@@ -59,7 +59,7 @@ if [[ -n "$headscale_login" && -f "$checkpoint" && ! -L "$checkpoint" ]]; then
     fail 'The original managed Tailnet is unavailable; refusing to resume on a different network.'
   fi
   systemctl --user is-active --quiet hub-engine-daemon.service || systemctl --user start hub-engine-daemon.service \
-    || fail 'Could not restart the prepared Compat service.'
+    || fail 'Could not restart the prepared hub-engine-daemon service.'
   data_plane="http://$address:8192"
   finish_onboarding || fail 'Hub enrollment is still pending. Retry with the original command.'
   rm -f -- "$checkpoint"

@@ -25,7 +25,7 @@ esac
 headscale_image=headscale/headscale:0.29.7
 runner_image=node:22-bookworm
 mkdir "$work/input"
-(cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go test -c -o "$work/input/tailnet.test" ./internal/compattailnet)
+(cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go test -c -o "$work/input/tailnet.test" ./internal/enginetailnet)
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Engine Tailnet Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/input/ca.pem" >/dev/null 2>&1
@@ -94,7 +94,7 @@ YAML
   done
 done
 if ! docker run --rm --network "$name" -v "$work/input:/lab:ro" \
-  -e SSL_CERT_FILE=/lab/ca.pem -e COMPAT_HEADSCALE_FIXTURE=/lab \
+  -e SSL_CERT_FILE=/lab/ca.pem -e HEADSCALE_LAB_FIXTURE=/lab \
   "$runner_image" /lab/tailnet.test -test.run '^TestIndependentHeadscaleTransport$' -test.v; then
   docker logs "$a"
   docker logs "$b"

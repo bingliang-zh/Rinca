@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 fixtures="$ROOT/deploy/tests/fixtures/compat-lab"
-work=$(mktemp -d "$HOME/.compat-full-lab.XXXXXXXX")
+work=$(mktemp -d "$HOME/.hub-engine-full-lab.XXXXXXXX")
 lab="compat-full-${work##*.}"
 device="$lab-device"
 hub_image=${COMPAT_LAB_HUB_IMAGE:-compat-lab-hub:runtime}
@@ -21,8 +21,8 @@ if [[ ! -f "$ROOT/server/dist/server.js" ]]; then echo 'Run pnpm build first.' >
 for image in "$hub_image" "$device_image" "$headscale_image"; do docker image inspect "$image" >/dev/null; done
 case "$(docker info --format '{{.Architecture}}')" in aarch64|arm64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; *) exit 1 ;; esac
 mkdir "$work/public"
-(cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$work/public/device-compat-linux-$arch" ./cmd/device-compat)
-chmod 0755 "$work/public/device-compat-linux-$arch"
+(cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$work/public/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
+chmod 0755 "$work/public/hub-engine-daemon-linux-$arch"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Compat Full Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
@@ -41,7 +41,7 @@ retry() {
   return 1
 }
 headscale() { docker exec "$lab-hs-$1" /ko-app/headscale -c /lab/config.yaml "${@:2}"; }
-spawn_link() { docker exec -d "$lab-hub-$1" bash -ec 'echo $$ > /lab-state/link.pid; exec /lab-public/device-compat-linux-* hub-link'; }
+spawn_link() { docker exec -d "$lab-hub-$1" bash -ec 'echo $$ > /lab-state/link.pid; exec /lab-public/hub-engine-daemon-linux-* hub-link'; }
 stop_link() { docker exec "$lab-hub-$1" bash -ec 'kill -TERM "$(< /lab-state/link.pid)"'; }
 act_as_device() { docker exec --user fixture "$device" env XDG_RUNTIME_DIR=/run/user/1000 \
   CURL_CA_BUNDLE=/lab-public/ca.pem SSL_CERT_FILE=/lab-public/ca.pem "$@"; }
@@ -50,11 +50,11 @@ hub_request() {
   act_as_device curl -fsS --max-time 20 -H 'X-CSRF-Token: trusted-lan' "https://compat-hub-$side.test:4443$route" "$@"
 }
 probe_link() {
-  local side=$1 token_side=$2 expected=${3:-} id peer root=/home/fixture/.device-compat-managed/pairings
+  local side=$1 token_side=$2 expected=${3:-} id peer root=/home/fixture/.hub-engine-daemon-managed/pairings
   id=$(<"$work/hub-$side/hub-id")
   peer=$(<"$work/hub-$token_side/hub-id")
   { printf '%s\n' "$id"; act_as_device cat "$root/$id/tailnet-address";
-    act_as_device cat "$root/$peer/data-token" "$root/$peer/monitor-token" "$root/$peer/control-token"; } \
+    act_as_device cat "$root/$peer/data-token"; } \
     | docker exec -i -e "EXPECT_STATUS=$expected" "$lab-hub-$side" node /lab-fixtures/probe-link.cjs
 }
 node_count() { headscale "$1" nodes list -o json | python3 -c 'import json,sys; assert len(json.load(sys.stdin)) == int(sys.argv[1])' "$2"; }
@@ -74,7 +74,7 @@ run_install() {
 reboot_device() {
   docker restart --time=20 "$device" >/dev/null
   retry 30 act_as_device systemctl --user show-environment >/dev/null
-  retry 30 act_as_device systemctl --user is-active --quiet device-compat-managed.service
+  retry 30 act_as_device systemctl --user is-active --quiet hub-engine-daemon-managed.service
 }
 
 docker network create --internal "$lab" >/dev/null
@@ -136,7 +136,7 @@ YAML
 
   docker run -d --name "$lab-hub-$side" --network "$lab" --network-alias "compat-hub-$side.test" --user 0 \
     -v "$hub:/lab-hub:ro" -v "$work/public:/lab-public:ro" -v "$fixtures:/lab-fixtures:ro" \
-    -v "$ROOT/server/dist:/app/server/dist:ro" -v "$ROOT/server/compat:/app/server/compat:ro" \
+    -v "$ROOT/server/dist:/app/server/dist:ro" -v "$ROOT/server/engine:/app/server/engine:ro" \
     -e AI_PROXY_HUB_DATA_DIR=/lab-state/data -e TRUSTED_LAN_MODE=1 -e HUB_ENGINE_LINK_PORT=9193 \
     -e HUB_ENGINE_INSTANCE_ID_FILE=/lab-hub/hub-id \
     -e "HUB_HEADSCALE_LOGIN_URL=https://compat-headscale-$side.test:8443" \
@@ -145,7 +145,7 @@ YAML
     -e "HUB_ENGINE_LINK_BOOTSTRAP_ORIGIN=https://compat-hub-$side.test:4443" -e "HUB_ENGINE_LINK_HEADSCALE_ORIGIN=https://compat-headscale-$side.test:8443" \
     -e HUB_ENGINE_LINK_HUB_ID_FILE=/lab-hub/hub-id -e HUB_ENGINE_LINK_JOIN_KEY_FILE=/lab-hub/link-key \
     -e HUB_ENGINE_LINK_STATE_DIR=/lab-state/link -e NODE_EXTRA_CA_CERTS=/lab-public/ca.pem -e SSL_CERT_FILE=/lab-public/ca.pem \
-    --entrypoint bash "$hub_image" -ec 'mkdir -p /lab-state/data/compat; ln -sf /lab-public/device-compat-linux-* /lab-state/data/compat/;
+    --entrypoint bash "$hub_image" -ec 'mkdir -p /lab-state/data/hub-engine-daemon; ln -sf /lab-public/hub-engine-daemon-linux-* /lab-state/data/hub-engine-daemon/;
       node /lab-fixtures/tls-proxy.cjs & exec node --disable-warning=ExperimentalWarning dist/server.js' >/dev/null
   spawn_link "$side"
 done
@@ -179,11 +179,11 @@ for side in a b; do
     docker exec "$lab-hub-$side" touch /lab-state/drop-before-enroll
     if run_install "$side"; then echo 'Expected a dropped enrollment request.' >&2; exit 1; fi
     node_count "$side" 2
-    saved_b=$(act_as_device cat "/home/fixture/.device-compat-managed/pairings/$(<"$work/hub-b/hub-id")/tailnet-joined")
+    saved_b=$(act_as_device cat "/home/fixture/.hub-engine-daemon-managed/pairings/$(<"$work/hub-b/hub-id")/tailnet-joined")
     reboot_device
   fi
   if ! run_install "$side"; then
-    docker exec "$device" journalctl --no-pager -n 30 _SYSTEMD_USER_UNIT=device-compat-managed.service
+    docker exec "$device" journalctl --no-pager -n 30 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service
     probe_link "$side" "$side" || true
     headscale "$side" nodes list -o json | python3 -c 'import json,sys; print([(n.get("name"), n.get("ip_addresses")) for n in json.load(sys.stdin)])'
     docker logs "$lab-hs-$side" 2>&1 | grep -Ei 'invalid|unknown|denied|unauthorized|expired|closed|failed' | sed -E 's/(hskey-[A-Za-z0-9_-]+|nodekey:[a-z0-9]+|mkey:[a-z0-9]+)/[redacted]/g' | tail -12 || true
@@ -193,7 +193,7 @@ for side in a b; do
   fi
   node_count "$side" 2
   if [[ $side == b ]]; then
-    [[ $(act_as_device cat "/home/fixture/.device-compat-managed/pairings/$(<"$work/hub-b/hub-id")/tailnet-joined") == "$saved_b" ]]
+    [[ $(act_as_device cat "/home/fixture/.hub-engine-daemon-managed/pairings/$(<"$work/hub-b/hub-id")/tailnet-joined") == "$saved_b" ]]
   fi
   hub_request "$side" /admin/api/hardware/topology > "$work/$side-topology.json"
   hub_request "$side" /admin/api/hardware/control > "$work/$side-control.json"
@@ -208,7 +208,7 @@ PY
 done
 for side in a b; do
   hubId=$(<"$work/hub-$side/hub-id")
-  act_as_device cat "/home/fixture/.device-compat-managed/pairings/$hubId/tailnet-address" > "$work/$side-ip"
+  act_as_device cat "/home/fixture/.hub-engine-daemon-managed/pairings/$hubId/tailnet-address" > "$work/$side-ip"
 done
 [[ $(<"$work/a-ip") == $(<"$work/b-ip") ]]
 printf 'Both actual Hubs enrolled the same Compat at identical device IPv4 %s\n' "$(<"$work/a-ip")"
@@ -288,7 +288,7 @@ for side in a b; do
   retry 30 control_is "$side" glm 2>/dev/null
   node_count "$side" 2
   pair_id=$(<"$work/hub-$side/hub-id")
-  [[ $(act_as_device cat "/home/fixture/.device-compat-managed/pairings/$pair_id/tailnet-joined") == $(<"$work/$side-ip") ]]
+  [[ $(act_as_device cat "/home/fixture/.hub-engine-daemon-managed/pairings/$pair_id/tailnet-joined") == $(<"$work/$side-ip") ]]
 done
 
 old_a=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/a-enrollment.json")
@@ -297,7 +297,7 @@ node_count a 1
 node_count b 2
 hub_a_id=$(<"$work/hub-a/hub-id")
 hub_b_id=$(<"$work/hub-b/hub-id")
-root=/home/fixture/.device-compat-managed/pairings
+root=/home/fixture/.hub-engine-daemon-managed/pairings
 retry 25 act_as_device test -f "$root/$hub_a_id/retirement-complete"
 act_as_device test ! -e "$root/$hub_a_id/tailscale"
 control_is b glm
@@ -307,7 +307,7 @@ printf 'Device restart preserved both nodes; revoking Hub A retired only its pai
 # Spend A's new admission in a disposable node and discard its local store.
 # This reproduces the remote-committed/local-uncommitted boundary without a
 # timing race against tsnet's disk writes. No real device is involved.
-act_as_device systemctl --user stop device-compat-managed.service
+act_as_device systemctl --user stop hub-engine-daemon-managed.service
 make_command a
 if run_install a BASH_ENV=/lab-fixtures/installer-fault.sh COMPAT_LAB_CUT=service-start; then
   echo 'Expected a real installer kill before service startup.' >&2; exit 1
@@ -317,7 +317,7 @@ docker exec -d --user fixture \
   -e "HUB_ENGINE_LINK_HUB_ID=$hub_a_id" -e HUB_ENGINE_LINK_BOOTSTRAP_ORIGIN=https://compat-hub-a.test:4443 \
   -e HUB_ENGINE_LINK_HEADSCALE_ORIGIN=https://compat-headscale-a.test:8443 -e "HUB_ENGINE_LINK_JOIN_KEY_FILE=$root/$hub_a_id/join-key" \
   -e HUB_ENGINE_LINK_STATE_DIR=/home/fixture/.orphan-tailnet -e HUB_ENGINE_LINK_BIND=127.0.0.1:9194 \
-  -e SSL_CERT_FILE=/lab-public/ca.pem "$device" bash -ec 'echo $$ > "$HOME/.orphan.pid"; exec /lab-public/device-compat-linux-* hub-link'
+  -e SSL_CERT_FILE=/lab-public/ca.pem "$device" bash -ec 'echo $$ > "$HOME/.orphan.pid"; exec /lab-public/hub-engine-daemon-linux-* hub-link'
 retry 25 node_count a 2 2>/dev/null
 orphan=$(headscale a nodes list -o json | python3 -c 'import json,sys; print(max(int(n["id"]) for n in json.load(sys.stdin)))')
 act_as_device bash -ec 'kill -TERM "$(< "$HOME/.orphan.pid")"; rm -rf -- "$HOME/.orphan-tailnet"'

@@ -20,7 +20,7 @@ pairings="$root/pairings"
 binary="$root/hub-engine-daemon"
 unit_dir="$HOME/.config/systemd/user"
 unit="$unit_dir/hub-engine-daemon-managed.service"
-[[ ! -L $root && ! -L $pairings && ! -L $unit ]] || fail 'Unexpected symlink in the managed Compat installation.'
+[[ ! -L $root && ! -L $pairings && ! -L $unit ]] || fail 'Unexpected symlink in the managed daemon installation.'
 mkdir -p "$root" "$pairings"
 exec 9>"$root/install.lock"
 flock -x 9
@@ -28,10 +28,10 @@ for incomplete in "$root"/.binary.*; do
   if [[ -f "$incomplete" && ! -L "$incomplete" ]]; then rm -f -- "$incomplete"; fi
 done
 if [[ $(systemctl --user show --property=LoadState --value hub-engine-daemon.service) == loaded ]]; then
-  fail 'Stop and retire the legacy Compat service before installing the managed shared runtime.'
+  fail 'Stop and retire the legacy device-compat service before installing the managed shared runtime.'
 fi
 if [[ ! -f $binary ]]; then
-  printf 'Fetching Compat for %s...\n' "$arch"
+  printf 'Fetching hub-engine-daemon for %s...\n' "$arch"
   scratch=$(mktemp "$root/.binary.XXXXXXXX")
   trap 'rm -f -- "$scratch"' EXIT
   curl --proto '=https' -fsS --retry 3 --max-time 120 \
@@ -125,7 +125,7 @@ ENV
   mv -f -- "$root/runtime.env.incomplete" "$root/runtime.env"
   cat > "$unit.incomplete" <<'UNIT'
 [Unit]
-Description=Compat shared inference, monitor and control runtime
+Description=hub-engine-daemon (data plane + dialer)
 After=network-online.target
 Wants=network-online.target
 
@@ -148,7 +148,7 @@ fi
 login_user=$(id -un)
 if [[ $(loginctl show-user "$login_user" --property=Linger --value) != yes ]]; then
   if ! sudo -n loginctl enable-linger "$login_user" 2>/dev/null; then
-    sudo loginctl enable-linger "$login_user" </dev/tty || fail 'Authorize sudo to restore Compat after reboot.'
+    sudo loginctl enable-linger "$login_user" </dev/tty || fail 'Authorize sudo to restore the daemon after reboot.'
   fi
 fi
 export HUB_ENGINE_HUB_URL HUB_ENGINE_HUB_INSTANCE_ID HUB_ENGINE_ENROLLMENT_ID HUB_HEADSCALE_LOGIN_URL HUB_ENGINE_ENROLL_TOKEN

@@ -186,6 +186,18 @@ func TestDialStopsOnAuthoritativeUnauthorization(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "enroll again") {
 		t.Fatalf("runDialSession = %v, want credential retirement", err)
 	}
+	if _, statErr := os.Stat(stateFile); statErr != nil {
+		t.Fatal("a session-level 401 must not silently delete state")
+	}
+	// The supervised loop retires the stored credential on the authoritative
+	// 401 and stops dialing (spec 63).
+	err = dialHub(context.Background(), hub.URL, stateFile, hardwareSurfaces{}, validator)
+	if err == nil || !strings.Contains(err.Error(), "enroll again") {
+		t.Fatalf("dialHub = %v", err)
+	}
+	if _, statErr := os.Stat(stateFile); !os.IsNotExist(statErr) {
+		t.Fatal("an authoritative 401 must clear the stored device credential locally")
+	}
 }
 
 func TestDialRequiresAStoredDeviceToken(t *testing.T) {

@@ -122,6 +122,11 @@ def validate_data_dir(data_dir: Path, expected: str) -> None:
                 actual = {row[1] for row in con.execute(f'PRAGMA table_info({table})')}
                 if not required <= actual:
                     fail(f"hub.db has incompatible {table} storage for data version {expected}")
+            # Spec 63: no inbound monitor/control credential columns remain.
+            retired_engine_columns = {'monitor_token', 'control_token', 'control_grant_hash', 'control_grant_created_at'}
+            actual_engine = {row[1] for row in con.execute('PRAGMA table_info(engine_enrollments)')}
+            if actual_engine & retired_engine_columns:
+                fail(f"hub.db keeps retired engine credential columns for data version {expected}")
             if 'device_compat_enrollments' in tables:
                 fail(f"hub.db keeps retired device_compat_enrollments for data version {expected}")
             if 'fleet_enrollments_owner' not in {row[1] for row in con.execute('PRAGMA index_list(fleet_enrollments)')}:

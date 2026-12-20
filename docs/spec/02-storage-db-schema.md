@@ -62,12 +62,10 @@ Data version `20260702.8` performs the hard cut: it drops the legacy
 `fleet_enrollments` fresh. Per the compatibility policy no enrollment or
 token rows are migrated — old enrollments and device tokens become invalid
 and every device re-enrolls with the new one-line command, so dropping the
-legacy rows is the contract, not data loss. While the Hub-side enrollment
-ceremony is still being replaced, `engine_enrollments` keeps deprecated
-transitional columns (registration/monitor/control credential hashes, the
-continuation and boxed-key recovery state, and the one-time control grant);
-they are removed together with the ceremony code in the engine-daemon slice
-and are never read by the new enrollment paths. Preview never imports
+legacy rows is the contract, not data loss. `engine_enrollments` carries only
+the enrollment token hash, the Hub-generated device-token hash, the
+`control_enabled` scope bit, and the tailnet-admission state; no plaintext or
+hashed inbound monitor/control credential is stored anywhere. Preview never imports
 production enrollments or endpoints; both tables stay local per instance. The
 Hub identity file (`hub-engine-daemon/hub-instance-id` by default) is instance
 state and is not refreshed from production.

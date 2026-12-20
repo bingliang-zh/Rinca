@@ -51,6 +51,11 @@ func dialHub(ctx context.Context, hubURL, stateFile string, surfaces hardwareSur
 			return ctx.Err()
 		}
 		if errors.Is(err, errCredentialRetired) {
+			// Authoritative invalidation retires the stored device token locally
+			// and the daemon stops dialing this Hub (spec 63). For a managed
+			// pairing this clears only that pairing's enrollment.json; the
+			// pairing retirement marker and other pairings stay untouched.
+			_ = os.Remove(stateFile)
 			log.Printf("hub %s: %v", hubURL, err)
 			return err
 		}

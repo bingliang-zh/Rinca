@@ -4,7 +4,7 @@ compat_lab_cut() {
   case ${COMPAT_LAB_CUT:-} in
     binary) [[ $BASH_COMMAND != 'chmod 0700 "$scratch"' ]] || kill -KILL "$BASHPID" ;;
     host-ready) [[ $BASH_COMMAND != '"$binary" managed-stage' ]] || kill -KILL "$BASHPID" ;;
-    service-start) [[ $BASH_COMMAND != 'systemctl --user enable --now device-compat-managed.service' ]] || kill -KILL "$BASHPID" ;;
+    service-start) [[ $BASH_COMMAND != 'systemctl --user enable --now hub-engine-daemon-managed.service' ]] || kill -KILL "$BASHPID" ;;
   esac
   return 0
 }

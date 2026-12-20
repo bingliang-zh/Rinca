@@ -27,7 +27,7 @@ joining is shared.
 | Removal | **unenroll** | Replaces `unregister`, `revoke`, and `unenroll` as appropriate; token revocation without device removal stays available as an admin action on the device row. |
 | Device rows | `fleet_devices` and `engine_devices` (+ per-surface `fleet_enrollments` / `engine_enrollments`), structurally parallel tables (decided). No `class` column; the table identity is the distinction |
 | Per-key quotas | `HUB_MAX_DEVICES_PER_KEY` and `HUB_MAX_PENDING_ENROLLMENTS_PER_KEY` (surface-neutral prefix; engine devices are Hub-global and exempt, the quota guards fleet keys) |
-| Engine-device binary | **`hub-engine-daemon`** (renamed from `device-compat`) | Hard cut per the compatibility policy: new release artifacts, unit `hub-engine-daemon.service`, env prefix `HUB_ENGINE_DAEMON_*` (replacing `DEVICE_COMPAT_*`), state dir `~/.hub-engine-daemon/`. `compat` survives only as the name of the engine-compatibility package/layer inside it (`internal/devicecompat`). |
+| Engine-device binary | **`hub-engine-daemon`** (renamed from `device-compat`) | Hard cut per the compatibility policy: new release artifacts, unit `hub-engine-daemon.service`, env prefix `HUB_ENGINE_*` (replacing `DEVICE_COMPAT_*`; tailnet admission keeps the surface-neutral `HUB_HEADSCALE_*`), state dir `~/.hub-engine-daemon/`. `compat` survives only as the name of the engine-compatibility package/layer inside it (`internal/devicecompat`). |
 | Fleet-device binary | **`hub-fleet-gateway`** (renamed from `hub-gateway`) | Same hard cut: package `hub-fleet-gateway`, home `~/.hub-fleet-gateway/` (replacing `~/.hub-gateway/`, `HUB_GATEWAY_HOME` renamed accordingly), commands `hub-fleet-gateway enroll|run|upgrade`. |
 
 ## Enrollment flow (both kinds)
@@ -88,8 +88,10 @@ Consequences:
 - Tailnet ACLs tighten to device→hub plus the single
   `hub → tag:engine:8192` data-plane allowance and intra-tag traffic;
   inbound `hub → :8192` control access is no longer required.
-- `registrationReceipt`, `continuation_token_hash`, and the enroll retry
-  ceremony are removed; reconnection replaces resumption.
+- The device-generated `registrationReceipt` and its enroll retry ceremony are
+  removed; reconnection replaces resumption. The continuation proof survives
+  only inside the tailnet-admission protocol (`/engine/tailnet-key` recovery
+  of an interrupted join), never as an enrollment-transaction receipt.
 - "Enable control" becomes a scope bit on the device row (plus the tag ACL);
   the 15-minute control-grant command and `control_token` are removed.
 

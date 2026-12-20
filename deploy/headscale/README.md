@@ -31,8 +31,8 @@ Install the `linux-amd64` and `linux-arm64` `hub-engine-daemon` binaries built f
 For the independent userspace path, run one `hub-engine-daemon hub-link` beside
 its Hub in a **shared, instance-specific network namespace**. The link
 listens only on loopback (default `127.0.0.1:9193`); do not expose it through
-public Caddy. Set `HUB_ENGINE_DAEMON_LINK_PORT=9193` in the Hub and mount the
-same private Hub instance ID file into both processes (`HUB_ENGINE_DAEMON_INSTANCE_ID_FILE`
+public Caddy. Set `HUB_ENGINE_LINK_PORT=9193` in the Hub and mount the
+same private Hub instance ID file into both processes (`HUB_ENGINE_INSTANCE_ID_FILE`
 in the Hub, `HUB_LINK_INSTANCE_ID_FILE` in the link). The Hub generates its ID
 when it first uses the link configuration; preserve it on restarts and never
 copy it to a different Hub. The link also takes `HUB_LINK_STATE_DIR`

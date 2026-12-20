@@ -85,6 +85,35 @@ Hub 在完成 device token 认证后才接受任一传输，并将连接绑定�
 
 请求发出后连接断开，其结果为未知：不得自动重发修改操作；应刷新状态，仍无法确认时报告结果未知。`id` 不是幂等键，不保证恰好执行一次。
 
+## Engine hardware frames (spec 63)
+
+The same connection surface serves both device kinds; the Hub dispatches by
+the authenticated device row. Fleet devices speak the Pi ops above. Engine
+devices (running `hub-engine-daemon`) additionally answer Hub requests whose
+bodies are the existing `hub.hardware.*` proto messages in Connect unary JSON:
+
+```json
+{"v":1,"type":"event","op":"engine.capabilities","monitor":true,"control":false}
+{"v":1,"type":"request","id":"h1","op":"hardware.get_snapshot","params":{}}
+{"v":1,"type":"request","id":"h2","op":"hardware.set_mode","params":{"modeId":"tensorfold"}}
+{"v":1,"type":"response","id":"h1","ok":true,"result":{"snapshot":{"version":1,"sampledAt":"1760000000000","host":{"bootId":"…"},"cpu":{"logicalCores":8},"memory":{"architecture":"MEMORY_ARCHITECTURE_HOST_ONLY"}}}}
+{"v":1,"type":"response","id":"h3","ok":false,"error":{"code":"surface_unavailable"}}
+```
+
+- A daemon announces `engine.capabilities` once per connection; `monitor` and
+  `control` say which local surfaces exist. Control requests additionally
+  require the per-device `control_enabled` scope bit on the Hub side (63).
+- Request `params` and `result` carry the `GetSnapshotRequest/Response`,
+  `GetStatusRequest/Response`, and `SetModeRequest/Response` JSON bodies
+  byte-for-byte; both endpoints validate against the shared protovalidate
+  contract. Frame size stays within the shared 1 MiB budget.
+- Error codes on this plane: `unsupported_op`, `surface_unavailable`,
+  `device_error` (the daemon's Connect error code when safe),
+  `contract_violation`, `proxy_error`. The Hub records a failed snapshot as an
+  unavailable attempt and never stores a contract-invalid body.
+- The Hub never dials into an engine device for these surfaces; the device's
+  `:8192` listener serves the data plane only.
+
 ## Fleet browser transport
 
 ```mermaid
