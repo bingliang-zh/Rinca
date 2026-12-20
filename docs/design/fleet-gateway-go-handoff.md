@@ -116,6 +116,15 @@ sidecar files.
   pi-ui-component/pi-ui-dialogs(+integration)/pi-native-client), which no
   CI runner executes. Re-home them (node --test in some workspace) without
   editing the frozen copies.
+- **Kanban write RPCs (OWED)**: main's `feat(kanban): device-resolved board
+  truth` added `kanban.move` / `kanban.order` device commands and
+  `kanban-db.js` to the Node gateway (`gateway/`, spec 62). The Go gateway
+  only reads the `.fleet-kanban.json` snapshot (diagnostics.go); the fleet
+  Kanban drag-write degrades to an unsupported-command error against a Go
+  device until `internal/fleetgateway` implements both commands against the
+  same board truth rules (two judgment columns, transcript-fingerprint
+  check). The vendored double carries kanban-db.js for the Node protocol
+  suites meanwhile.
 - **`hub-fleet-gateway pi provider` CLI**: spec 61's provider list/set is
   not ported into the Go binary; until then the installer runs
   `node app/pi-provider.js <hub>` (shipped as a `tool`-kind layout member)
