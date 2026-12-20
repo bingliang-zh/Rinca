@@ -239,9 +239,9 @@ func servePairingDirectory(ctx context.Context, root string, shared compatSurfac
 			retryAt[result.id] = time.Now().Add(3 * time.Second)
 			if result.err != nil && !errors.Is(result.err, context.Canceled) {
 				if errors.Is(result.err, enginetailnet.ErrJoin) || errors.Is(result.err, enginetailnet.ErrIdentity) {
-					log.Printf("managed Compat pairing %s: %v; retry scheduled", result.id, result.err)
+					log.Printf("managed engine pairing %s: %v; retry scheduled", result.id, result.err)
 				} else {
-					log.Printf("managed Compat pairing %s unavailable; retry scheduled", result.id)
+					log.Printf("managed engine pairing %s unavailable; retry scheduled", result.id)
 				}
 			}
 		}

@@ -25,13 +25,13 @@ case "$(docker info --format '{{.Architecture}}')" in aarch64|arm64) arch=arm64 
 mkdir "$work/public"
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$work/public/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
 chmod 0755 "$work/public/hub-engine-daemon-linux-$arch"
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Compat Full Lab CA' \
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Engine Daemon Full Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
 sign() {
   local dir=$1 names=$2
   mkdir "$dir"
-  openssl req -newkey rsa:2048 -nodes -subj '/CN=Compat lab service' -keyout "$dir/server.key" -out "$dir/request" >/dev/null 2>&1
+  openssl req -newkey rsa:2048 -nodes -subj '/CN=lab fixture service' -keyout "$dir/server.key" -out "$dir/request" >/dev/null 2>&1
   printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\n' "$names" > "$dir/extensions"
   openssl x509 -req -days 2 -in "$dir/request" -CA "$work/public/ca.pem" -CAkey "$work/ca.key" \
     -set_serial "0x$(openssl rand -hex 12)" -extfile "$dir/extensions" -out "$dir/server.pem" >/dev/null 2>&1
@@ -249,7 +249,7 @@ for side in a b; do
   act_as_device cat "/home/fixture/.hub-engine-daemon-managed/pairings/$hubId/tailnet-address" > "$work/$side-ip"
 done
 [[ $(<"$work/a-ip") == $(<"$work/b-ip") ]]
-printf 'Both actual Hubs enrolled the same Compat at identical device IPv4 %s\n' "$(<"$work/a-ip")"
+printf 'Both actual Hubs enrolled the same engine device at identical device IPv4 %s\n' "$(<"$work/a-ip")"
 
 for side in a b; do
   retry 8 probe_link "$side" "$side" 200

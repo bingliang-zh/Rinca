@@ -81,7 +81,7 @@ func probeRebeccaControl() (bool, error) {
 	config := controller.StrataConfig
 	if info, err := os.Lstat(config); err != nil || !info.Mode().IsRegular() ||
 		unix.Access(config, unix.R_OK|unix.W_OK) != nil || unix.Access(filepath.Dir(config), unix.W_OK|unix.X_OK) != nil {
-		return false, errors.New("Strata configuration is not readable and writable by Compat")
+		return false, errors.New("Strata configuration is not readable and writable by the engine daemon")
 	}
 	if _, ok := controller.Reserve(); !ok {
 		return false, errors.New("Strata config has no valid --vram-reserve-mib")
@@ -95,7 +95,7 @@ func probeRebeccaControl() (bool, error) {
 		}
 	}
 	if _, err := commandRunner(ctx, 5*time.Second, controller.Endpoints.Docker, "inspect", "--type", "container", "--format", "{{.State.Status}}", controller.ComfyContainer); err != nil {
-		return false, errors.New("existing ComfyUI container is unavailable to Compat")
+		return false, errors.New("existing ComfyUI container is unavailable to the engine daemon")
 	}
 	state, _ := commandRunner(ctx, 3*time.Second, controller.Endpoints.Systemctl, "show", "--property=LoadState", "--value", "breeze-tts.service")
 	if state == "not-found" {

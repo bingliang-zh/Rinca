@@ -49,7 +49,10 @@ taken from the authenticated mint request — never from a device body), a
 SHA-256 `token_hash` of the 24 h single-use enrollment token, the immutable
 per-owner tailnet tag derived from the key id, creation/used/revoked times,
 and the `device_id` the enrollment minted at redeem, plus the
-`tailnet_key_id` of the admission PreAuthKey while a join is in flight.
+`tailnet_key_id`, `tailnet_key_box` and `tailnet_key_expires_at` of the
+admission PreAuthKey while a join is in flight — the key itself stays sealed
+to the enrollment-token holder and is cleared once redeem consumes it, while
+the key id survives on the used row as the unenroll node-logout handle.
 `engine_enrollments` mirrors the same shape for engine devices (`name_hint`
 instead of an owner key, since engine devices are Hub-global). Enrolled
 devices are rows of their own tables — `fleet_devices` and `engine_devices`,

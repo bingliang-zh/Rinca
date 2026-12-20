@@ -23,7 +23,7 @@ func runHubLinkCLI() {
 	if file := os.Getenv("HUB_ENGINE_LINK_HUB_ID_FILE"); file != "" {
 		contents, err := readPrivate(file, 100)
 		if err != nil {
-			log.Fatal("Compat Hub link could not read the private instance ID")
+			log.Fatal("Engine Hub link could not read the private instance ID")
 		}
 		id = strings.TrimSpace(string(contents))
 	}
@@ -34,13 +34,13 @@ func runHubLinkCLI() {
 	}
 	addr, err := netip.ParseAddrPort(env("HUB_ENGINE_LINK_BIND", "127.0.0.1:9193"))
 	if err != nil || !addr.Addr().IsLoopback() || !identity.Valid() {
-		log.Fatal("Compat Hub link requires a pairing identity, HTTPS Hub and Headscale origins, and a loopback listener")
+		log.Fatal("Engine Hub link requires a pairing identity, HTTPS Hub and Headscale origins, and a loopback listener")
 	}
 	var key string
 	if file := os.Getenv("HUB_ENGINE_LINK_JOIN_KEY_FILE"); file != "" {
 		contents, err := readPrivate(file, 512)
 		if err != nil {
-			log.Fatal("Compat Hub link could not read its private join key")
+			log.Fatal("Engine Hub link could not read its private join key")
 		}
 		key = strings.TrimSpace(string(contents))
 	}
@@ -81,7 +81,7 @@ func hubLinkHandler(hubID string, dial func(context.Context, netip.AddrPort) (ne
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			dst, err := netip.ParseAddrPort(address)
 			if network != "tcp" || err != nil || !allowed.Contains(dst.Addr()) || dst.Port() != 8192 {
-				return nil, errors.New("invalid managed Compat destination")
+				return nil, errors.New("invalid managed engine destination")
 			}
 			return dial(ctx, dst)
 		},
@@ -99,7 +99,7 @@ func hubLinkHandler(hubID string, dial func(context.Context, netip.AddrPort) (ne
 		},
 		ModifyResponse: func(response *http.Response) error {
 			if response.StatusCode >= 300 && response.StatusCode < 400 {
-				return errors.New("managed Compat redirects are disabled")
+				return errors.New("managed engine redirects are disabled")
 			}
 			return nil
 		},
@@ -128,12 +128,12 @@ func linkUpstreamPath(requestPath, prefix string) string {
 func linkDestination(r *http.Request, prefix string, allowed netip.Prefix) (netip.AddrPort, error) {
 	rawPath := r.URL.Path
 	if !strings.HasPrefix(rawPath, prefix) || r.URL.RawPath != "" || path.Clean(rawPath) != rawPath || r.URL.IsAbs() {
-		return netip.AddrPort{}, errors.New("invalid managed Compat path")
+		return netip.AddrPort{}, errors.New("invalid managed engine path")
 	}
 	address, suffix, ok := strings.Cut(strings.TrimPrefix(rawPath, prefix), "/")
 	ip, err := netip.ParseAddr(address)
 	if !ok || suffix == "" || err != nil || !allowed.Contains(ip) {
-		return netip.AddrPort{}, errors.New("invalid managed Compat address")
+		return netip.AddrPort{}, errors.New("invalid managed engine address")
 	}
 	return netip.AddrPortFrom(ip, 8192), nil
 }

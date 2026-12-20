@@ -88,4 +88,4 @@ export HOME="$TMP/expired"
 mkdir "$HOME"
 if CUT=expired bash "$ROOT/server/engine/managed-enroll.sh"; then exit 1; fi
 [[ ! -e "$HOME/.hub-engine-daemon-managed" ]]
-printf 'Managed Compat installer interruption orchestration passed\n'
+printf 'Managed engine-daemon installer interruption orchestration passed\n'
