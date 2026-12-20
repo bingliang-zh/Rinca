@@ -22,6 +22,8 @@ import { startTailnetNodeRetirementWorker } from './engineHeadscale';
 import { closeFleetWebSockets, registerFleetWebSocketUpgrade } from './fleetWebsocket';
 import { assertNetworkModeConfig, deviceNetworkGate, hubDeviceIngressServer, hubNetworkMode } from './networkMode';
 import { closeFleetBrowserSockets, issueFleetBrowserTicket, registerFleetBrowserUpgrade } from './fleetBrowserWebsocket';
+import { syncTailnetPolicyAtStartup } from './tailnetPolicySync';
+import { startFleetDeviceRemovalWorker } from './fleetRemoval';
 import { closeUpgradedSockets } from './upgradedConnections';
 import {
   ImageHistoryIntegrityError,
@@ -1067,12 +1069,16 @@ export function createRuntimeServer(): HttpServer {
   return server;
 }
 
-export function startServer(): void {
+export async function startServer(): Promise<void> {
   // Spec 63: the network mode is fixed at startup — auth-on requires a
   // managed Headscale, auth-off forbids one. A mis-bound Hub must fail here,
   // not serve a half-tailnet state.
   assertNetworkModeConfig();
+  // Auth-on is fail-closed: don't listen until Headscale has accepted the
+  // current policy and read-back confirms it (startup gate, spec 63).
+  if (hubNetworkMode() === 'auth-on') await syncTailnetPolicyAtStartup();
   startTailnetNodeRetirementWorker();
+  startFleetDeviceRemovalWorker();
   recoverInterruptedAdminPreflightJob();
   startComfyUIJobMonitor();
   startHardwareMonitorSampler();
@@ -1120,5 +1126,8 @@ export function startServer(): void {
 }
 
 if (require.main === module) {
-  startServer();
+  void startServer().catch(error => {
+    console.error('[hub] Startup blocked:', error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
 }

@@ -3,9 +3,11 @@ package enginetailnet
 // Tailnet policy semantics for the Hub-rendered document (spec 63). Unlike
 // TestIndependentHeadscaleTransport (which proves the transport works on an
 // open policy), this installs the real renderer output and checks the exact
-// reachability matrix it promises: engine↔engine on :8192 (the shared
-// Hub-global trust domain), hub→engine:8192, and denial in every other
-// direction — for both the CGNAT (IPv4) and ULA (IPv6) families. Run via
+// port-scoped reachability matrix it promises: devices reach the Hub only on
+// its configured device port :443, the Hub reaches engines only on the
+// inference port :8192, engine↔engine stays open inside the shared
+// Hub-global trust domain, and everything else is denied — for both the
+// CGNAT (IPv4) and ULA (IPv6) families. Run via
 // deploy/tests/engine-daemon-tailnet-lab.sh.
 
 import (
@@ -55,7 +57,8 @@ func TestRenderedPolicyIsolation(t *testing.T) {
 			t.Fatal("every joined node must report an online Tailnet link")
 		}
 	}
-	// Serve :8192 on every tailnet address (v4 and v6).
+	// Serve :443 (Hub device port) and :8192 (engine data plane) on every
+	// tailnet address (v4 and v6), so each expectation is port-scoped.
 	for _, node := range []*Node{engineA, engineB, fleetA, hubA} {
 		listen := func(node *Node) {
 			t.Helper()
@@ -71,28 +74,35 @@ func TestRenderedPolicyIsolation(t *testing.T) {
 				t.Fatalf("%s needs both a v4 and a v6 tailnet address, got %v", "node", status.Self.TailscaleIPs)
 			}
 			for _, address := range status.Self.TailscaleIPs {
-				listener, err := node.server.Listen("tcp", netip.AddrPortFrom(address, 8192).String())
-				if err != nil {
-					t.Fatalf("listen %s: %v", address, err)
-				}
-				go func() {
-					for {
-						conn, err := listener.Accept()
-						if err != nil {
-							return
-						}
-						go func() { _, _ = io.WriteString(conn, "ok\n"); _ = conn.Close() }()
+				for _, port := range []uint16{443, 8192} {
+					listener, err := node.server.Listen("tcp", netip.AddrPortFrom(address, port).String())
+					if err != nil {
+						t.Fatalf("listen %s:%d: %v", address, port, err)
 					}
-				}()
-				t.Cleanup(func() { _ = listener.Close() })
+					go func() {
+						for {
+							conn, err := listener.Accept()
+							if err != nil {
+								return
+							}
+							go func() { _, _ = io.WriteString(conn, "ok\n"); _ = conn.Close() }()
+						}
+					}()
+					t.Cleanup(func() { _ = listener.Close() })
+				}
 			}
 		}
 		listen(node)
 	}
-	dial := func(node *Node, target netip.Addr) error {
+	// Raw tsnet dials: this suite proves the rendered policy document, so
+	// both probe ports go through the tailnet directly. Production wrappers
+	// (Node.Dial for :8192, DialDevicePlane for the published device port)
+	// add their own port contracts and are covered by the engine and fleet
+	// auth-on suites.
+	dial := func(node *Node, target netip.Addr, port uint16) error {
 		dialCtx, cancelDial := context.WithTimeout(ctx, 3*time.Second)
 		defer cancelDial()
-		conn, err := node.Dial(dialCtx, netip.AddrPortFrom(target, 8192))
+		conn, err := node.server.Dial(dialCtx, "tcp", netip.AddrPortFrom(target, port).String())
 		if err != nil {
 			return err
 		}
@@ -110,20 +120,27 @@ func TestRenderedPolicyIsolation(t *testing.T) {
 	// Denied flows drop packets, so only timeouts/refusals should surface.
 	// Allowed flows retry a little because a first dial can race route
 	// advertisement.
-	require := func(name string, from, to *Node, family func(netip.Addr) bool, want bool) {
+	require := func(name string, from, to *Node, port uint16, family func(netip.Addr) bool, want bool) {
 		t.Helper()
 		var lastErr error
 		for attempt := 0; attempt < 6; attempt++ {
-			lastErr = dial(from, firstAddress(t, to, family))
+			lastErr = dial(from, firstAddress(t, to, family), port)
 			if lastErr == nil == want {
 				return
+			}
+			if !want {
+				// Denied packets drop silently, so one short bounded
+				// timeout is enough to prove the denial.
+				if attempt >= 1 {
+					break
+				}
 			}
 			time.Sleep(750 * time.Millisecond)
 		}
 		if want {
 			t.Errorf("%s: allowed dial failed: %v", name, lastErr)
 		} else if lastErr == nil {
-			t.Errorf("%s: cross-tag dial reached :8192, want denial", name)
+			t.Errorf("%s: dial reached :%d, want denial", name, port)
 		}
 	}
 	v4 := func(a netip.Addr) bool { return a.Is4() }
@@ -132,12 +149,16 @@ func TestRenderedPolicyIsolation(t *testing.T) {
 		name string
 		want func(netip.Addr) bool
 	}{{"v4", v4}, {"v6", v6}} {
-		require("engine→engine "+family.name, engineA, engineB, family.want, true)
-		require("hub→engine "+family.name, hubA, engineA, family.want, true)
-		require("engine→hub "+family.name, engineA, hubA, family.want, true)
-		require("engine→fleet is denied "+family.name, engineA, fleetA, family.want, false)
-		require("fleet→engine is denied "+family.name, fleetA, engineA, family.want, false)
-		require("fleet→hub is allowed "+family.name, fleetA, hubA, family.want, true)
+		require("engine→engine :8192 "+family.name, engineA, engineB, 8192, family.want, true)
+		require("hub→engine :8192 "+family.name, hubA, engineA, 8192, family.want, true)
+		require("hub→engine :443 is denied "+family.name, hubA, engineA, 443, family.want, false)
+		require("hub→fleet :8192 is denied "+family.name, hubA, fleetA, 8192, family.want, false)
+		require("engine→hub :443 "+family.name, engineA, hubA, 443, family.want, true)
+		require("engine→hub :8192 is denied "+family.name, engineA, hubA, 8192, family.want, false)
+		require("engine→fleet is denied "+family.name, engineA, fleetA, 8192, family.want, false)
+		require("fleet→engine is denied "+family.name, fleetA, engineA, 8192, family.want, false)
+		require("fleet→hub :443 "+family.name, fleetA, hubA, 443, family.want, true)
+		require("fleet→hub :8192 is denied "+family.name, fleetA, hubA, 8192, family.want, false)
 	}
 }
 

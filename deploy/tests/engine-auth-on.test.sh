@@ -129,12 +129,6 @@ leftover=$(bad_env -e TRUSTED_LAN_MODE=1 -e HUB_HEADSCALE_LOGIN_URL=https://comp
 grep -q invalid_network_mode_config <<<"$leftover" \
   || { echo 'TRUSTED_LAN_MODE=1 with leftover HUB_HEADSCALE_* must fail startup.' >&2; exit 1; }
 
-cat > "$work/hs/acl.json" <<'ACL'
-{"tagOwners":{"tag:hub":[],"tag:engine":[]},"acls":[
-  {"action":"accept","src":["tag:engine"],"dst":["tag:hub:*"]},
-  {"action":"accept","src":["tag:hub"],"dst":["tag:engine:8192"],"proto":"tcp"}
-]}
-ACL
 cat > "$work/hs/config.yaml" <<'YAML'
 server_url: https://compat-headscale.test:8443
 listen_addr: 0.0.0.0:8443
@@ -158,8 +152,9 @@ log:
 logtail:
   enabled: false
 policy:
-  mode: file
-  path: /lab/acl.json
+  # The Hub reconciles its own rendered policy through the management API
+  # and read-back-verifies it before listening (spec 63 startup gate).
+  mode: custom
 dns:
   magic_dns: false
   override_local_dns: false

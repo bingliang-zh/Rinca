@@ -1,17 +1,9 @@
-/**
- * Renders the tailnet policy from Hub tables and uploads it to the
- * Hub-managed Headscale (spec 63). Every enrollment-completing or
- * device-removing path calls syncTailnetPolicy after its transaction; the
- * upload is best-effort-for-retry: a failure is returned to the caller,
- * which already fences its own lifecycle on headscale availability. Without
- * a configured Headscale (auth-off / trusted-LAN) there is no tailnet and
- * the sync is a no-op.
- */
+import { isDeepStrictEqual } from 'node:util';
 import { getDb } from './db';
-import { engineHeadscaleConfig, uploadAclPolicy } from './engineHeadscale';
+import { engineHeadscaleConfig, readAclPolicy, uploadAclPolicy } from './engineHeadscale';
+import { hubTailnetDevicePort } from './networkMode';
 import { renderTailnetPolicy, tailnetPolicyJson } from './tailnetPolicy';
 
-/** Tag of this Hub's own tailnet node; provisioned alongside the deployment. */
 export function hubTailnetTag(): string {
   return process.env.HUB_HEADSCALE_HUB_TAG || 'tag:hub';
 }
@@ -19,19 +11,65 @@ export function hubTailnetTag(): string {
 export function currentTailnetPolicy(): string {
   const config = engineHeadscaleConfig();
   const owners = getDb().prepare(`SELECT DISTINCT api_key_id AS id FROM fleet_devices
-    UNION SELECT api_key_id FROM fleet_enrollments WHERE used_at IS NULL AND revoked_at IS NULL`)
-    .all() as Array<{ id: string }>;
+    UNION SELECT api_key_id FROM fleet_enrollments WHERE used_at IS NULL AND revoked_at IS NULL
+      AND created_at > ?`).all(Date.now() - 24 * 60 * 60 * 1000) as Array<{ id: string }>;
   return tailnetPolicyJson(renderTailnetPolicy({
     hubTag: hubTailnetTag(),
+    hubPort: hubTailnetDevicePort(),
     engineTag: config?.tag ?? 'tag:engine',
     fleetOwnerKeyIds: owners.map(owner => owner.id),
   }));
 }
 
-/** Returns false when no Headscale is configured (nothing to sync). */
-export async function syncTailnetPolicy(): Promise<boolean> {
-  const config = engineHeadscaleConfig();
-  if (!config) return false;
-  await uploadAclPolicy(config, currentTailnetPolicy());
-  return true;
+let tail: Promise<unknown> = Promise.resolve();
+let retry: ReturnType<typeof setTimeout> | undefined;
+
+/** Serialize reconciliation so an earlier snapshot cannot overwrite a newer one. */
+export function syncTailnetPolicy(): Promise<boolean> {
+  const operation = tail.then(async () => {
+    const config = engineHeadscaleConfig();
+    if (!config) return false;
+    const expected = currentTailnetPolicy();
+    await uploadAclPolicy(config, expected);
+    const actual = await readAclPolicy(config);
+    if (!isDeepStrictEqual(JSON.parse(expected), JSON.parse(actual))) throw new Error('headscale_policy_readback_mismatch');
+    if (retry) { clearTimeout(retry); retry = undefined; }
+    return true;
+  });
+  tail = operation.catch(() => undefined);
+  return operation;
+}
+
+/** Runtime callers get failure feedback; a timed retry also repairs drift. */
+export async function syncTailnetPolicyAfterChange(): Promise<boolean> {
+  try {
+    return await syncTailnetPolicy();
+  } catch {
+    console.error('[hub] Tailnet policy synchronization failed; retrying');
+    retry ??= setTimeout(() => {
+      retry = undefined;
+      void syncTailnetPolicyAfterChange();
+    }, 30_000).unref();
+    return false;
+  }
+}
+
+/**
+ * Auth-on startup is fail-closed. A short reconciliation window tolerates
+ * container start ordering without ever listening on an unconfirmed policy.
+ */
+export async function syncTailnetPolicyAtStartup(): Promise<true> {
+  const raw = process.env.HUB_TAILNET_POLICY_STARTUP_TIMEOUT_MS;
+  const timeout = raw === undefined || raw === '' ? 60_000 : Number(raw);
+  if (!Number.isInteger(timeout) || timeout < 0 || timeout > 300_000) throw new Error('invalid_tailnet_policy_startup_timeout');
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    try {
+      if (await syncTailnetPolicy()) return true;
+      throw new Error('tailnet_policy_unconfigured');
+    } catch (error) {
+      if (Date.now() >= deadline) throw error;
+      await new Promise<void>(resolve => setTimeout(resolve, 1_000));
+    }
+  }
 }

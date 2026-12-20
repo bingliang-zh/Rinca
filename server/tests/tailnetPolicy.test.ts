@@ -17,7 +17,8 @@ describe('renderTailnetPolicy', () => {
     // 1 devices→hub, 2 hub→engine:8192, 3 one intra-tag rule per device tag.
     expect(policy.acls).toHaveLength(1 + 1 + 3);
     expect(policy.acls[0]).toEqual({ action: 'accept',
-      src: ['tag:engine', ...[fleetOwnerTag('key-a'), fleetOwnerTag('key-b')].sort()], dst: ['tag:hub:*'] });
+      src: ['tag:engine', ...[fleetOwnerTag('key-a'), fleetOwnerTag('key-b')].sort()],
+      dst: ['tag:hub:443'], proto: 'tcp' });
     expect(policy.acls[1]).toEqual({ action: 'accept', src: ['tag:hub'], dst: [`tag:engine:${ENGINE_DATA_PLANE_PORT}`], proto: 'tcp' });
     expect(policy.acls.slice(2).map(rule => rule.src[0]))
       .toEqual(['tag:engine', ...[fleetOwnerTag('key-a'), fleetOwnerTag('key-b')].sort()]);

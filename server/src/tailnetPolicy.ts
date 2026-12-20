@@ -17,6 +17,8 @@ const TAG = /^tag:[a-z][a-z0-9-]{0,62}$/;
 export interface TailnetPolicyInput {
   /** Tag of the Hub node itself, e.g. `tag:hub`. */
   hubTag: string;
+  /** TCP port of the Hub's tailnet device ingress. */
+  hubPort?: number;
   /** Engine-device tag (the configured one; all engine devices share it). */
   engineTag: string;
   /** Owner key ids that currently have fleet devices or pending enrollments. */
@@ -41,8 +43,7 @@ function requireTag(value: string, label: string): string {
 
 /**
  * Default deny plus exactly three allowances:
- *  1. every device tag → hub on any port (device-initiated
- *     control/monitor/events plus enroll traffic);
+ *  1. every device tag → the Hub's device TCP port only;
  *  2. hub → engine tag, restricted to TCP `:8192` inference forwarding —
  *     the hub reaches no port on fleet devices, which serve none;
  *  3. intra-tag only: an engine↔engine trust domain (Hub-global, admin
@@ -54,16 +55,21 @@ function requireTag(value: string, label: string): string {
 export function renderTailnetPolicy(input: TailnetPolicyInput): HeadscaleAclPolicy {
   const hub = requireTag(input.hubTag, 'hub');
   const engine = requireTag(input.engineTag, 'engine');
+  const port = input.hubPort ?? 443;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid_tailnet_device_port');
   const fleetTags = [...new Set([...input.fleetOwnerKeyIds].map(owner => {
     const tag = fleetOwnerTag(owner);
     return requireTag(tag, 'fleet');
   }))].sort();
-  const deviceTags = [engine, ...fleetTags.filter(tag => tag !== engine)];
+  if (hub === engine || fleetTags.includes(hub) || fleetTags.includes(engine)) {
+    throw new Error('tailnet_tags_must_be_distinct');
+  }
+  const deviceTags = [engine, ...fleetTags];
   const tagOwners = Object.fromEntries([hub, ...deviceTags].map(tag => [tag, [tag] as [string]]));
   return {
     tagOwners,
     acls: [
-      { action: 'accept', src: deviceTags, dst: [`${hub}:*`] },
+      { action: 'accept', src: deviceTags, dst: [`${hub}:${port}`], proto: 'tcp' },
       { action: 'accept', src: [hub], dst: [`${engine}:${ENGINE_DATA_PLANE_PORT}`], proto: 'tcp' },
       ...deviceTags.map(tag => ({ action: 'accept' as const, src: [tag], dst: [`${tag}:*`] })),
     ],
