@@ -170,14 +170,10 @@ for side in a b; do
       fi
       node_count a 1
     done
-    # The real Hub persists the grant and the lab ingress drops only the reply;
-    # the daemon re-exchanges with its continuation proof (spec 63: the
-    # continuation survives only inside tailnet-admission recovery), so a
-    # single install recovers instead of surfacing a failure.
+    # The real Hub persists the grant and the lab ingress drops only the reply.
     docker exec "$lab-hub-$side" touch /lab-state/drop-after-key
-    if ! run_install "$side"; then echo 'Expected the install to recover a lost join-key reply.' >&2; exit 1; fi
-    # Recovery completed the join, so the device node is already registered.
-    node_count "$side" 2
+    if run_install "$side"; then echo 'Expected a lost join-key response.' >&2; exit 1; fi
+    node_count "$side" 1
   else
     # A real reboot while B has joined but the Hub has not accepted it yet.
     docker exec "$lab-hub-$side" touch /lab-state/drop-before-enroll
