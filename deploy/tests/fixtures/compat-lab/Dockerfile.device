@@ -8,7 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && systemctl mask systemd-udevd.service systemd-udevd-control.socket systemd-udevd-kernel.socket \
       systemd-resolved.service systemd-networkd.service systemd-networkd-wait-online.service getty@tty1.service
 COPY engine.py /opt/compat-lab/engine.py
-COPY tensorfold-glm53.service tensorfold-dsv41.service /etc/systemd/system/
+COPY tensorfold-glm53.service tensorfold-dsv41.service tensorfold-dsv41-1214.service /etc/systemd/system/
 COPY fixture-sudoers /etc/sudoers.d/compat-lab
 RUN chmod 0440 /etc/sudoers.d/compat-lab && visudo -cf /etc/sudoers.d/compat-lab \
     && systemctl enable tensorfold-glm53.service
