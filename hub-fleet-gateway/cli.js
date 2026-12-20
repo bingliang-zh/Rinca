@@ -9,10 +9,12 @@ async function main() {
     ? require('./windows-state').windowsGatewayHome()
     : path.join(os.homedir(), '.hub-fleet-gateway'));
   const [command, url] = process.argv.slice(2);
-  if (command === 'onboard' && url) {
-    let key = '';
-    if (!process.stdin.isTTY) { for await (const chunk of process.stdin) key += chunk; }
-    await ensureDeviceCredential(dir, url, key.trim());
+  if (command === 'enroll' && url) {
+    // The enrollment token is a password-class secret and rides stdin
+    // (spec 63); it is never retained after the device token is issued.
+    let token = '';
+    if (!process.stdin.isTTY) { for await (const chunk of process.stdin) token += chunk; }
+    await ensureDeviceCredential(dir, url, token.trim());
     console.log('Device enrolled. Add the Hub URL to config.yaml.');
   } else if (command === 'run' && !url) {
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
@@ -23,6 +25,6 @@ async function main() {
     const keepAlive = setInterval(() => {}, 60_000);
     process.on('SIGHUP', () => gateway.reload().catch(() => console.error('Configuration reload failed')));
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { clearInterval(keepAlive); gateway.stop(); void fs.readFile(pidfile, 'utf8').then(value => value === String(process.pid) ? fs.rm(pidfile, { force: true }) : undefined).catch(() => {}); });
-  } else throw Error('Usage: hub-fleet-gateway onboard <hub-url> (enrollment token on stdin) | hub-fleet-gateway run');
+  } else throw Error('Usage: hub-fleet-gateway enroll <hub-url> (enrollment token on stdin) | hub-fleet-gateway run');
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

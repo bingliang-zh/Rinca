@@ -6,7 +6,7 @@ const path = require('node:path');
 const http = require('node:http');
 const pty = require('node-pty');
 
-test('interactive pairing hides the key and pressing Enter skips Pi setup', { skip: process.platform === 'win32', timeout: 10000 }, async t => {
+test('interactive enrollment hides the token and pressing Enter skips Pi setup', { skip: process.platform === 'win32', timeout: 10000 }, async t => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-interactive-'));
   t.after(() => fs.rm(home, { recursive: true, force: true }));
   await fs.mkdir(path.join(home, '.hub-fleet-gateway'));
@@ -17,16 +17,16 @@ test('interactive pairing hides the key and pressing Enter skips Pi setup', { sk
   const origin = `http://127.0.0.1:${server.address().port}`;
   const proc = pty.spawn(process.execPath, [require.resolve('../setup'), 'setup-interactive', origin, home], { env: { ...process.env, HOME: home } });
   t.after(() => { try { proc.kill(); } catch {} });
-  let output = '', enteredKey = false, answered = false;
+  let output = '', enteredToken = false, answered = false;
   proc.onData(data => {
     output += data;
-    if (!enteredKey && output.includes('Hub API key for')) { enteredKey = true; proc.write('fixture-key\r'); }
+    if (!enteredToken && output.includes('Enrollment token for')) { enteredToken = true; proc.write('fixture-token\r'); }
     if (!answered && output.includes('[y/N]')) { answered = true; proc.write('\r'); }
   });
   const result = await new Promise(resolve => proc.onExit(resolve));
   assert.equal(result.exitCode, 0, output);
-  assert.ok(enteredKey && answered);
-  assert.doesNotMatch(output, /fixture-key/);
+  assert.ok(enteredToken && answered);
+  assert.doesNotMatch(output, /fixture-token/);
   assert.deepEqual(seen, ['/api/fleet/enroll']);
   assert.match(await fs.readFile(path.join(home, '.hub-fleet-gateway', 'config.yaml'), 'utf8'), /127\.0\.0\.1/);
 });

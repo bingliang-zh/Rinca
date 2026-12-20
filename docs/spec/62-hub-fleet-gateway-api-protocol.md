@@ -181,7 +181,7 @@ flowchart LR
 
 ### Gateway revision reporting
 
-每个 Gateway 维护一个发布布局摘要（gateway revision，算法标识 `sha256-layout-v1`）：对 Hub 发布并安装的同一组清单成员——`gateway/gateway-manifest.js` 列出的全部 `app/` 程序文件、Gateway 程序（`hub-fleet-gateway`、`service.js`、`control.js`）与安装器脚本（`connect.sh`、`connect.ps1`），按归档内路径排序——计算 `SHA-256(name) || ':' || SHA-256(content)` 的拼接再整体 SHA-256。任一成员缺失时摘要为 `null`。摘要描述整个发布布局，与 node_modules 和 Pi 安装无关；Hub 对其自行服务的同一布局计算最新摘要（即 manifest 中的 `revision`），两边使用相同算法与同一清单，因此 Hub 判定的“可升级”与设备实际安装的文件集不会不一致。摘要算法版本随 manifest 的 `algorithm` 字段发布。
+每个 Gateway 维护一个发布布局摘要（gateway revision，算法标识 `sha256-layout-v1`）：对 Hub 发布并安装的同一组清单成员——`hub-fleet-gateway/fleet-gateway-manifest.js` 列出的全部 `app/` 程序文件、Gateway 程序（`hub-fleet-gateway`、`service.js`、`control.js`）与安装器脚本（`connect.sh`、`connect.ps1`），按归档内路径排序——计算 `SHA-256(name) || ':' || SHA-256(content)` 的拼接再整体 SHA-256。任一成员缺失时摘要为 `null`。摘要描述整个发布布局，与 node_modules 和 Pi 安装无关；Hub 对其自行服务的同一布局计算最新摘要（即 manifest 中的 `revision`），两边使用相同算法与同一清单，因此 Hub 判定的“可升级”与设备实际安装的文件集不会不一致。摘要算法版本随 manifest 的 `algorithm` 字段发布。
 
 Gateway 在每次传输连接建立后立即向每个 Hub 发送 `{"v":1,"type":"event","op":"gateway.revision","revision":"<64位十六进制>|null"}`。Hub 校验格式后在内存中记录该设备的当前摘要并触发 `devices` 失效通知；摘要不落库，随连接生命周期失效。`GET /api/fleet/devices` 对每个设备附加 `gatewayUpgradable`：仅当设备在线、Hub 能计算出最新摘要、且设备摘要与最新摘要不同（含从未上报的旧版 Gateway）时为 `true`；离线设备不标记。前端在设备卡片上展示“可更新”标记（提示布局不一致，非必有新版本；字段名仍为 gatewayUpgradable），点击后复用连接弹框给出升级命令（见 spec 64）。
 

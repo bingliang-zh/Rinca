@@ -4,7 +4,7 @@
 // archive: `GET /downloads/fleet-gateway/manifest.json` describes the layout and
 // `GET /downloads/fleet-gateway/fleet-gateway.tar.gz` carries it, together with the three
 // update tools that an installer needs before any Gateway file exists on disk.
-// Both are generated from `gateway/gateway-manifest.js`, the same inventory the
+// Both are generated from `hub-fleet-gateway/fleet-gateway-manifest.js`, the same inventory the
 // Gateway installs and digests, so a Gateway source file that is not published
 // here cannot exist and nothing outside the inventory is exposed as a download.
 

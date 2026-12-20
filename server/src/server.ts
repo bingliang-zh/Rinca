@@ -503,22 +503,28 @@ function healthPayload(): Record<string, unknown> {
 app.get(paths.health, (_req: Request, res: Response) => res.json(healthPayload()));
 
 const fleetGatewayAssets = path.resolve(__dirname, '../../hub-fleet-gateway');
-const connectInstaller = (file: string, type: string, prefix: (origin: string) => string) => (req: Request, res: Response) => {
+const ENROLLMENT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+// A Hub-issued enrollment token may ride the connector URL so the device
+// never has to type it (spec 63); the served script stays no-store because it
+// then carries a password-class secret.
+const connectInstaller = (file: string, type: string, prefix: (origin: string, token: string | null) => string) => (req: Request, res: Response) => {
   try {
     const origin = new URL(`${req.protocol}://${req.get('host')}`);
     if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw Error('Invalid origin');
     const encoded = Buffer.from(origin.origin).toString('base64');
+    const query = typeof req.query.token === 'string' ? req.query.token : '';
+    const token = ENROLLMENT_TOKEN.test(query) ? query : null;
     const script = readFileSync(path.join(fleetGatewayAssets, file), 'utf8');
     res.setHeader('Cache-Control', 'no-store');
-    res.type(type).send(prefix(encoded) + script);
+    res.type(type).send(prefix(encoded, token) + script);
   } catch { res.sendStatus(503); }
 };
-app.get(paths.connectSh, connectInstaller('connect.sh', 'text/x-shellscript', encoded => `#!/usr/bin/env bash\nHUB_FLEET_GATEWAY_ORIGIN_B64='${encoded}'\n`));
-app.get(paths.connectPs1, connectInstaller('connect.ps1', 'text/plain', encoded => `$HubFleetGatewayOriginBase64='${encoded}'\n`));
+app.get(paths.connectSh, connectInstaller('connect.sh', 'text/x-shellscript', (encoded, token) => `#!/usr/bin/env bash\nHUB_FLEET_GATEWAY_ORIGIN_B64='${encoded}'\n${token ? `HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
+app.get(paths.connectPs1, connectInstaller('connect.ps1', 'text/plain', (encoded, token) => `$HubFleetGatewayOriginBase64='${encoded}'\n${token ? `$HubFleetGatewayEnrollmentTokenBase64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
 // One Gateway download set: the manifest that describes the published layout, one
 // gzip tar archive of the whole program, and the update tools an installer must
 // run before any Gateway file exists. Everything else stays unlisted and
-// unreachable; see gateway/gateway-manifest.js for the inventory.
+// unreachable; see hub-fleet-gateway/fleet-gateway-manifest.js for the inventory.
 app.get(paths.downloads.fleetGateway.manifest, (_req, res) => {
   const { manifest } = fleetGatewayDownload();
   res.setHeader('Cache-Control', 'no-store');

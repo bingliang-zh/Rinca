@@ -133,7 +133,7 @@ class Gateway {
   async connect(state) {
     const { url, token, protocol } = state.entry;
     try {
-      if (!token) throw Error('No device credential; run onboard first');
+      if (!token) throw Error('No device credential; run hub-fleet-gateway enroll first');
       state.abort = new AbortController();
       const discovery = await request(`${url}/api/fleet/device/transports`, token, { signal: state.abort.signal });
       if (state.closed) return;

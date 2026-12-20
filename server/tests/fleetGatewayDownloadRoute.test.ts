@@ -85,15 +85,15 @@ describe('Gateway program downloads', () => {
       await fs.writeFile(join(pending, 'tools', tool.name), Buffer.from(await response.arrayBuffer()));
     }
     const { execFileSync } = await import('node:child_process');
-    const fleetGatewayAssets = join(__dirname, '..', '..', 'gateway');
+    const fleetGatewayAssets = join(__dirname, '..', '..', 'hub-fleet-gateway');
     execFileSync(process.execPath, [join(fleetGatewayAssets, 'archive.js'), join(pending, 'manifest.json'),
       join(pending, manifest.archive.name), extracted]);
 
-    const { fleetGatewayRevision } = await import('../../hub-fleet-gateway/gateway-manifest.js');
+    const { fleetGatewayRevision } = await import('../../hub-fleet-gateway/fleet-gateway-manifest.js');
     expect(fleetGatewayRevision(extracted)).toBe(manifest.revision);
     // Every shipped member exists where the layout says, and the tool copies the
     // updater will run are the ones the Hub published.
-    const { FLEET_GATEWAY_ARCHIVE_MEMBERS } = await import('../../hub-fleet-gateway/gateway-manifest.js');
+    const { FLEET_GATEWAY_ARCHIVE_MEMBERS } = await import('../../hub-fleet-gateway/fleet-gateway-manifest.js');
     for (const member of FLEET_GATEWAY_ARCHIVE_MEMBERS) {
       const installed = await fs.readFile(join(extracted, member.installedDirectory, member.name));
       expect(installed.length).toBeGreaterThan(0);

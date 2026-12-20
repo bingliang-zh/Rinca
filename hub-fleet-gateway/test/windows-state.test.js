@@ -10,7 +10,7 @@ const { verifyWindowsState } = require('../windows-state');
 const ps = (script, dir) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; ${script}`],
   { env: { ...process.env, TEST_GATEWAY_DIR: dir }, stdio: 'pipe' });
 
-test('Windows onboards with private credentials and rejects a broader grant', { skip: process.platform !== 'win32' }, async t => {
+test('Windows enrolls with private credentials and rejects a broader grant', { skip: process.platform !== 'win32' }, async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-win-acl-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   ps(`

@@ -35,19 +35,22 @@ async function setup(url, cwd, interactive = false) {
     doc.get('hubs').add(url);
   }
   if (!data.default_working_directory) doc.set('default_working_directory', cwd);
-  let key = '';
+  // Enrollment credentials are the one-time enrollment token (stdin when
+  // piped, prompted when interactive). The Hub API key is a separate
+  // credential that only Pi provider setup consumes (spec 63).
+  let enrollmentToken = '';
   if (interactive) {
     if (!process.stdin.isTTY) throw Error('An interactive terminal is required.');
-    key = await require('./pi-provider').readKey(url);
-  } else for await (const chunk of process.stdin) key += chunk;
-  await ensureDeviceCredential(dir, url, key);
+    enrollmentToken = (await require('./pi-provider').readSecret(`Enrollment token for ${url} (empty reuses a valid device credential or joins an auth-off Hub): `)).trim();
+  } else for await (const chunk of process.stdin) enrollmentToken += chunk;
+  await ensureDeviceCredential(dir, url, enrollmentToken.trim());
   await fs.writeFile(file, doc.toString(), { mode: 0o600 });
-  if (interactive && key.trim()) {
+  if (interactive) {
     const terminal = require('node:readline/promises').createInterface({ input: process.stdin, output: process.stderr });
     try {
       if (/^y(?:es)?$/i.test((await terminal.question('Configure this Hub for local Pi? [y/N] ')).trim())) {
         terminal.close();
-        await require('./pi-provider').configurePi(url, key);
+        await require('./pi-provider').configurePi(url, await require('./pi-provider').readKey(url));
       }
     } catch (error) { console.error(`Local Pi setup failed; continuing with Gateway startup: ${error.message}`); }
     finally { terminal.close(); }

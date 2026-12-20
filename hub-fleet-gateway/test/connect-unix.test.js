@@ -148,7 +148,9 @@ esac`),
     });
     t.after(() => { try { proc.kill(); } catch {} });
     let output = '';
-    const prompts = [['[Y/n]', 'n'], ['Pi working directory', ''], ['Hub API key for', '']];
+    // The installer separates the one-time enrollment token (embedded by the
+    // Hub URL or prompted) from the Pi Hub API key (spec 63).
+    const prompts = [['[Y/n]', 'n'], ['Pi working directory', ''], ['Enrollment token for', 'b'.repeat(43)], ['Configure this Hub for local Pi', '']];
     proc.onData(data => {
       output += data;
       if (prompts.length && output.includes(prompts[0][0])) proc.write(prompts.shift()[1] + '\r');

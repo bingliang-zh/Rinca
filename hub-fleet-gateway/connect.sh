@@ -4,7 +4,7 @@ set -euo pipefail
 # macOS/Linux Hub Gateway connector.
 #
 # The Gateway program itself is not installed file by file: a Hub publishes one
-# manifest and one archive (see gateway/gateway-manifest.js) and the packaged
+# manifest and one archive (see hub-fleet-gateway/fleet-gateway-manifest.js) and the packaged
 # updater (gateway/upgrade.js) verifies and applies that layout on every platform.
 # This script keeps only what is genuinely local to a fresh terminal install:
 # Node.js and Pi preparation, the interactive pairing questions, the launcher
@@ -12,6 +12,8 @@ set -euo pipefail
 # (stop/start the user service, install node_modules for the staged tree).
 #
 # HUB_FLEET_GATEWAY_ORIGIN_B64 is supplied by the Hub that serves this script.
+# HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64 optionally embeds the one-time
+# enrollment token (spec 63) so the terminal never has to echo it back.
 
 gateway_dir="$HOME/.hub-fleet-gateway"
 service_label='com.ai-proxy-hub.fleet-gateway'
@@ -254,18 +256,31 @@ NODE
   IFS= read -r working_directory < /dev/tty
   working_directory="${working_directory:-$HOME}"
   [[ "$working_directory" == /* ]] || { echo 'Working directory must be an absolute path.' >&2; exit 1; }
-  printf 'Hub API key for %s (leave empty to reuse a valid device credential or for trusted-LAN): ' "$hub_url" > /dev/tty
-  IFS= read -r -s gateway_key < /dev/tty
-  printf '\n' > /dev/tty
-  # Local Pi configuration only makes sense with a key to configure it with, which is
-  # also the only case the interactive questions above collected one for.
-  if [[ -n "$gateway_key" ]]; then
-    printf 'Configure this Hub for local Pi? [y/N] ' > /dev/tty
-    IFS= read -r configure_pi < /dev/tty || configure_pi=''
-  else
-    configure_pi=''
+  # The enrollment token is one-time and password-class (spec 63). The Hub
+  # embeds it in the served script when it can; otherwise it is prompted
+  # without echo. Empty reuses a saved device credential or joins auth-off.
+  enrollment_token=''
+  if [[ -n "${HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64:-}" ]]; then
+    enrollment_token="$(node -e 'process.stdout.write(Buffer.from(process.argv[1], "base64").toString())' "$HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64")"
+    [[ "$enrollment_token" =~ ^[A-Za-z0-9_-]{43}$ ]] || enrollment_token=''
+    [[ -n "$enrollment_token" ]] && printf 'Using the enrollment token supplied by the Hub.\n'
   fi
-  export GATEWAY_PAIR_KEY="$gateway_key" GATEWAY_HUB_URL="$hub_url" GATEWAY_WORKING_DIRECTORY="$working_directory"
+  if [[ -z "$enrollment_token" ]]; then
+    printf 'Enrollment token for %s (empty reuses a valid device credential or joins an auth-off Hub): ' "$hub_url" > /dev/tty
+    IFS= read -r -s enrollment_token < /dev/tty
+    printf '\n' > /dev/tty
+  fi
+  printf 'Configure this Hub for local Pi? [y/N] ' > /dev/tty
+  IFS= read -r configure_pi < /dev/tty || configure_pi=''
+  pi_key=''
+  case "$configure_pi" in
+    [yY]*)
+      printf 'Hub API key for %s (Pi model access only, not the enrollment token): ' "$hub_url" > /dev/tty
+      IFS= read -r -s pi_key < /dev/tty
+      printf '\n' > /dev/tty ;;
+  esac
+  export GATEWAY_ENROLLMENT_TOKEN="$enrollment_token" GATEWAY_PI_KEY="$pi_key"
+  export GATEWAY_HUB_URL="$hub_url" GATEWAY_WORKING_DIRECTORY="$working_directory"
   export GATEWAY_CONFIGURE_PI="$configure_pi"
   # Pairing happens inside the prepare hook, against the staged tree, so a failed
   # pairing leaves the previous Gateway exactly as it was.
@@ -277,11 +292,11 @@ app="$1/app"
 if [ ! -f "$app/index.js" ] || ! node -e 'process.exit(typeof require(process.argv[1]).ensureDeviceCredential === "function" ? 0 : 1)' "$app/index.js"; then
   echo 'The published Gateway does not support safe re-pairing.' >&2; exit 1
 fi
-printf '%s' "$GATEWAY_PAIR_KEY" | node "$app/setup.js" setup "$GATEWAY_HUB_URL" "$GATEWAY_WORKING_DIRECTORY"
+printf '%s' "$GATEWAY_ENROLLMENT_TOKEN" | node "$app/setup.js" setup "$GATEWAY_HUB_URL" "$GATEWAY_WORKING_DIRECTORY"
 case "$GATEWAY_CONFIGURE_PI" in
   [yY]|[yY][eE][sS])
-    if [ -n "$GATEWAY_PAIR_KEY" ] && [ -f "$app/pi-provider.js" ]; then
-      printf '%s' "$GATEWAY_PAIR_KEY" | node "$app/pi-provider.js" "$GATEWAY_HUB_URL" \
+    if [ -n "$GATEWAY_PI_KEY" ] && [ -f "$app/pi-provider.js" ]; then
+      printf '%s' "$GATEWAY_PI_KEY" | node "$app/pi-provider.js" "$GATEWAY_HUB_URL" \
         || echo 'Local Pi setup failed; continuing with Gateway startup.' >&2
     fi ;;
 esac

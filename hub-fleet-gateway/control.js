@@ -66,8 +66,8 @@ async function reload() {
 }
 async function run() {
   const [action, raw, option, extra] = process.argv.slice(2);
-  if (extra || (option && (action !== 'connect' || option !== '--configure-pi'))) throw Error('Invalid Gateway option');
-  if (!['connect', 'disconnect', 'upgrade'].includes(action) || (action !== 'upgrade' && !raw)) throw Error('Usage: hub-fleet-gateway connect|disconnect <hub-url> | upgrade [--origin <hub-url>]');
+  if (extra || (option && (action !== 'enroll' || option !== '--configure-pi'))) throw Error('Invalid Gateway option');
+  if (!['enroll', 'unenroll', 'upgrade'].includes(action) || (action !== 'upgrade' && !raw)) throw Error('Usage: hub-fleet-gateway enroll|unenroll <hub-url> | upgrade [--origin <hub-url>]');
   const doc = YAML.parseDocument(await load(configFile));
   if (doc.errors.length) throw doc.errors[0];
   const data = doc.toJS() || {};
@@ -118,9 +118,15 @@ async function run() {
     throw Error('No Hub is available to upgrade Gateway.');
   }
   const url = origin(raw);
-  if (action === 'connect') {
-    let key = ''; for await (const chunk of process.stdin) key += chunk;
-    await ensureDeviceCredential(dir, url, key);
+  if (action === 'enroll') {
+    // stdin carries the one-time enrollment token; with --configure-pi a
+    // second line carries the separate Hub API key for Pi (spec 63). The
+    // token is never retained after the device token is issued.
+    let input = ''; for await (const chunk of process.stdin) input += chunk;
+    const lineBreak = input.indexOf('\n');
+    const enrollmentToken = lineBreak === -1 ? input : input.slice(0, lineBreak);
+    const piKey = lineBreak === -1 ? '' : input.slice(lineBreak + 1);
+    await ensureDeviceCredential(dir, url, enrollmentToken.trim());
     if (!data.hubs.some(h => origin(typeof h === 'string' ? h : h.url) === url)) {
       doc.get('hubs').add(url); await write(configFile, doc.toString());
     }
@@ -135,10 +141,15 @@ async function run() {
       if (!connected) continue;
       console.log(`Connected to ${url}.`);
       if (option) {
-        try { await require('./app/pi-provider').configurePi(url, key); }
-        catch (error) {
-          console.error(`Fleet is connected, but local Pi setup did not complete: ${error.code === 'MODULE_NOT_FOUND' ? 'upgrade Gateway first.' : error.message}`);
-          process.exitCode = 1;
+        // Pi's Hub API key is a separate credential collected independently
+        // of the enrollment token (spec 61 "Optional local Pi provider setup").
+        if (!piKey.trim()) console.error('No Hub API key was supplied; local Pi configuration was skipped.');
+        else {
+          try { await require('./app/pi-provider').configurePi(url, piKey); }
+          catch (error) {
+            console.error(`Fleet is connected, but local Pi setup did not complete: ${error.code === 'MODULE_NOT_FOUND' ? 'upgrade Gateway first.' : error.message}`);
+            process.exitCode = 1;
+          }
         }
       }
       return;
@@ -153,14 +164,14 @@ async function run() {
       try {
         const response = await fetch(`${url}/api/fleet/device/unenroll`, { method: 'POST', headers: { Authorization: `Bearer ${creds[url]}` }, redirect: 'error', signal: AbortSignal.timeout(5000) });
         if (!response.ok) throw Error(`HTTP ${response.status}`);
-        console.log(`Unregistered from ${url}.`);
+        console.log(`Unenrolled from ${url}.`);
       } catch { console.error(`Could not unenroll from ${url}; removing local connection.`); }
     }
     const seq = doc.get('hubs');
     for (let i = seq.items.length - 1; i >= 0; i--) { const item = seq.items[i].toJSON(); if (origin(typeof item === 'string' ? item : item.url) === url) seq.delete(i); }
     await write(configFile, doc.toString());
     if (creds[url]) { credsDoc.delete(url); await write(credentialsFile, credsDoc.toString()); }
-    await reload(); console.log(`Disconnected ${url}.`);
+    await reload(); console.log(`Unenrolled ${url} locally.`);
   }
 }
 run().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -1,5 +1,5 @@
 & {
-    param([string]$OriginBase64, [string[]]$InstallerArguments)
+    param([string]$OriginBase64, [string[]]$InstallerArguments, [string]$EnrollmentTokenBase64)
     $ErrorActionPreference = 'Stop'
     # The Gateway program is not downloaded file by file: the Hub publishes one
     # manifest and one archive (hub-fleet-gateway/fleet-gateway-manifest.js) and the packaged
@@ -84,8 +84,25 @@
         if ($workingDirectory -notmatch '^(?:[a-zA-Z]:[\\/]|\\\\[^\\]+\\[^\\]+)') { throw 'Working directory must be an absolute path.' }
         $workingDirectory = (Get-Item -LiteralPath $workingDirectory).FullName
         if (!(Test-Path -LiteralPath $workingDirectory -PathType Container)) { throw 'Working directory does not exist.' }
-        $gatewayKey = Read-Host 'Hub API key (empty reuses a valid device credential or trusted-LAN)'
+        # The enrollment token is one-time and password-class (spec 63). The
+        # Hub embeds it in the served script when it can; otherwise it is
+        # prompted. Empty reuses a saved device credential or joins auth-off.
+        $enrollmentToken = ''
+        if ($EnrollmentTokenBase64 -and $EnrollmentTokenBase64.Trim()) {
+            $candidate = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($EnrollmentTokenBase64.Trim()))
+            if ($candidate -match '^[A-Za-z0-9_-]{43}$') {
+                $enrollmentToken = $candidate
+                Write-Host 'Using the enrollment token supplied by the Hub.'
+            }
+        }
+        if (!$enrollmentToken) { $enrollmentToken = Read-Host "Enrollment token for $hubUrl (empty reuses a valid device credential or joins an auth-off Hub)" }
         $configurePi = Read-Host 'Configure this Hub for local Pi? [y/N]'
+        $piKey = ''
+        if ($configurePi -match '^[yY]') { $piKey = Read-Host "Hub API key for $hubUrl (Pi model access only, not the enrollment token)" }
+        # Secrets reach the hooks through private files inside the hooks
+        # directory — never a command line, never cmd %expansion%.
+        $tokenFile = Join-Path (Join-Path $root '.hooks') 'enrollment-token'
+        $piKeyFile = Join-Path (Join-Path $root '.hooks') 'pi-key'
 
         # Hook scripts run through cmd.exe; the values below are interpolated into
         # them, so quote-unsafe characters in a path are rejected rather than
@@ -140,17 +157,18 @@
             '  echo Staged Gateway tree is missing setup.js. 1>&2',
             '  exit /b 1',
             ')',
-            "if not defined FLEET_GATEWAY_HUB_KEY ( echo No Hub API key was supplied. 1>&2 & exit /b 1 )",
-            "echo %FLEET_GATEWAY_HUB_KEY%| ""$node"" ""%STAGED%\app\setup.js"" setup ""$hubUrl"" ""$workingDirectory""",
+            "if not exist ""$tokenFile"" ( echo No enrollment token file. 1>&2 & exit /b 1 )",
+            "type ""$tokenFile"" | ""$node"" ""%STAGED%\app\setup.js"" setup ""$hubUrl"" ""$workingDirectory""",
             'if errorlevel 1 exit /b 1',
-            "if /I ""$configurePi""==""y"" (",
-            "  echo %FLEET_GATEWAY_HUB_KEY%| ""$node"" ""%STAGED%\app\pi-provider.js"" ""$hubUrl""",
+            "if /I ""$configurePi""==""y"" if exist ""$piKeyFile"" (",
+            "  type ""$piKeyFile"" | ""$node"" ""%STAGED%\app\pi-provider.js"" ""$hubUrl""",
             '  rem Local Pi setup is optional: a failure must not stop the Gateway.',
             ')',
             'exit /b 0'
         ) | Set-Content -LiteralPath (Join-Path $hooks 'pair.cmd') -Encoding ASCII
 
-        $env:FLEET_GATEWAY_HUB_KEY = $gatewayKey
+        [IO.File]::WriteAllText($tokenFile, $enrollmentToken)
+        if ($piKey) { [IO.File]::WriteAllText($piKeyFile, $piKey) }
         try {
             & $node $updater fetch --hub "$hubUrl" "$root"
             if ($LASTEXITCODE -ne 0) { throw "Could not download the Gateway published by $hubUrl." }
@@ -158,11 +176,10 @@
                 --prepare (Join-Path $hooks 'prepare.cmd') --pair-hook (Join-Path $hooks 'pair.cmd') --expect-connected "$root"
             $updateStatus = $LASTEXITCODE
         } finally {
-            Remove-Item Env:\FLEET_GATEWAY_HUB_KEY -ErrorAction SilentlyContinue
             if (Test-Path -LiteralPath $hooks) { Remove-Item -LiteralPath $hooks -Recurse -Force }
             if (Test-Path -LiteralPath (Join-Path $root '.bootstrap')) { Remove-Item -LiteralPath (Join-Path $root '.bootstrap') -Recurse -Force }
         }
         if ($updateStatus -ne 0) { throw "Gateway update from $hubUrl failed (exit $updateStatus); inspect $root\gateway.log." }
         Write-Host "Gateway is running and connected to $hubUrl."
     } finally { $env:Path = $originalPath }
-} $HubFleetGatewayOriginBase64 $args
+} $HubFleetGatewayOriginBase64 $args $HubFleetGatewayEnrollmentTokenBase64
