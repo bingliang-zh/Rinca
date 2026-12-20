@@ -159,6 +159,9 @@
 }
 .providerDetailHeader { align-items: flex-start; }
 .providerDetailHeader > div:first-child { flex: 1 1 220px; min-width: 0; }
+.defaultModelControl { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
+.defaultModelControl select { min-width: 160px; max-width: 280px; font-family: var(--mono); font-size: var(--font-meta); }
+.defaultModelControl :global([data-ui-button]) { margin-top: 0; min-height: 22px; padding: 0 8px; }
 
 @media (max-width: 768px) {
   .sectionHeaderBase { flex-wrap: wrap; gap: 8px; }

@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import adminUI from '../adminUI.module.css';
 import { Button, Modal, notifyCatalogChanged, watchCatalogChanges, formatLocalDateTime24 } from '@hub/shared';
-import { api, type ProviderInfo, type ProviderPingResult } from '../api';
+import { api, type ProviderInfo, type ProviderPingResult, type ServicesConfig } from '../api';
 import { allProviderDiagnostics } from '../dashboardModel';
 import { readProviderDiagnosticsCache, writeProviderDiagnosticsCache } from '../providerCache';
 import { LLM_PROVIDERS, type Provider } from '../../../../server/src/providerTypes';
@@ -19,6 +19,10 @@ export function LLMCatalog({ active = true }: { active?: boolean }) {
   const [settings, setSettings] = useState<ProviderInfo | null>(null);
   const [results, setResults] = useState<ProviderPingResult[]>([]);
   const [pinging, setPinging] = useState(false);
+  const [services, setServices] = useState<ServicesConfig | null>(null);
+  const [defaultModel, setDefaultModel] = useState('');
+  const [defaultModelBusy, setDefaultModelBusy] = useState(false);
+  const [defaultModelError, setDefaultModelError] = useState('');
   const pingOwner = useRef(false);
   const [json, setJson] = useState<{ title: string; meta: string; value: unknown } | null>(null);
   const refresh = useRefreshTask('providers', async isCurrent => {
@@ -31,6 +35,29 @@ export function LLMCatalog({ active = true }: { active?: boolean }) {
   });
   useEffect(() => { if (active) void refresh(); }, [active, refresh]);
   useEffect(() => active ? watchCatalogChanges(refresh) : undefined, [active, refresh]);
+  useEffect(() => {
+    if (!active || services) return;
+    let disposed = false;
+    void api.services().then(next => {
+      if (disposed) return;
+      setServices(next); setDefaultModel(next.defaultLlmModel ?? '');
+    }).catch(() => { /* The selector stays empty until a later visit reloads it. */ });
+    return () => { disposed = true; };
+  }, [active, services]);
+  const catalogModelIds = [...new Set(providers.flatMap(row => (row.available ? row.models ?? [] : []).map(model => model.id)))].sort();
+  const savedDefault = services?.defaultLlmModel ?? '';
+  const defaultModelOptions = savedDefault && !catalogModelIds.includes(savedDefault)
+    ? [...catalogModelIds, savedDefault].sort() : catalogModelIds;
+  async function saveDefaultModel() {
+    if (defaultModelBusy) return;
+    setDefaultModelBusy(true); setDefaultModelError('');
+    try {
+      const next = await api.saveServices({ defaultLlmModel: defaultModel });
+      setServices(next); setDefaultModel(next.defaultLlmModel ?? '');
+    } catch (error) {
+      setDefaultModelError(error instanceof Error ? error.message : 'Could not save the default model.');
+    } finally { setDefaultModelBusy(false); }
+  }
   const ping = async () => {
     if (pingOwner.current) return;
     pingOwner.current = true; setPinging(true);
@@ -42,11 +69,21 @@ export function LLMCatalog({ active = true }: { active?: boolean }) {
   const knownSettings = settings && LLM_PROVIDERS.find(id => id === settings.id);
   return <>
     <div className={`${adminUI.sectionHeader} ${adminUI.providerDetailHeader}`}>
+      <div className={adminUI.defaultModelControl} data-default-model-control>
+        <select aria-label="Default LLM model" disabled={!services || defaultModelBusy}
+          value={defaultModel} onChange={(event) => setDefaultModel(event.target.value)}>
+          <option value="">No default model</option>
+          {defaultModelOptions.map((id) => <option key={id} value={id}>{id}</option>)}
+        </select>
+        <Button variant="outline" size="sm" onClick={() => void saveDefaultModel()}
+          disabled={!services || defaultModelBusy || defaultModel === savedDefault}>{defaultModelBusy ? 'Saving…' : 'Save default'}</Button>
+      </div>
       <div className={adminUI.sectionActions}><ReadIndicator label="Provider diagnostics" state={readState}
         tooltipText={`Updated: ${readState.checkedAt ? formatLocalDateTime24(readState.checkedAt) : '—'}`} />
         <Button variant="outline" size="sm" onClick={() => void ping()} disabled={pinging}>{pinging ? 'Pinging…' : 'Ping'}</Button>
       </div>
     </div>
+    {defaultModelError && <div className={`error-box ${adminUI.errorBox}`}>{defaultModelError}</div>}
     <ProviderDiagnostics providers={visible} loading={loading} onOpenSettings={setSettings}
       onOpenJson={(title, meta, value) => setJson({ title, meta, value })} />
     <ProviderPingResults results={results} />

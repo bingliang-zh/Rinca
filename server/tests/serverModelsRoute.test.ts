@@ -150,6 +150,31 @@ describe('GET /api/v1/models', () => {
     });
   });
 
+  it('advertises the default selector row and default_model after an admin default is saved', async () => {
+    const { createKey } = await import('../src/auth');
+    const { saveServiceConfig } = await import('../src/serviceConfig');
+    const key = createKey('default-demo');
+    saveServiceConfig({ defaultLlmModel: 'gemma-3' });
+    await startTestServer();
+
+    const res = await realFetch(`${baseUrl}/api/v1/models`, {
+      headers: { Authorization: `Bearer ${key.key}` },
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.default_model).toBe('gemma-3');
+    expect(body.data).toContainEqual(expect.objectContaining({
+      id: 'default', owned_by: 'ai-proxy-hub',
+      supported_endpoints: [
+        { path: '/messages', protocol: 'anthropic-messages' },
+        { path: '/chat/completions', protocol: 'openai-chat-completions' },
+        { path: '/responses', protocol: 'openai-responses' },
+      ],
+    }));
+    // The reserved selector is a routing alias, never a Codex catalog row.
+    expect(body.models.map((row: { slug: string }) => row.slug)).not.toContain('default');
+  });
+
   it('includes a Codex model catalog projection filtered by the same provider permissions', async () => {
     const { createKey, updateKey } = await import('../src/auth');
     const key = createKey('codex');

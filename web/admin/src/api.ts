@@ -130,6 +130,7 @@ import type { ProviderPingResult } from '../../../server/src/pingTypes';
 
 export interface ServiceSettings {
   deepseekApiKey: string | null;
+  defaultLlmModel: string;
   geminiApiKey: string | null;
   geminiBaseUrl: string;
   azureLlmEndpoint: string;
@@ -154,6 +155,7 @@ export interface ServicesConfig {
   gemini?: { endpoint: string; apiKey?: string; configured: boolean; hasKey: boolean };
   azure: { endpoint: string; apiKey?: string; configured: boolean; hasKey: boolean; imageModels: string[]; ttsModels: string[]; ttsModelFamilies?: Record<string, string> };
   azureSpeech: { region: string; apiKey?: string; configured: boolean; hasKey: boolean };
+  defaultLlmModel?: string;
   breezeTts?: { baseUrl: string; configured: boolean };
   comfyui: { baseUrl: string; configured: boolean };
   comfyuiOps: { baseUrl: string; apiKey?: string; hasToken: boolean; configured: boolean };

@@ -513,6 +513,33 @@ describe('GET /admin/api/providers', () => {
     expect(withoutCsrf.status).toBe(403);
     const preserved = await realFetch(`${baseUrl}/admin/api/services`, { headers: { cookie } });
     await expect(preserved.json()).resolves.toMatchObject({ comfyuiOps: { configured: true, hasToken: true } });
+
+    // The default LLM model must exist in a provider catalog before it saves.
+    const unknownDefault = await realFetch(`${baseUrl}/admin/api/services`, {
+      method: 'PATCH',
+      headers: { cookie, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ defaultLlmModel: 'model-never-discovered' }),
+    });
+    expect(unknownDefault.status).toBe(400);
+    await expect(unknownDefault.json()).resolves.toMatchObject({ error: expect.stringContaining('model-never-discovered') });
+    await expect((await realFetch(`${baseUrl}/admin/api/services`, { headers: { cookie } })).json())
+      .resolves.toMatchObject({ defaultLlmModel: '' });
+
+    const savedDefault = await realFetch(`${baseUrl}/admin/api/services`, {
+      method: 'PATCH',
+      headers: { cookie, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ defaultLlmModel: 'gemma-dev' }),
+    });
+    expect(savedDefault.status).toBe(200);
+    await expect(savedDefault.json()).resolves.toMatchObject({ defaultLlmModel: 'gemma-dev' });
+
+    const clearedDefault = await realFetch(`${baseUrl}/admin/api/services`, {
+      method: 'PATCH',
+      headers: { cookie, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ defaultLlmModel: '' }),
+    });
+    expect(clearedDefault.status).toBe(200);
+    await expect(clearedDefault.json()).resolves.toMatchObject({ defaultLlmModel: '' });
   });
 });
 

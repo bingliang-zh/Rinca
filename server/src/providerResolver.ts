@@ -1,5 +1,7 @@
 import type { ApiKey } from './auth';
 import { getActiveProviders, isProvider, type Provider } from './providers';
+import { isDefaultLlmModelAlias } from './providerTypes';
+import { getServiceConfig } from './serviceConfig';
 import {
   apiKeyCanUseProvider,
   getProviderCatalog,
@@ -180,8 +182,21 @@ function providerRouteUnavailable(provider: Provider, candidate: ProviderModelLo
 
 export async function resolveProviderRoute(options: ResolveOptions): Promise<ResolvedProviderRoute> {
   const modelId = modelFromBody(options.body);
-  if (!modelId) {
-    throw new ProviderResolutionError(400, 'missing_model', 'Request body must include model');
+  // The admin-configured default model answers requests that omit model and
+  // requests naming the reserved 'default' selector. Without a configured
+  // default, an omitted model is an error and a literal 'default' id falls
+  // through to ordinary catalog matching.
+  if (modelId === '' || isDefaultLlmModelAlias(modelId)) {
+    const configuredDefault = getServiceConfig().defaultLlmModel;
+    if (configuredDefault && configuredDefault !== modelId) {
+      return resolveProviderRoute({
+        ...options,
+        body: { ...(options.body && typeof options.body === 'object' ? options.body : {}), model: configuredDefault },
+      });
+    }
+    if (modelId === '') {
+      throw new ProviderResolutionError(400, 'missing_model', 'Request body must include model');
+    }
   }
 
   // Codex selectors preserve provider identity where canonical model ids collide.

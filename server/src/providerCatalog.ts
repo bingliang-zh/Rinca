@@ -12,6 +12,7 @@ import { getSelfHostEndpointRecord, listSelfHostEndpointRecords, type SelfHostEn
 import { isCompatLinkUrl } from './compatLink';
 import { copilotHeaders } from './proxy';
 import { getAzureOpenAiConfig, getDeepSeekConfig, getGeminiConfig, getServiceConfig } from './serviceConfig';
+import { DEFAULT_LLM_MODEL_ALIAS } from './providerTypes';
 import { awaitWithAbort, fetchWithUpstreamTimeout, readUpstreamFetchBody } from './upstream';
 import { AZURE_MODEL_METADATA_BY_ID } from './azureModelMetadata';
 import {
@@ -59,6 +60,9 @@ export interface ProviderModel {
 export interface AggregateModelCatalog extends PublicModelList {
   /** Codex field-format adapter over the same authorized canonical rows. */
   models: CodexCatalogWireModel[];
+  /** Admin-configured default LLM model id; empty when unset. The reserved
+   * 'default' selector and model-less requests resolve to this model. */
+  default_model: string;
 }
 
 export type { CodexModelCatalogEntry, CodexReasoningLevel } from './codexCatalog';
@@ -1764,7 +1768,36 @@ export async function getAggregateModelCatalog(apiKey: ApiKey): Promise<Aggregat
     if (!catalog.configured || !catalog.available) continue;
     data.push(...catalog.models);
   }
-  return { ...publicModelList(data), models: toCodexModelCatalog(data) };
+  const defaultModel = getServiceConfig().defaultLlmModel;
+  const list = publicModelList(data);
+  // Advertise the reserved selector as a catalog row so name-validating
+  // clients can select it; a provider model that already owns the id wins.
+  if (defaultModel && !data.some((row) => row.id === DEFAULT_LLM_MODEL_ALIAS)) {
+    list.data.push({
+      id: DEFAULT_LLM_MODEL_ALIAS,
+      object: 'model',
+      created: 0,
+      owned_by: 'ai-proxy-hub',
+      provider: DEFAULT_LLM_MODEL_ALIAS as ProviderModel['provider'],
+      supported_endpoints: [
+        { path: '/messages', protocol: 'anthropic-messages' },
+        { path: '/chat/completions', protocol: 'openai-chat-completions' },
+        { path: '/responses', protocol: 'openai-responses' },
+      ],
+    });
+  }
+  return { ...list, models: toCodexModelCatalog(data), default_model: defaultModel };
+}
+
+/** Whether a model id exists in any provider's current or last-known catalog,
+ * used to validate the admin-configured default model before saving it. */
+export async function llmModelExistsInCatalog(modelId: string): Promise<boolean> {
+  for (const provider of getActiveProviders()) {
+    const catalog = await getProviderCatalog(provider);
+    const rows = catalog.available ? catalog.models : catalog.lastKnownModels ?? catalog.models;
+    if (rows.some((row) => row.id === modelId)) return true;
+  }
+  return false;
 }
 
 function toCodexModelCatalog(models: ProviderModel[]): CodexCatalogWireModel[] {

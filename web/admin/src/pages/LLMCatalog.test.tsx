@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LLMCatalog } from './LLMCatalog';
 import { ApiKeyNameVisibilityProvider } from '../apiKeyNameVisibility';
 import pingStyles from '../components/ProviderPingResults.module.css';
@@ -239,4 +239,58 @@ it('preserves connection edits made while a save is in flight', async () => {
   await waitFor(() => expect((input as HTMLInputElement).value).toBe('https://newer.test'));
   expect(save).toHaveBeenCalledWith({ azureLlmEndpoint: 'https://submitted.test' });
   expect((within(dialog).getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+describe('default LLM model selector', () => {
+  function catalog() {
+    return [{ id: 'self-host', name: 'Self-Host', configured: true, available: true, catalogModelCount: 2,
+      models: [{ id: 'gemma-3', supportedEndpoints: ['/chat/completions'] }, { id: 'shared-model', supportedEndpoints: ['/chat/completions'] }] },
+    ] as ProviderInfo[];
+  }
+
+  it('lists catalog models plus the saved default and saves the selection', async () => {
+    vi.mocked(api.providers).mockResolvedValue(catalog());
+    vi.mocked(api.services).mockResolvedValue({ defaultLlmModel: 'gemma-3' } as any);
+    const save = vi.spyOn(api, 'saveServices').mockResolvedValue({ defaultLlmModel: 'shared-model' } as any);
+    render(<ApiKeyNameVisibilityProvider><LLMCatalog /></ApiKeyNameVisibilityProvider>);
+    const select = await screen.findByRole('combobox', { name: 'Default LLM model' });
+    await waitFor(() => expect((select as HTMLSelectElement).value).toBe('gemma-3'));
+    fireEvent.change(select, { target: { value: 'shared-model' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save default' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ defaultLlmModel: 'shared-model' }));
+    await waitFor(() => expect((select as HTMLSelectElement).value).toBe('shared-model'));
+  });
+
+  it('keeps a saved default outside the current catalog selectable', async () => {
+    vi.mocked(api.providers).mockResolvedValue(catalog());
+    vi.mocked(api.services).mockResolvedValue({ defaultLlmModel: 'retired-model' } as any);
+    render(<ApiKeyNameVisibilityProvider><LLMCatalog /></ApiKeyNameVisibilityProvider>);
+    const select = await screen.findByRole('combobox', { name: 'Default LLM model' });
+    await waitFor(() => expect((select as HTMLSelectElement).value).toBe('retired-model'));
+    expect(within(select as HTMLElement).getByRole('option', { name: 'retired-model' })).toBeTruthy();
+  });
+
+  it('clears the default with the empty option', async () => {
+    vi.mocked(api.providers).mockResolvedValue(catalog());
+    vi.mocked(api.services).mockResolvedValue({ defaultLlmModel: 'gemma-3' } as any);
+    const save = vi.spyOn(api, 'saveServices').mockResolvedValue({ defaultLlmModel: '' } as any);
+    render(<ApiKeyNameVisibilityProvider><LLMCatalog /></ApiKeyNameVisibilityProvider>);
+    const select = await screen.findByRole('combobox', { name: 'Default LLM model' });
+    await waitFor(() => expect((select as HTMLSelectElement).value).toBe('gemma-3'));
+    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save default' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ defaultLlmModel: '' }));
+    await waitFor(() => expect((select as HTMLSelectElement).value).toBe(''));
+  });
+
+  it('surfaces a rejected default from the server', async () => {
+    vi.mocked(api.providers).mockResolvedValue(catalog());
+    vi.mocked(api.services).mockResolvedValue({ defaultLlmModel: '' } as any);
+    vi.spyOn(api, 'saveServices').mockRejectedValue(new Error('400 {"error":"Default model \'gone\' is not present in any provider catalog"}'));
+    render(<ApiKeyNameVisibilityProvider><LLMCatalog /></ApiKeyNameVisibilityProvider>);
+    const select = await screen.findByRole('combobox', { name: 'Default LLM model' });
+    fireEvent.change(select, { target: { value: 'gemma-3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save default' }));
+    await screen.findByText(/not present in any provider catalog/);
+  });
 });

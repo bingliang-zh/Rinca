@@ -118,11 +118,13 @@ constant and must be covered by resolver tests.
 ```mermaid
 flowchart TD
   U["Unscoped route: /api/v1/..."] --> M["Read body.model"]
-  M --> F["Filter usable providers"]
+  M --> D["Absent model or reserved 'default': inject Admin default LLM model"]
+  D --> F["Filter usable providers"]
   F --> P["Pick first by PROVIDER_PRIORITY"]
   P --> R["Build provider-resolved route"]
 
-  S["Provider-scoped route: /api/{provider}/v1/..."] --> V["Validate URL provider, key permission, model, and endpoint"]
+  S["Provider-scoped route: /api/{provider}/v1/..."] --> D
+  D --> V["Validate URL provider, key permission, model, and endpoint"]
   V --> R
 
   R --> A["Forward to selected provider native path"]
@@ -146,6 +148,28 @@ whitespace-only `body.model` is `missing_model`, but a non-empty string is not
 trimmed, aliased, or normalized for matching. If a caller sends extra
 whitespace around a valid id, the request is rejected as `model_not_allowed`
 rather than resolving one model and forwarding a different raw body upstream.
+
+TARGET: The Admin-configured default LLM model (`service_config.defaultLlmModel`,
+set from the LLM providers page) answers two request shapes before any other
+model matching, on both unscoped and provider-scoped routes:
+
+- an absent or whitespace-only `body.model`, and
+- the reserved selector `default` (exact id, case-insensitive; compared before
+  the `provider/model` selector syntax).
+
+When a default is configured, the request resolves as if it had named that
+model id; the route, response echo, and usage records carry the resolved
+model, never `default`. When no default is configured, an absent model remains
+`400 missing_model` and a literal `default` id falls through to ordinary exact
+catalog matching. The Admin page only saves a default that currently exists in
+some provider catalog (current or last-known rows); if the model later
+disappears, dependent requests fail with the ordinary `model_not_allowed` /
+provider-availability errors rather than silently selecting another model.
+`GET /api/v1/models` exposes the configured id as `default_model` and adds a
+virtual `default` catalog row (owned by `ai-proxy-hub`, supporting all three
+LLM endpoints) so name-validating clients can discover and select the
+selector; the virtual row is absent while no default is set or when a provider
+model already owns the `default` id.
 
 TARGET: The Admin-owned `azureLlmModels` array is the authoritative ordered list.
 For each configured ID, retrieve native `/models/{encoded-id}` using the saved
@@ -237,7 +261,9 @@ simple algorithm:
 
 TARGET error behavior:
 
-- Missing/empty `body.model` -> `400 missing_model`.
+- Missing/empty `body.model` -> `400 missing_model`, unless the
+  Admin-configured default LLM model resolves it (see the default-model
+  contract above).
 - Unknown or endpoint-incompatible model -> `400 model_not_allowed`.
 - Model exists only under a provider disabled for the key -> `403 provider_disabled`.
 - Model exists under multiple providers the key can use -> unscoped route picks
@@ -335,7 +361,7 @@ TARGET:
 
 | Code | Meaning |
 | --- | --- |
-| `missing_model` | Request body did not include a usable model. |
+| `missing_model` | Request body did not include a usable model and no default LLM model is configured. |
 | `provider_not_found` | Provider-scoped URL names an invalid provider. |
 | `model_not_allowed` | Model unknown or unsupported on this endpoint. |
 | `provider_disabled` | API key disables the provider that owns the model. |

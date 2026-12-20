@@ -1,9 +1,11 @@
 import { applySettingsPatch } from './settingsPatch';
+import { DEFAULT_LLM_MODEL_ALIAS } from './providerTypes';
 import { getDb } from './db';
 import { parseTtsModelFamilies, type TtsModelFamilies } from './ttsCatalog';
 
 export interface ServiceConfigValues {
   deepseekApiKey: string;
+  defaultLlmModel: string;
   geminiApiKey: string;
   geminiBaseUrl: string;
   azureLlmEndpoint: string;
@@ -53,6 +55,7 @@ export function getServiceConfig(): ServiceConfigValues {
   migrateAzureLlmConnection();
   return {
     deepseekApiKey: value('deepseekApiKey').trim(),
+    defaultLlmModel: value('defaultLlmModel').trim(),
     geminiApiKey: value('geminiApiKey').trim(),
     geminiBaseUrl: safeUrlValue(stored('geminiBaseUrl') ?? GEMINI_OPENAI_BASE_URL),
     azureLlmEndpoint: safeUrlValue(value('azureLlmEndpoint')),
@@ -74,6 +77,7 @@ export function getServiceConfig(): ServiceConfigValues {
 
 export function saveServiceConfig(input: {
   deepseekApiKey?: unknown;
+  defaultLlmModel?: unknown;
   geminiApiKey?: unknown;
   geminiBaseUrl?: unknown;
   azureLlmEndpoint?: unknown;
@@ -98,6 +102,7 @@ export function saveServiceConfig(input: {
   }
   const next: ServiceConfigValues = {
     deepseekApiKey: input.deepseekApiKey === undefined ? current.deepseekApiKey : cleanText(input.deepseekApiKey, 'deepseekApiKey'),
+    defaultLlmModel: input.defaultLlmModel === undefined ? current.defaultLlmModel : cleanDefaultLlmModel(input.defaultLlmModel),
     geminiApiKey: input.geminiApiKey === undefined ? current.geminiApiKey : cleanText(input.geminiApiKey, 'geminiApiKey'),
     geminiBaseUrl: input.geminiBaseUrl === undefined ? current.geminiBaseUrl : cleanUrl(input.geminiBaseUrl, 'geminiBaseUrl'),
     azureLlmEndpoint: input.azureLlmEndpoint === undefined ? current.azureLlmEndpoint : cleanUrl(input.azureLlmEndpoint, 'azureLlmEndpoint'),
@@ -137,6 +142,14 @@ export function saveServiceConfig(input: {
 function storedTtsModelFamilies(): TtsModelFamilies {
   try { return parseTtsModelFamilies(JSON.parse(value('ttsModelFamilies') || '{}')); }
   catch { return {}; } // Corrupt legacy settings fail closed to exact built-in declarations.
+}
+
+function cleanDefaultLlmModel(input: unknown): string {
+  const raw = cleanText(input, 'defaultLlmModel');
+  // The public API routes the reserved selector 'default' to this setting, so
+  // storing it as the setting's own value would make resolution self-referential.
+  if (raw.toLowerCase() === DEFAULT_LLM_MODEL_ALIAS) throw new Error('defaultLlmModel must not be the reserved selector "default"');
+  return raw;
 }
 
 function cleanText(input: unknown, field: string): string {
@@ -270,6 +283,7 @@ export function publicServiceConfig() {
       configured: Boolean(config.azureSpeechRegion && config.azureSpeechKey),
       hasKey: Boolean(config.azureSpeechKey),
     },
+    defaultLlmModel: config.defaultLlmModel,
     breezeTts: {
       baseUrl: config.breezeTtsBaseUrl,
       configured: Boolean(config.breezeTtsBaseUrl),
