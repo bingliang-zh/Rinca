@@ -170,6 +170,37 @@ Harness contract:
   unproven step exits nonzero, per the established `deploy/tests/*.test.sh`
   behavior.
 
+### Real-world behavior is scripted, not pre-release manual
+
+A pre-release human-clicking matrix is not a gate: every real-world property
+this feature depends on must be a scripted run that exits nonzero and emits
+machine-checkable evidence. Mapping:
+
+- Dual-Hub pairing on one host, deliberately colliding Tailnet IPv4s,
+cross-tailnet isolation, swapped-credential refusal, tailnet-outage
+fail-closed plus recovery, and container restart keeping the embedded
+node's identity without re-enrollment: inside the engine and fleet auth-on
+suites (one Docker network can drive all of it; outage is a paused Headscale
+container or dropped route, restart is `docker restart` of the agent).
+- Published-layout upgrade as one transaction with rollback after an
+injected failure: inside the suite of the kind being upgraded, by installing
+an older layout first and upgrading. Device images preinstall any runtime
+the product itself requires (Node for the Pi worker sidecar) during image
+build, before the timed window, so fleet upgrade coverage never smuggles a
+package download into the five-minute budget.
+- Properties Docker cannot show — the real service manager (launchd, systemd
+user unit) and the Windows pseudo-terminal: an os-matrix pack, still a
+script with an exit code and evidence output, run by a machine on each
+native host type: the macOS host itself, a systemd-capable Linux container
+image for the user-unit path, and the Windows runner executing one command
+and emitting a JSON report (enrollment through Connect-PTY lifecycle:
+interactive session, interrupt cadence, no orphan worker, restart
+recovery). The `node.exe` + bundle launch rule and termination order are
+asserted by this pack, mirroring the experiment that validated them.
+- A step counts as verification only when its execution is scripted to
+produce an exit code and evidence artifacts; a human reading a report is
+allowed, a human performing steps is not.
+
 ## Connection direction (control, monitor, events)
 
 Engine devices adopt the Fleet Gateway model: the agent dials the Hub and
@@ -619,3 +650,8 @@ Resolved decisions (previously open):
   engine-device group instead of keeping a separate identity, and every
   suite carries a hard five-minute wall-clock budget treated as a test
   failure when exceeded (decided; see Mode-matrix e2e verification).
+- No pre-release manual matrix: dual-Hub isolation, outage fail-closed,
+  restart recovery, and transactional upgrade/rollback live inside the
+  mode-matrix suites, and service-manager or pseudo-terminal behavior runs
+  as scripted os-matrix packs with exit codes and evidence on each native
+  host type (decided; see Real-world behavior is scripted).
