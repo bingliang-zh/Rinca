@@ -449,6 +449,30 @@ describe('runAgentTurn', () => {
     expect(failed.retryable).toBe(true);
     expect(events.some((e) => e.type === 'usage')).toBe(false);
   });
+
+  it('carries the executor error message into response.failed', async () => {
+    const { events } = await run(req(), {
+      executor: new FakeExecutor([{
+        status: 'failed',
+        errorCode: 'agent_runtime_unavailable',
+        errorMessage: '503 This model is currently experiencing high demand.',
+      }]),
+    });
+    const failed = events.find((e) => e.type === 'response.failed') as { code: string; message?: string };
+    expect(failed.code).toBe('agent_runtime_unavailable');
+    expect(failed.message).toBe('503 This model is currently experiencing high demand.');
+  });
+
+  it('redacts and bounds a hostile executor error message', async () => {
+    const hostile = `authorization: Bearer sk-secret-token-value ${'x'.repeat(400)}`;
+    const { events } = await run(req(), {
+      executor: new FakeExecutor([{ status: 'failed', errorCode: 'agent_runtime_unavailable', errorMessage: hostile }]),
+    });
+    const failed = events.find((e) => e.type === 'response.failed') as { message?: string };
+    expect(failed.message).toBeDefined();
+    expect(failed.message).not.toContain('sk-secret-token-value');
+    expect((failed.message ?? '').length).toBeLessThanOrEqual(301);
+  });
 });
 
 describe('runAgentTurn compaction usage + summary caps (spec 22 Context-Window Policy)', () => {

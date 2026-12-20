@@ -311,6 +311,7 @@ describe('PiModelExecutor', () => {
     });
     expect(r2.status).toBe('failed');
     expect(r2.errorCode).toBe('agent_runtime_unavailable');
+    expect(r2.errorMessage).toBe('boom');
   });
 
   it('exposes tool calls so the driver loop can run web_search', async () => {
