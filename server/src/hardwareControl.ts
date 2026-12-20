@@ -175,12 +175,11 @@ function managedControlView() {
   const pairings = compatHardwareView();
   return {
     overridden: new Set(pairings.filter(row => row.override).map(row => row.cardId)),
-    targets: pairings.flatMap(({ cardId, id, label, requestBaseUrl, controlToken, controlEnabled, override }): HardwareControlTargetConfig[] =>
-      // A pairing serves control either through a legacy control token or as a
-      // dialed device whose connection announced the control surface; the
-      // scope bit on the row gates it independently of the credential.
-      (controlToken || controlEnabled)
-        ? [{ id: cardId, baseUrl: requestBaseUrl, token: controlToken ?? '', hardwareDeviceId: id,
+    targets: pairings.flatMap(({ cardId, id, label, requestBaseUrl, controlEnabled, override }): HardwareControlTargetConfig[] =>
+      // Control rides the dialed frame plane and is gated by the scope bit on
+      // the device row (spec 63); the control token is retired.
+      controlEnabled
+        ? [{ id: cardId, baseUrl: requestBaseUrl ?? '', token: '', hardwareDeviceId: id,
             managedLabel: override?.label ?? label }]
         : []),
   };
@@ -237,18 +236,16 @@ async function request(
   // Engine devices answer control requests on their device-initiated
   // connection when it is up (spec 63); the direct URL is transitional.
   const frames = target.hardwareDeviceId ? engineHardwareConnection(target.hardwareDeviceId) : null;
-  if (frames?.controlCapable) {
+  if (target.hardwareDeviceId) {
+    // Dialed device: control answers on the frame plane or not at all; the
+    // Hub never dials into the engine device (spec 63).
+    if (!frames?.controlCapable) throw new HardwareControlError(502, 'hardware_control_unavailable');
     if (mode === undefined) {
       const status = await frames.getStatus() as StatusResponse;
       return { status };
     }
     const response = await frames.setMode(mode) as { operation?: StatusResponse['operation'] };
     return { operation: response.operation };
-  }
-  if (target.hardwareDeviceId && !target.token) {
-    // Dialed device with no live connection: there is no inbound port to dial
-    // (spec 63); the target is offline, not misrouted.
-    throw new HardwareControlError(502, 'hardware_control_unavailable');
   }
   const client = hardwareControlClient(target.baseUrl);
   const headers = { Authorization: `Bearer ${target.token}` };

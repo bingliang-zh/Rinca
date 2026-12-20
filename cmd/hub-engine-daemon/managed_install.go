@@ -81,10 +81,7 @@ func stageManagedPairing(bootstrap managedBootstrap, dir, token string) error {
 	if _, err := os.Lstat(filepath.Join(dir, pairingRevokedName)); !os.IsNotExist(err) {
 		return errors.New("the existing enrollment was revoked")
 	}
-	tokens := []string{"data-token", "monitor-token", "continuation-token"}
-	if bootstrap.Manifest.Control {
-		tokens = append(tokens, "control-token")
-	}
+	tokens := []string{"data-token", "continuation-token"}
 	for _, name := range tokens {
 		file := filepath.Join(dir, name)
 		contents, err := readPrivate(file, 512)
@@ -301,13 +298,9 @@ func runManagedInstallCLI(stage bool) {
 		// nor engine discovery found anything to serve.
 		MonitorOnly:       os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1",
 		ContinuationProof: readFirstLine(filepath.Join(dir, "continuation-token")),
-		Hardware:          &enrollHardware{MonitorToken: readFirstLine(filepath.Join(dir, "monitor-token"))},
 	}
 	target.DataPlane.BaseURL = "http://" + netip.AddrPortFrom(ip, 8192).String()
 	target.DataPlane.Token = readFirstLine(filepath.Join(dir, "data-token"))
-	if bootstrap.Manifest.Control {
-		target.Hardware.ControlToken = readFirstLine(filepath.Join(dir, "control-token"))
-	}
 	if verified, err := VerifyEnrollment(target); err == nil && verified {
 		fmt.Println("Compat pairing already verified")
 		return

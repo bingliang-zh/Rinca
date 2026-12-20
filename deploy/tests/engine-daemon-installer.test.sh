@@ -88,20 +88,14 @@ if [[ $1 == probe-rebecca-control ]]; then
 fi
 [[ $1 == enroll && -f "$HOME/profile.ready" ]]
 [[ $HUB_ENGINE_PUBLIC_URL == "http://$FAKE_TAILNET:8192" ]]
-[[ $(<"$HUB_ENGINE_TOKEN_FILE") != $(<"$HOME/.hub-engine-daemon/control-token") ]]
 [[ -n "$HUB_ENGINE_ENROLL_TOKEN" && "$HUB_ENGINE_HOST" == "${HOME##*/}" ]]
 [[ "$HUB_ENGINE_DEVICE_NAME" == "$EXPECTED_DEVICE_NAME" ]]
+# The device token is the only credential the state file carries (spec 63).
 if [[ -n ${HUB_HEADSCALE_LOGIN_URL:-} ]]; then
-  [[ -f "$HOME/metrics.ready" && -f "$HUB_ENGINE_MONITOR_TOKEN_FILE" ]]
-  [[ $(<"$HUB_ENGINE_TOKEN_FILE") != $(<"$HUB_ENGINE_MONITOR_TOKEN_FILE") ]]
-  if [[ ${FAKE_CONTROL_READY:-0} == 1 ]]; then
-    [[ -f "$HUB_ENGINE_CONTROL_TOKEN_FILE" && $(<"$HUB_ENGINE_CONTROL_TOKEN_FILE") != $(<"$HUB_ENGINE_MONITOR_TOKEN_FILE") ]]
-  else
-    [[ -z "$HUB_ENGINE_CONTROL_TOKEN_FILE" ]]
-  fi
+  [[ -f "$HOME/metrics.ready" ]]
 fi
 if [[ ${FAKE_ENROLL_FAIL:-0} == 1 ]]; then exit 1; fi
-printf '{"registration_token":"fixture-registration-token"}\n' > "$HUB_ENGINE_ENROLL_STATE_FILE"
+printf '{"device_token":"0123456789012345678901234567890123456789abc"}\n' > "$HUB_ENGINE_ENROLL_STATE_FILE"
 touch "$HOME/registered"
 SH
 chmod +x "$FAKE_AGENT"
@@ -125,10 +119,10 @@ for profile in rebecca spark; do
   if [[ $profile == spark ]]; then
     grep -qx 'HARDWARE_CONTROL_ROLE=spark-head' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
   fi
-  grep -q fixture-registration-token "$HOME/.hub-engine-daemon/enrollment.json"
+  grep -q '"device_token"' "$HOME/.hub-engine-daemon/enrollment.json"
   test -f "$HOME/registered"
   if bash "$ROOT/server/engine/enroll.sh" >/dev/null 2>&1; then exit 1; fi
-  grep -q fixture-registration-token "$HOME/.hub-engine-daemon/enrollment.json"
+  grep -q '"device_token"' "$HOME/.hub-engine-daemon/enrollment.json"
 done
 
 # With the installer supplied on stdin, the prompt must read the controlling terminal.

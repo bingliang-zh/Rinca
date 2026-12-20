@@ -275,17 +275,13 @@ function createStructuredTables(): void {
       device_token_hash TEXT,
       control_enabled INTEGER NOT NULL DEFAULT 0,
       tailnet_key_id TEXT,
-      monitor_token TEXT,
-      control_token TEXT,
       hardware_origin TEXT,
       hardware_hub_id TEXT,
       continuation_token_hash TEXT,
       tailnet_key_box TEXT,
       tailnet_key_expires_at INTEGER,
       tailnet_recovering INTEGER,
-      revoked_at INTEGER,
-      control_grant_hash TEXT,
-      control_grant_created_at INTEGER
+      revoked_at INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS self_host_endpoints (
@@ -831,18 +827,16 @@ export function getDb(): DatabaseSync {
   if (!columnNames('engine_enrollments').has('control_enabled')) {
     // Per-device capability bit (spec 63): a dialed engine device serves
     // control only when the admin enabled it, independent of its token.
-    db!.exec(`ALTER TABLE engine_enrollments ADD COLUMN control_enabled INTEGER NOT NULL DEFAULT 0;
-      UPDATE engine_enrollments SET control_enabled = 1 WHERE control_token IS NOT NULL;`);
+    db!.exec('ALTER TABLE engine_enrollments ADD COLUMN control_enabled INTEGER NOT NULL DEFAULT 0');
   }
   if (!columnNames('hardware_sample').has('cpu_power_milli')) {
     db!.exec('ALTER TABLE hardware_sample ADD COLUMN cpu_power_milli INTEGER');
   }
   const compatColumns = columnNames('engine_enrollments');
   for (const [column, type] of [
-    ['monitor_token', 'TEXT'], ['control_token', 'TEXT'], ['hardware_origin', 'TEXT'], ['hardware_hub_id', 'TEXT'],
+    ['hardware_origin', 'TEXT'], ['hardware_hub_id', 'TEXT'],
     ['continuation_token_hash', 'TEXT'], ['tailnet_key_box', 'TEXT'], ['tailnet_key_expires_at', 'INTEGER'],
     ['tailnet_recovering', 'INTEGER'], ['revoked_at', 'INTEGER'],
-    ['control_grant_hash', 'TEXT'], ['control_grant_created_at', 'INTEGER'],
   ]) {
     if (!compatColumns.has(column)) db!.exec(`ALTER TABLE engine_enrollments ADD COLUMN ${column} ${type}`);
   }

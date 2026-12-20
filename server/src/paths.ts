@@ -44,7 +44,6 @@ export const paths = {
     },
     engine: {
       controlScope:     `/admin/api/engine/enrollments/:id/control-scope`,
-      enableControl:    `/admin/api/engine/enrollments/:id/control`,
       enrollmentById:   `/admin/api/engine/enrollments/:id`,
       enrollmentEvents: `/admin/api/engine/enrollment-events`,
       enrollments:      `/admin/api/engine/enrollments`,
@@ -160,9 +159,6 @@ export const paths = {
   connectSh:                 '/connect.sh',
   engineBase:                '/engine',
   engineBinary:              '/engine/binary',
-  engineControl:             '/engine/control',
-  engineControlBinary:       '/engine/control-binary',
-  engineControlSh:           '/engine/control.sh',
   engineEnroll:              '/engine/enroll',
   engineEnrollSh:            '/engine/enroll.sh',
   engineStatus:              '/engine/status',

@@ -15,7 +15,6 @@ import { clearProviderCatalogCache, clearSelfHostEndpointCatalog, getProviderDia
 import { detectSavedSelfHostEndpoint, detectSelfHostEndpoint } from './providerCatalog';
 import { deleteSelfHostEndpoint, getSelfHostEndpointRecord, listSelfHostEndpoints, saveSelfHostEndpoint } from './selfHostEndpoints';
 import { engineEnrollmentEvents, engineEnrollmentSnapshot, engineHubOrigin, createEngineEnrollment, revokeEngineEnrollment, setEngineControlScope } from './engineEnroll';
-import { mintControlUpgrade } from './engineControlUpgrade';
 import { getAzureOpenAiConfig, getDeepSeekConfig, getGeminiConfig, publicServiceConfig, saveServiceConfig } from './serviceConfig';
 import { pingService, type PingableService } from './servicePing';
 import type { Provider } from './providers';
@@ -880,15 +879,6 @@ router.post(paths.admin.engine.enrollments, adminAuth, csrfProtection, (req: Req
   const command = `bash -o pipefail -c 'curl -fsS "$1" | bash' engine-enroll '${origin}${paths.engineEnrollSh}?token=${token}'`;
   res.setHeader('Cache-Control', 'no-store');
   res.json({ id, command });
-});
-
-router.post(paths.admin.engine.enableControl, adminAuth, csrfProtection, (req: Request, res: Response) => {
-  res.setHeader('Cache-Control', 'no-store');
-  const origin = engineHubOrigin(req);
-  if (!origin?.startsWith('https://')) { res.status(400).json({ error: 'https_required' }); return; }
-  const token = mintControlUpgrade(String(req.params.id));
-  if (!token) { res.status(409).json({ error: 'control_upgrade_unavailable' }); return; }
-  res.json({ command: `bash -o pipefail -c 'curl -fsS "$1" | bash' engine-control '${origin}${paths.engineControlSh}?token=${token}'` });
 });
 
 // Dialed engine devices gate control with a scope bit on the device row

@@ -7,9 +7,9 @@ import { getDb } from './db';
 import { clearSelfHostEndpointCatalog } from './providerCatalog';
 import { fleetConnections } from './fleetConnections';
 import { engineEndpointId } from './engineEndpointId';
-import { engineInstanceConfig, engineLinkOrigin } from './engineInstance';
+import { engineInstanceConfig } from './engineInstance';
 import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } from './engineAdmission';
-import { verifyEngineReadiness } from './engineReadiness';
+import { engineHardwareControlReady } from './engineHardwareFrames';
 import { syncTailnetPolicy } from './tailnetPolicySync';
 import { engineHeadscaleConfig, engineKeyNodeAddresses, engineKeyOwnsAddress, expireCompatKey, issueCompatKey, revokeCompatKey, type EngineHeadscaleConfig } from './engineHeadscale';
 
@@ -23,14 +23,14 @@ const scriptPath = path.join(__dirname, '..', 'engine', 'enroll.sh');
 const managedScriptPath = path.join(__dirname, '..', 'engine', 'managed-enroll.sh');
 const enrollmentStreams = new Set<Response>();
 
-interface Enrollment {
+interface EnrollmentRow {
   id: string;
   nameHint: string;
   deviceName: string | null;
   createdAt: number;
   usedAt: number | null;
   profile: string | null;
-  canEnableControl?: boolean;
+  controlFlag: number;
 }
 
 export function createEngineEnrollment(nameHint: string): { id: string; token: string } {
@@ -42,21 +42,17 @@ export function createEngineEnrollment(nameHint: string): { id: string; token: s
   return { id, token };
 }
 
-export function listEngineEnrollments(): (Enrollment & { expiresAt: number })[] {
+export function listEngineEnrollments(): (Omit<EnrollmentRow, 'controlFlag'> & { controlEnabled?: boolean; expiresAt: number })[] {
   const rows = getDb().prepare(`
     SELECT id, name_hint AS nameHint, device_name AS deviceName, created_at AS createdAt,
       used_at AS usedAt, device_profile AS profile,
-      CASE WHEN device_profile = 'rebecca' AND used_at IS NOT NULL AND revoked_at IS NULL
-        AND hardware_hub_id IS NULL AND device_token_hash IS NOT NULL
-        AND hardware_origin IS NOT NULL AND monitor_token IS NOT NULL AND control_token IS NULL THEN 1 ELSE 0 END AS canEnableControl,
       CASE WHEN used_at IS NOT NULL AND revoked_at IS NULL AND device_token_hash IS NOT NULL
-        AND control_enabled = 1 THEN 1 ELSE 0 END AS controlEnabled
+        AND control_enabled = 1 THEN 1 ELSE 0 END AS controlFlag
     FROM engine_enrollments ORDER BY created_at DESC
-  `).all() as unknown as (Enrollment & { controlEnabled: number })[];
-  return rows.map(({ canEnableControl, controlEnabled, ...row }) => ({
+  `).all() as unknown as EnrollmentRow[];
+  return rows.map(({ controlFlag, ...row }) => ({
     ...row,
-    ...(canEnableControl ? { canEnableControl: true } : {}),
-    ...(controlEnabled ? { controlEnabled: true } : {}),
+    ...(controlFlag ? { controlEnabled: true } : {}),
     expiresAt: row.createdAt + TTL,
   }));
 }
@@ -68,8 +64,11 @@ export function engineEnrollmentSnapshot() {
 /**
  * Toggles the per-device control scope bit (spec 63). Capability lives on the
  * device row only, so a leaked device token never silently grants control.
+ * Granting requires a live frame connection that announced the control
+ * surface — the Hub never dials to find out; revoking is always allowed.
  */
 export function setEngineControlScope(id: string, enabled: boolean): boolean {
+  if (enabled && !engineHardwareControlReady(id)) return false;
   const changed = getDb().prepare(`UPDATE engine_enrollments SET control_enabled = ?
     WHERE id = ? AND used_at IS NOT NULL AND revoked_at IS NULL AND device_token_hash IS NOT NULL`)
     .run(enabled ? 1 : 0, id);
@@ -295,17 +294,10 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   }
 
   const hardware = req.body.hardware;
-  let monitorToken: string | null = null;
-  let controlToken: string | null = null;
-  const validToken = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(value);
   if (hardware !== undefined) {
-    if (!hardware || !validToken(hardware.monitorToken) || hardware.monitorToken === dataToken
-      || (hardware.controlToken !== undefined && (!validToken(hardware.controlToken)
-        || hardware.controlToken === dataToken || hardware.controlToken === hardware.monitorToken))) {
-      res.status(400).json({ error: 'invalid_hardware_credentials' }); return;
-    }
-    monitorToken = hardware.monitorToken;
-    controlToken = hardware.controlToken ?? null;
+    // Inbound monitor/control credentials are retired: both surfaces ride the
+    // device-initiated connection authenticated by the device token (spec 63).
+    res.status(400).json({ error: 'invalid_hardware_credentials' }); return;
   }
 
   try {
@@ -326,11 +318,6 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     : req.body.hubInstanceId !== undefined || pending.continuation_token_hash !== null) {
     res.status(400).json({ error: 'invalid_pairing_hub' }); return;
   }
-  if (link && req.body.hardware !== undefined && req.body.hardware !== null) {
-    // Managed (dialed) devices carry no inbound monitor/control credentials:
-    // both surfaces ride the device-initiated connection (spec 63).
-    res.status(400).json({ error: 'invalid_hardware_credentials' }); return;
-  }
   const continuation = req.get('x-engine-continuation') ?? '';
   if (link && (!TOKEN.test(continuation) || !pending.continuation_token_hash
     || !verifiesContinuation(continuation, pending.continuation_token_hash))) {
@@ -343,30 +330,24 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     res.status(400).json({ error: 'invalid_registration_receipt' }); return;
   }
   const monitorOnly = req.body?.monitorOnly === true;
-  if ((req.body?.monitorOnly !== undefined && typeof req.body.monitorOnly !== 'boolean')
-    || (monitorOnly && controlToken) || (monitorOnly && !link && !monitorToken)) {
+  if (req.body?.monitorOnly !== undefined && typeof req.body.monitorOnly !== 'boolean') {
     res.status(400).json({ error: 'invalid_monitor_only' }); return;
   }
-  // Readiness. Transitional LAN enrollments are probed at the Hub-owned URL
-  // with the credentials the device presented. Managed enrollments skip the
-  // probe: the device-initiated connection cannot exist before finalize
-  // returns the device token, and its first frame-plane connection is the
-  // liveness proof; the tailnet address binding above covers address drift.
-  if (!link && monitorToken) {
-    try { await verifyEngineReadiness(baseUrl, monitorToken, controlToken, monitorOnly, pending.id); }
-    catch { res.status(502).json({ error: 'device_readiness_failed' }); return; }
-  }
+  // No readiness probe: the Hub can only reach the device through a
+  // connection the device dials with the token this call returns, so the
+  // first frame-plane connection is the liveness proof and the sampler
+  // enforces snapshot freshness from then on (spec 63).
   // The device token is Hub-generated, returned once, and stored hashed only
   // (spec 63); the same credential authenticates the dialed connection.
   const deviceToken = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
   const id = transaction((db) => {
     const enrollment = db.prepare(`UPDATE engine_enrollments
-      SET used_at = ?, device_name = ?, device_profile = ?, device_token_hash = ?, monitor_token = ?, control_token = ?, hardware_origin = ?, hardware_hub_id = ?,
+      SET used_at = ?, device_name = ?, device_profile = ?, device_token_hash = ?, hardware_origin = ?, hardware_hub_id = ?,
         continuation_token_hash = NULL, tailnet_key_box = NULL, tailnet_key_expires_at = NULL
       WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND tailnet_key_id IS ?
         AND tailnet_recovering IS NULL AND created_at > ? RETURNING id`)
-      .get(now, name, profile, hash(deviceToken), monitorToken, controlToken, baseUrl, link?.hubId ?? null,
+      .get(now, name, profile, hash(deviceToken), baseUrl, link?.hubId ?? null,
         hash(token), pending.tailnet_key_id, now - TTL);
     if (typeof enrollment?.id !== 'string') return null;
     if (!monitorOnly) db.prepare(`INSERT INTO self_host_endpoints (id, name, base_url, api_key, enabled, created_at, updated_at)

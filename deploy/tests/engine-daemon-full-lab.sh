@@ -60,7 +60,7 @@ probe_link() {
 node_count() { headscale "$1" nodes list -o json | python3 -c 'import json,sys; assert len(json.load(sys.stdin)) == int(sys.argv[1])' "$2"; }
 make_command() {
   local side=$1
-  hub_request "$side" /admin/api/compat/enrollments -H 'Content-Type: application/json' -d '{}' > "$work/$side-enrollment.json"
+  hub_request "$side" /admin/api/engine/enrollments -H 'Content-Type: application/json' -d '{}' > "$work/$side-enrollment.json"
 }
 run_install() {
   local side=$1; shift
@@ -68,7 +68,7 @@ run_install() {
   # Docker command line. Its internal pipeline keeps job diagnostics redacted.
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["command"])' "$work/$side-enrollment.json" \
     | docker exec -i --user fixture "$device" env XDG_RUNTIME_DIR=/run/user/1000 \
-      CURL_CA_BUNDLE=/lab-public/ca.pem SSL_CERT_FILE=/lab-public/ca.pem DEVICE_COMPAT_HOST=spark "$@" \
+      CURL_CA_BUNDLE=/lab-public/ca.pem SSL_CERT_FILE=/lab-public/ca.pem HUB_ENGINE_HOST=spark "$@" \
       bash -o pipefail -s
 }
 reboot_device() {
@@ -137,14 +137,14 @@ YAML
   docker run -d --name "$lab-hub-$side" --network "$lab" --network-alias "compat-hub-$side.test" --user 0 \
     -v "$hub:/lab-hub:ro" -v "$work/public:/lab-public:ro" -v "$fixtures:/lab-fixtures:ro" \
     -v "$ROOT/server/dist:/app/server/dist:ro" -v "$ROOT/server/compat:/app/server/compat:ro" \
-    -e AI_PROXY_HUB_DATA_DIR=/lab-state/data -e TRUSTED_LAN_MODE=1 -e DEVICE_COMPAT_LINK_PORT=9193 \
-    -e DEVICE_COMPAT_INSTANCE_ID_FILE=/lab-hub/hub-id \
-    -e "DEVICE_COMPAT_HEADSCALE_LOGIN_URL=https://compat-headscale-$side.test:8443" \
-    -e "DEVICE_COMPAT_HEADSCALE_API_URL=https://hs-$side:8443" -e DEVICE_COMPAT_HEADSCALE_TOKEN_FILE=/lab-hub/api-token \
-    -e DEVICE_COMPAT_HEADSCALE_USER_ID=1 -e DEVICE_COMPAT_HEADSCALE_TAG=tag:compat \
-    -e "COMPAT_LINK_BOOTSTRAP_ORIGIN=https://compat-hub-$side.test:4443" -e "COMPAT_LINK_HEADSCALE_ORIGIN=https://compat-headscale-$side.test:8443" \
-    -e COMPAT_LINK_HUB_ID_FILE=/lab-hub/hub-id -e COMPAT_LINK_JOIN_KEY_FILE=/lab-hub/link-key \
-    -e COMPAT_LINK_STATE_DIR=/lab-state/link -e NODE_EXTRA_CA_CERTS=/lab-public/ca.pem -e SSL_CERT_FILE=/lab-public/ca.pem \
+    -e AI_PROXY_HUB_DATA_DIR=/lab-state/data -e TRUSTED_LAN_MODE=1 -e HUB_ENGINE_LINK_PORT=9193 \
+    -e HUB_ENGINE_INSTANCE_ID_FILE=/lab-hub/hub-id \
+    -e "HUB_HEADSCALE_LOGIN_URL=https://compat-headscale-$side.test:8443" \
+    -e "HUB_HEADSCALE_API_URL=https://hs-$side:8443" -e HUB_HEADSCALE_TOKEN_FILE=/lab-hub/api-token \
+    -e HUB_HEADSCALE_USER_ID=1 -e HUB_HEADSCALE_TAG=tag:compat \
+    -e "HUB_ENGINE_LINK_BOOTSTRAP_ORIGIN=https://compat-hub-$side.test:4443" -e "HUB_ENGINE_LINK_HEADSCALE_ORIGIN=https://compat-headscale-$side.test:8443" \
+    -e HUB_ENGINE_LINK_HUB_ID_FILE=/lab-hub/hub-id -e HUB_ENGINE_LINK_JOIN_KEY_FILE=/lab-hub/link-key \
+    -e HUB_ENGINE_LINK_STATE_DIR=/lab-state/link -e NODE_EXTRA_CA_CERTS=/lab-public/ca.pem -e SSL_CERT_FILE=/lab-public/ca.pem \
     --entrypoint bash "$hub_image" -ec 'mkdir -p /lab-state/data/compat; ln -sf /lab-public/device-compat-linux-* /lab-state/data/compat/;
       node /lab-fixtures/tls-proxy.cjs & exec node --disable-warning=ExperimentalWarning dist/server.js' >/dev/null
   spawn_link "$side"
@@ -292,7 +292,7 @@ for side in a b; do
 done
 
 old_a=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/a-enrollment.json")
-hub_request a "/admin/api/compat/enrollments/$old_a" -X DELETE >/dev/null
+hub_request a "/admin/api/engine/enrollments/$old_a" -X DELETE >/dev/null
 node_count a 1
 node_count b 2
 hub_a_id=$(<"$work/hub-a/hub-id")
@@ -314,9 +314,9 @@ if run_install a BASH_ENV=/lab-fixtures/installer-fault.sh COMPAT_LAB_CUT=servic
 fi
 act_as_device test -s "$root/$hub_a_id/join-key"
 docker exec -d --user fixture \
-  -e "COMPAT_LINK_HUB_ID=$hub_a_id" -e COMPAT_LINK_BOOTSTRAP_ORIGIN=https://compat-hub-a.test:4443 \
-  -e COMPAT_LINK_HEADSCALE_ORIGIN=https://compat-headscale-a.test:8443 -e "COMPAT_LINK_JOIN_KEY_FILE=$root/$hub_a_id/join-key" \
-  -e COMPAT_LINK_STATE_DIR=/home/fixture/.orphan-tailnet -e COMPAT_LINK_BIND=127.0.0.1:9194 \
+  -e "HUB_ENGINE_LINK_HUB_ID=$hub_a_id" -e HUB_ENGINE_LINK_BOOTSTRAP_ORIGIN=https://compat-hub-a.test:4443 \
+  -e HUB_ENGINE_LINK_HEADSCALE_ORIGIN=https://compat-headscale-a.test:8443 -e "HUB_ENGINE_LINK_JOIN_KEY_FILE=$root/$hub_a_id/join-key" \
+  -e HUB_ENGINE_LINK_STATE_DIR=/home/fixture/.orphan-tailnet -e HUB_ENGINE_LINK_BIND=127.0.0.1:9194 \
   -e SSL_CERT_FILE=/lab-public/ca.pem "$device" bash -ec 'echo $$ > "$HOME/.orphan.pid"; exec /lab-public/device-compat-linux-* hub-link'
 retry 25 node_count a 2 2>/dev/null
 orphan=$(headscale a nodes list -o json | python3 -c 'import json,sys; print(max(int(n["id"]) for n in json.load(sys.stdin)))')

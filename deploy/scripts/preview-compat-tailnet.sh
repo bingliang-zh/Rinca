@@ -8,25 +8,25 @@ preview_url=${2:?missing Preview origin}
 [[ $preview_url =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo 'Invalid Preview HTTPS origin' >&2; exit 1; }
 value() { awk -v key="$1" 'index($0,key "=")==1 {print substr($0,length(key)+2);exit}' .env; }
 fail() { printf 'Preview Compat: %s\n' "$*" >&2; exit 1; }
-login=$(value DEVICE_COMPAT_HEADSCALE_LOGIN_URL)
-api=$(value DEVICE_COMPAT_HEADSCALE_API_URL)
-manage=$(value DEVICE_COMPAT_HEADSCALE_TOKEN_FILE)
+login=$(value HUB_HEADSCALE_LOGIN_URL)
+api=$(value HUB_HEADSCALE_API_URL)
+manage=$(value HUB_HEADSCALE_TOKEN_FILE)
 hub=$(value CONTAINER_NAME)
 if [[ -z $login && -z $api && -z $manage ]]; then
-  [[ -z $(value DEVICE_COMPAT_LINK_PORT) ]] || fail 'the configured link requires a Headscale control origin and management API'
+  [[ -z $(value HUB_ENGINE_LINK_PORT) ]] || fail 'the configured link requires a Headscale control origin and management API'
   echo 'Preview Compat: no managed Tailnet configured; skipping'
   if [[ $phase == preflight ]]; then echo '@COMPAT_LINK 0'; fi
   exit 0
 fi
 [[ $login =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ && -n $api && -n $manage && $hub =~ ^[a-zA-Z0-9_.-]+$ && $hub == *preview* ]] \
   || fail 'missing or invalid Preview-only Headscale dependencies'
-port=$(value DEVICE_COMPAT_LINK_PORT)
+port=$(value HUB_ENGINE_LINK_PORT)
 port=${port:-9193}
 [[ $port =~ ^[1-9][0-9]{3,4}$ && $port -le 65535 ]] || fail 'invalid userspace link port'
 runtime=.runtime/device-compat-headscale
 key="$runtime/hub-link.join-key"
 data=server/data/compat
-headscale=$(value DEVICE_COMPAT_PREVIEW_HEADSCALE_CONTAINER)
+headscale=$(value HUB_HEADSCALE_PREVIEW_CONTAINER)
 headscale=${headscale:-"$hub-headscale"}
 [[ $headscale =~ ^[a-zA-Z0-9_.-]+$ && $headscale == *preview* && $headscale != "$hub" ]] \
   || fail 'a Preview-only Headscale container is required for first admission'
@@ -99,9 +99,9 @@ prepare() {
   done
   if [[ ! -s "$data/hub-link-state/tailscaled.state" && ! -s $key ]]; then
     local user tag staged_key
-    user=$(value DEVICE_COMPAT_LINK_HUB_USER_ID)
-    user=${user:-$(value DEVICE_COMPAT_HEADSCALE_USER_ID)}
-    tag=$(value DEVICE_COMPAT_LINK_HUB_TAG)
+    user=$(value HUB_ENGINE_LINK_HUB_USER_ID)
+    user=${user:-$(value HUB_HEADSCALE_USER_ID)}
+    tag=$(value HUB_ENGINE_LINK_HUB_TAG)
     tag=${tag:-tag:preview-hub}
     [[ $user =~ ^[1-9][0-9]*$ && $tag =~ ^tag:[a-z][a-z0-9-]*$ ]] || fail 'invalid Hub link user or tag'
     staged_key=$(mktemp "$runtime/.hub-link.XXXXXXXX")
@@ -115,9 +115,9 @@ prepare() {
   else
     echo 'Preview Compat: preserving link identity or previous pending admission'
   fi
-  set_env DEVICE_COMPAT_LINK_PORT "$port"
-  set_env COMPAT_LINK_BOOTSTRAP_ORIGIN "$preview_url"
-  set_env COMPAT_LINK_JOIN_KEY_FILE /run/device-compat-headscale/hub-link.join-key
+  set_env HUB_ENGINE_LINK_PORT "$port"
+  set_env HUB_ENGINE_LINK_BOOTSTRAP_ORIGIN "$preview_url"
+  set_env HUB_ENGINE_LINK_JOIN_KEY_FILE /run/engine-headscale/hub-link.join-key
   rm -rf -- "$src"
   echo "Preview Compat: verified installer artifacts for $expected; prior binaries: $backup"
 }
@@ -146,7 +146,7 @@ const https = new URL(process.argv[2]);
     const result=await get(`enroll.sh?token=${token}`);
     assert.equal(result.status,200);
     const script=await result.text();
-    assert(script.includes('DEVICE_COMPAT_HUB_INSTANCE_ID=') && script.includes('managed-stage'));
+    assert(script.includes('HUB_ENGINE_HUB_INSTANCE_ID=') && script.includes('managed-stage'));
     for (const arch of ['amd64','arm64']) {
       const r=await get(`binary?arch=${arch}&token=${token}`,'HEAD');
       assert.equal(r.status,200);

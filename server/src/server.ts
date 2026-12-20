@@ -18,7 +18,6 @@ import { workspaceRouter } from './workspaceRoutes';
 import { fleetDeviceRouter, fleetPublicDeviceRouter, fleetDeviceAuth } from './fleetDevices';
 import { fleetEnrollHandler, fleetEnrollmentsRouter } from './fleetEnrollments';
 import { engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineBinaryHandler, engineTailnetKeyHandler } from './engineEnroll';
-import { engineControlUpgradeBinary, engineControlUpgradeHandler, engineControlUpgradeScript } from './engineControlUpgrade';
 import { closeFleetWebSockets, registerFleetWebSocketUpgrade } from './fleetWebsocket';
 import { closeFleetBrowserSockets, issueFleetBrowserTicket, registerFleetBrowserUpgrade } from './fleetBrowserWebsocket';
 import { startFleetHttp3, stopFleetHttp3 } from './fleetHttp3';
@@ -214,9 +213,6 @@ const adminSessionMiddleware = session({
 
 app.use(adminSessionMiddleware);
 
-app.post(paths.engineControl, engineControlUpgradeHandler);
-app.get(paths.engineControlSh, engineControlUpgradeScript);
-app.get(paths.engineControlBinary, engineControlUpgradeBinary);
 app.post(paths.engineEnroll, engineEnrollHandler);
 app.get(paths.engineEnrollSh, engineEnrollScriptHandler);
 app.get(paths.engineBinary, engineBinaryHandler);

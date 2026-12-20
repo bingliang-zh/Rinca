@@ -57,16 +57,10 @@ type enrollTarget struct {
 		BaseURL string `json:"baseUrl"`
 		Token   string `json:"token"`
 	} `json:"dataPlane"`
-	Hardware      *enrollHardware `json:"hardware,omitempty"`
-	HubInstanceID string          `json:"hubInstanceId,omitempty"`
+	HubInstanceID string `json:"hubInstanceId,omitempty"`
 	// ContinuationProof authenticates a retried Tailnet admission on the
 	// managed flow; it is a header, never a body field (spec 63).
 	ContinuationProof string `json:"-"`
-}
-
-type enrollHardware struct {
-	MonitorToken string `json:"monitorToken"`
-	ControlToken string `json:"controlToken,omitempty"`
 }
 
 type enrollState struct {
@@ -255,18 +249,6 @@ func runEnrollCLI() {
 	target.DataPlane.BaseURL = strings.TrimRight(os.Getenv("HUB_ENGINE_PUBLIC_URL"), "/")
 	target.DataPlane.Token = readFirstLine(os.Getenv("HUB_ENGINE_TOKEN_FILE"))
 	missing := []string{}
-	if monitorFile := os.Getenv("HUB_ENGINE_MONITOR_TOKEN_FILE"); monitorFile != "" {
-		target.Hardware = &enrollHardware{MonitorToken: readFirstLine(monitorFile)}
-		if target.Hardware.MonitorToken == "" {
-			missing = append(missing, "a token in HUB_ENGINE_MONITOR_TOKEN_FILE")
-		}
-		if controlFile := os.Getenv("HUB_ENGINE_CONTROL_TOKEN_FILE"); controlFile != "" {
-			target.Hardware.ControlToken = readFirstLine(controlFile)
-			if target.Hardware.ControlToken == "" {
-				missing = append(missing, "a token in HUB_ENGINE_CONTROL_TOKEN_FILE")
-			}
-		}
-	}
 	if target.HubURL == "" {
 		missing = append(missing, "HUB_ENGINE_HUB_URL")
 	}

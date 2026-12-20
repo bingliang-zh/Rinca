@@ -600,7 +600,7 @@ export interface PricingCatalog {
 
 export interface CompatEnrollmentsSnapshot {
   enabled: boolean;
-  enrollments: Array<{ id: string; nameHint: string; deviceName: string | null; profile: string | null; createdAt: number; expiresAt: number; usedAt: number | null; canEnableControl?: boolean }>;
+  enrollments: Array<{ id: string; nameHint: string; deviceName: string | null; profile: string | null; createdAt: number; expiresAt: number; usedAt: number | null; controlEnabled?: boolean }>;
 }
 
 export function watchCompatEnrollments(onSnapshot: (snapshot: CompatEnrollmentsSnapshot) => void): () => void {
@@ -743,8 +743,8 @@ export const api = {
   createEngineEnrollment: () => send<{ id: string; command: string }>(
     'POST', '/admin/api/engine/enrollments',
   ),
-  enableCompatControl: (id: string) => send<{ command: string }>(
-    'POST', `/admin/api/engine/enrollments/${encodeURIComponent(id)}/control`,
+  setEngineControlScope: (id: string, enabled: boolean) => send<{ ok: true }>(
+    'PUT', `/admin/api/engine/enrollments/${encodeURIComponent(id)}/control-scope`, { enabled },
   ),
   compatEnrollments: () => get<CompatEnrollmentsSnapshot>(
     '/admin/api/engine/enrollments',

@@ -6,9 +6,6 @@ import { expect, it, vi } from 'vitest';
 import { closeDbForTests, getDb } from '../src/db';
 import { engineEnrollHandler, engineEnrollmentStatusHandler, engineTailnetKeyHandler, createEngineEnrollment, revokeEngineEnrollment } from '../src/engineEnroll';
 import { engineInstanceConfig } from '../src/engineInstance';
-import { verifyEngineReadiness } from '../src/engineReadiness';
-
-vi.mock('../src/engineReadiness', () => ({ verifyEngineReadiness: vi.fn() }));
 
 it('replays a saved grant, repairs only an orphaned node, fences a raced commit and retries revoked-node cleanup', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'engine-admission-'));
@@ -23,8 +20,21 @@ it('replays a saved grant, repairs only an orphaned node, fences a raced commit 
   const fixture = express();
   fixture.use(express.json());
   fixture.post('/api/v1/preauthkey', (_req, res) => { ++nextId; res.json({ preAuthKey: { id: `${nextId}`, key: key(nextId) } }); });
-  fixture.get('/api/v1/node', (_req, res) => res.json({ nodes: [...nodes].map(([id, address]) => ({ id, preAuthKey: { id },
-    ipAddresses: [address], tags: ['tag:compat'] })) }));
+  // A controlled delay here lets a test hold the enrollment inside the
+  // address-verification step, the way the retired readiness probe used to.
+  let holdNodeLookup = false;
+  let nodeLookupEntered = false;
+  let releaseNodeLookup = () => undefined as () => void;
+  let blockNodeLookup: Promise<void> = Promise.resolve();
+  const resetBlock = () => {
+    blockNodeLookup = new Promise<void>(resolve => { releaseNodeLookup = () => { resolve(); return () => {}; }; });
+  };
+  resetBlock();
+  fixture.get('/api/v1/node', async (_req, res) => {
+    if (holdNodeLookup) { nodeLookupEntered = true; await blockNodeLookup; }
+    res.json({ nodes: [...nodes].map(([id, address]) => ({ id, preAuthKey: { id },
+      ipAddresses: [address], tags: ['tag:compat'] })) });
+  });
   fixture.post('/api/v1/preauthkey/expire', (req, res) => { expired.push(req.body.id); res.json({}); });
   fixture.delete('/api/v1/node/:id', (req, res) => {
     if (failCleanup) { res.sendStatus(503); return; }
@@ -70,26 +80,26 @@ it('replays a saved grant, repairs only an orphaned node, fences a raced commit 
     let receipt = '';
     const enroll = (ip: string) => fetch(`${origin}/engine/enroll`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Engine-Continuation': proof },
+      // Managed devices present no inbound credentials (spec 63).
       body: JSON.stringify({ token, hostname: 'Spark', platform: 'Linux', profile: 'spark', hubInstanceId: hubId,
-        hardware: { monitorToken: 'm'.repeat(43) }, dataPlane: { baseUrl: `http://${ip}:8192`, token: 'd'.repeat(43) } }),
+        dataPlane: { baseUrl: `http://${ip}:8192`, token: 'd'.repeat(43) } }),
     }).then(async (response) => {
       if (response.ok) receipt = (await response.clone().json()).device_token;
       return response;
     });
-    let release: () => void = () => undefined;
-    let entered: () => void = () => undefined;
-    const blocked = new Promise<void>(resolve => { release = resolve; });
-    const verifying = new Promise<void>(resolve => { entered = resolve; });
-    vi.mocked(verifyEngineReadiness).mockImplementationOnce(async () => { entered(); await blocked; });
+    holdNodeLookup = true;
     const staleCommit = enroll('100.64.0.8');
-    await verifying;
+    while (!nodeLookupEntered) await new Promise<void>(resolve => setTimeout(resolve, 5));
+    holdNodeLookup = false;
     try {
       expect(await (await claim()).json()).toEqual({ state: 'join', key: key(42) });
       expect(removed).toEqual(['41']);
       expect(expired).toEqual(['41']);
       expect(nodes.has('777')).toBe(true);
-    } finally { release(); }
-    expect((await staleCommit).status).toBe(401);
+    } finally { releaseNodeLookup(); }
+    // The admission moved underneath the in-flight enrollment: the address is
+    // no longer bound to this enrollment's key, so the Hub refuses the commit.
+    expect((await staleCommit).status).toBe(409);
     expect(getDb().prepare('SELECT id FROM self_host_endpoints').all()).toEqual([]);
 
     nodes.set('42', '100.64.0.9');

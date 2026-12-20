@@ -133,19 +133,10 @@ func bindPairing(dir string, control bool, shared compatSurfaces) (http.Handler,
 	if err != nil {
 		return nil, err
 	}
-	monitor, err := readToken("monitor-token")
-	if err != nil || monitor == data {
-		return nil, errors.New("invalid monitor credential")
-	}
-	var controlToken func() string
-	if control {
-		credential, err := readToken("control-token")
-		if err != nil || credential == monitor || credential == data || shared.control == nil {
-			return nil, errors.New("control is unavailable for this pairing")
-		}
-		controlToken = func() string { return credential }
-	}
-	return shared.bind(func() []string { return []string{data} }, func() string { return monitor }, controlToken), nil
+	// The pairing listener serves the data plane only: monitor, control, and
+	// events ride the dialer with the device token (spec 63).
+	_ = control
+	return shared.bind(func() []string { return []string{data} }, nil, nil), nil
 }
 
 func servePairingDirectory(ctx context.Context, root string, shared compatSurfaces, validator protovalidate.Validator) error {
@@ -364,7 +355,7 @@ func retirePairingFiles(dir string) error {
 	if _, err := readPrivate(filepath.Join(dir, pairingRetiredName), 32); err == nil {
 		return nil
 	}
-	for _, name := range []string{pairingAddressName, pairingJoinedName, "data-token", "monitor-token", "control-token", "continuation-token", "join-key", "enrollment.json", "enrollment.json.pending", "tailscale"} {
+	for _, name := range []string{pairingAddressName, pairingJoinedName, "data-token", "continuation-token", "join-key", "enrollment.json", "enrollment.json.pending", "tailscale"} {
 		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
 			return err
 		}

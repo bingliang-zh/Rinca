@@ -40,13 +40,12 @@ finish_onboarding() {
   HUB_ENGINE_HUB_URL="$HUB_ENGINE_HUB_URL" HUB_ENGINE_ENROLL_TOKEN="$HUB_ENGINE_ENROLL_TOKEN" \
     HUB_ENGINE_DEVICE_NAME="$device_name" HUB_ENGINE_HOST="$profile" HUB_ENGINE_PUBLIC_URL="$data_plane" \
     HUB_ENGINE_TOKEN_FILE="$install_dir/data-token" HUB_ENGINE_ENROLL_STATE_FILE="$install_dir/enrollment.json" \
-    HUB_ENGINE_MONITOR_TOKEN_FILE="$monitor_file" HUB_ENGINE_CONTROL_TOKEN_FILE="$control_file" \
     "$install_dir/hub-engine-daemon" enroll
 }
 
 if [[ -n "$headscale_login" && -f "$checkpoint" && ! -L "$checkpoint" ]]; then
   {
-    IFS= read -r saved_fingerprint && IFS= read -r profile && IFS= read -r device_name && IFS= read -r address && IFS= read -r control_flag
+    IFS= read -r saved_fingerprint && IFS= read -r profile && IFS= read -r device_name && IFS= read -r address
   } < "$checkpoint" || fail 'Invalid onboarding checkpoint.'
   [[ $saved_fingerprint == "$(onboarding_fingerprint)" ]] || fail 'Resume with the original Hub onboarding command.'
   if [[ $(tailscale ip -4) != "$address" ]] || ! tailscale debug prefs | EXPECTED_HEADSCALE="$headscale_login" awk '
@@ -62,9 +61,6 @@ if [[ -n "$headscale_login" && -f "$checkpoint" && ! -L "$checkpoint" ]]; then
   systemctl --user is-active --quiet hub-engine-daemon.service || systemctl --user start hub-engine-daemon.service \
     || fail 'Could not restart the prepared Compat service.'
   data_plane="http://$address:8192"
-  monitor_file="$install_dir/monitor-token"
-  control_file=
-  if [[ $control_flag == yes ]]; then control_file="$install_dir/control-token"; fi
   finish_onboarding || fail 'Hub enrollment is still pending. Retry with the original command.'
   rm -f -- "$checkpoint"
   printf 'hub-engine-daemon is enrolled and running on %s.\n' "$data_plane"
@@ -181,20 +177,19 @@ printf 'Fetching the hub-engine-daemon binary (%s)...\n' "$goarch"
 curl -fsSL --retry 3 "$HUB_ENGINE_HUB_URL/engine/binary?arch=$goarch&token=$HUB_ENGINE_ENROLL_TOKEN" \
   -o "$install_dir/hub-engine-daemon"
 chmod 0700 "$install_dir/hub-engine-daemon"
-monitor_file=
-control_file=
+control_available=
 if [[ -n "$headscale_login" ]]; then
-  monitor_file="$install_dir/monitor-token"
   # Check the commands the Spark controller needs without using cached sudo
-  # authorization. Never change a mode during onboarding.
+  # authorization. Never change a mode during onboarding. Control is a scope
+  # the Admin grants on the Hub (spec 63); the probe only reports capability.
   if [[ $profile == spark && -z $static_profile ]]; then
-    control_file="$install_dir/control-token"
+    control_available=yes
     for unit in tensorfold-glm53.service tensorfold-dsv41.service; do
       if [[ $(systemctl show --property=LoadState --value "$unit") != loaded ]] \
         || ! allows_unattended_root_command /usr/bin/systemctl enable --now "$unit" \
         || ! allows_unattended_root_command /usr/bin/systemctl enable "$unit" \
         || ! allows_unattended_root_command /usr/bin/systemctl disable --now "$unit"; then
-        control_file=
+        control_available=
         break
       fi
     done
@@ -202,13 +197,13 @@ if [[ -n "$headscale_login" ]]; then
   if [[ $profile == rebecca && -z $static_profile ]]; then
     if breeze=$(HARDWARE_CONTROL_ROLE=rebecca HARDWARE_CONTROL_STATE_FILE="$install_dir/state/operation.json" \
       HARDWARE_CONTROL_STRATA_CONFIG="$strata_config" "$install_dir/hub-engine-daemon" probe-rebecca-control); then
-      control_file="$install_dir/control-token"
+      control_available=yes
     else
       breeze=0
       printf 'Continuing without mode control; the probe above explains what is missing.\n' >&2
     fi
   fi
-  if [[ -z $control_file && -z $static_profile ]]; then
+  if [[ -z $control_available && -z $static_profile ]]; then
     static_profile=$(HUB_ENGINE_HOST="$profile" "$install_dir/hub-engine-daemon" discover)
   fi
 fi
@@ -240,13 +235,13 @@ if [[ -n "$headscale_login" ]]; then
 fi
 data_plane="http://$address:8192"
 data_token=$(openssl rand -hex 32)
-openssl rand -hex 32 > "$install_dir/control-token"
 printf '%s\n' "$data_token" > "$install_dir/data-token"
-if [[ -n "$monitor_file" ]]; then
-  openssl rand -hex 32 > "$monitor_file"
-  linger=$(loginctl show-user "$login_user" --property=Linger --value) || fail 'Could not check whether Compat will be started after reboot.'
+if [[ -n "$headscale_login" ]]; then
+  # The dialer must reconnect after reboot; the tailnet pairing and the
+  # stored device token outlive the login session.
+  linger=$(loginctl show-user "$login_user" --property=Linger --value) || fail 'Could not check whether the daemon will be started after reboot.'
   if [[ $linger != yes ]]; then
-    sudo -n loginctl enable-linger "$login_user" || fail 'Could not enable reboot recovery for Compat.'
+    sudo -n loginctl enable-linger "$login_user" || fail 'Could not enable reboot recovery for the daemon.'
     linger_enabled=1
   fi
 fi
@@ -258,8 +253,6 @@ HUB_ENGINE_STATIC_PROFILE=$static_profile
 HUB_ENGINE_PORT=8192
 HUB_ENGINE_BIND=$address
 HUB_ENGINE_HUB_URL=$HUB_ENGINE_HUB_URL
-HUB_ENGINE_CONTROL_TOKEN_FILE=$install_dir/control-token
-HUB_ENGINE_MONITOR_TOKEN_FILE=$monitor_file
 HUB_ENGINE_TOKEN_FILE=$install_dir/data-token
 HUB_ENGINE_ENROLL_STATE_FILE=$install_dir/enrollment.json
 HARDWARE_CONTROL_ROLE=$role
@@ -273,7 +266,7 @@ ENV
 unit_installed=1
 cat > "$unit_path" <<'UNIT'
 [Unit]
-Description=hub-engine-daemon (control + monitor + data planes)
+Description=hub-engine-daemon (data plane + dialer)
 After=network-online.target
 Wants=network-online.target
 
@@ -295,7 +288,7 @@ systemctl --user enable --now hub-engine-daemon.service
 ready=0
 for ((attempt=0; attempt<30; attempt++)); do
   if curl --noproxy '*' -fsS --max-time 2 -H "Authorization: Bearer $data_token" \
-    "$data_plane/models" >/dev/null 2>&1 && { [[ -z "$monitor_file" ]] || \
+    "$data_plane/models" >/dev/null 2>&1 && { [[ -z "$headscale_login" ]] || \
     curl --noproxy '*' -fsS --max-time 2 -H "Authorization: Bearer $data_token" "$data_plane/metrics" >/dev/null 2>&1; }; then
     ready=1
     break
@@ -307,10 +300,8 @@ if [[ "$ready" != 1 ]]; then
   fail 'The hub-engine-daemon listener or engine profile did not become ready; enrollment was not submitted.'
 fi
 
-if [[ -n "$monitor_file" ]]; then
-  control_flag=no
-  if [[ -n "$control_file" ]]; then control_flag=yes; fi
-  printf '%s\n' "$(onboarding_fingerprint)" "$profile" "$device_name" "$address" "$control_flag" > "$checkpoint.tmp"
+if [[ -n "$headscale_login" ]]; then
+  printf '%s\n' "$(onboarding_fingerprint)" "$profile" "$device_name" "$address" > "$checkpoint.tmp"
   mv -f -- "$checkpoint.tmp" "$checkpoint"
   # The prepared service, node, and local credentials belong to this pending
   # enrollment. Keep them until the Hub verifies them or the operator revokes.
@@ -322,6 +313,6 @@ else
   trap - EXIT
 fi
 printf 'hub-engine-daemon is enrolled and running on %s.\n' "$data_plane"
-if [[ -n $control_file || -z $headscale_login && -z $static_profile ]]; then
-  printf 'Control credential file: %s/control-token\n' "$install_dir"
+if [[ -n $control_available ]]; then
+  printf 'Mode control is available; grant it to this device in the Hub Admin UI.\n'
 fi

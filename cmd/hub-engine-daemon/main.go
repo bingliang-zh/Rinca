@@ -314,9 +314,6 @@ func main() {
 		case "probe-rebecca-control":
 			runRebeccaProbeCLI()
 			return
-		case "control-check", "control-stage", "control-publish":
-			runControlUpgradeCLI(os.Args[1])
-			return
 		case "check-rebecca-config":
 			controller, err := configureController()
 			if err != nil || controller.Role != controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA {
@@ -374,26 +371,10 @@ func main() {
 		log.Fatal(servePairingDirectory(context.Background(), pairingsDir, surfaces, validator))
 	}
 
-	// The monitor token file belongs to the previous monitor agent's user; a
-	// host that has not handed it over yet still serves everything else, and
-	// the monitor route answers 401 until its token is provided.
-	monitorTokenFile := firstNonEmpty(
-		os.Getenv("HUB_ENGINE_MONITOR_TOKEN_FILE"),
-		"/etc/ai-proxy-hub/hardware-monitor-agent.token")
-	monitorToken, monitorErr := tokenFileReader(monitorTokenFile)
-	if monitorErr != nil {
-		log.Printf("monitor token unavailable, the monitor route stays unauthorized: %v", monitorErr)
-		monitorToken = func() string { return "" }
-	}
-	var controlToken func() string
-	if controlHandler != nil {
-		controlToken, err = tokenFileReader(firstNonEmpty(os.Getenv("HUB_ENGINE_CONTROL_TOKEN_FILE"), os.Getenv("HARDWARE_CONTROL_TOKEN_FILE")))
-		if err != nil {
-			log.Fatal(err)
-		}
-	}
 	dataTokens := multiTokenFileReader(os.Getenv("HUB_ENGINE_TOKEN_FILE"))
-	mux := surfaces.bind(dataTokens, monitorToken, controlToken)
+	// The listener is data-plane only: monitor and control tokens retired with
+	// the inbound control surface (spec 63); those surfaces ride the dialer.
+	mux := surfaces.bind(dataTokens, nil, nil)
 
 	// The Hub-dialer (spec 63): monitor, control, and events ride the
 	// device-initiated connection; the inbound listener stays data-plane only.

@@ -633,7 +633,7 @@ export function HardwareMonitor() {
   const [controlStale, setControlStale] = useState(false);
   const statusSequence = useRef(0);
   const [onboardOpen, setOnboardOpen] = useState(false);
-  const [onboardGenerated, setOnboardGenerated] = useState<{ id: string; command: string; control?: boolean } | null>(null);
+  const [onboardGenerated, setOnboardGenerated] = useState<{ id: string; command: string } | null>(null);
   const [onboardEnrollments, setOnboardEnrollments] = useState<CompatEnrollmentRow[]>([]);
   const [onboardEnabled, setOnboardEnabled] = useState<boolean | null>(null);
   const [onboardError, setOnboardError] = useState('');
@@ -745,7 +745,7 @@ export function HardwareMonitor() {
       id: row.id, name: row.deviceName || row.nameHint || row.id, profile: row.profile,
       status: row.usedAt !== null ? 'enrolled' : row.expiresAt <= Date.now() ? 'expired' : 'pending',
       createdAt: row.usedAt ?? row.createdAt,
-      canEnableControl: row.canEnableControl,
+      controlEnabled: row.controlEnabled,
     })));
   }, []);
 
@@ -780,15 +780,19 @@ export function HardwareMonitor() {
     await refreshEnrollments().catch(() => setOnboardError('Could not load enrollment status.'));
   }, [refreshEnrollments]);
 
-  const enableControl = useCallback(async (id: string) => {
+  // Control is a scope bit on the device row (spec 63); granting requires a
+  // live device connection, so a refusal surfaces as an error, not a command.
+  const toggleControl = useCallback(async (id: string, enabled: boolean) => {
     setOnboardError('');
     try {
-      const { command } = await api.enableCompatControl(id);
-      setOnboardGenerated({ id, command, control: true });
+      await api.setEngineControlScope(id, enabled);
     } catch {
-      setOnboardError('Could not authorize mode control. Refresh the enrollments and try again.');
+      setOnboardError(enabled
+        ? 'Could not grant mode control. The device must be online with control available.'
+        : 'Could not revoke mode control. Refresh the enrollments and try again.');
     }
-  }, []);
+    await refreshEnrollments().catch(() => undefined);
+  }, [refreshEnrollments]);
 
   const unenroll = useCallback(async (id: string) => {
     setOnboardError('');
@@ -967,7 +971,7 @@ export function HardwareMonitor() {
         </div>
       </PageBody>
       <CompatOnboardDialog
-        onEnableControl={(id) => void enableControl(id)}
+        onToggleControl={(id, enabled) => void toggleControl(id, enabled)}
         open={onboardOpen}
         onClose={() => setOnboardOpen(false)}
         enabled={onboardEnabled}

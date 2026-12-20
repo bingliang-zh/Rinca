@@ -423,9 +423,9 @@ function config(): HardwareMonitorConfig {
   const manual = configCache ??= loadConfig();
   const managed = compatHardwareView();
   if (!managed.length) return manual;
-  const targets = managed.map(({ cardId, label, baseUrl, requestBaseUrl, monitorToken, endpointId, id, override }): ConfiguredHardwareTarget => ({
+  const targets = managed.map(({ cardId, label, baseUrl, requestBaseUrl, endpointId, id, override }): ConfiguredHardwareTarget => ({
     ...(override ?? { id: cardId, label, groupId: cardId, filesystems: [] }),
-    baseUrl, requestBaseUrl, token: monitorToken ?? '', endpoints: [endpointId], pairingEndpointId: endpointId, hardwareDeviceId: id,
+    baseUrl, requestBaseUrl, token: '', endpoints: [endpointId], pairingEndpointId: endpointId, hardwareDeviceId: id,
   }));
   return {
     enabled: true,
@@ -764,16 +764,13 @@ async function pollTarget(
   collectedAt: number,
 ): Promise<void> {
   try {
-    // Engine devices are reached over the device-initiated connection when it
-    // is up (spec 63); the direct URL stays for transitional LAN targets.
-    const frames = target.hardwareDeviceId ? engineHardwareConnection(target.hardwareDeviceId) : null;
+    // Engine devices are reached exclusively over the device-initiated
+    // connection (spec 63); manual LAN cards keep the direct Connect probe.
     let message: object;
-    if (frames?.monitorCapable) {
+    if (target.hardwareDeviceId) {
+      const frames = engineHardwareConnection(target.hardwareDeviceId);
+      if (!frames?.monitorCapable) throw new Error('device_offline');
       message = await frames.getSnapshot() as object;
-    } else if (target.hardwareDeviceId && !target.token) {
-      // A dialed device without a live connection is simply offline: the Hub
-      // never dials into it (spec 63).
-      throw new Error('device_offline');
     } else {
       const client = hardwareMonitorClient(target.requestBaseUrl ?? target.baseUrl);
       const response = await client.getSnapshot({}, {
