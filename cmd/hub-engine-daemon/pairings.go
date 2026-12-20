@@ -308,26 +308,32 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 	nodeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	target := enrollTarget{HubURL: manifest.Identity.BootstrapURL, StateFile: filepath.Join(dir, "enrollment.json")}
-	// The managed pairing dials its Hub for monitor/control/events (spec 63).
-	// The inbound listener inside this pairing serves the data plane only.
-	go func() {
-		err := dialHub(nodeCtx, manifest.Identity.BootstrapURL, target.StateFile,
-			hardwareSurfaces{monitor: shared.monitor, control: shared.control}, validator)
-		if err != nil && !errors.Is(err, context.Canceled) && nodeCtx.Err() == nil {
-			log.Printf("managed pairing %s: hub dial stopped: %v", manifest.Identity.HubID, err)
-		}
-	}()
-	// Retire only on an authenticated call to the pinned origin that returns
-	// an authoritative 401 for the already accepted registration credential.
+	// Retire only on an authoritative invalidation of the accepted device
+	// credential: either the dial itself is refused a 401 by the pinned Hub,
+	// or the registration watch sees one on an authenticated probe (spec 63).
 	revoked := make(chan struct{}, 1)
-	go watchPairingRegistration(nodeCtx, target, func() bool {
+	markRevoked := func() bool {
 		if err := writePrivate(filepath.Join(dir, pairingRevokedName), []byte("retired\n")); err != nil {
 			return false
 		}
 		revoked <- struct{}{}
 		cancel()
 		return true
-	})
+	}
+	// The managed pairing dials its Hub for monitor/control/events (spec 63).
+	// The inbound listener inside this pairing serves the data plane only.
+	go func() {
+		err := dialHub(nodeCtx, manifest.Identity.BootstrapURL, target.StateFile,
+			hardwareSurfaces{monitor: shared.monitor, control: shared.control}, validator)
+		if errors.Is(err, errCredentialRetired) && nodeCtx.Err() == nil {
+			markRevoked()
+			return
+		}
+		if err != nil && !errors.Is(err, context.Canceled) && nodeCtx.Err() == nil {
+			log.Printf("managed pairing %s: hub dial stopped: %v", manifest.Identity.HubID, err)
+		}
+	}()
+	go watchPairingRegistration(nodeCtx, target, markRevoked)
 	err = registry.Serve(nodeCtx, nodeDir, manifest.Identity, strings.TrimSpace(string(key)), handler, func(address netip.Addr) error {
 		if err := writePrivate(filepath.Join(dir, pairingJoinedName), []byte(address.String()+"\n")); err != nil {
 			return err

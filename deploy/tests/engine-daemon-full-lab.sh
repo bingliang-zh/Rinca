@@ -295,10 +295,11 @@ printf 'Checking device-wide switch arbitration and Hub A link loss\n'
 switch a dsv41 202
 switch b glm 409
 stop_link a
-link_is_offline() {
-  hub_request a /admin/api/hardware/control | python3 -c 'import json,sys; item, = json.load(sys.stdin)["targets"]; assert item["errorCode"]'
-}
-retry 20 link_is_offline 2>/dev/null
+# The link relay carries device-bound inference only (spec 63). While it is
+# down, Hub A must refuse inference without falling back to the direct
+# address, yet the dialed frame plane must keep the control card answering —
+# proof the data plane and the monitor/control plane are independent.
+retry 25 control_is a dsv41 2>/dev/null
 if hub_request a /api/self-host/v1/chat/completions -H 'Content-Type: application/json' \
   -d '{"model":"GLM-5.3-Flash-EXL3","messages":[{"role":"user","content":"fixture"}]}' >/dev/null 2>&1; then
   echo 'An offline paired transport must not fall back to a direct model request.' >&2; exit 1
@@ -307,6 +308,7 @@ retry 25 control_is b dsv41 2>/dev/null
 operation_matches b a
 retry 8 probe_link b b 200
 spawn_link a
+retry 8 probe_link a a 200
 retry 25 control_is a dsv41 2>/dev/null
 operation_matches a a
 switch b glm 202
