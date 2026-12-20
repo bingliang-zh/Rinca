@@ -146,7 +146,7 @@ grep -q invalid_network_mode_config <<<"$incomplete" \
   || { echo 'An auth-on Hub without HUB_HEADSCALE_* must fail startup.' >&2; exit 1; }
 
 docker network create --internal "$lab" >/dev/null
-# Custom policy mode: the Hub owns the document and uploads it through the
+# Database policy mode: the Hub owns the document and uploads it through the
 # API (tailnetPolicySync) — so fleet-tag reach is granted by the Hub at
 # enroll time and proven by the traffic below, not by a lab-edited file.
 cat > "$work/hs/config.yaml" <<'YAML'
@@ -172,7 +172,7 @@ log:
 logtail:
   enabled: false
 policy:
-  mode: custom
+  mode: database
 dns:
   magic_dns: false
   override_local_dns: false

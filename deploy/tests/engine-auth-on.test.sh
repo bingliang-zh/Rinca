@@ -154,7 +154,7 @@ logtail:
 policy:
   # The Hub reconciles its own rendered policy through the management API
   # and read-back-verifies it before listening (spec 63 startup gate).
-  mode: custom
+  mode: database
 dns:
   magic_dns: false
   override_local_dns: false
