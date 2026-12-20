@@ -13,6 +13,8 @@ import { closeDbForTests, getDb } from '../src/db';
 import * as fleetEnrollments from '../src/fleetEnrollments';
 import * as networkMode from '../src/networkMode';
 import { createFleetEnrollment, fleetEnrollHandler, fleetEnrollTailnetKeyHandler, fleetOwnerTag, revokeFleetEnrollment } from '../src/fleetEnrollments';
+import { deleteKey } from '../src/auth';
+import { drainNodeRetirementsForTests } from '../src/engineHeadscale';
 import { fleetDeviceRouter } from '../src/fleetDevices';
 import { paths } from '../src/paths';
 
@@ -226,6 +228,28 @@ it('checks the device limit after concurrent dial discovery and preserves the re
       expect(await results.find(result => result.status === 409)?.json()).toEqual({ error: 'device_quota_exceeded' });
       expect(getDb().prepare('SELECT COUNT(*) AS c FROM fleet_enrollments WHERE used_at IS NULL').get()).toEqual({ c: 1 });
     } finally { dial.mockRestore(); }
+  });
+});
+
+it('deleting the owner key queues its joined node for durable cleanup even when Headscale is momentarily down', async () => {
+  const ownerTag = fleetOwnerTag('key-a');
+  await withHeadscale([ownerTag], async (origin, headscale) => {
+    const { token } = createFleetEnrollment('key-a');
+    expect((await admission(origin, token)).status).toBe(200);
+    headscale.nodes.push({ id: '12', preAuthKey: { id: '42' }, tags: [ownerTag], ipAddresses: ['100.64.0.9'] });
+    // Headscale is unreachable at the instant of deletion: the local cascade
+    // must still commit, and the owed node must survive in the queue.
+    headscale.fault.deleting = true;
+    deleteKey('key-a');
+    expect(getDb().prepare('SELECT COUNT(*) AS c FROM fleet_devices').get()).toEqual({ c: 0 });
+    expect(getDb().prepare('SELECT COUNT(*) AS c FROM fleet_enrollments').get()).toEqual({ c: 0 });
+    expect(getDb().prepare('SELECT key_id FROM tailnet_node_retirements').all()).toEqual([{ key_id: '42' }]);
+    // Recovery: the restart-retryable sweep finishes the job from the queue.
+    headscale.fault.deleting = false;
+    await drainNodeRetirementsForTests();
+    expect(headscale.requests).toContain('DELETE /api/v1/node/12');
+    expect(headscale.nodes).toEqual([]);
+    expect(getDb().prepare('SELECT COUNT(*) AS c FROM tailnet_node_retirements').get()).toEqual({ c: 0 });
   });
 });
 

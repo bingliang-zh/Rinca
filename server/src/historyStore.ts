@@ -626,27 +626,20 @@ export function deleteImageBlobs(apiKeyId: string, entryId: string): void {
 
 /* ─── Agent workspace (spec 64) ──────────────────────────────────────────── */
 
-/** Key-deletion cascade (no FK: the trusted-LAN sentinel key has no api_keys row). */
+/** Key-deletion cascade, called inside the owner's delete transaction. */
 export function deleteClientHistoryForKey(apiKeyId: string): void {
   const db = getDb();
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    db.prepare(`DELETE FROM client_history WHERE api_key_id = ?`).run(apiKeyId);
-    db.prepare(`DELETE FROM client_history_image WHERE api_key_id = ?`).run(apiKeyId);
-    db.prepare(`DELETE FROM tts_history WHERE api_key_id = ?`).run(apiKeyId);
-    db.prepare('DELETE FROM fleet_device_order WHERE api_key_id = ?').run(apiKeyId);
-    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workspace_transaction_clients'").get()) {
-      db.prepare('DELETE FROM workspace_transaction_clients WHERE api_key_id = ?').run(apiKeyId);
-    }
-    db.prepare(`DELETE FROM fleet_devices WHERE api_key_id = ?`).run(apiKeyId);
-    db.prepare(`DELETE FROM fleet_enrollments WHERE api_key_id = ?`).run(apiKeyId);
-    db.prepare(`DELETE FROM fleet_workspace_clients WHERE api_key_id = ?`).run(apiKeyId);
-    db.prepare(`DELETE FROM fleet_workspaces WHERE api_key_id = ?`).run(apiKeyId);
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
+  db.prepare(`DELETE FROM client_history WHERE api_key_id = ?`).run(apiKeyId);
+  db.prepare(`DELETE FROM client_history_image WHERE api_key_id = ?`).run(apiKeyId);
+  db.prepare(`DELETE FROM tts_history WHERE api_key_id = ?`).run(apiKeyId);
+  db.prepare('DELETE FROM fleet_device_order WHERE api_key_id = ?').run(apiKeyId);
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workspace_transaction_clients'").get()) {
+    db.prepare('DELETE FROM workspace_transaction_clients WHERE api_key_id = ?').run(apiKeyId);
   }
+  db.prepare(`DELETE FROM fleet_devices WHERE api_key_id = ?`).run(apiKeyId);
+  db.prepare(`DELETE FROM fleet_enrollments WHERE api_key_id = ?`).run(apiKeyId);
+  db.prepare(`DELETE FROM fleet_workspace_clients WHERE api_key_id = ?`).run(apiKeyId);
+  db.prepare(`DELETE FROM fleet_workspaces WHERE api_key_id = ?`).run(apiKeyId);
 }
 
 export { MAX_B64_IMAGE_BYTES };

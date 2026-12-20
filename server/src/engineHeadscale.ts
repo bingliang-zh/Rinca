@@ -159,13 +159,13 @@ export function sweepTailnetNodeRetirements(config: EngineHeadscaleConfig): Prom
       WHERE not_before <= ? ORDER BY not_before LIMIT 16`).all(Date.now()) as Array<{ key_id: string; tag: string }>;
     for (const { key_id: keyId, tag } of rows) {
       try {
-        for (const node of await nodesForKey(config, keyId, tag)) {
-          await request(config, `/api/v1/node/${node.id}`, 'DELETE', undefined, true);
-        }
-        if ((await nodesForKey(config, keyId, tag)).length === 0) {
-          db.prepare('DELETE FROM tailnet_node_retirements WHERE key_id = ?').run(keyId);
-          continue;
-        }
+        // Both enqueuers land here: retireDeviceNode already expired the key
+        // (engine grace path), while an API-key deletion enqueues a live
+        // admission. Expiring again is idempotent; delete-and-read-back is the
+        // point.
+        await revokeAdmissionKey(config, keyId, tag);
+        db.prepare('DELETE FROM tailnet_node_retirements WHERE key_id = ?').run(keyId);
+        continue;
       } catch { /* Headscale or the device may not be ready for cleanup yet. */ }
       // A failing record must not block the next batch of due entries.
       db.prepare('UPDATE tailnet_node_retirements SET not_before = ? WHERE key_id = ?').run(Date.now() + 30_000, keyId);
