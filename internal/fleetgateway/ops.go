@@ -81,6 +81,8 @@ type OpsOptions struct {
 	WorkingDirectory func() string
 	// Catalog resolves persisted Pi sessions from Pi's own layout.
 	Catalog SessionCatalog
+	// KanbanDBPath is the device-local verdict and order store shared with Pi agents.
+	KanbanDBPath string
 	// NewWorker opens one Pi worker for a working directory and optional
 	// session file.
 	NewWorker WorkerFactory
@@ -197,6 +199,8 @@ func (o *Ops) Handle(raw []byte, scope string, send SendReply) {
 	switch request.Op {
 	case "sessions.list":
 		reply(o.sessionsList(params))
+	case "kanban.move", "kanban.order":
+		reply(o.kanbanMutation(request.Op, params))
 	case "sessions.create":
 		reply(o.sessionsCreate(scope, send))
 	case "sessions.delete":
@@ -266,8 +270,10 @@ func (o *Ops) sessionsList(params map[string]any) (any, *ErrorBody) {
 		}
 	}
 	offset, _ := strconv.Atoi(cursor)
-	board := readKanban(o.options.Catalog.SessionsDir())
-	now := time.Now()
+	board, err := o.kanbanProjection(all)
+	if err != nil {
+		return nil, &ErrorBody{Code: CodeUnavailable, Message: "Sessions unavailable"}
+	}
 	page := []map[string]any{}
 	for _, session := range sliceRange(all, offset, limit) {
 		entry := map[string]any{
@@ -279,8 +285,13 @@ func (o *Ops) sessionsList(params map[string]any) (any, *ErrorBody) {
 		if session.Name != "" {
 			entry["name"] = truncate(session.Name, 256)
 		}
-		if status := boardStatus(board, session.ID, session.Path, now); status != "" {
-			entry["boardStatus"] = status
+		row, ok := board[session.ID]
+		if !ok {
+			row.status = "todo"
+		}
+		entry["status"] = row.status
+		if row.pinned {
+			entry["position"] = row.position
 		}
 		page = append(page, entry)
 	}

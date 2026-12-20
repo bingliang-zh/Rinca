@@ -15,7 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 
 script_dir = Path(os.environ["SCRIPT_DIR"])
-default_migrations_dir = script_dir.parent / "migrations" / "data"
+default_migrations_dir = (script_dir.parent / "migrations" / "data").resolve()
 version_re = re.compile(r"^[0-9]{8}\.[0-9]+$")
 edge_re = re.compile(r"^(unversioned|[0-9]{8}\.[0-9]+)-to-([0-9]{8}\.[0-9]+)\.sh$")
 
@@ -131,6 +131,14 @@ def validate_data_dir(data_dir: Path, expected: str) -> None:
                 fail(f"hub.db keeps retired device_compat_enrollments for data version {expected}")
             if 'fleet_enrollments_owner' not in {row[1] for row in con.execute('PRAGMA index_list(fleet_enrollments)')}:
                 fail(f"hub.db has incompatible fleet enrollment indexing for data version {expected}")
+        if migrations_dir == default_migrations_dir and tuple(map(int, expected.split('.'))) >= (20260702, 10):
+            engine = {row[1] for row in con.execute('PRAGMA table_info(engine_enrollments)')}
+            if not {'continuation_token_hash', 'tailnet_key_id', 'tailnet_key_box', 'tailnet_key_expires_at',
+                    'tailnet_recovering', 'finalize_token_box'} <= engine:
+                fail(f"hub.db has incomplete Engine enrollment storage for data version {expected}")
+            retirements = {row[1] for row in con.execute('PRAGMA table_info(tailnet_node_retirements)')}
+            if not {'key_id', 'tag', 'not_before'} <= retirements:
+                fail(f"hub.db has incomplete tailnet retirement storage for data version {expected}")
     finally:
         con.close()
 

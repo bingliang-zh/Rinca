@@ -75,6 +75,7 @@ flowchart TB
   admin["Admin operator"]
   api_clients["API clients<br/>(OpenAI / Anthropic / SDKs)"]
   preflight_cli["Preflight CLI<br/>authenticated HTTP client; no SQLite access"]
+  subgraph hub["Hub runtime"]
     subgraph services["HTTP API and domain services"]
       utility_routes["Health / downloads /<br/>public metadata"]
       model_catalog["Authenticated model catalog<br/>one set of upstream facts<br/>general rows + Codex field adapter<br/>provider-qualified duplicate selectors + source notes"]
@@ -100,7 +101,7 @@ flowchart TB
       hw_control["Hardware Control API<br/>Admin session + CSRF<br/>device catalog with legacy enum fallback"]
       unified_enroll["Unified device enrollment<br/>mint 24h single-use enrollment tokens (Admin + CSRF; Fleet UI for fleet)<br/>single device token per device, hashes only<br/>optional tailnet admission"]
       compat_headscale["Optional Preview Headscale<br/>private management API; HTTPS client control<br/>server-assigned tags; Hub-generated default-deny policy"]
-      fleet_devices["Fleet device management<br/>/connect.sh + Gateway download set<br/>(manifest.json + hub-fleet-gateway.tar.gz)<br/>/connect.ps1 (Windows Fleet setup)<br/>/api/fleet/enroll, devices<br/>/api/fleet/device/* token auth<br/>per-key ownership + device token hashes"]
+      fleet_devices["Fleet device management<br/>/connect.sh + /connect.ps1<br/>Gateway manifest + archive, five bundled binaries<br/>/api/fleet/enroll, devices<br/>/api/fleet/device/* token auth<br/>per-key ownership + device token hashes"]
       fleet_transport["Device transports<br/>standard WebSocket + RFC 9220 HTTP/3<br/>per-device connection registry (fleet and engine daemon)"]
       fleet_browser["Fleet browser transport<br/>one ticket-authenticated WebSocket per Fleet tab<br/>owner-scoped topics + bounded terminal streams"]
       workspace_state["Workspace preferences<br/>/api/fleet/workspaces + devices-order<br/>per-key transactional pane tree<br/>shared device order"]
@@ -118,7 +119,7 @@ flowchart TB
     end
 
     comfy_staging["Persistent ComfyUI staging<br/>verified shared blobs + owned references<br/>retry-aware 90-day retention"]
-    db[("SQLite<br/>server/data/hub.db")]
+    db[("SQLite<br/>server/data/hub.db<br/>durable tailnet retirement queue")]
     inference_cache["Bounded in-memory engine cache<br/>unified snapshots; 15 s freshness"]
     endpoint_registry["Existing self-host registry<br/>endpoint URL + own upstream key"]
     azure_connections["service_config<br/>Azure LLM credentials + ordered model IDs<br/>independent Foundry media credentials<br/>one-time legacy connection copy"]
@@ -595,9 +596,11 @@ flowchart LR
         WKR["pi-native-worker.mjs"]
         SDK["Pi SDK in-process + InteractiveMode TUI"]
     end
+    KB[("设备本地 SQLite: kanban.db<br/>Gateway 和本地分类器共享")]
     NOTE["Windows: 直启 node.exe + Pi bundle 入口, 永不走 .cmd 包装或 cmd.exe /c"]
     HUB <-->|"transports / connect, op 帧"| TR
     TR --- TS
+    OPS -->|"读取和写入 Kanban"| KB
     OPS --> LCH
     LCH -->|"交互式 TUI worker 入 PTY"| PT
     LCH -->|"非交互操作"| PP

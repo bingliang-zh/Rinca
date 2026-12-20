@@ -315,6 +315,9 @@ fleetDeviceRouter.patch(paths.fleet.devicesById, (req, res) => {
 
 fleetDeviceRouter.delete(paths.fleet.devicesById, async (req, res) => {
   const id = String(req.params.id), owner = req.apiKey!.id;
+  if (!getDb().prepare('SELECT 1 FROM fleet_devices WHERE id = ? AND api_key_id = ?').get(id, owner)) {
+    res.status(404).json({ error: 'Device not found' }); return;
+  }
   // Unenroll deletes the device row, invalidates the device token,
   // disconnects the live connection, and logs the Headscale node out
   // (spec 63). A failed logout keeps the row for an owner retry instead of

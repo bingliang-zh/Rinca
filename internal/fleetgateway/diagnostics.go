@@ -1,6 +1,4 @@
-// Diagnostic sanitizing and the device-local Kanban projection, ported from
-// the Node gateway (spec 62: sessions.list may publish `boardStatus`, and no
-// diagnostic or command description may leak a credential or a local path).
+// Diagnostics and the legacy device-local Kanban snapshot import.
 
 package fleetgateway
 
@@ -9,7 +7,6 @@ import (
 	"os"
 	"regexp"
 	"strings"
-	"time"
 )
 
 // escapeSequence matches the CSI sequences cleanDiagnostic strips.
@@ -32,15 +29,12 @@ func CleanDiagnostic(value string) string {
 	return truncate(cleaned, 8192)
 }
 
-// kanbanSnapshot is `<Pi sessions>/.fleet-kanban.json`: a device-local
-// classifier projection, never a persisted Pi status (spec 62).
+// kanbanSnapshot is the retired `<Pi sessions>/.fleet-kanban.json` format.
+// Only judgment statuses are imported; fingerprints are recomputed (spec 66).
 type kanbanSnapshot struct {
 	Version  int `json:"version"`
 	Sessions map[string]struct {
-		Status    string  `json:"status"`
-		ExpiresAt float64 `json:"expiresAt"`
-		MtimeMs   float64 `json:"mtimeMs"`
-		Size      int64   `json:"size"`
+		Status string `json:"status"`
 	} `json:"sessions"`
 }
 
@@ -67,37 +61,6 @@ func readKanban(sessionsDir string) *kanbanSnapshot {
 		return nil
 	}
 	return &snapshot
-}
-
-// boardStatus projects one session's Kanban status, dropping entries that do
-// not match the transcript a reader would see: a `completed` entry must still
-// describe the same file revision, and a `running` observation expires.
-func boardStatus(snapshot *kanbanSnapshot, sessionID, sessionPath string, now time.Time) string {
-	if snapshot == nil {
-		return ""
-	}
-	entry, ok := snapshot.Sessions[sessionID]
-	if !ok {
-		return ""
-	}
-	switch entry.Status {
-	case "idle":
-		return "idle"
-	case "running":
-		if entry.ExpiresAt > float64(now.UnixMilli()) {
-			return "running"
-		}
-		return ""
-	case "completed":
-		info, err := os.Lstat(sessionPath)
-		if err != nil || !info.Mode().IsRegular() {
-			return ""
-		}
-		if info.ModTime().UnixMilli() == int64(entry.MtimeMs) && info.Size() == entry.Size {
-			return "completed"
-		}
-	}
-	return ""
 }
 
 // cleanCommandDescription sanitizes and bounds one catalog description.

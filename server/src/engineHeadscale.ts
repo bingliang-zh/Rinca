@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { getDb } from './db';
 
 export interface EngineHeadscaleConfig {
   loginUrl: string;
@@ -129,10 +130,8 @@ export async function expireAdmissionKey(config: EngineHeadscaleConfig, keyId: s
  * the very connection the Hub uses to deliver the authoritative 401 — a
  * blinded device never writes its retirement receipt. Expire the admission
  * now, and delete the node only after a grace period, by which time the
- * closed device connection has authenticated once against the retired row
- * and the daemon has self-cleared. A Hub restart inside the grace window
- * leaves an expired-key node the regenerated policy still fences; the next
- * unenroll-style cleanup removes it.
+ * closed device connection can authenticate against the retired row.
+ * Durable cleanup survives restarts and temporary Headscale failures.
  */
 /** Grace window before an unenrolled device's node is swept (env-tunable). */
 export function nodeRetirementGraceMs(): number {
@@ -144,39 +143,47 @@ export function nodeRetirementGraceMs(): number {
 }
 
 export async function retireDeviceNode(config: EngineHeadscaleConfig, keyId: string, tag = config.tag): Promise<void> {
-  // The synchronous half is the fence: if expiry fails the caller keeps its
-  // row for a retry. The delete sweep runs detached after the grace so the
-  // Admin call never waits on it.
-  await expireAdmissionKey(config, keyId);
   const graceMs = nodeRetirementGraceMs();
-  const deadline = Date.now() + Math.max(graceMs, 5 * 60_000);
-  const sweep = async (): Promise<void> => {
-    for (;;) {
-      try {
-        for (const node of await nodesForKey(config, keyId, tag)) await request(config, `/api/v1/node/${node.id}`, 'DELETE', undefined, true);
-        if ((await nodesForKey(config, keyId, tag)).length === 0) return;
-      } catch { /* Headscale may still be closing the poll session */ }
-      if (Date.now() > deadline) return;
-      await new Promise<void>(resolve => setTimeout(resolve, Math.max(graceMs, 1_000)));
-    }
-  };
-  const task = (async () => {
-    // An unref'd timer: a pending retirement must not keep a closing process alive.
-    await new Promise<void>(resolve => setTimeout(resolve, graceMs).unref?.());
-    await sweep();
-  })();
-  pendingNodeRetirements.add(task);
-  void task.finally(() => pendingNodeRetirements.delete(task));
+  // If expiry fails, the caller still owns the admission record. Otherwise
+  // store the cleanup before the caller removes its own key reference.
+  await expireAdmissionKey(config, keyId);
+  getDb().prepare(`INSERT INTO tailnet_node_retirements (key_id, tag, not_before)
+    VALUES (?, ?, ?) ON CONFLICT (key_id) DO NOTHING`).run(keyId, tag, Date.now() + graceMs);
 }
 
-/** In-flight graceful retirements; tests and shutdown hooks drain these. */
-export const pendingNodeRetirements = new Set<Promise<void>>();
+let retirementSweep: Promise<void> | undefined;
+export function sweepTailnetNodeRetirements(config: EngineHeadscaleConfig): Promise<void> {
+  return retirementSweep ??= (async () => {
+    const db = getDb();
+    const rows = db.prepare(`SELECT key_id, tag FROM tailnet_node_retirements
+      WHERE not_before <= ? ORDER BY not_before LIMIT 16`).all(Date.now()) as Array<{ key_id: string; tag: string }>;
+    for (const { key_id: keyId, tag } of rows) {
+      try {
+        for (const node of await nodesForKey(config, keyId, tag)) {
+          await request(config, `/api/v1/node/${node.id}`, 'DELETE', undefined, true);
+        }
+        if ((await nodesForKey(config, keyId, tag)).length === 0) {
+          db.prepare('DELETE FROM tailnet_node_retirements WHERE key_id = ?').run(keyId);
+          continue;
+        }
+      } catch { /* Headscale or the device may not be ready for cleanup yet. */ }
+      // A failing record must not block the next batch of due entries.
+      db.prepare('UPDATE tailnet_node_retirements SET not_before = ? WHERE key_id = ?').run(Date.now() + 30_000, keyId);
+    }
+  })().finally(() => { retirementSweep = undefined; });
+}
+
+export function startTailnetNodeRetirementWorker(): void {
+  const config = engineHeadscaleConfig();
+  if (!config) return;
+  const sweep = () => { void sweepTailnetNodeRetirements(config).catch(() => undefined); };
+  sweep();
+  setInterval(sweep, 5_000).unref();
+}
 
 export async function drainNodeRetirementsForTests(): Promise<void> {
-  while (pendingNodeRetirements.size) await Promise.race([
-    Promise.allSettled([...pendingNodeRetirements]),
-    new Promise<void>(resolve => setTimeout(resolve, 50)),
-  ]);
+  const config = engineHeadscaleConfig();
+  if (config) await sweepTailnetNodeRetirements(config);
 }
 
 /** SetPolicy: replaces the whole ACL document with Hub-rendered policy (spec 63). */

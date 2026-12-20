@@ -11,6 +11,8 @@ with sqlite3.connect(Path(sys.argv[1]).resolve().as_uri()+'?mode=rw',uri=True) a
     # and their multi-credential columns retire without migration; every
     # device re-enrolls with the new one-line command.
     db.execute('DROP TABLE IF EXISTS device_compat_enrollments')
+    if 'fleet_devices' in tables:
+        db.execute('UPDATE fleet_devices SET token_hash = NULL WHERE token_hash IS NOT NULL')
     # Endpoints keyed by the retired enrollment identity die with it; every
     # device re-enrolls and its endpoint returns as engine:<new-id>. Older
     # fixture databases may predate the endpoint table entirely.

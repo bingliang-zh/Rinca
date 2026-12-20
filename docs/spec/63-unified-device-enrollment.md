@@ -340,7 +340,10 @@ identity independently of the network layer.
 - Unenroll deletes the device row, invalidates the device token, disconnects
   the live connection, and logs the Headscale node out; orphaned
   `tag:fleet-<hash>` tags disappear from the regenerated policy with the
-  last device of that key.
+  last device of that key. The device may receive an authoritative 401
+  during a grace period before node removal. Cleanup is recorded durably
+  before the enrollment loses its key reference and is retried until the
+  node is gone, including after a Hub restart.
 - On authoritative credential invalidation (an authentication 401 for the
   stored device token against an otherwise healthy Hub connection — not
   transient DNS/TLS/network/timeout failures), each device agent clears that
@@ -352,7 +355,8 @@ identity independently of the network layer.
 - Per-key quotas (anti-DoS on the tailnet and the policy document):
   `HUB_MAX_DEVICES_PER_KEY` default 20 and
   `HUB_MAX_PENDING_ENROLLMENTS_PER_KEY` default 5, enforced per fleet owner
-  key. Defaults are fixed,
+  key. The device limit is checked in the same transaction that consumes
+  the token and inserts the device. Defaults are fixed,
   not admin-adjustable at runtime; only the environment variables override
   them.
 - The Hub is the only principal that crosses tags. Every code path where

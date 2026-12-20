@@ -18,6 +18,7 @@ import { workspaceRouter } from './workspaceRoutes';
 import { fleetDeviceRouter, fleetPublicDeviceRouter, fleetDeviceAuth } from './fleetDevices';
 import { fleetEnrollHandler, fleetEnrollTailnetKeyHandler, fleetEnrollmentsRouter } from './fleetEnrollments';
 import { engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineBinaryHandler, engineTailnetKeyHandler } from './engineEnroll';
+import { startTailnetNodeRetirementWorker } from './engineHeadscale';
 import { closeFleetWebSockets, registerFleetWebSocketUpgrade } from './fleetWebsocket';
 import { assertNetworkModeConfig, deviceNetworkGate, hubDeviceIngressServer, hubNetworkMode } from './networkMode';
 import { closeFleetBrowserSockets, issueFleetBrowserTicket, registerFleetBrowserUpgrade } from './fleetBrowserWebsocket';
@@ -1072,6 +1073,7 @@ export function startServer(): void {
   // managed Headscale, auth-off forbids one. A mis-bound Hub must fail here,
   // not serve a half-tailnet state.
   assertNetworkModeConfig();
+  startTailnetNodeRetirementWorker();
   recoverInterruptedAdminPreflightJob();
   startComfyUIJobMonitor();
   startHardwareMonitorSampler();

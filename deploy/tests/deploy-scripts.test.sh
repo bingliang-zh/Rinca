@@ -1407,6 +1407,16 @@ import sqlite3, sys
 with sqlite3.connect(sys.argv[1]) as db:
     assert db.execute("SELECT id, position FROM fleet_workspaces WHERE api_key_id = 'retained' ORDER BY position").fetchall() == [("first-tab", 0), ("old-link", 1)]
     assert "order_key" not in {column[1] for column in db.execute("PRAGMA table_info(fleet_workspaces)")}
+    db.execute('SELECT continuation_token_hash, tailnet_key_box, tailnet_key_expires_at, tailnet_recovering, finalize_token_box FROM engine_enrollments').fetchall()
+    db.execute("INSERT INTO tailnet_node_retirements VALUES ('42', 'tag:engine', 100)")
+PYTEST
+  # Production stays on the pre-enrollment schema while Preview already
+  # owes a node logout. Refresh must retain that Preview-owned work.
+  python3 "$REPO_ROOT/deploy/scripts/preview-data.py" refresh "$legacy_fleet/hub.db" "$prod/server/data/hub.db"
+  python3 - "$legacy_fleet/hub.db" <<'PYTEST'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    assert db.execute('SELECT key_id, tag, not_before FROM tailnet_node_retirements').fetchall() == [('42', 'tag:engine', 100)]
 PYTEST
 
   mkdir -p "$backup_root"/pre-{cleanup-20261102T162746Z,fleet-recovery-20261202T201322Z-huytgi28,riko-restore-20261208T032942Z-p30qfhm7,refresh-20261101T000000Z}
@@ -1475,7 +1485,7 @@ PY
 import sqlite3, sys
 with sqlite3.connect(sys.argv[1]) as db:
     assert db.execute("SELECT id, api_key_id, name, platform, token_hash FROM fleet_devices").fetchall() == [
-        ("riko-device", "retained", "riko", "macOS", "riko-token-hash")]
+        ("riko-device", "retained", "riko", "macOS", None)]
     assert db.execute("SELECT api_key_id, id, is_default, data, position FROM fleet_workspaces WHERE api_key_id = 'retained' ORDER BY position").fetchall() == [
         ("retained", "first-tab", 0, None, 0), ("retained", "old-link", 1, '{"root":{"id":"pane"}}', 1),
     ]

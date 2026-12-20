@@ -558,10 +558,13 @@ Node Pi worker sidecar files (`app/`), and the installer/launcher scripts
 those lists. The Hub builds the archive and the gateway revision digest from that
 inventory, and the Gateway installs, digests and rolls back the same layout, so a
 source file that is not in the inventory neither downloads nor digests and nothing
-outside it is reachable as a download. The per-platform programs arrive in the
-Hub's release source tree under `<dataDir>/hub-fleet-gateway/`, the same delivery
-shape `hub-engine-daemon` uses; a Hub missing any member publishes nothing rather
-than half a layout. Installers never carry a second file list; they select this
+outside it is reachable as a download. Both Hub container targets build and
+ship the five platform binaries outside the mounted data directory. An operator
+or development fixture can supply a complete replacement set under
+`<dataDir>/hub-fleet-gateway/`; if that directory exists, it must contain all
+members. The Hub never mixes bundled and overridden binaries. A Hub missing
+any member publishes nothing rather than half a layout. Installers never carry
+a second file list; they select this
 platform's member from the manifest, and `hub-fleet-gateway upgrade` re-reads the
 manifest at runtime for every later update.
 

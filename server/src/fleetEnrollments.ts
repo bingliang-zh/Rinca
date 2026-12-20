@@ -234,9 +234,6 @@ export async function fleetEnrollHandler(req: Request, res: Response) {
     }
   }
 
-  const devices = getDb().prepare('SELECT COUNT(*) AS c FROM fleet_devices WHERE api_key_id = ?').get(ownerKeyId) as { c: number };
-  if (devices.c >= quota('HUB_MAX_DEVICES_PER_KEY', 20)) { res.status(409).json({ error: 'device_quota_exceeded' }); return; }
-
   // Spec 63 mode binding: an auth-on redeem also publishes the Hub's own
   // tailnet dial address, which the agent persists beside the device token
   // for every later device request. A Hub that manages a Headscale but
@@ -260,10 +257,18 @@ export async function fleetEnrollHandler(req: Request, res: Response) {
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');
   try {
+    if (!ownerUsable(ownerKeyId)) {
+      db.exec('ROLLBACK'); res.status(401).json({ error: 'invalid_enrollment_token' }); return;
+    }
+    const devices = db.prepare('SELECT COUNT(*) AS c FROM fleet_devices WHERE api_key_id = ?').get(ownerKeyId) as { c: number };
+    if (devices.c >= quota('HUB_MAX_DEVICES_PER_KEY', 20)) {
+      db.exec('ROLLBACK'); res.status(409).json({ error: 'device_quota_exceeded' }); return;
+    }
     if (enrollmentId) {
       const consumed = db.prepare(`UPDATE fleet_enrollments SET used_at = ?, device_id = ?,
           tailnet_key_box = NULL, tailnet_key_expires_at = NULL
-        WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL RETURNING id`).get(Date.now(), deviceId, enrollmentId);
+        WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?
+          AND tailnet_key_id IS ? RETURNING id`).get(Date.now(), deviceId, enrollmentId, Date.now() - ENROLLMENT_TTL, pending?.tailnet_key_id ?? null);
       if (!consumed) { db.exec('ROLLBACK'); res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
     }
     db.prepare('INSERT INTO fleet_devices (id, api_key_id, name, platform, token_hash) VALUES (?, ?, ?, ?, ?)')

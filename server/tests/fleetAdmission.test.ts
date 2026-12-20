@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import express from 'express';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { closeDbForTests, getDb } from '../src/db';
+import * as fleetEnrollments from '../src/fleetEnrollments';
+import * as networkMode from '../src/networkMode';
 import { createFleetEnrollment, fleetEnrollHandler, fleetEnrollTailnetKeyHandler, fleetOwnerTag, revokeFleetEnrollment } from '../src/fleetEnrollments';
 import { fleetDeviceRouter } from '../src/fleetDevices';
 import { paths } from '../src/paths';
@@ -58,13 +60,15 @@ function fakeHeadscale(tags: string[]) {
   });
   upstream.get('/api/v1/node', (_req, res) => res.json({ nodes }));
   upstream.post('/api/v1/preauthkey/expire', (req, res) => { expect(req.body.id).toBe('42'); res.json({}); });
+  const fault = { deleting: false };
   upstream.delete('/api/v1/node/:id', (req, res) => {
+    if (fault.deleting) { res.sendStatus(503); return; }
     const index = nodes.findIndex(node => node.id === req.params.id);
     if (index >= 0) nodes.splice(index, 1);
     res.json({});
   });
   const server = upstream.listen(0, '127.0.0.1');
-  return { server, requests, nodes };
+  return { server, requests, nodes, fault };
 }
 
 async function withHeadscale(tags: string[], run: (origin: string, headscale: ReturnType<typeof fakeHeadscale>) => Promise<void>) {
@@ -154,13 +158,14 @@ it('mints the per-owner tagged key, replays it, and redeems only for the joined 
   });
 });
 
-it('unenrolling a device logs its Headscale node out', async () => {
+it('retains the retirement through a DB reopen and retries a failed Headscale logout', async () => {
   const ownerTag = fleetOwnerTag('key-a');
   await withHeadscale([ownerTag], async (origin, headscale) => {
     const { token } = createFleetEnrollment('key-a');
     await admission(origin, token);
     headscale.nodes.push({ id: '12', preAuthKey: { id: '42' }, tags: [ownerTag], ipAddresses: ['100.64.0.9'] });
     const enrolled = await redeem(origin, token, { hostname: 'mac-laptop', platform: 'macOS', tailnetAddress: '100.64.0.9' });
+    expect(enrolled.status).toBe(200);
     const deviceId = getDb().prepare('SELECT id FROM fleet_devices').get() as { id: string };
 
     // Graceful retirement: the DELETE sweep lands after the (zero) grace
@@ -169,11 +174,50 @@ it('unenrolling a device logs its Headscale node out', async () => {
     const removed = await fetch(`${origin}${paths.fleet.devices}/${deviceId.id}`, { method: 'DELETE' });
     expect(removed.status).toBe(204);
     const { drainNodeRetirementsForTests } = await import('../src/engineHeadscale');
+    headscale.fault.deleting = true;
     await drainNodeRetirementsForTests();
+    expect(headscale.nodes).toHaveLength(1);
+    closeDbForTests();
+    expect(getDb().prepare('SELECT key_id, tag FROM tailnet_node_retirements').get()).toEqual({ key_id: '42', tag: ownerTag });
+    headscale.fault.deleting = false;
+    getDb().prepare('UPDATE tailnet_node_retirements SET not_before = 0').run();
+    await drainNodeRetirementsForTests();
+    expect(getDb().prepare('SELECT key_id FROM tailnet_node_retirements').get()).toBeUndefined();
     expect(headscale.requests).toContain('POST /api/v1/preauthkey/expire');
     expect(headscale.requests).toContain('DELETE /api/v1/node/12');
     expect(headscale.nodes).toEqual([]);
     expect(getDb().prepare('SELECT COUNT(*) AS c FROM fleet_devices').get()).toEqual({ c: 0 });
+  });
+});
+
+it('does not invoke device cleanup without an owner match', async () => {
+  await withHeadscale([], async origin => {
+    const cleanup = vi.spyOn(fleetEnrollments, 'logoutFleetDeviceNode').mockResolvedValue(false);
+    try {
+      expect((await fetch(`${origin}${paths.fleet.devices}/missing`, { method: 'DELETE' })).status).toBe(404);
+      expect(cleanup).not.toHaveBeenCalled();
+    } finally { cleanup.mockRestore(); }
+  });
+});
+
+it('checks the device limit after concurrent dial discovery and preserves the rejected token', async () => {
+  const ownerTag = fleetOwnerTag('key-a');
+  vi.stubEnv('HUB_MAX_DEVICES_PER_KEY', '1');
+  await withHeadscale([ownerTag], async (origin, headscale) => {
+    headscale.nodes.push({ id: '12', tags: [ownerTag], ipAddresses: ['100.64.0.9'] });
+    const wait = Promise.withResolvers<string>();
+    let waiting = 0;
+    const dial = vi.spyOn(networkMode, 'resolveHubDialUrl').mockImplementation(() => {
+      if (++waiting === 2) wait.resolve('https://100.64.9.9');
+      return wait.promise;
+    });
+    try {
+      const tokens = [createFleetEnrollment('key-a').token, createFleetEnrollment('key-a').token];
+      const results = await Promise.all(tokens.map(token => redeem(origin, token, { hostname: 'device', platform: 'Linux', tailnetAddress: '100.64.0.9' })));
+      expect(results.map(result => result.status).sort()).toEqual([200, 409]);
+      expect(await results.find(result => result.status === 409)?.json()).toEqual({ error: 'device_quota_exceeded' });
+      expect(getDb().prepare('SELECT COUNT(*) AS c FROM fleet_enrollments WHERE used_at IS NULL').get()).toEqual({ c: 1 });
+    } finally { dial.mockRestore(); }
   });
 });
 

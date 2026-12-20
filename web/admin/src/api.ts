@@ -598,7 +598,6 @@ export interface PricingCatalog {
   comfyui: { available: false; model: 'comfyui' };
 }
 
-export interface CompatEnrollmentsSnapshot {
 export interface EngineEnrollmentsSnapshot {
   enabled: boolean;
   enrollments: Array<{ id: string; nameHint: string; deviceName: string | null; profile: string | null; createdAt: number; expiresAt: number; usedAt: number | null; controlEnabled?: boolean }>;

@@ -75,6 +75,11 @@
       "keep",
       "recover with instance"
     ],
+    "tailnet_node_retirements": [
+      "instance Headscale cleanup queue",
+      "keep",
+      "recover with the instance Headscale state"
+    ],
     "engine_devices": [
       "instance engine devices",
       "keep",

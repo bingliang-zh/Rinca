@@ -308,6 +308,12 @@ function createStructuredTables(): void {
       revoked_at INTEGER
     );
 
+    CREATE TABLE IF NOT EXISTS tailnet_node_retirements (
+      key_id TEXT PRIMARY KEY,
+      tag TEXT NOT NULL,
+      not_before INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS engine_devices (
       id TEXT PRIMARY KEY,
       enrollment_id TEXT NOT NULL UNIQUE REFERENCES engine_enrollments(id) ON DELETE CASCADE,
@@ -853,6 +859,13 @@ export function getDb(): DatabaseSync {
   createStructuredTables();
   if (!columnNames('hardware_sample').has('cpu_power_milli')) {
     db!.exec('ALTER TABLE hardware_sample ADD COLUMN cpu_power_milli INTEGER');
+  }
+  const engineColumns = columnNames('engine_enrollments');
+  for (const [column, type] of [
+    ['continuation_token_hash', 'TEXT'], ['tailnet_key_box', 'TEXT'],
+    ['tailnet_key_expires_at', 'INTEGER'], ['tailnet_recovering', 'INTEGER'], ['finalize_token_box', 'TEXT'],
+  ]) {
+    if (!engineColumns.has(column)) db.exec(`ALTER TABLE engine_enrollments ADD COLUMN ${column} ${type}`);
   }
   ensureDeviceRowSchema();
   // Fleet tailnet admission (spec 63): the enrollment row holds the minted
