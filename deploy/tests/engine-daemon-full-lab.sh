@@ -210,6 +210,18 @@ for side in a b; do
     exit 1
   fi
   hub_request "$side" /admin/api/hardware/topology > "$work/$side-topology.json"
+  # The first frame-plane GetStatus can lose the 5 s race while the local
+  # controller enumerates its services; poll until the dialed control probe
+  # answers, then keep the payload for the later assertions.
+  control_ready() {
+    hub_request "$1" /admin/api/hardware/control | python3 -c 'import json,sys; c=json.load(sys.stdin); assert len(c["targets"]) == 1 and c["targets"][0]["observedMode"] == "glm" and not c["targets"][0]["errorCode"], c'
+  }
+  if ! retry 25 control_ready "$side"; then
+    echo "Dialed control probe never answered on $side" >&2
+    hub_request "$side" /admin/api/hardware/control | python3 -m json.tool >&2 || true
+    docker exec "$device" journalctl --no-pager -n 40 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service >&2 || true
+    exit 1
+  fi
   hub_request "$side" /admin/api/hardware/control > "$work/$side-control.json"
   python3 - "$work/$side-topology.json" "$work/$side-control.json" <<'PY'
 import json, sys
