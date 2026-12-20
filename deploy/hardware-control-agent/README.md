@@ -28,11 +28,12 @@ original modes; see [rolling upgrades](../../docs/spec/61-device-compat.md#modes
 | `rebecca` | `basalt-comfyui` | Stop Strata for the shared upstream port, start and verify `basalt.service` with its existing configuration untouched, then start `comfyui` and managed Breeze TTS. ComfyUI sizes itself to the VRAM Basalt leaves free. |
 | `rebecca` | `tensorfold` | Stop managed Breeze TTS, ComfyUI and Strata before starting and verifying TensorFold. |
 | `rebecca` | `basalt` | Stop managed Breeze TTS, ComfyUI, TensorFold and Strata before starting and verifying `basalt.service` (the Strata fork, same upstream port). The engine-compat layer switches to the `basalt` profile. |
-| `spark-head` | `glm` | `enable --now tensorfold-glm53.service` and `disable --now tensorfold-dsv41.service`; the unit's systemd conflict/readiness contract coordinates both Spark ranks. |
-| `spark-head` | `dsv41` | `enable --now tensorfold-dsv41.service` and `disable --now tensorfold-glm53.service`; the unit's systemd conflict/readiness contract coordinates both ranks. |
+| `spark-head` | `glm` | `enable --now tensorfold-glm53.service` and `disable --now` both other Spark units; the units' systemd conflict/readiness contract coordinates both Spark ranks. |
+| `spark-head` | `dsv41` | `enable --now tensorfold-dsv41.service` and `disable --now` both other Spark units (the 1017 tfv41 recipe). |
+| `spark-head` | `dsv41-1214` | `enable --now tensorfold-dsv41-1214.service` and `disable --now` both other Spark units (the Mia-AiLab 1214 recipe, native 1M context). No v1 enum: older hubs render it by mode id. |
 
-The GLM and V4.1 systemd units remain mutually exclusive. Systemd service
-readiness and observed mode are verified.
+The three Spark engine units are mutually exclusive (`Conflicts=` on every
+unit). Systemd service readiness and observed mode are verified.
 
 ## Install on Rebecca and Spark 2
 
@@ -115,10 +116,14 @@ it does not change the host's existing engine boot selection. Status exposes the
 For rollback, restore the previous binary, environment, Breeze enablement and
 privilege configuration from the backup; do not start Breeze in an exclusive mode.
 
-Publish each host's loopback port through an independent authenticated FRP
-STCP visitor. The Sailor visitor ports are `18195` (Rebecca) and `18196`
-(Spark 2). Register matching independent tokens in the Hub instance's
-`.runtime/hardware-control/tokens/`.
+Publishing: on the current fleet the Hub reaches each controller through the
+device-compat headscale hub-link, and the controller runs embedded in the
+device-compat binary (same `internal/hardwarecontrol` package; see
+`docs/spec/61-device-compat.md`). A rebuilt device-compat binary is therefore
+what deploys a mode change to prod — replacing only the standalone agent below
+changes nothing the Hub sees. The standalone agent below plus authenticated
+FRP STCP visitors (`18195` Rebecca, `18196` Spark 2 on Sailor) remain as the
+retired fallback path. Never expose these ports publicly.
 
 ## Verify and Roll Back
 

@@ -330,17 +330,23 @@ func (c *Controller) transitionStrata(ctx context.Context, mode Mode) error {
 // switched from the unit enabled at boot returns to that unit after a restart,
 // silently discarding the mode the operator selected.
 func (c *Controller) disableSparkRival(ctx context.Context, name string) error {
-	rivalUnit, ok := SparkUnits[OtherSparkProfile(name)]
-	if !ok {
-		return fail(CodeModeInvalid)
+	for _, rival := range OtherSparkProfiles(name) {
+		rivalUnit, ok := SparkUnits[rival]
+		if !ok {
+			return fail(CodeModeInvalid)
+		}
+		if _, err := c.run(ctx, SparkStopTimeout, "sudo", "-n", c.endpoints().Systemctl, "disable", "--now", rivalUnit); err != nil {
+			return err
+		}
+		unit := rivalUnit
+		if err := waitFor(ctx, SparkStopTimeout, func() bool {
+			active, err := c.active(ctx, unit)
+			return err == nil && !active
+		}, CodeProfileStopTimeout); err != nil {
+			return err
+		}
 	}
-	if _, err := c.run(ctx, SparkStopTimeout, "sudo", "-n", c.endpoints().Systemctl, "disable", "--now", rivalUnit); err != nil {
-		return err
-	}
-	return waitFor(ctx, SparkStopTimeout, func() bool {
-		active, err := c.active(ctx, rivalUnit)
-		return err == nil && !active
-	}, CodeProfileStopTimeout)
+	return nil
 }
 
 // transitionSpark moves the host to one profile. Enablement travels with the
@@ -446,10 +452,14 @@ func (c *Controller) rollbackStrata(ctx context.Context, previous *hostState) er
 // yet. If even the enable fails, both profiles are left unselected and the
 // record already says the switch failed; a person recovers the host.
 func (c *Controller) rollbackSpark(ctx context.Context, mode Mode) error {
-	rivalUnit, ok := SparkUnits[OtherSparkProfile(string(mode))]
-	if !ok {
-		return fail(CodeModeInvalid)
+	for _, rival := range OtherSparkProfiles(string(mode)) {
+		rivalUnit, ok := SparkUnits[rival]
+		if !ok {
+			return fail(CodeModeInvalid)
+		}
+		if _, err := c.run(ctx, SparkStopTimeout, "sudo", "-n", c.endpoints().Systemctl, "enable", rivalUnit); err != nil {
+			return err
+		}
 	}
-	_, err := c.run(ctx, SparkStopTimeout, "sudo", "-n", c.endpoints().Systemctl, "enable", rivalUnit)
-	return err
+	return nil
 }

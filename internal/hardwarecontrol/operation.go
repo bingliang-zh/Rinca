@@ -89,6 +89,7 @@ const (
 	ModeBasaltComfyUI Mode = "basalt-comfyui"
 	ModeGLM           Mode = "glm"
 	ModeDSV41         Mode = "dsv41"
+	ModeDSV411214     Mode = "dsv41-1214"
 )
 
 // LegacyMode preserves the original v1 enum for peers without a catalog.
@@ -140,7 +141,8 @@ var ModeRegistry = []ModeSpec{
 	{ModeTensorFold, "TensorFold", controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA, "tensorfold-qwen38"},
 	{ModeStrata, "Strata", controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA, "strata"},
 	{ModeGLM, "GLM 5.3", controlv1.ControllerRole_CONTROLLER_ROLE_SPARK_HEAD, "tensorfold-glm"},
-	{ModeDSV41, "DS 4.1f", controlv1.ControllerRole_CONTROLLER_ROLE_SPARK_HEAD, "tensorfold-dsv41"},
+	{ModeDSV41, "DS 4.1f 1017", controlv1.ControllerRole_CONTROLLER_ROLE_SPARK_HEAD, "tensorfold-dsv41"},
+	{ModeDSV411214, "DS 4.1f 1214", controlv1.ControllerRole_CONTROLLER_ROLE_SPARK_HEAD, "tensorfold-dsv41"},
 }
 
 // ModeLabel returns the display label for one mode, or the id itself when the

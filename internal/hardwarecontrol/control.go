@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -164,14 +165,16 @@ func (c *Controller) endpoints() Endpoints { return c.Endpoints.withDefaults() }
 // SparkUnits maps each Spark inference profile to its systemd unit. Keep the
 // existing mode IDs for compatibility with deployed Hubs and agents.
 var SparkUnits = map[string]string{
-	"glm":   "tensorfold-glm53.service",
-	"dsv41": "tensorfold-dsv41.service",
+	"glm":        "tensorfold-glm53.service",
+	"dsv41":      "tensorfold-dsv41.service",
+	"dsv41-1214": "tensorfold-dsv41-1214.service",
 }
 
 // SparkTimeouts bound how long a Spark profile may take to become ready.
 var SparkTimeouts = map[string]time.Duration{
-	"glm":   2700 * time.Second,
-	"dsv41": 4500 * time.Second,
+	"glm":        2700 * time.Second,
+	"dsv41":      4500 * time.Second,
+	"dsv41-1214": 4500 * time.Second,
 }
 
 // SparkStopTimeout bounds stopping the replaced profile and waiting for the
@@ -179,7 +182,22 @@ var SparkTimeouts = map[string]time.Duration{
 // room for a node that is busy releasing GPU memory. Tests shorten it.
 var SparkStopTimeout = 180 * time.Second
 
-// OtherSparkProfile returns the Spark profile a switch replaces.
+// OtherSparkProfiles returns every Spark profile a switch away from name has
+// to retire. The three Spark engines are mutually exclusive: each needs the
+// whole pair's memory, so retirement covers all profiles other than the
+// incoming one, not just one rival.
+func OtherSparkProfiles(name string) []string {
+	var out []string
+	for other := range SparkUnits {
+		if other != name {
+			out = append(out, other)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// OtherSparkProfile returns the Spark profile a two-way switch replaces.
 func OtherSparkProfile(name string) string {
 	switch name {
 	case "glm":
@@ -204,6 +222,7 @@ func (c *Controller) Modes() []Mode {
 	return []Mode{
 		ModeGLM,
 		ModeDSV41,
+		ModeDSV411214,
 	}
 }
 
@@ -632,35 +651,37 @@ func (c *Controller) observedBasalt(ctx context.Context) (*controlv1.ObservedSta
 }
 
 func (c *Controller) observedSpark(ctx context.Context) (*controlv1.ObservedState, error) {
-	glms, err := c.active(ctx, SparkUnits["glm"])
-	if err != nil {
-		return nil, err
-	}
-	dsv, err := c.active(ctx, SparkUnits["dsv41"])
-	if err != nil {
-		return nil, err
-	}
+	active := make(map[string]bool, len(SparkUnits))
+	services := make(map[string]controlv1.ServiceState, len(SparkUnits))
+	started := 0
 	mode := ""
+	for profile, unit := range SparkUnits {
+		up, err := c.active(ctx, unit)
+		if err != nil {
+			return nil, err
+		}
+		active[profile] = up
+		if up {
+			started++
+			mode = profile
+		}
+		services[unit] = controlv1.ServiceState_SERVICE_STATE_INACTIVE
+		if up {
+			services[unit] = controlv1.ServiceState_SERVICE_STATE_ACTIVE
+		}
+	}
 	classification := controlv1.ModeClassification_MODE_CLASSIFICATION_UNKNOWN
 	switch {
-	case glms && !dsv:
-		mode, classification = string(ModeGLM), controlv1.ModeClassification_MODE_CLASSIFICATION_SINGLE_PROFILE
-	case dsv && !glms:
-		mode, classification = string(ModeDSV41), controlv1.ModeClassification_MODE_CLASSIFICATION_SINGLE_PROFILE
-	case glms && dsv:
+	case started == 1:
+		classification = controlv1.ModeClassification_MODE_CLASSIFICATION_SINGLE_PROFILE
+	case started > 1:
 		classification = controlv1.ModeClassification_MODE_CLASSIFICATION_MIXED
+		mode = ""
 	}
-	state := func(activeUnit bool) controlv1.ServiceState {
-		if activeUnit {
-			return controlv1.ServiceState_SERVICE_STATE_ACTIVE
-		}
-		return controlv1.ServiceState_SERVICE_STATE_INACTIVE
-	}
+	// A 1214 profile has no v1 enum; the legacy field stays UNSPECIFIED and
+	// the mode_id carries it, which older hubs already render by id.
 	return &controlv1.ObservedState{
 		Mode: LegacyMode(Mode(mode)), ModeId: mode, Classification: classification, Ready: classification == controlv1.ModeClassification_MODE_CLASSIFICATION_SINGLE_PROFILE,
-		Services: map[string]controlv1.ServiceState{
-			SparkUnits["glm"]:   state(glms),
-			SparkUnits["dsv41"]: state(dsv),
-		},
+		Services: services,
 	}, nil
 }

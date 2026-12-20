@@ -4,4 +4,4 @@
 # with `disable --now` and enables the incoming one, so both verbs are needed;
 # the bare `enable` is the rollback path, which restores the retired profile's
 # enablement without starting it on a node that has not freed memory yet.
-bl ALL=(root) NOPASSWD: /usr/bin/systemctl enable --now tensorfold-glm53.service, /usr/bin/systemctl enable --now tensorfold-dsv41.service, /usr/bin/systemctl disable --now tensorfold-glm53.service, /usr/bin/systemctl disable --now tensorfold-dsv41.service, /usr/bin/systemctl enable tensorfold-glm53.service, /usr/bin/systemctl enable tensorfold-dsv41.service
+bl ALL=(root) NOPASSWD: /usr/bin/systemctl enable --now tensorfold-glm53.service, /usr/bin/systemctl enable --now tensorfold-dsv41.service, /usr/bin/systemctl enable --now tensorfold-dsv41-1214.service, /usr/bin/systemctl disable --now tensorfold-glm53.service, /usr/bin/systemctl disable --now tensorfold-dsv41.service, /usr/bin/systemctl disable --now tensorfold-dsv41-1214.service, /usr/bin/systemctl enable tensorfold-glm53.service, /usr/bin/systemctl enable tensorfold-dsv41.service, /usr/bin/systemctl enable tensorfold-dsv41-1214.service
