@@ -572,8 +572,9 @@ All platforms use the installed Go CLI for upgrades (on Windows, the Fleet
 command invokes the executable in `bin/`). The CLI verifies and stages the
 release, retains the previous sidecar and programs, and restores them on a
 swap or installed-revision failure. For a managed install it also restarts the
-service and checks that it stays running before removing the previous tree. If
-activation fails it restores and restarts the previous release. A manually
+service, checks that it stays running, and waits for its device connection to the
+Hub that supplied the release before removing the previous tree. If activation
+fails it restores and restarts the previous release. A manually
 managed install retains the previous tree and prints the restart instruction.
 The gateway revision covers every published file.
 

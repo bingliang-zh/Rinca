@@ -102,6 +102,8 @@ type Connection struct {
 	Revision func() string
 	// Log records connection state, never credentials or session content.
 	Log func(string)
+	// OnConnect observes an accepted device connection after revision publication.
+	OnConnect func()
 
 	ops       *Ops
 	closeOnce sync.Once
@@ -308,6 +310,9 @@ func (c *Connection) runOnce(ctx context.Context, deviceToken string) error {
 		return errors.New("hub rejected the revision event")
 	}
 	c.log("hub connected")
+	if c.OnConnect != nil {
+		c.OnConnect()
+	}
 	for {
 		_, raw, err := conn.Read(sessionCtx)
 		if err != nil {

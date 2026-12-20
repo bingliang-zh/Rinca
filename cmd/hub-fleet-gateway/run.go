@@ -139,6 +139,7 @@ func (g *Gateway) Serve(ctx context.Context) error {
 			continue
 		}
 		connection := fleetgateway.NewConnection(hubURL, hub.Protocol, route, revision, g.ops)
+		connection.OnConnect = upgradeConnectionSignal(g.state.Home, hub.URL)
 		g.mu.Lock()
 		if previous := g.connections[hub.URL]; previous != nil {
 			previous.Close()

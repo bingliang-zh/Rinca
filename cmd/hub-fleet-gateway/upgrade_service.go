@@ -57,7 +57,7 @@ func managedUpgradeService(state *State) upgradeService {
 	default:
 		return upgradeService{}
 	}
-	return upgradeService{stop: func() error {
+	return upgradeService{waitForHub: true, stop: func() error {
 		if runtime.GOOS == "darwin" {
 			if _, err := upgradeServiceCommand(status); err != nil {
 				return nil
@@ -86,6 +86,42 @@ func managedUpgradeService(state *State) upgradeService {
 		}
 		return fmt.Errorf("Gateway service did not stay running")
 	}}
+}
+
+// The stopped service cannot leave a stale acknowledgment. The new process
+// confirms only the configured pairing whose bootstrap origin supplied the
+// release, and only after establishing its device connection.
+func activateUpgrade(lock, origin string, service upgradeService) error {
+	if !service.waitForHub {
+		return service.start()
+	}
+	request := filepath.Join(lock, "waiting-for-hub")
+	connected := filepath.Join(lock, "hub-connected")
+	if err := os.WriteFile(request, []byte(origin), 0o600); err != nil {
+		return err
+	}
+	defer os.Remove(request)
+	defer os.Remove(connected)
+	if err := service.start(); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if upgradeServiceFile(connected) {
+			return nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return fmt.Errorf("Gateway did not reconnect to the Hub it upgraded from")
+}
+
+func upgradeConnectionSignal(home, origin string) func() {
+	lock := filepath.Join(home, "upgrade.lock")
+	request := filepath.Join(lock, "waiting-for-hub")
+	if expected, err := os.ReadFile(request); err != nil || string(expected) != origin {
+		return nil
+	}
+	return func() { _ = os.Rename(request, filepath.Join(lock, "hub-connected")) }
 }
 
 func upgradeServiceFile(path string) bool {

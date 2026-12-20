@@ -128,7 +128,10 @@ func applyUpgrade(state *State, origin string) (string, error) {
 	return applyUpgradeWithService(state, origin, upgradeService{})
 }
 
-type upgradeService struct{ stop, start func() error }
+type upgradeService struct {
+	stop, start func() error
+	waitForHub  bool
+}
 
 func applyUpgradeWithService(state *State, origin string, service upgradeService) (string, error) {
 	lock := filepath.Join(state.Home, "upgrade.lock")
@@ -224,7 +227,7 @@ func applyUpgradeWithService(state *State, origin string, service upgradeService
 		return rollback(errors.New("the installed Gateway layout does not match the published revision"), false)
 	}
 	if service.start != nil {
-		if err := service.start(); err != nil {
+		if err := activateUpgrade(lock, origin, service); err != nil {
 			return rollback(fmt.Errorf("could not activate the new Gateway: %w", err), true)
 		}
 		_ = os.RemoveAll(filepath.Join(state.Home, "previous"))

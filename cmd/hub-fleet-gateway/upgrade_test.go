@@ -472,6 +472,32 @@ func TestUpgradeRollsBackFailedActivation(t *testing.T) {
 	}
 }
 
+func TestUpgradeCommitsOnlyAfterSourceHubReconnects(t *testing.T) {
+	release := newRelease(t, "published")
+	hub := release.serve(t)
+	state := gatewayState(t)
+	installRelease(t, state, "previous")
+	_, err := applyUpgradeWithService(state, hub.URL, upgradeService{waitForHub: true, start: func() error {
+		if signal := upgradeConnectionSignal(state.Home, "http://other-hub.example.test"); signal != nil {
+			t.Fatal("the wrong pairing can acknowledge an upgrade")
+		}
+		signal := upgradeConnectionSignal(state.Home, hub.URL)
+		if signal == nil {
+			t.Fatal("missing readiness request for the source Hub")
+		}
+		signal()
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"previous", "upgrade.lock"} {
+		if _, err := os.Stat(filepath.Join(state.Home, name)); !os.IsNotExist(err) {
+			t.Fatalf("successful activation retained %s: %v", name, err)
+		}
+	}
+}
+
 func TestUpgradeRollsBackFailedProgramInstall(t *testing.T) {
 	hub := newRelease(t, "published").serve(t)
 	state := gatewayState(t)
