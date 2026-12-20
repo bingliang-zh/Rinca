@@ -6,8 +6,7 @@ const YAML = require('yaml');
 const WebSocket = require('ws');
 const { openQuic } = require('./quic');
 const { createPiHandler } = require('./pi-state');
-const { fleetGatewayRevision } = require('./fleet-gateway-manifest');
-const { joinFleetTailnet } = require('./tailnet');
+const { gatewayRevision } = require('./gateway-manifest');
 
 function hubUrl(value) {
   const u = new URL(value);
@@ -29,42 +28,24 @@ async function request(url, token, options = {}) {
   if (!response.ok) throw Error(`Hub request failed (HTTP ${response.status})`);
   return response.json();
 }
-async function ensureDeviceCredential(dir, input, enrollmentToken) {
+async function ensureDeviceCredential(dir, input, key) {
   const url = hubUrl(input);
   const platform = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' }[process.platform];
   if (!platform) throw Error('Unsupported platform');
   const existing = await credentials(dir);
-  enrollmentToken = (enrollmentToken || '').trim();
-  if (!enrollmentToken && existing[url]) {
+  key = key.trim();
+  if (!key && existing[url]) {
     const response = await fetch(`${url}/api/fleet/device/transports`, {
       headers: { Authorization: `Bearer ${existing[url]}` }, redirect: 'error', signal: AbortSignal.timeout(10000),
     });
     if (response.ok) return;
     if (response.status !== 401) throw Error(`Could not check device credential (HTTP ${response.status}); existing credential retained`);
-    // An authoritative 401 retires the local credential (spec 63): the
-    // device must enroll again with a fresh enrollment token.
-    delete existing[url];
-    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-    const cleared = path.join(dir, `.credentials-${process.pid}-${require('node:crypto').randomBytes(8).toString('hex')}`);
-    try {
-      await fs.writeFile(cleared, YAML.stringify(existing), { mode: 0o600, flag: 'wx' });
-      await fs.rename(cleared, path.join(dir, 'credentials.yaml'));
-    } finally { await fs.rm(cleared, { force: true }); }
-    throw Error(`Device credential for ${url} was rejected by the Hub; enroll again with a fresh enrollment token.`);
+    console.log('Device credential was rejected; pairing again.');
   }
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   if (process.platform !== 'win32') await fs.chmod(dir, 0o700);
-  // Fleet tailnet admission (spec 63): a Hub that manages a Headscale hands
-  // this enrollment a single-use tagged key before redeem; the joined
-  // address then proves the node to the Hub at redeem. A Hub without
-  // Headscale answers 404 and enrollment proceeds plain.
-  let tailnetAddress = undefined;
-  if (enrollmentToken) {
-    const address = await joinFleetTailnet(url, enrollmentToken, { log: message => console.error(message) });
-    if (address) tailnetAddress = address;
-  }
-  const result = await request(`${url}/api/fleet/enroll`, enrollmentToken, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hostname: os.hostname(), platform, ...(tailnetAddress ? { tailnetAddress } : {}) }) });
-  if (!/^[A-Za-z0-9_-]{43}$/.test(result.device_token || '')) throw Error('Invalid enrollment response');
+  const result = await request(`${url}/api/fleet/onboard`, key, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hostname: os.hostname(), platform }) });
+  if (!/^[A-Za-z0-9_-]{43}$/.test(result.device_token || '')) throw Error('Invalid onboarding response');
   existing[url] = result.device_token;
   const temp = path.join(dir, `.credentials-${process.pid}-${require('node:crypto').randomBytes(8).toString('hex')}`);
   try {
@@ -90,6 +71,7 @@ class Gateway {
     this.retryDelay = options.retryDelay || (seconds => Math.min(120000, seconds * 1000 * (0.8 + Math.random() * 0.4)));
     this.workingDirectory = undefined;
     this.handlePi = createPiHandler(options.createPiClient, { workingDirectory: () => this.workingDirectory,
+      kanbanDbPath: path.join(dir, 'kanban.db'),
       onSessionsChanged: () => this.notifySessions(),
       onReplyCompleted: ({ session, completionId }) => this.notify('reply.completed', { session, completionId }) });
     this.stopped = false;
@@ -141,7 +123,7 @@ class Gateway {
   async connect(state) {
     const { url, token, protocol } = state.entry;
     try {
-      if (!token) throw Error('No device credential; run hub-fleet-gateway enroll first');
+      if (!token) throw Error('No device credential; run onboard first');
       state.abort = new AbortController();
       const discovery = await request(`${url}/api/fleet/device/transports`, token, { signal: state.abort.signal });
       if (state.closed) return;
@@ -168,7 +150,7 @@ class Gateway {
       });
       socket.on('open', () => {
         state.a = 1; state.b = 1;
-        socket.send(JSON.stringify({ v: 1, type: 'event', op: 'gateway.revision', revision: fleetGatewayRevision(this.dir) }));
+        socket.send(JSON.stringify({ v: 1, type: 'event', op: 'gateway.revision', revision: gatewayRevision(this.dir) }));
         if (quic) {
           let alive = true;
           socket.on('pong', () => { alive = true; });

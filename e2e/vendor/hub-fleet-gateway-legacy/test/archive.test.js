@@ -10,7 +10,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, statSync } = require('node:fs');
 const { join } = require('node:path');
-const manifest = require('../fleet-gateway-manifest');
+const manifest = require('../gateway-manifest');
 const archive = require('../archive');
 
 const source = __dirname.replace(/[/\\]test$/, '');
@@ -31,7 +31,7 @@ function published() {
   const dir = workspace();
   const paths = {
     manifest: join(dir, 'manifest.json'),
-    archive: join(dir, manifest.FLEET_GATEWAY_ARCHIVE_NAME),
+    archive: join(dir, manifest.GATEWAY_ARCHIVE_NAME),
     target: join(dir, 'installed'),
   };
   writeFileSync(paths.manifest, JSON.stringify(built.manifest));
@@ -41,12 +41,12 @@ function published() {
 
 test('builds a bundle whose members and revision are exactly the inventory', () => {
   const { values, bytes } = published();
-  assert.equal(values.version, manifest.FLEET_GATEWAY_MANIFEST_VERSION);
-  assert.equal(values.algorithm, manifest.FLEET_GATEWAY_REVISION_ALGORITHM);
+  assert.equal(values.version, manifest.GATEWAY_MANIFEST_VERSION);
+  assert.equal(values.algorithm, manifest.GATEWAY_REVISION_ALGORITHM);
   assert.match(values.revision, /^[0-9a-f]{64}$/);
   assert.deepEqual(values.members.map(member => member.name),
-    manifest.FLEET_GATEWAY_ARCHIVE_MEMBERS.map(member => member.tar));
-  assert.deepEqual(values.tools.map(tool => tool.name), manifest.FLEET_GATEWAY_TOOL_FILES);
+    manifest.GATEWAY_ARCHIVE_MEMBERS.map(member => member.tar));
+  assert.deepEqual(values.tools.map(tool => tool.name), manifest.GATEWAY_TOOL_FILES);
   // The archive is reproducible: building it twice yields identical bytes, so a
   // Hub's published digest is stable across restarts.
   const again = archive.buildDownload({ sourceDir: source });
@@ -64,16 +64,16 @@ test('builds a bundle whose members and revision are exactly the inventory', () 
 test('extracts the published layout and installs modes, executables included', () => {
   const { manifest: manifestPath, archive: archivePath, target } = published();
   archive.extractDownload({ manifestPath, archivePath, targetDir: target });
-  for (const member of manifest.FLEET_GATEWAY_ARCHIVE_MEMBERS) {
+  for (const member of manifest.GATEWAY_ARCHIVE_MEMBERS) {
     const installed = join(target, member.installedDirectory, member.name);
     assert.ok(existsSync(installed), `${member.tar} is installed`);
     if (process.platform !== 'win32') {
-      assert.equal(statSync(installed).mode & 0o777, manifest.fleetGatewayFileMode(member.name), `${member.tar} mode`);
+      assert.equal(statSync(installed).mode & 0o777, manifest.gatewayFileMode(member.name), `${member.tar} mode`);
     }
   }
   // An installation digests to the same revision the Hub published, so the
   // gateway.revision report and the Hub's upgradable flag can never disagree.
-  assert.equal(manifest.fleetGatewayRevision(target), archive.verifyDownload({ manifestPath, archivePath }).values.revision);
+  assert.equal(manifest.gatewayRevision(target), archive.verifyDownload({ manifestPath, archivePath }).values.revision);
 });
 
 function tamper(label, mutate, expectedError) {

@@ -7,17 +7,17 @@
 // expanding that archive, so the set of shipped files can never drift out of
 // sync with the set that is downloaded. This module uses nothing outside the Node
 // standard library, ships both inside the archive and standalone at
-// `GET /downloads/fleet-gateway/archive.js`, and is the only code that writes or reads
-// the archive format. The layout itself lives in `fleet-gateway-manifest.js`.
+// `GET /downloads/gateway/archive.js`, and is the only code that writes or reads
+// the archive format. The layout itself lives in `gateway-manifest.js`.
 //
-// CLI: node archive.js <manifest.json> <fleet-gateway.tar.gz> <target-directory>
+// CLI: node archive.js <manifest.json> <gateway.tar.gz> <target-directory>
 
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { Buffer } = require('node:buffer');
-const manifest = require('./fleet-gateway-manifest');
+const manifest = require('./gateway-manifest');
 
 // The archive is a few hundred KB; anything larger is a broken or hostile
 // download and is refused before it can exhaust memory.
@@ -144,8 +144,8 @@ function digestEntries(values, label, authoritativeNames) {
 /** The member and tool names this installed tool knows how to install. */
 function authoritativeNames() {
   return {
-    members: manifest.FLEET_GATEWAY_ARCHIVE_MEMBERS.map(member => member.tar),
-    tools: manifest.FLEET_GATEWAY_TOOL_FILES,
+    members: manifest.GATEWAY_ARCHIVE_MEMBERS.map(member => member.tar),
+    tools: manifest.GATEWAY_TOOL_FILES,
   };
 }
 
@@ -156,14 +156,14 @@ function authoritativeNames() {
  */
 function verifyDownload({ manifestPath, archivePath }) {
   const values = readJson(manifestPath);
-  if (values.version !== manifest.FLEET_GATEWAY_MANIFEST_VERSION) throw Error('Unsupported Gateway manifest version');
-  if (values.algorithm !== manifest.FLEET_GATEWAY_REVISION_ALGORITHM) throw Error('Unsupported Gateway revision algorithm');
+  if (values.version !== manifest.GATEWAY_MANIFEST_VERSION) throw Error('Unsupported Gateway manifest version');
+  if (values.algorithm !== manifest.GATEWAY_REVISION_ALGORITHM) throw Error('Unsupported Gateway revision algorithm');
   if (!(values.revision === null || /^[0-9a-f]{64}$/.test(values.revision || ''))) throw Error('Invalid Gateway manifest revision');
   const authoritative = authoritativeNames();
   const members = digestEntries(values.members, 'member', authoritative.members);
   const tools = digestEntries(values.tools, 'tool', authoritative.tools);
   const published = values.archive;
-  if (!published || typeof published !== 'object' || published.name !== manifest.FLEET_GATEWAY_ARCHIVE_NAME
+  if (!published || typeof published !== 'object' || published.name !== manifest.GATEWAY_ARCHIVE_NAME
       || !Number.isSafeInteger(published.size) || published.size <= 0
       || !/^[0-9a-f]{64}$/.test(published.sha256 || '')) {
     throw Error('Invalid Gateway manifest archive entry');
@@ -215,14 +215,14 @@ function extractDownload({ manifestPath, archivePath, targetDir }) {
   if (fs.existsSync(root)) throw Error(`Gateway archive target already exists: ${root}`);
   fs.mkdirSync(root, { recursive: false, mode: 0o700 });
   try {
-    const layout = new Map(manifest.FLEET_GATEWAY_ARCHIVE_MEMBERS.map(member => [member.tar, member]));
+    const layout = new Map(manifest.GATEWAY_ARCHIVE_MEMBERS.map(member => [member.tar, member]));
     for (const entry of members) {
       const member = layout.get(entry.name);
       const target = path.resolve(root, memberDirectory(member), member.name);
       if (!insideDirectory(root, target)) throw Error(`Unsafe archive target: ${entry.name}`);
       const directory = path.dirname(target);
       if (!fs.existsSync(directory)) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-      writeFileAtomic(target, files.get(entry.name), manifest.fleetGatewayFileMode(member.name));
+      writeFileAtomic(target, files.get(entry.name), manifest.gatewayFileMode(member.name));
       if (sha256(fs.readFileSync(target)) !== entry.sha256) throw Error(`Extracted Gateway file does not match the manifest: ${entry.name}`);
     }
   } catch (error) {
@@ -241,24 +241,24 @@ function buildDownload({ sourceDir }) {
     if (!fs.existsSync(file)) throw Error(`Gateway source file is missing: ${member.name}`);
     return fs.readFileSync(file);
   };
-  const entries = manifest.FLEET_GATEWAY_ARCHIVE_MEMBERS.map(member => {
+  const entries = manifest.GATEWAY_ARCHIVE_MEMBERS.map(member => {
     const content = read(member);
     return { name: member.tar, size: content.length, sha256: sha256(content) };
   });
-  const tar = buildTar(manifest.FLEET_GATEWAY_ARCHIVE_MEMBERS
+  const tar = buildTar(manifest.GATEWAY_ARCHIVE_MEMBERS
     .map(member => ({ name: member.tar, content: read(member) })));
   const bytes = zlib.gzipSync(tar, { level: 9 });
-  const tools = manifest.FLEET_GATEWAY_TOOL_FILES.map(name => {
-    const content = read(manifest.FLEET_GATEWAY_ARCHIVE_MEMBERS.find(member => member.name === name));
-    return { name, size: content.length, sha256: sha256(content), download: manifest.fleetGatewayToolPath('', name) };
+  const tools = manifest.GATEWAY_TOOL_FILES.map(name => {
+    const content = read(manifest.GATEWAY_ARCHIVE_MEMBERS.find(member => member.name === name));
+    return { name, size: content.length, sha256: sha256(content), download: manifest.gatewayToolPath('', name) };
   });
   return {
     archive: bytes,
     manifest: {
-      version: manifest.FLEET_GATEWAY_MANIFEST_VERSION,
-      algorithm: manifest.FLEET_GATEWAY_REVISION_ALGORITHM,
-      revision: manifest.fleetGatewayRevision(sourceDir, { layout: 'source' }),
-      archive: { name: manifest.FLEET_GATEWAY_ARCHIVE_NAME, download: manifest.fleetGatewayArchivePath(''), size: bytes.length, sha256: sha256(bytes) },
+      version: manifest.GATEWAY_MANIFEST_VERSION,
+      algorithm: manifest.GATEWAY_REVISION_ALGORITHM,
+      revision: manifest.gatewayRevision(sourceDir, { layout: 'source' }),
+      archive: { name: manifest.GATEWAY_ARCHIVE_NAME, download: manifest.gatewayArchivePath(''), size: bytes.length, sha256: sha256(bytes) },
       members: entries,
       tools,
     },
@@ -268,7 +268,7 @@ function buildDownload({ sourceDir }) {
 if (require.main === module) {
   const [manifestPath, archivePath, targetDir] = process.argv.slice(2);
   if (!manifestPath || !archivePath || !targetDir) {
-    console.error(`Usage: node ${path.basename(__filename)} <manifest.json> <fleet-gateway.tar.gz> <target-directory>`);
+    console.error(`Usage: node ${path.basename(__filename)} <manifest.json> <gateway.tar.gz> <target-directory>`);
     process.exitCode = 1;
   } else {
     try { extractDownload({ manifestPath, archivePath, targetDir }); }

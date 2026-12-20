@@ -5,32 +5,100 @@ const os = require('node:os');
 const path = require('node:path');
 const { createPiHandler } = require('../pi-state');
 
-test('lists only current Kanban projections, without exposing local file data', async t => {
+async function kanbanFixture(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gateway-kanban-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const root = path.join(dir, 'sessions'), live = path.join(dir, '.fleet-kanban-live');
+  await fs.mkdir(root); await fs.mkdir(live);
+  const sessions = await Promise.all(['fresh', 'leased', 'stored-done', 'stale-done'].map(async (id, index) => {
+    const file = path.join(root, `${id}.jsonl`);
+    await fs.writeFile(file, 'x');
+    return { id, path: file, created: new Date(0), modified: new Date(index + 1), messageCount: 2 };
+  }));
+  const handler = createPiHandler(undefined, {
+    loadPi: async () => ({ getAgentDir: () => dir, SessionManager: { listAll: async () => sessions } }),
+    kanbanDbPath: path.join(dir, 'kanban.db'),
+  });
+  const send = (op, params) => new Promise(resolve => handler(JSON.stringify({ v: 1, type: 'request', id: op, op, params }), resolve));
+  const lease = async id => fs.writeFile(path.join(live, `${id}.json`), JSON.stringify({ id, expiresAt: Date.now() + 60000 }));
+  // A stored verdict written at the current fingerprint, plus a stale one.
+  const { openKanbanStore } = require('../kanban-db');
+  const store = openKanbanStore(path.join(dir, 'kanban.db'));
+  const { lstat } = fs;
+  store.setStatus('stored-done', 'done', `${(await lstat(sessions[2].path)).mtimeMs}:${(await lstat(sessions[2].path)).size}`);
+  store.setStatus('stale-done', 'done', '1:1');
+  store.close();
+  await lease('leased');
+  return { sessions, send, dir };
+}
+
+test('sessions.list resolves the three-value column enum from lease, stored verdict and default', async t => {
+  const { send } = await kanbanFixture(t);
+  const { result } = await send('sessions.list', {});
+  assert.deepEqual(result.sessions.map(({ id, status }) => [id, status]), [
+    ['fresh', 'todo'], ['leased', 'running'], ['stored-done', 'done'], ['stale-done', 'todo'],
+  ]);
+  assert.ok(result.sessions.every(session => !('path' in session) && !('mtimeMs' in session)));
+});
+
+test('kanban.move writes an equal-rights verdict and rejects running sessions and the running column', async t => {
+  const { sessions, send } = await kanbanFixture(t);
+  assert.equal((await send('kanban.move', { session: 'fresh', column: 'done' })).ok, true);
+  assert.deepEqual((await send('sessions.list', {})).result.sessions.map(({ id, status }) => [id, status]), [
+    ['fresh', 'done'], ['leased', 'running'], ['stored-done', 'done'], ['stale-done', 'todo'],
+  ]);
+  // Position: every moved column gets pinned; the rendered order is stored
+  // position order, so 'before' lands the session directly ahead.
+  assert.equal((await send('kanban.move', { session: 'stale-done', column: 'done', before: 'fresh' })).ok, true);
+  const done = (await send('sessions.list', { limit: 100 })).result.sessions
+    .filter(session => session.status === 'done');
+  assert.deepEqual(done.every(session => Number.isInteger(session.position)), true);
+  assert.deepEqual([...done].sort((a, b) => a.position - b.position).map(session => session.id),
+    ['stored-done', 'stale-done', 'fresh']);
+  assert.equal((await send('kanban.move', { session: 'leased', column: 'todo' })).ok, false);
+  assert.equal((await send('kanban.move', { session: 'fresh', column: 'running' })).ok, false);
+  assert.equal((await send('kanban.move', { session: 'missing', column: 'todo' })).ok, false);
+  void sessions;
+});
+
+test('kanban.order replaces a column order atomically and cannot touch running', async t => {
+  const { send } = await kanbanFixture(t);
+  assert.equal((await send('kanban.order', { column: 'todo', ids: ['fresh', 'stale-done'] })).ok, true);
+  const todo = (await send('sessions.list', {})).result.sessions.filter(session => session.status === 'todo');
+  assert.ok(todo.every(session => Number.isInteger(session.position)));
+  assert.deepEqual([...todo].sort((a, b) => a.position - b.position).map(session => session.id), ['fresh', 'stale-done']);
+  assert.equal((await send('kanban.order', { column: 'todo', ids: ['fresh'] })).ok, false);
+  assert.equal((await send('kanban.order', { column: 'running', ids: [] })).ok, false);
+});
+
+test('imports the retired kanban snapshot with recomputed fingerprints on first run', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gateway-kanban-import-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const root = path.join(dir, 'sessions');
   await fs.mkdir(root);
-  const ids = ['done', 'stale', 'running', 'expired', 'todo', 'unknown'];
-  const sessions = await Promise.all(ids.map(async id => {
+  const sessions = await Promise.all(['done', 'idle', 'unknown'].map(async id => {
     const file = path.join(root, `${id}.jsonl`);
     await fs.writeFile(file, 'x');
     return { id, path: file, created: new Date(0), modified: new Date(1), messageCount: 2 };
   }));
-  const { mtimeMs, size } = await fs.stat(sessions[0].path);
   await fs.writeFile(path.join(root, '.fleet-kanban.json'), JSON.stringify({ version: 1, sessions: {
-    done: { status: 'completed', mtimeMs, size },
-    stale: { status: 'completed', mtimeMs, size: 999 },
-    running: { status: 'running', expiresAt: Date.now() + 60000 },
-    expired: { status: 'running', expiresAt: Date.now() - 60000 },
-    todo: { status: 'idle' }, unknown: { status: 'waiting' },
+    done: { status: 'completed' }, idle: { status: 'idle' }, unknown: { status: 'waiting' },
   } }));
-  const handle = createPiHandler(undefined, { loadPi: async () => ({ getAgentDir: () => dir, SessionManager: { listAll: async () => sessions } }) });
-  const replies = [];
-  await handle(JSON.stringify({ v: 1, type: 'request', id: 'list', op: 'sessions.list', params: {} }), value => replies.push(value));
-  assert.deepEqual(replies[0].result.sessions.map(({ id, boardStatus }) => [id, boardStatus]), [
-    ['done', 'completed'], ['stale', undefined], ['running', 'running'], ['expired', undefined], ['todo', 'idle'], ['unknown', undefined],
+  const handler = createPiHandler(undefined, {
+    loadPi: async () => ({ getAgentDir: () => dir, SessionManager: { listAll: async () => sessions } }),
+    kanbanDbPath: path.join(dir, 'kanban.db'),
+  });
+  const send = (op, params) => new Promise(resolve => handler(JSON.stringify({ v: 1, type: 'request', id: op, op, params }), resolve));
+  assert.deepEqual((await send('sessions.list', {})).result.sessions.map(({ id, status }) => [id, status]), [
+    ['done', 'done'], ['idle', 'todo'], ['unknown', 'todo'],
   ]);
-  assert.ok(replies[0].result.sessions.every(session => !('path' in session) && !('mtimeMs' in session)));
+  // The import is durable: the verdict survives a handler restart.
+  const again = createPiHandler(undefined, {
+    loadPi: async () => ({ getAgentDir: () => dir, SessionManager: { listAll: async () => sessions } }),
+    kanbanDbPath: path.join(dir, 'kanban.db'),
+  });
+  const restarted = await new Promise(resolve => again(JSON.stringify({ v: 1, type: 'request', id: 'l', op: 'sessions.list', params: {} }), resolve));
+  assert.deepEqual(restarted.result.sessions.map(({ id, status }) => [id, status]), [['done', 'done'], ['idle', 'todo'], ['unknown', 'todo']]);
 });
 
 test('handles state requests with a disposable mocked Pi client', async () => {

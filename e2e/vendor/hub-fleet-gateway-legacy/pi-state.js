@@ -1,32 +1,12 @@
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { IMAGE_ID, IMAGE_CHUNK_BYTES, MAX_IMAGE_BYTES } = require('./pi-images');
+const { openKanbanStore, resolveKanban, fingerprintOf } = require('./kanban-db');
 const exec = promisify(execFile);
 const installedPi = async () => (await import('./pi-path.mjs')).installedPi();
-
-async function readKanbanSnapshot(agentDir) {
-  if (!agentDir) return undefined;
-  try {
-    const file = path.join(agentDir, 'sessions', '.fleet-kanban.json');
-    const info = await fs.lstat(file);
-    if (!info.isFile() || info.size > 8 * 1024 * 1024) return undefined;
-    const snapshot = JSON.parse(await fs.readFile(file, 'utf8'));
-    if (snapshot?.version === 1 && snapshot.sessions && typeof snapshot.sessions === 'object') return snapshot.sessions;
-  } catch { /* Optional local agent; never fail sessions.list because of it. */ }
-}
-
-async function kanbanStatus(rows, session) {
-  const value = rows && Object.hasOwn(rows, session.id) ? rows[session.id] : undefined;
-  if (value?.status === 'idle') return 'idle';
-  if (value?.status === 'running' && Number.isFinite(value.expiresAt) && value.expiresAt > Date.now()) return 'running';
-  if (value?.status !== 'completed') return undefined;
-  try {
-    const stat = await fs.lstat(session.path);
-    if (stat.isFile() && stat.mtimeMs === value.mtimeMs && stat.size === value.size) return 'completed';
-  } catch { /* The transcript may have been deleted since listAll. */ }
-}
 
 function cleanDiagnostic(value) {
   return String(value).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
@@ -141,6 +121,28 @@ function createPiHandler(createClient = defaultClient, options = {}) {
   const subscriptions = new Map();
   const leaseMs = options.leaseMs ?? 300000, graceMs = options.graceMs ?? 120000;
   const loadPi = options.loadPi || installedPi;
+  // Device-local board truth lives beside the gateway's own state (spec 66).
+  const kanbanDbPath = options.kanbanDbPath || path.join(os.homedir(), '.hub-gateway', 'kanban.db');
+  let kanban;
+  const openKanban = () => { kanban ??= openKanbanStore(kanbanDbPath); return kanban; };
+  async function kanbanBoard() {
+    const { SessionManager, getAgentDir } = await loadPi();
+    const agentDir = getAgentDir?.();
+    if (!agentDir) throw Error('Pi agent directory unavailable');
+    return resolveKanban({ agentDir, store: openKanban(), sessions: await SessionManager.listAll() });
+  }
+  // Column order as rendered: unpinned sessions newest-modified first, then
+  // pinned ones by stored position. A fresh session therefore enters on top.
+  function columnIds(rows, positions, column, order) {
+    const inColumn = rows.filter(row => row.status === column);
+    const unpinned = inColumn.filter(row => positions.get(row.session.id) === undefined)
+      .sort((a, b) => b.session.modified - a.session.modified).map(row => row.session.id);
+    const pinned = inColumn.filter(row => positions.get(row.session.id) !== undefined)
+      .sort((a, b) => positions.get(a.session.id) - positions.get(b.session.id)).map(row => row.session.id);
+    const ids = order ? order.filter(id => pinned.includes(id)) : [];
+    if (order && ids.length !== pinned.length) throw Error('Order does not cover the column');
+    return [...unpinned, ...(ids.length ? ids : pinned)];
+  }
   const defaultScope = {};
   function prune(item, now = Date.now()) {
     let lastExpiry = 0;
@@ -534,19 +536,52 @@ function createPiHandler(createClient = defaultClient, options = {}) {
     }
     if (request.op === 'sessions.list') {
       try {
-        const { SessionManager, getAgentDir } = await loadPi();
+        const { SessionManager } = await loadPi();
         const params = request.params || {};
         const limit = params.limit === undefined ? 50 : params.limit;
         const cursor = params.cursor === undefined ? '0' : params.cursor;
         if (!Number.isInteger(limit) || limit < 1 || limit > 100 || typeof cursor !== 'string' || !/^(0|[1-9][0-9]{0,8})$/.test(cursor)) return reply(false, { code: 'invalid_request', message: 'Invalid pagination' });
-        const [all, board] = await Promise.all([SessionManager.listAll(), readKanbanSnapshot(getAgentDir?.())]);
+        const { rows } = await kanbanBoard();
         const offset = Number(cursor);
-        const sessions = await Promise.all(all.slice(offset, offset + limit).map(async s => {
-          const boardStatus = await kanbanStatus(board, s);
-          return { id: s.id, ...(s.name ? { name: s.name.slice(0, 256) } : {}), created: s.created.toISOString(), modified: s.modified.toISOString(), messageCount: s.messageCount, ...(boardStatus ? { boardStatus } : {}) };
-        }));
-        return reply(true, { sessions, nextCursor: offset + limit < all.length ? String(offset + limit) : null });
+        const sessions = rows.slice(offset, offset + limit).map(({ session, status, position }) => (
+          { id: session.id, ...(session.name ? { name: session.name.slice(0, 256) } : {}), created: session.created.toISOString(), modified: session.modified.toISOString(), messageCount: session.messageCount,
+            status, ...(position !== undefined ? { position } : {}) }));
+        return reply(true, { sessions, nextCursor: offset + limit < rows.length ? String(offset + limit) : null });
       } catch { return reply(false, { code: 'unavailable', message: 'Sessions unavailable' }); }
+    }
+    if (request.op === 'kanban.move' || request.op === 'kanban.order') {
+      // In progress is a mirror of live leases: never a drag source, target
+      // or reorder scope. Only the two judgment columns are writable.
+      try {
+        const params = request.params || {};
+        if (params.column !== 'todo' && params.column !== 'done') return reply(false, { code: 'invalid_request', message: 'Column must be todo or done' });
+        const { rows, positions } = await kanbanBoard();
+        const store = openKanban();
+        if (request.op === 'kanban.order') {
+          if (!Array.isArray(params.ids) || params.ids.some(id => typeof id !== 'string')) return reply(false, { code: 'invalid_request', message: 'Invalid order' });
+          columnIds(rows, positions, params.column, params.ids);
+          store.replaceColumnPositions(params.ids);
+        } else {
+          const { session, status } = rows.find(row => row.session.id === params.session) ?? {};
+          if (!session) return reply(false, { code: 'not_found', message: 'Session not found' });
+          if (status === 'running') return reply(false, { code: 'conflict', message: 'Running sessions cannot be moved' });
+          const stat = await fs.lstat(session.path);
+          store.setStatus(session.id, params.column, fingerprintOf(stat));
+          const moved = await kanbanBoard();
+          const ids = columnIds(moved.rows, moved.positions, params.column, undefined);
+          ids.splice(ids.indexOf(session.id), 1);
+          if (params.before === undefined || params.before === null) ids.push(session.id);
+          else {
+            if (!ids.includes(params.before)) return reply(false, { code: 'invalid_request', message: 'Unknown neighbour' });
+            ids.splice(ids.indexOf(params.before), 0, session.id);
+          }
+          store.replaceColumnPositions(ids);
+        }
+        options.onSessionsChanged?.();
+        return reply(true, {});
+      } catch (error) {
+        return reply(false, { code: 'invalid_request', message: error instanceof Error && error.message.includes('Order') ? 'Order does not cover the column' : 'Kanban update failed' });
+      }
     }
     if (request.op !== 'pi.get_state') return reply(false, { code: 'unsupported', message: 'Unsupported operation' });
     if (running) return reply(false, { code: 'unavailable', message: 'Pi is busy' });

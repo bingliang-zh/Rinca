@@ -7,8 +7,8 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { existsSync } = require('node:fs');
 const YAML = require('./app/node_modules/yaml');
 const { ensureDeviceCredential } = require('./app/index');
-const dir = path.join(os.homedir(), '.hub-fleet-gateway');
-const serviceLabel = 'com.ai-proxy-hub.fleet-gateway';
+const dir = path.join(os.homedir(), '.hub-gateway');
+const serviceLabel = 'com.ai-proxy-hub.gateway';
 const serviceTool = path.join(dir, 'app', 'service-install.js');
 const updater = path.join(dir, 'app', 'upgrade.js');
 
@@ -66,8 +66,8 @@ async function reload() {
 }
 async function run() {
   const [action, raw, option, extra] = process.argv.slice(2);
-  if (extra || (option && (action !== 'enroll' || option !== '--configure-pi'))) throw Error('Invalid Gateway option');
-  if (!['enroll', 'unenroll', 'upgrade'].includes(action) || (action !== 'upgrade' && !raw)) throw Error('Usage: hub-fleet-gateway enroll|unenroll <hub-url> | upgrade [--origin <hub-url>]');
+  if (extra || (option && (action !== 'connect' || option !== '--configure-pi'))) throw Error('Invalid Gateway option');
+  if (!['connect', 'disconnect', 'upgrade'].includes(action) || (action !== 'upgrade' && !raw)) throw Error('Usage: hub-gateway connect|disconnect <hub-url> | upgrade [--origin <hub-url>]');
   const doc = YAML.parseDocument(await load(configFile));
   if (doc.errors.length) throw doc.errors[0];
   const data = doc.toJS() || {};
@@ -84,7 +84,7 @@ async function run() {
     if (!existsSync(updater) || !existsSync(serviceTool)) throw Error('This Gateway predates the packaged updater; reinstall it with the Hub connect script.');
     for (const candidate of candidates) {
       try {
-        const response = await fetch(`${candidate}/downloads/fleet-gateway/manifest.json`, { redirect: 'error', signal: AbortSignal.timeout(10000) });
+        const response = await fetch(`${candidate}/downloads/gateway/manifest.json`, { redirect: 'error', signal: AbortSignal.timeout(10000) });
         if (!response.ok) throw Error(`HTTP ${response.status}`);
         await response.json();
       } catch { console.error(`Gateway download is unavailable from ${candidate}.`); continue; }
@@ -116,19 +116,13 @@ async function run() {
     throw Error('No Hub is available to upgrade Gateway.');
   }
   const url = origin(raw);
-  if (action === 'enroll') {
-    // stdin carries the one-time enrollment token; with --configure-pi a
-    // second line carries the separate Hub API key for Pi (spec 63). The
-    // token is never retained after the device token is issued.
-    let input = ''; for await (const chunk of process.stdin) input += chunk;
-    const lineBreak = input.indexOf('\n');
-    const enrollmentToken = lineBreak === -1 ? input : input.slice(0, lineBreak);
-    const piKey = lineBreak === -1 ? '' : input.slice(lineBreak + 1);
-    await ensureDeviceCredential(dir, url, enrollmentToken.trim());
+  if (action === 'connect') {
+    let key = ''; for await (const chunk of process.stdin) key += chunk;
+    await ensureDeviceCredential(dir, url, key);
     if (!data.hubs.some(h => origin(typeof h === 'string' ? h : h.url) === url)) {
       doc.get('hubs').add(url); await write(configFile, doc.toString());
     }
-    if (!await reload()) throw Error(`Configured ${url}, but Gateway is not running; start it with hub-fleet-gateway start.`);
+    if (!await reload()) throw Error(`Configured ${url}, but Gateway is not running; start it with hub-gateway start.`);
     for (let i = 0; i < 20; i++) {
       await new Promise(resolve => setTimeout(resolve, 1000));
       let connected = false;
@@ -139,15 +133,10 @@ async function run() {
       if (!connected) continue;
       console.log(`Connected to ${url}.`);
       if (option) {
-        // Pi's Hub API key is a separate credential collected independently
-        // of the enrollment token (spec 61 "Optional local Pi provider setup").
-        if (!piKey.trim()) console.error('No Hub API key was supplied; local Pi configuration was skipped.');
-        else {
-          try { await require('./app/pi-provider').configurePi(url, piKey); }
-          catch (error) {
-            console.error(`Fleet is connected, but local Pi setup did not complete: ${error.code === 'MODULE_NOT_FOUND' ? 'upgrade Gateway first.' : error.message}`);
-            process.exitCode = 1;
-          }
+        try { await require('./app/pi-provider').configurePi(url, key); }
+        catch (error) {
+          console.error(`Fleet is connected, but local Pi setup did not complete: ${error.code === 'MODULE_NOT_FOUND' ? 'upgrade Gateway first.' : error.message}`);
+          process.exitCode = 1;
         }
       }
       return;
@@ -160,16 +149,16 @@ async function run() {
     if (!creds || typeof creds !== 'object' || Array.isArray(creds)) throw Error('Invalid Gateway credentials');
     if (creds[url]) {
       try {
-        const response = await fetch(`${url}/api/fleet/device/unenroll`, { method: 'POST', headers: { Authorization: `Bearer ${creds[url]}` }, redirect: 'error', signal: AbortSignal.timeout(5000) });
+        const response = await fetch(`${url}/api/fleet/device/unregister`, { method: 'POST', headers: { Authorization: `Bearer ${creds[url]}` }, redirect: 'error', signal: AbortSignal.timeout(5000) });
         if (!response.ok) throw Error(`HTTP ${response.status}`);
-        console.log(`Unenrolled from ${url}.`);
-      } catch { console.error(`Could not unenroll from ${url}; removing local connection.`); }
+        console.log(`Unregistered from ${url}.`);
+      } catch { console.error(`Could not unregister from ${url}; removing local connection.`); }
     }
     const seq = doc.get('hubs');
     for (let i = seq.items.length - 1; i >= 0; i--) { const item = seq.items[i].toJSON(); if (origin(typeof item === 'string' ? item : item.url) === url) seq.delete(i); }
     await write(configFile, doc.toString());
     if (creds[url]) { credsDoc.delete(url); await write(credentialsFile, credsDoc.toString()); }
-    await reload(); console.log(`Unenrolled ${url} locally.`);
+    await reload(); console.log(`Disconnected ${url}.`);
   }
 }
 run().catch(error => { console.error(error.message); process.exitCode = 1; });

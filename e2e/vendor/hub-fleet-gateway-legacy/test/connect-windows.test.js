@@ -3,13 +3,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const service = require('../service-install');
-const layout = require('../fleet-gateway-manifest');
+const layout = require('../gateway-manifest');
 
 // The Windows registration lives in gateway/service-install.js so the installer,
-// `hub-fleet-gateway upgrade` and the launcher all get the same scheduled task, and so a
+// `hub-gateway upgrade` and the launcher all get the same scheduled task, and so a
 // test can inspect it without a Windows machine.
-const registered = service.windowsRegisterScript('C:\\Users\\tester\\AppData\\Local\\HubFleetGateway');
-const removed = service.windowsRemoveScript('C:\\Users\\tester\\AppData\\Local\\HubFleetGateway');
+const registered = service.windowsRegisterScript('C:\\Users\\tester\\AppData\\Local\\HubGateway');
+const removed = service.windowsRemoveScript('C:\\Users\\tester\\AppData\\Local\\HubGateway');
 
 test('the Gateway scheduled task starts through a hidden wscript launcher', () => {
   assert.match(registered, /run-hidden\.vbs/);
@@ -41,7 +41,7 @@ test('the Windows connector installs the published layout through the packaged u
   const script = fs.readFileSync(path.join(__dirname, '..', 'connect.ps1'), 'utf8');
   // Only the manifest, the archive and the manifest's own tools are ever fetched.
   for (const match of script.matchAll(/downloads\/gateway\/([A-Za-z0-9._-]+)/g)) {
-    assert.ok(['manifest.json', layout.FLEET_GATEWAY_ARCHIVE_NAME].includes(match[1]) || layout.FLEET_GATEWAY_TOOL_FILES.includes(match[1]),
+    assert.ok(['manifest.json', layout.GATEWAY_ARCHIVE_NAME].includes(match[1]) || layout.GATEWAY_TOOL_FILES.includes(match[1]),
       `connect.ps1 may only fetch the manifest, archive or a published tool, not ${match[1]}`);
   }
   assert.match(script, /\$node \$updater fetch --hub/);
