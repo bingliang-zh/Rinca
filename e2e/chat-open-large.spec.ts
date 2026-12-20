@@ -36,11 +36,11 @@ beforeAll(async () => {
 });
 
 it('opens a day-long session in Fleet without spinning, and pages it with windows only', async () => {
-  const { owner } = await env.readJson<{ owner: string }>('/tmp/keys.json');
   const { session } = await env.readJson<{ session: string }>('/tmp/expected.json');
-  const auth = { authorization: `Bearer ${owner}` };
+  // Auth-off container Hub (spec 63): the fixture device is bound to the
+  // Hub's trusted-LAN identity, so these reads are credential-free.
   const deviceId = await waitFor(async () => {
-    const { devices } = await (await fetch(`${env.base}/api/fleet/devices`, { headers: auth })).json();
+    const { devices } = await (await fetch(`${env.base}/api/fleet/devices`, {})).json();
     if (!devices?.length) throw Error('no devices onboarded');
     return devices[0].id;
   }, 'mock device onboarding');
@@ -53,7 +53,7 @@ it('opens a day-long session in Fleet without spinning, and pages it with window
   const head = await waitFor(async () => {
     const response = await fetch(
       `${env.base}/api/fleet/devices/${deviceId}/sessions/${encodeURIComponent(session)}`,
-      { headers: auth });
+      {});
     if (!response.ok) throw Error(`snapshot HTTP ${response.status}`);
     const body = await response.json() as { messages: Array<{ id: string; text: string }>; before: string | null };
     if (!body.messages.length) throw Error('snapshot empty');
@@ -79,16 +79,17 @@ it('opens a day-long session in Fleet without spinning, and pages it with window
   // Layer 3 — the user-visible contract in a real Chromium: clicking the
   // session shows its newest messages, no error banners, no spinner state.
   const workspaceName = await (async () => {
-    const { workspaces } = await (await fetch(`${env.base}/api/fleet/workspaces`, { headers: auth })).json();
+    // The SPA and the fixture workspace both live on the trusted-LAN identity.
+    const { workspaces } = await (await fetch(`${env.base}/api/fleet/workspaces`, {})).json();
     if (workspaces.length) return workspaces[0].name as string;
     const created = await (await fetch(`${env.base}/api/fleet/workspaces`, {
-      method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: '{}',
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
     })).json();
     return created.name as string;
   })();
   const page = await env.browser.newPage({ viewport: { width: 1600, height: 1000 } });
   pages.push(page);
-  await page.goto(`${env.base}/app/fleet?key=${encodeURIComponent(owner)}`);
+  await page.goto(`${env.base}/app/fleet`);
   await page.getByRole('button', { name: workspaceName, exact: true }).first().click();
   await page.waitForSelector('[data-pane-view-trigger]', { timeout: 60_000 });
   await page.click('[data-pane-view-trigger]');

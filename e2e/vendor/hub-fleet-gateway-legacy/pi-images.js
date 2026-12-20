@@ -35,12 +35,14 @@ function imageParts(message, index) {
   return images;
 }
 
+function projectMessage(message, index) {
+  if (!Array.isArray(message.content) || !message.content.some(part => part?.type === 'image')) return message;
+  const images = imageParts(message, index).map(({ id }) => ({ id }));
+  return { ...message, content: message.content.filter(part => part?.type !== 'image'), ...(images.length ? { images } : {}) };
+}
+
 function projectMessages(messages) {
-  return messages.map((message, index) => {
-    if (!Array.isArray(message.content) || !message.content.some(part => part?.type === 'image')) return message;
-    const images = imageParts(message, index).map(({ id }) => ({ id }));
-    return { ...message, content: message.content.filter(part => part?.type !== 'image'), ...(images.length ? { images } : {}) };
-  });
+  return messages.map(projectMessage);
 }
 
 function imageChunk(messages, id, offset) {
@@ -53,4 +55,46 @@ function imageChunk(messages, id, offset) {
   return { mimeType, bytes, data: image.part.data.slice(offset / 3 * 4, (offset + IMAGE_CHUNK_BYTES) / 3 * 4) };
 }
 
-module.exports = { projectMessages, imageChunk, IMAGE_CHUNK_BYTES, MAX_IMAGE_BYTES, IMAGE_ID };
+/* Raw transcript paging for the Gateway↔worker `messages` op.
+
+   A pane never needs the whole transcript: the Fleet chat view renders a
+   byte-budgeted window and walks older content through cursors, images ship
+   as separate chunks, and session lists only use message counts. Serializing
+   the full transcript on every snapshot scales with the whole session (tens
+   of megabytes after a long day) even though only the newest window is read,
+   so the worker pages raw messages instead: `{ before, maxBytes }` selects
+   the newest page ending at absolute index `before` (inclusive, default:
+   the newest message). `startIndex` lets the Gateway re-attach absolute
+   indices, and `prevUserTimestamp` carries the user timestamp page-local
+   end-to-end timing would otherwise lose across page boundaries.
+
+   The last message is included even when it alone exceeds maxBytes: an
+   empty page that still has older content would strand the walker. */
+const RAW_PAGE_BYTES = 2 * 1024 * 1024;
+function pageMessages(messages, before, maxBytes) {
+  const total = messages.length;
+  if (before !== undefined && (!Number.isSafeInteger(before) || before < 0 || before >= total)) throw Error('Invalid cursor');
+  if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 4096)) throw Error('Invalid page size');
+  const limit = Math.min(maxBytes === undefined ? RAW_PAGE_BYTES : maxBytes, 8 * 1024 * 1024);
+  const end = before === undefined ? total - 1 : before;
+  const page = [];
+  let bytes = 2;  for (let index = end; index >= 0; index--) {
+    const projected = projectMessage(messages[index], index);
+    const size = Buffer.byteLength(JSON.stringify(projected)) + 1;
+    if (page.length && bytes + size > limit) break;
+    page.unshift(projected);
+    bytes += size;
+  }
+  let prevUserTimestamp;
+  for (let index = end - page.length; index >= 0; index--) {
+    const message = messages[index];
+    if (message && message.role === 'user' && Number.isFinite(message.timestamp)) {
+      prevUserTimestamp = message.timestamp;
+      break;
+    }
+  }
+  return { total, startIndex: end - page.length + 1, bytes,
+    ...(prevUserTimestamp === undefined ? {} : { prevUserTimestamp }), messages: page };
+}
+
+module.exports = { projectMessages, imageChunk, pageMessages, IMAGE_CHUNK_BYTES, MAX_IMAGE_BYTES, IMAGE_ID, RAW_PAGE_BYTES };
