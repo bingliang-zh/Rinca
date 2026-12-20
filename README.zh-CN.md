@@ -73,7 +73,7 @@ Fleet 是 Hub 的核心：把所有跑了 Gateway 的机器上的 Pi 会话收�
 
 - **用法**：每台机器一条 `curl` 命令安装用户服务，本机 Pi 即接入
   Fleet——实时会话流、硬件模式控制、可选看板定时任务。
-  见 [gateway/README.md](gateway/README.md)。
+  见 [hub-fleet-gateway/README.md](hub-fleet-gateway/README.md)。
 
 ## 快速开始（本地开发）
 
@@ -115,5 +115,5 @@ preview 实例和基于不可变 release tag 的发布流程。
 | 架构 | [Mermaid 架构图](docs/architecture/project-architecture.md) |
 | 功能规格 | [docs/spec/00-overview.md](docs/spec/00-overview.md) |
 | 工作约定 | [AGENTS.md](AGENTS.md) |
-| 设备装 Gateway | [gateway/README.md](gateway/README.md) |
+| 设备装 Gateway | [hub-fleet-gateway/README.md](hub-fleet-gateway/README.md) |
 | Storybook / 视觉回归 | [mock/workspace/README.md](mock/workspace/README.md) |

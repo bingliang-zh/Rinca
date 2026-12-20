@@ -490,8 +490,8 @@ installations that do not yet support the command.
 ### One published layout
 
 The Hub does not ship Gateway program files one download per file. It publishes
-one manifest (`GET /downloads/gateway/manifest.json`) and one gzip tar archive
-(`GET /downloads/gateway/gateway.tar.gz`) that carry the whole Gateway layout,
+one manifest (`GET /downloads/fleet-gateway/manifest.json`) and one gzip tar archive
+(`GET /downloads/fleet-gateway/fleet-gateway.tar.gz`) that carry the whole Gateway layout,
 plus the small update tools an installer needs before any Gateway file exists on
 disk. `gateway/gateway-manifest.js` is the single inventory: the Hub builds the
 archive and the gateway revision digest from it, and the Gateway installs,

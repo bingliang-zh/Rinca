@@ -129,7 +129,7 @@ func runDialSession(ctx context.Context, hubURL, stateFile string, surfaces hard
 		return err
 	}
 	if err := sendFrame(sessionCtx, conn, map[string]any{
-		"v": 1, "type": "event", "op": "gateway.revision", "revision": gatewayRevision(),
+		"v": 1, "type": "event", "op": "gateway.revision", "revision": fleetGatewayRevision(),
 	}); err != nil {
 		return err
 	}
@@ -285,9 +285,9 @@ func connectURL(hubURL string) (string, error) {
 	}
 }
 
-// gatewayRevision publishes a stable device revision on the shared event
+// fleetGatewayRevision publishes a stable device revision on the shared event
 // plane, derived from immutable local identity, never from per-session data.
-func gatewayRevision() string {
+func fleetGatewayRevision() string {
 	seed := os.Getenv("HUB_ENGINE_HOST") + "\x00" + os.Getenv("HUB_ENGINE_STATIC_PROFILE") + "\x00" + os.Getenv("HUB_ENGINE_PAIRINGS_DIR")
 	digest := sha256.Sum256([]byte(seed))
 	return fmt.Sprintf("%x", digest)

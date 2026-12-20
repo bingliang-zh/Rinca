@@ -8,10 +8,10 @@ export default function ConnectDialog({ close, origin = window.location.origin, 
 }) {
   const t = useT(), [platform, setPlatform] = useState('unix');
   const windows = platform === 'windows';
-  // Windows has no hub-gateway CLI; its Gateway-only update path is re-running
+  // Windows has no hub-fleet-gateway CLI; its Gateway-only update path is re-running
   // the Hub's connector, which drives the same packaged updater as every platform.
   const command = mode === 'upgrade'
-    ? windows ? `irm '${origin}/connect.ps1' | iex` : `~/.hub-gateway/hub-gateway upgrade --origin ${origin}`
+    ? windows ? `irm '${origin}/connect.ps1' | iex` : `~/.hub-fleet-gateway/hub-fleet-gateway upgrade --origin ${origin}`
     : windows ? `irm '${origin}/connect.ps1' | iex` : `curl -fsSL '${origin}/connect.sh' | bash`;
   return <Modal open onClose={close} title={t(mode === 'upgrade' ? 'fleet.upgrade_gateway' : 'fleet.connect_a_device')}>
     <div className={styles.connectPlatforms} role="group" aria-label={t('fleet.device_operating_system')}>

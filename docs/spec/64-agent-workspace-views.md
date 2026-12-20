@@ -135,7 +135,7 @@ it.
   API failures stay in the dialog for retry. Success removes the session from Sessions and Kanban, clears
   every pane referring to it back to Sessions (without changing split geometry),
   discards those chat drafts and stops their watches in the current workspace.
-  Deletion uses the [Pi Gateway session API](62-hub-gateway-api-protocol.md#session-操作);
+  Deletion uses the [Pi Gateway session API](62-hub-fleet-gateway-api-protocol.md#session-操作);
   deletion can be permanent when system Trash is unavailable.
 - Narrow session panes keep device headings, session titles, status and Delete inside the pane; long headings and titles truncate without widening it. Rows remain usable and scroll vertically, including around 100–240px.
 - Mobile: device selector collapses to a top dropdown; tag filter to a drawer.
@@ -395,7 +395,7 @@ restores the original selection.
 CURRENT: Every pane-tree request identifies a Fleet workspace by ID. The pane tree owns the split structure and its layout properties. Replace the current `shell` endpoints with:
 
 - `GET /api/fleet/workspaces/:id/pane-tree`: read the current tree.
-- Subscribe to layout and workspace-list invalidations over the [Fleet browser transport](62-hub-gateway-api-protocol.md#fleet-browser-transport). The older SSE endpoints remain for compatibility.
+- Subscribe to layout and workspace-list invalidations over the [Fleet browser transport](62-hub-fleet-gateway-api-protocol.md#fleet-browser-transport). The older SSE endpoints remain for compatibility.
 - `POST /api/fleet/workspaces/:id/pane-tree/transactions`: submit guarded tree changes.
 
 A committed change sends an invalidation notification, not a tree or operation payload. Clients fetch the current tree after notifications and after subscription or reconnection. Pi session events use separate logical topics on the same connection. Remove the old no-workspace-ID shell read, write, event, and transaction endpoints; device order remains separate. The existing legacy-data migration remains; whether to retain it long-term is undecided.
@@ -424,7 +424,7 @@ claimed as guaranteed persistence of unacknowledged local work.
 
 ## Pi reply notifications
 
-- Fleet uses the live reply-completed event defined in [the Gateway protocol](62-hub-gateway-api-protocol.md#reply-completion). Match by device and session against chat panes in workspaces opened in this Fleet visit. This includes rich and native TUI panes and workspaces switched away from; unopened layouts are not loaded just for notifications. One event sounds at most once per tab even if the session appears in several panes.
+- Fleet uses the live reply-completed event defined in [the Gateway protocol](62-hub-fleet-gateway-api-protocol.md#reply-completion). Match by device and session against chat panes in workspaces opened in this Fleet visit. This includes rich and native TUI panes and workspaces switched away from; unopened layouts are not loaded just for notifications. One event sounds at most once per tab even if the session appears in several panes.
 - Briefly pulse the source panes' borders and a `!` button to the left of each affected workspace name (two gentle pulses in 2.4 seconds). The border then disappears; the `!` stays static until acknowledged. Clicking it clears the workspace without switching or renaming it. Interacting with a source pane clears its own unread reply; switching to the workspace alone does not acknowledge it. Removed workspaces and panes no longer bound to the reply are not marked. Attention is local, not persisted, and ends when leaving Fleet or changing keys. Reduced-motion users see a temporary steady border and a static `!`.
 - The shared browser cue is a short, soft synthesized chime, with closely spaced sounds coalesced. The browser must first allow audio after a user gesture; blocked sounds are skipped, never queued for later. Audio failure does not block visual feedback. Storybook **App / Reply notification sound** provides a manual audition with two real Fleet chat panes and a mocked completion in the right pane.
 

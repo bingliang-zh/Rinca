@@ -132,3 +132,25 @@ it('keeps the frame plane isolated between engine and fleet devices', async () =
   expect(snapshot).toBeTruthy();
   engineSocket.socket.close(); fleetSocket.close();
 });
+
+it('a replaced daemon connection keeps the newer registration when the old one closes', async () => {
+  const { id, token } = await enrollEngineDevice('spark-reconnect');
+  const first = await connectDaemon(token, { 'hardware.get_snapshot': snapshotResult });
+  const { engineHardwareConnection, engineHardwareMonitorReady } = await import('../src/engineHardwareFrames');
+  await settled();
+  expect(engineHardwareMonitorReady(id)).toBe(true);
+  // The daemon reconnects while the Hub still holds the stale socket. attach
+  // replaces the registration; closing the stale socket afterwards must not
+  // evict the newer connection.
+  const second = await connectDaemon(token, { 'hardware.get_snapshot': snapshotResult });
+  await settled();
+  first.socket.terminate();
+  await settled();
+  expect(engineHardwareConnection(id)).not.toBeNull();
+  expect(engineHardwareMonitorReady(id)).toBe(true);
+  const snapshot = await engineHardwareConnection(id)!.getSnapshot() as any;
+  expect(snapshot.host.bootId).toBe('boot-frame');
+  second.socket.close();
+  await settled();
+  expect(engineHardwareConnection(id)).toBeNull();
+});

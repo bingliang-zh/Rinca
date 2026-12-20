@@ -7,7 +7,7 @@ import { getDb } from './db';
 import { TRUSTED_LAN_API_KEY_ID } from './auth';
 import { isTrustedLanMode } from './trustedLanMode';
 import { fleetTransportDiscovery } from './fleetTransports';
-import { latestGatewayRevision } from './gatewayDownload';
+import { latestFleetGatewayRevision } from './fleetGatewayDownload';
 import { notifyFleetNotice, watchFleetNotice } from './fleetBrowserEvents';
 import { syncTailnetPolicy } from './tailnetPolicySync';
 
@@ -29,7 +29,7 @@ const cleanName = (value: unknown): string | null => {
 
 fleetDeviceRouter.get(paths.fleet.devices, (req, res) => {
   const devices = getDb().prepare('SELECT id, name, platform FROM fleet_devices WHERE api_key_id = ? ORDER BY rowid').all(req.apiKey!.id);
-  const latest = latestGatewayRevision();
+  const latest = latestFleetGatewayRevision();
   res.setHeader('Cache-Control', 'no-store');
   res.json({ devices: (devices as Array<{ id: string }>).map(device => ({ ...device,
     online: !!fleetConnections.get(device.id), managed: false,

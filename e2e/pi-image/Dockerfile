@@ -14,7 +14,7 @@ WORKDIR /repo
 RUN corepack enable && corepack prepare pnpm@10.27.0 --activate
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY gateway/package.json ./gateway/
+COPY hub-fleet-gateway/package.json ./hub-fleet-gateway/
 COPY server/package.json ./server/
 COPY shared/agent-contract/package.json ./shared/agent-contract/
 COPY proto/package.json ./proto/

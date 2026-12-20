@@ -47,7 +47,7 @@ describe('trusted LAN access mode', () => {
     const response = await realFetch(`${baseUrl}/connect.sh`);
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.text()).toContain(`HUB_GATEWAY_ORIGIN_B64='${Buffer.from(baseUrl).toString('base64')}'`);
+    expect(await response.text()).toContain(`HUB_FLEET_GATEWAY_ORIGIN_B64='${Buffer.from(baseUrl).toString('base64')}'`);
   });
   it('serves the unsigned-in Windows Fleet installer with the requesting Hub origin', async () => {
     await startTestServer();

@@ -28,7 +28,7 @@ import {
   saveImageHistoryEntry,
 } from './historyStore';
 import { ImageMaterializationError, proxyImageRequest } from './images';
-import { gatewayArchiveBytes, gatewayDownload, gatewayToolFile } from './gatewayDownload';
+import { fleetGatewayArchiveBytes, fleetGatewayDownload, fleetGatewayToolFile } from './fleetGatewayDownload';
 import { proxySpeechRequest } from './speech';
 import type { SpeechSynthesisResult } from './ttsTypes';
 import { proxyBreezeTtsRequest, BREEZE_SPEECH_PATH } from './breezeTts';
@@ -502,36 +502,36 @@ function healthPayload(): Record<string, unknown> {
 
 app.get(paths.health, (_req: Request, res: Response) => res.json(healthPayload()));
 
-const gatewayAssets = path.resolve(__dirname, '../../gateway');
+const fleetGatewayAssets = path.resolve(__dirname, '../../hub-fleet-gateway');
 const connectInstaller = (file: string, type: string, prefix: (origin: string) => string) => (req: Request, res: Response) => {
   try {
     const origin = new URL(`${req.protocol}://${req.get('host')}`);
     if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw Error('Invalid origin');
     const encoded = Buffer.from(origin.origin).toString('base64');
-    const script = readFileSync(path.join(gatewayAssets, file), 'utf8');
+    const script = readFileSync(path.join(fleetGatewayAssets, file), 'utf8');
     res.setHeader('Cache-Control', 'no-store');
     res.type(type).send(prefix(encoded) + script);
   } catch { res.sendStatus(503); }
 };
-app.get(paths.connectSh, connectInstaller('connect.sh', 'text/x-shellscript', encoded => `#!/usr/bin/env bash\nHUB_GATEWAY_ORIGIN_B64='${encoded}'\n`));
-app.get(paths.connectPs1, connectInstaller('connect.ps1', 'text/plain', encoded => `$HubGatewayOriginBase64='${encoded}'\n`));
+app.get(paths.connectSh, connectInstaller('connect.sh', 'text/x-shellscript', encoded => `#!/usr/bin/env bash\nHUB_FLEET_GATEWAY_ORIGIN_B64='${encoded}'\n`));
+app.get(paths.connectPs1, connectInstaller('connect.ps1', 'text/plain', encoded => `$HubFleetGatewayOriginBase64='${encoded}'\n`));
 // One Gateway download set: the manifest that describes the published layout, one
 // gzip tar archive of the whole program, and the update tools an installer must
 // run before any Gateway file exists. Everything else stays unlisted and
 // unreachable; see gateway/gateway-manifest.js for the inventory.
-app.get(paths.downloads.gateway.manifest, (_req, res) => {
-  const { manifest } = gatewayDownload();
+app.get(paths.downloads.fleetGateway.manifest, (_req, res) => {
+  const { manifest } = fleetGatewayDownload();
   res.setHeader('Cache-Control', 'no-store');
   res.type('application/json').send(manifest);
 });
-app.get(paths.downloads.gateway.archive, (_req, res) => {
-  const archive = gatewayArchiveBytes();
+app.get(paths.downloads.fleetGateway.archive, (_req, res) => {
+  const archive = fleetGatewayArchiveBytes();
   if (!archive) { res.sendStatus(404); return; }
   res.setHeader('Cache-Control', 'no-store');
   res.type('application/gzip').send(archive);
 });
-app.get(paths.downloads.gateway.tool, (req, res) => {
-  const tool = gatewayToolFile(String(req.params.tool));
+app.get(paths.downloads.fleetGateway.tool, (req, res) => {
+  const tool = fleetGatewayToolFile(String(req.params.tool));
   if (!tool) { res.sendStatus(404); return; }
   res.setHeader('Cache-Control', 'no-store');
   res.type('text/javascript').send(tool);

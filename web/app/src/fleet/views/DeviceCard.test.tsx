@@ -62,7 +62,7 @@ it('offers the gateway upgrade command only on upgradable devices', async () => 
   fireEvent.click(ui.getByRole('button', { name: 'Gateway update available' }));
   const dialog = await waitFor(() => ui.getByRole('dialog', { name: 'Upgrade device gateway' }));
   expect(ui.getByRole('textbox', { name: 'Connection command' }).value)
-    .toBe(`~/.hub-gateway/hub-gateway upgrade --origin ${window.location.origin}`);
+    .toBe(`~/.hub-fleet-gateway/hub-fleet-gateway upgrade --origin ${window.location.origin}`);
   fireEvent.click(ui.getByRole('button', { name: 'Windows', exact: true }));
   expect(ui.getByRole('textbox', { name: 'Connection command' }).value)
     .toBe(`irm '${window.location.origin}/connect.ps1' | iex`);

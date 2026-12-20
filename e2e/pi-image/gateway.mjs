@@ -2,7 +2,7 @@
 // the local hub; worker subprocesses inherit PI_CODING_AGENT_DIR so they find
 // the fabricated session.
 const fs = await import('node:fs');
-const { ensureDeviceCredential, Gateway } = await import('/repo/gateway/index.js');
+const { ensureDeviceCredential, Gateway } = await import('/repo/hub-fleet-gateway/index.js');
 
 const url = 'http://127.0.0.1:4000';
 const home = '/tmp/gw-home';

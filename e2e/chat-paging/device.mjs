@@ -9,12 +9,11 @@
 // is left holding the pagination cursor a rebuilt transcript invalidated.
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const WebSocket = require('/repo/gateway/node_modules/ws');
+const WebSocket = require('/repo/hub-fleet-gateway/node_modules/ws');
 const fs = require('node:fs');
-const YAML = require('/repo/gateway/node_modules/yaml');
-const { createPiHandler } = require('/repo/gateway/pi-state');
-const { pageMessages } = require('/repo/gateway/pi-images');
-const { ensureDeviceCredential } = require('/repo/gateway/index');
+const YAML = require('/repo/hub-fleet-gateway/node_modules/yaml');
+const { createPiHandler } = require('/repo/hub-fleet-gateway/pi-state');
+const { ensureDeviceCredential } = require('/repo/hub-fleet-gateway/index');
 
 const hub = 'http://127.0.0.1:4000';
 const home = '/tmp/mock-device-home';

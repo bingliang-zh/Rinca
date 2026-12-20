@@ -166,10 +166,10 @@ export const paths = {
       installPs1: `${pathBase.download}/codex/install.ps1`,
       installSh:  `${pathBase.download}/codex/install.sh`,
     },
-    gateway: {
-      archive:  `${pathBase.download}/gateway/gateway.tar.gz`,
-      manifest: `${pathBase.download}/gateway/manifest.json`,
-      tool:     `${pathBase.download}/gateway/:tool`,
+    fleetGateway: {
+      archive:  `${pathBase.download}/fleet-gateway/fleet-gateway.tar.gz`,
+      manifest: `${pathBase.download}/fleet-gateway/manifest.json`,
+      tool:     `${pathBase.download}/fleet-gateway/:tool`,
     },
   },
   engineBase:       '/engine',

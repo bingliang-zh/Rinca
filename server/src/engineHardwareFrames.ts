@@ -135,7 +135,8 @@ export function attachEngineHardware(
     closed = true;
     unsubscribe();
     fleetConnections.detach(deviceId, tracked);
-    connections.delete(deviceId);
+    // A replaced connection must never evict the newer registration.
+    if (connections.get(deviceId) === connection) connections.delete(deviceId);
     for (const call of pending.values()) { clearTimeout(call.timer); call.reject(new EngineHardwareUnavailable('device_disconnected')); }
     pending.clear();
     closeTransport();
