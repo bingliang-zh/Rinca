@@ -47,25 +47,25 @@ const DRAFT_RENAMED = 'Draft Session Renamed By Pi';
 /** A fleet key with no workspaces lands on an empty list: create one, like
  *  the first-run UI does, so the default pane tree exists for both scenarios. */
 async function ensureWorkspace(): Promise<string> {
-  const { owner } = await env.readJson<{ owner: string }>('/tmp/keys.json');
-  const { workspaces } = await (await fetch(`${env.base}/api/fleet/workspaces`, {
-    headers: { authorization: `Bearer ${owner}` },
-  })).json();
+  // The container Hub runs auth-off (spec 63): the SPA drops any ?key= and
+  // browses as the anonymous LAN identity, so the fixture's workspace must
+  // live on that identity too — hence no Authorization header here.
+  const { workspaces } = await (await fetch(`${env.base}/api/fleet/workspaces`)).json();
   if (workspaces.length) return workspaces[0].name;
   const created = await (await fetch(`${env.base}/api/fleet/workspaces`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${owner}`, 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json' },
     body: '{}',
   })).json();
   return created.name;
 }
 
 async function openApp(workspaceName: string): Promise<Page> {
-  const { owner } = await env.readJson<{ owner: string }>('/tmp/keys.json');
   const page = await env.browser.newPage({ viewport: { width: 1600, height: 1000 } });
   pages.push(page);
-  // ?key= bootstraps the app's stored API key (web/app/src/api.ts loadToken).
-  await page.goto(`${env.base}/app/fleet?key=${encodeURIComponent(owner)}`);
+  // Auth-off container Hub (spec 63): the SPA browses as the trusted-LAN
+  // identity, the same identity the fixture device and workspace live on.
+  await page.goto(`${env.base}/app/fleet`);
   await page.getByRole('button', { name: workspaceName, exact: true }).first().click();
   await page.waitForSelector('[data-pane-view-trigger]', { timeout: 60_000 });
   return page;
@@ -101,18 +101,18 @@ async function showDevices(page: Page) {
 
 it('follows a Pi /name rename made in the TUI into the shared pane header', async () => {
   const workspaceName = await ensureWorkspace();
-  const { owner } = await env.readJson<{ owner: string }>('/tmp/keys.json');
   const { session } = await env.readJson<{ session: string }>('/tmp/expected.json');
-  const auth = { authorization: `Bearer ${owner}` };
+  // Auth-off container Hub (spec 63): the fixture device is bound to the
+  // Hub's trusted-LAN identity, so these reads are credential-free.
 
   // The fabricated session is reachable through the device API and starts
   // untitled: the header must show the untitled label, never a raw id.
   const snapshot = async (deviceId: string) =>
-    (await fetch(`${env.base}/api/fleet/devices/${deviceId}/sessions/${encodeURIComponent(session)}`, { headers: auth })).json();
+    (await fetch(`${env.base}/api/fleet/devices/${deviceId}/sessions/${encodeURIComponent(session)}`, {})).json();
   const deviceWithSession = async (): Promise<string> => {
-    const { devices } = await (await fetch(`${env.base}/api/fleet/devices`, { headers: auth })).json();
+    const { devices } = await (await fetch(`${env.base}/api/fleet/devices`, {})).json();
     for (const device of devices as { id: string }[]) {
-      const list = await fetch(`${env.base}/api/fleet/devices/${device.id}/sessions`, { headers: auth }).then(r => r.json()).catch(() => null);
+      const list = await fetch(`${env.base}/api/fleet/devices/${device.id}/sessions`, {}).then(r => r.json()).catch(() => null);
       if (list?.sessions?.some((item: { id: string }) => item.id === session)) return device.id;
     }
     throw Error('fabricated session not listed yet');

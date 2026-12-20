@@ -8,14 +8,10 @@ const url = 'http://127.0.0.1:4000';
 const home = '/tmp/gw-home';
 fs.mkdirSync(home, { recursive: true });
 fs.writeFileSync(`${home}/config.yaml`, `hubs:\n  - ${url}\n`);
-const { owner } = JSON.parse(fs.readFileSync('/tmp/keys.json', 'utf8'));
-
-// Spec 63 hard cut: a fleet device redeems a single-use enrollment token
-// minted by its owner, never the owner API key itself.
-const mint = await fetch(`${url}/api/fleet/enrollments`, { method: 'POST', headers: { authorization: `Bearer ${owner}` } });
-if (!mint.ok) throw Error(`enrollment mint failed (HTTP ${mint.status})`);
-const { token } = await mint.json();
-await ensureDeviceCredential(home, url, token);
+// This container Hub runs auth-off (spec 63): enrollment is credential-free
+// and binds the device to the Hub's trusted-LAN identity — the same
+// identity the SPA browses as when it drops ?key=.
+await ensureDeviceCredential(home, url, '');
 const gateway = new Gateway(home, { retryDelay: () => 5000, log: (line) => console.error('[gateway]', line) });
 await gateway.reload();
 setInterval(() => {}, 60_000); // Keep the event loop alive.

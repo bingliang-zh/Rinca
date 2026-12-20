@@ -70,12 +70,9 @@ class MockPiClient {
 fs.mkdirSync(home, { recursive: true });
 fs.writeFileSync(`${home}/config.yaml`, `hubs:\n  - ${hub}\n`);
 fs.writeFileSync(sessionFile, 'session');
-const { owner } = JSON.parse(fs.readFileSync('/tmp/keys.json', 'utf8'));
-// Spec 63 hard cut: redeem a minted enrollment token, not the owner key.
-const mint = await fetch(`${hub}/api/fleet/enrollments`, { method: 'POST', headers: { authorization: `Bearer ${owner}` } });
-if (!mint.ok) throw Error(`enrollment mint failed (HTTP ${mint.status})`);
-const { token } = await mint.json();
-await ensureDeviceCredential(home, hub, token);
+// Auth-off container Hub (spec 63): credential-free enrollment onto the
+// trusted-LAN identity, matching the browser-side fixture identity.
+await ensureDeviceCredential(home, hub, '');
 const credential = YAML.parse(fs.readFileSync(`${home}/credentials.yaml`, 'utf8'))[hub];
 
 const handler = createPiHandler(async () => new MockPiClient(), {

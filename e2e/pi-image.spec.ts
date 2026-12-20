@@ -18,20 +18,22 @@ it('serves the Pi-read image byte-exact to its owner and refuses everyone else',
     if ((await env.exec('test -f /tmp/expected.json && test -f /tmp/keys.json')).exitCode === 0) return;
     throw Error(`environment not ready yet; hub log tail: ${(await env.exec('tail -5 /tmp/hub.log 2>&1; tail -5 /tmp/gateway.log 2>&1')).output}`);
   }, 'container environment readiness', 180_000);
-  const { owner, stranger } = JSON.parse(await env.readFile('/tmp/keys.json'));
+  const { stranger } = JSON.parse(await env.readFile('/tmp/keys.json'));
+  // Auth-off container Hub (spec 63): the device and the browsing identity
+  // are the Hub's trusted-LAN identity, so device reads are credential-free.
   const expected = JSON.parse(await env.readFile('/tmp/expected.json'));
   const auth = (key: string) => ({ authorization: `Bearer ${key}` });
   const sessionPath = encodeURIComponent(expected.session);
 
   const { id: deviceId } = await waitFor(async () => {
-    const { devices } = await (await fetch(`${env.base}/api/fleet/devices`, { headers: auth(owner) })).json();
+    const { devices } = await (await fetch(`${env.base}/api/fleet/devices`)).json();
     if (!devices?.length) throw Error('no devices onboarded');
     return devices[0];
   }, 'device onboarding');
 
   // The snapshot must advertise an image reference, never image bytes.
   const snapshot = await waitFor(async () => {
-    const response = await fetch(`${env.base}/api/fleet/devices/${deviceId}/sessions/${sessionPath}`, { headers: auth(owner) });
+    const response = await fetch(`${env.base}/api/fleet/devices/${deviceId}/sessions/${sessionPath}`);
     if (!response.ok) throw Error(`snapshot HTTP ${response.status}`);
     return response.json();
   }, 'session snapshot (gateway spawns its Pi worker on first use)');
@@ -41,12 +43,11 @@ it('serves the Pi-read image byte-exact to its owner and refuses everyone else',
 
   // Download through the chunked route and compare with what Pi's read tool returned.
   const imageUrl = `${env.base}/api/fleet/devices/${deviceId}/sessions/${sessionPath}/images/${images[0].id}`;
-  const response = await fetch(imageUrl, { headers: auth(owner) });
+  const response = await fetch(imageUrl);
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toBe(expected.mimeType);
   expect(Buffer.from(await response.arrayBuffer()).toString('hex')).toBe(expected.bytes);
 
   expect((await fetch(imageUrl, { headers: auth(stranger) })).status).toBe(404);
-  expect((await fetch(`${env.base}/api/fleet/devices/${deviceId}/sessions/${sessionPath}/images/0-1-${'a'.repeat(64)}`,
-    { headers: auth(owner) })).status).toBe(404);
+  expect((await fetch(`${env.base}/api/fleet/devices/${deviceId}/sessions/${sessionPath}/images/0-1-${'a'.repeat(64)}`)).status).toBe(404);
 });
