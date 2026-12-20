@@ -17,7 +17,9 @@ let dir: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'engine-enroll-'));
   vi.stubEnv('AI_PROXY_HUB_DATA_DIR', dir);
-  vi.stubEnv('TRUSTED_LAN_MODE', '1');
+  // Spec 63 mode binding: the suite drives auth-on Hubs by default (the
+  // production default mode); the auth-off suites stub TRUSTED_LAN_MODE=1.
+  vi.stubEnv('TRUSTED_LAN_MODE', '0');
 });
 afterEach(() => { resetHardwareMonitorConfigForTests(); resetHardwareControlConfigForTests(); vi.resetAllMocks(); closeDbForTests(); vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -164,7 +166,6 @@ it('rolls back registration and restores the token if endpoint insertion fails',
 });
 
 it('uses the same ownerless enrollment in authenticated mode without allowing non-tailnet endpoints', async () => {
-  vi.stubEnv('TRUSTED_LAN_MODE', '0');
   await withEnroll(async (enroll, origin) => {
     const { token } = createEngineEnrollment('device');
     expect((await fetch(`${origin}/engine/enroll.sh?token=${token}`)).status).toBe(200);
@@ -271,10 +272,11 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
       expect(finalized.status).toBe(200);
       const issued = await finalized.json() as { device_token: string };
       // A lost finalize reply is replayable by the continuation holder: the
-      // Hub regenerates nothing and returns the same device token (spec 63).
+      // Hub regenerates nothing and returns the same device token (spec 63);
+      // the dial address rides along unchanged (mode binding).
       const replay = await finish(link.hubId);
       expect(replay.status).toBe(200);
-      await expect(replay.json()).resolves.toEqual({ device_token: issued.device_token });
+      await expect(replay.json()).resolves.toEqual({ device_token: issued.device_token, dial_url: 'https://100.64.9.9' });
       // A stranger's finalize after consumption is not a replay privilege.
       expect((await finish(link.hubId, undefined, 'q'.repeat(43))).status).toBe(401);
       expect((await fetch(`${origin}/engine/enroll`, { method: 'POST',
@@ -293,28 +295,72 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
 });
 
 
-it('enrolls a monitor-only device without probing models or metrics', async () => {
-  // The worker reports a monitor token, so the hub still binds its hardware
-  // origin through Headscale; the model and metric probes are what disappear.
+it('enrolls a monitor-only device on an auth-on Hub with no data plane at all', async () => {
+  // Spec 63 mode binding: monitorOnly omits the data plane on any network —
+  // no base URL, no data token, no self-host endpoint — while the hardware
+  // snapshot surface still enrolls and dials.
   vi.stubEnv('HUB_HEADSCALE_LOGIN_URL', 'https://headscale.example.test');
   vi.stubEnv('HUB_HEADSCALE_API_URL', 'http://127.0.0.1:19193');
   vi.stubEnv('HUB_HEADSCALE_TOKEN_FILE', join(dir, 'headscale.token'));
   vi.stubEnv('HUB_HEADSCALE_USER_ID', '7');
   vi.stubEnv('HUB_HEADSCALE_TAG', 'tag:preview-compat');
-    vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.9');
+  vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.9');
   writeFileSync(join(dir, 'headscale.token'), 'secret\n', { mode: 0o600 });
-  vi.spyOn(engineHeadscale, 'admissionKeyOwnsAddress').mockResolvedValue(true);
   const pending = createEngineEnrollment('worker');
   getDb().prepare(`UPDATE engine_enrollments SET tailnet_key_id = '42' WHERE id = ?`).run(pending.id);
+  // The joined node is the verification for a monitorOnly device: any
+  // registered node of the admission suffices, no declared address needed.
+  vi.spyOn(engineHeadscale, 'admissionKeyNodeAddresses').mockResolvedValue(['100.64.0.7']);
   await withEnroll(async (enroll, origin) => {
     const { token } = pending;
     const response = await fetch(`${origin}/engine/enroll`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token, hostname: 'spark worker', platform: 'Linux', profile: 'spark', monitorOnly: true,
-        dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) } }),
+      body: JSON.stringify({ token, hostname: 'spark worker', platform: 'Linux', profile: 'spark', monitorOnly: true }),
     });
     expect(response.status).toBe(200);
     expect(listEngineEnrollments()[0]).toMatchObject({ deviceName: 'spark worker', profile: 'spark', usedAt: expect.any(Number) });
+    expect(getSelfHostEndpointRecord(`engine:${pending.id}`)).toBeNull();
+    expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `engine-${pending.id}` })]);
+    // Presenting a data plane alongside monitorOnly is a contract error.
+    const extra = createEngineEnrollment('contradictory worker');
+    expect((await fetch(`${origin}/engine/enroll`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: extra.token, hostname: 'contradictory worker', platform: 'Linux', profile: 'spark',
+        monitorOnly: true, dataPlane: { baseUrl: 'http://100.64.0.10:8192', token: 'a'.repeat(64) } }),
+    })).status).toBe(400);
+  });
+});
+
+it('binds a LAN data plane on an auth-off Hub and rejects non-LAN shapes', async () => {
+  // Spec 63: auth-off engines declare a reachable LAN IPv4; the Hub checks
+  // the address shape, and an auth-off Hub runs zero tailnet, so a CGNAT
+  // address there is not a device that skipped admission — it is wrong.
+  vi.stubEnv('TRUSTED_LAN_MODE', '1');
+  const lan = createEngineEnrollment('lan engine');
+  const publicIp = createEngineEnrollment('public engine');
+  const cgnat = createEngineEnrollment('stale tailnet engine');
+  await withEnroll(async (enroll, origin) => {
+    const send = (token: string, baseUrl: string) => fetch(`${origin}/engine/enroll`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token, hostname: 'engine', platform: 'Linux', profile: 'rebecca',
+        dataPlane: { baseUrl, token: 'a'.repeat(64) } }),
+    });
+    expect((await send(lan.token, 'http://192.168.7.30:8192')).status).toBe(200);
+    expect(getSelfHostEndpointRecord(`engine:${lan.id}`)?.baseUrl).toBe('http://192.168.7.30:8192');
+    expect((await send(publicIp.token, 'http://8.8.8.8:8192')).status).toBe(400);
+    expect((await send(cgnat.token, 'http://100.64.0.9:8192')).status).toBe(400);
+  });
+});
+
+it('enrolls a monitor-only device on an auth-off Hub without any data plane', async () => {
+  vi.stubEnv('TRUSTED_LAN_MODE', '1');
+  const pending = createEngineEnrollment('lan worker');
+  await withEnroll(async (enroll, origin) => {
+    const response = await fetch(`${origin}/engine/enroll`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: pending.token, hostname: 'lan worker', platform: 'Linux', profile: 'spark', monitorOnly: true }),
+    });
+    expect(response.status).toBe(200);
     expect(getSelfHostEndpointRecord(`engine:${pending.id}`)).toBeNull();
     expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `engine-${pending.id}` })]);
   });

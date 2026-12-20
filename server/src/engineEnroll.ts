@@ -1,7 +1,7 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { isTailnetIpv4 } from './tailnet';
+import { isLanIpv4, isTailnetIpv4 } from './tailnet';
 import type { Request, Response } from 'express';
 import { getDb } from './db';
 import { clearSelfHostEndpointCatalog } from './providerCatalog';
@@ -283,6 +283,18 @@ function tailnetOrigin(value: unknown): string | null {
   return isTailnetIpv4(url.hostname) ? url.origin : null;
 }
 
+// The declared data-plane address must belong to the network the Hub runs
+// in (spec 63 mode binding): tailnet on auth-on, LAN on auth-off. An address
+// of the other family is not a device that skipped admission — it is wrong.
+function dataPlaneOrigin(value: unknown): string | null {
+  if (hubNetworkMode() === 'auth-off') {
+    if (typeof value !== 'string' || !/^http:\/\/[\d.]+:8192\/?$/.test(value)) return null;
+    const url = new URL(value);
+    return isLanIpv4(url.hostname) ? url.origin : null;
+  }
+  return tailnetOrigin(value);
+}
+
 // Use a strict origin grammar before embedding the origin in a shell command.
 export function engineHubOrigin(req: Request): string | null {
   try {
@@ -324,11 +336,27 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   if (typeof profile !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(profile)) {
     res.status(400).json({ error: 'invalid_profile' }); return;
   }
-  const dataToken = req.body.dataPlane?.token;
-  let baseUrl: string | null;
-  try { baseUrl = tailnetOrigin(req.body.dataPlane?.baseUrl); } catch { baseUrl = null; }
-  if (!baseUrl || typeof dataToken !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(dataToken)) {
-    res.status(400).json({ error: 'invalid_data_plane' }); return;
+  const monitorOnly = req.body?.monitorOnly === true;
+  if (req.body?.monitorOnly !== undefined && typeof req.body.monitorOnly !== 'boolean') {
+    res.status(400).json({ error: 'invalid_monitor_only' }); return;
+  }
+  // Spec 63 mode binding, data plane: a monitorOnly device omits the data
+  // plane entirely on any network — declaring one alongside it is a contract
+  // error. A device that forwards inference declares an address of the
+  // network its Hub runs in: tailnet on auth-on, LAN on auth-off.
+  let baseUrl: string | null = null;
+  let dataToken: string | null = null;
+  if (monitorOnly) {
+    if (req.body.dataPlane !== undefined) {
+      res.status(400).json({ error: 'invalid_data_plane' }); return;
+    }
+  } else {
+    try { baseUrl = dataPlaneOrigin(req.body.dataPlane?.baseUrl); } catch { baseUrl = null; }
+    const declared = req.body.dataPlane?.token;
+    if (!baseUrl || typeof declared !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(declared)) {
+      res.status(400).json({ error: 'invalid_data_plane' }); return;
+    }
+    dataToken = declared;
   }
 
   const hardware = req.body.hardware;
@@ -342,7 +370,17 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     const config = engineHeadscaleConfig();
     if (config || pending.tailnet_key_id) {
       if (!config) throw new Error('headscale_unavailable');
-      if (!pending.tailnet_key_id || !await admissionKeyOwnsAddress(config, pending.tailnet_key_id, new URL(baseUrl).hostname)) {
+      if (!pending.tailnet_key_id) {
+        res.status(409).json({ error: 'tailnet_registration_unverified' }); return;
+      }
+      // A device that declared a data plane must own the exact address on the
+      // admission's node; a monitorOnly device declares none, so the joined
+      // node itself is the verification (spec 63).
+      if (baseUrl !== null) {
+        if (!await admissionKeyOwnsAddress(config, pending.tailnet_key_id, new URL(baseUrl).hostname)) {
+          res.status(409).json({ error: 'tailnet_registration_unverified' }); return;
+        }
+      } else if ((await admissionKeyNodeAddresses(config, pending.tailnet_key_id)) === null) {
         res.status(409).json({ error: 'tailnet_registration_unverified' }); return;
       }
     }
@@ -383,10 +421,6 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   // ceremony; a device token is always Hub-generated (spec 63).
   if (req.body?.registrationReceipt !== undefined) {
     res.status(400).json({ error: 'invalid_registration_receipt' }); return;
-  }
-  const monitorOnly = req.body?.monitorOnly === true;
-  if (req.body?.monitorOnly !== undefined && typeof req.body.monitorOnly !== 'boolean') {
-    res.status(400).json({ error: 'invalid_monitor_only' }); return;
   }
   // No readiness probe: the Hub can only reach the device through a
   // connection the device dials with the token this call returns, so the
