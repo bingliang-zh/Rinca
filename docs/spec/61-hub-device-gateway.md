@@ -79,8 +79,8 @@ they are not the device-side Gateway.
 For local development, `pnpm dev` starts a loopback-only debug Hub,
 app, admin UI, Storybook, and a separate Gateway directly from the current repository.
 The Hub and Gateway use persistent, isolated data under `.runtime/debug`;
-each Hub port has separate data. The Gateway automatically pairs with the debug
-Hub and uses the user's Pi.
+each Hub port has separate data. The Gateway automatically enrolls with the debug
+Hub (loopback debug runs auth-off, so enrollment is tokenless) and uses the user's Pi.
 Hub and Gateway source changes restart their respective debug processes;
 Vite hot-reloads the web clients and Storybook, and generated contracts are watched.
 Stopping the command stops its processes. Ports may be overridden, and a port
@@ -453,8 +453,8 @@ service PATH without overriding an existing Pi on PATH. Register the
 an existing Gateway symlink there); otherwise register it in `~/.local/bin`
 without elevation. Report any launcher PATH addition needed in a new shell.
 The installer configures the working directory,
-displays the originating Hub URL before requesting its API key, pairs that Hub
-without retaining the key in Gateway storage, registers and starts its user service, confirms its connection, and reports incomplete steps. Re-running preserves
+displays the originating Hub URL before requesting its enrollment token,
+enrolls that Hub without retaining the token in Gateway storage, registers and starts its user service, confirms its connection, and reports incomplete steps. Re-running preserves
 existing Hub connections and configuration. Already installed Node.js, Pi,
 Pi packages, and Gateway are retained. Compare installed Pi and Pi package
 versions with the npm registry: report OK when current, show upgrade commands
