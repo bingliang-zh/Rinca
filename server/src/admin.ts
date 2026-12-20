@@ -874,9 +874,9 @@ router.post(paths.admin.engine.enrollments, adminAuth, csrfProtection, (req: Req
   const origin = engineHubOrigin(req);
   if (!origin) { res.status(400).json({ error: 'invalid_origin' }); return; }
   const { id, token } = createEngineEnrollment(hint);
-  // Keep the URL out of the pipeline's command text: Bash can report that
-  // text if the installer is interrupted by a signal.
-  const command = `bash -o pipefail -c 'curl -fsS "$1" | bash' engine-enroll '${origin}${paths.engineEnrollSh}?token=${token}'`;
+  // Keep the displayed command idiomatic and short while preserving failure
+  // propagation if curl fails before Bash receives the complete installer.
+  const command = `set -euo pipefail; curl -fsSL '${origin}${paths.engineEnrollSh}?token=${token}' | bash`;
   res.setHeader('Cache-Control', 'no-store');
   res.json({ id, command });
 });
