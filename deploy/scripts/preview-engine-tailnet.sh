@@ -7,15 +7,15 @@ phase=${1:?missing phase}
 preview_url=${2:?missing Preview origin}
 [[ $preview_url =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo 'Invalid Preview HTTPS origin' >&2; exit 1; }
 value() { awk -v key="$1" 'index($0,key "=")==1 {print substr($0,length(key)+2);exit}' .env; }
-fail() { printf 'Preview Compat: %s\n' "$*" >&2; exit 1; }
+fail() { printf 'Preview engine daemon: %s\n' "$*" >&2; exit 1; }
 login=$(value HUB_HEADSCALE_LOGIN_URL)
 api=$(value HUB_HEADSCALE_API_URL)
 manage=$(value HUB_HEADSCALE_TOKEN_FILE)
 hub=$(value CONTAINER_NAME)
 if [[ -z $login && -z $api && -z $manage ]]; then
   [[ -z $(value HUB_ENGINE_LINK_PORT) ]] || fail 'the configured link requires a Headscale control origin and management API'
-  echo 'Preview Compat: no managed Tailnet configured; skipping'
-  if [[ $phase == preflight ]]; then echo '@COMPAT_LINK 0'; fi
+  echo 'Preview engine daemon: no managed Tailnet configured; skipping'
+  if [[ $phase == preflight ]]; then echo '@ENGINE_LINK 0'; fi
   exit 0
 fi
 [[ $login =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ && -n $api && -n $manage && $hub =~ ^[a-zA-Z0-9_.-]+$ && $hub == *preview* ]] \
@@ -23,9 +23,9 @@ fi
 port=$(value HUB_ENGINE_LINK_PORT)
 port=${port:-9193}
 [[ $port =~ ^[1-9][0-9]{3,4}$ && $port -le 65535 ]] || fail 'invalid userspace link port'
-runtime=.runtime/device-compat-headscale
+runtime=.runtime/engine-headscale
 key="$runtime/hub-link.join-key"
-data=server/data/compat
+data=server/data/hub-engine-daemon
 headscale=$(value HUB_HEADSCALE_PREVIEW_CONTAINER)
 headscale=${headscale:-"$hub-headscale"}
 [[ $headscale =~ ^[a-zA-Z0-9_.-]+$ && $headscale == *preview* && $headscale != "$hub" ]] \
@@ -64,8 +64,8 @@ preflight() {
       })().catch(()=>{process.exitCode=1});' "$api" "$manage" \
       || fail 'the local Headscale container could not be matched to the Preview management API'
   fi
-  echo 'Preview Compat: existing Headscale HTTPS and private management API verified'
-  echo '@COMPAT_LINK 1'
+  echo 'Preview engine daemon: existing Headscale HTTPS and private management API verified'
+  echo '@ENGINE_LINK 1'
 }
 
 set_env() {
@@ -76,7 +76,7 @@ from pathlib import Path
 name,value=sys.argv[1:]
 p=Path('.env')
 lines=[line for line in p.read_text().splitlines() if not line.startswith(name+'=')]
-fd,temp=tempfile.mkstemp(prefix='.env.compat-', dir='.')
+fd,temp=tempfile.mkstemp(prefix='.env.engine-', dir='.')
 with os.fdopen(fd,'w') as file:
     file.write('\n'.join(lines+[name+'='+value])+'\n')
 os.replace(temp,p)
@@ -85,14 +85,14 @@ PY
 
 prepare() {
   local stage=${3:?missing artifact stage} expected=${4:?missing revision}
-  [[ $stage =~ ^\.compat-installers\.[0-9]{8}T[0-9]{6}Z-[0-9]+$ && $expected =~ ^[a-f0-9]{40}$ ]] || fail 'invalid artifact stage'
+  [[ $stage =~ ^\.engine-installers\.[0-9]{8}T[0-9]{6}Z-[0-9]+$ && $expected =~ ^[a-f0-9]{40}$ ]] || fail 'invalid artifact stage'
   local src="$stage" file
   [[ $(<"$src/revision") == "$expected" && $(git rev-parse HEAD) == "$expected" ]] || fail 'installer build revision does not match Preview'
   (cd "$src" && sha256sum --strict -c SHA256SUMS) || fail 'installer checksum verification failed'
   install -d -m 0700 "$data" "$runtime"
   local backup
   backup=$(mktemp -d "$runtime/installers-before.XXXXXXXX")
-  for file in device-compat-linux-amd64 device-compat-linux-arm64; do
+  for file in hub-engine-daemon-linux-amd64 hub-engine-daemon-linux-arm64; do
     if [[ -f "$data/$file" ]]; then cp -a -- "$data/$file" "$backup/"; fi
     install -m 0755 "$src/$file" "$data/.$file.next"
     mv -f -- "$data/.$file.next" "$data/$file"
@@ -111,23 +111,23 @@ prepare() {
       fail 'could not issue a short-lived Hub-tagged key on the existing Preview Tailnet'
     fi
     mv -f -- "$staged_key" "$key"
-    echo 'Preview Compat: bootstrap admission staged for the existing Tailnet'
+    echo 'Preview engine daemon: bootstrap admission staged for the existing Tailnet'
   else
-    echo 'Preview Compat: preserving link identity or previous pending admission'
+    echo 'Preview engine daemon: preserving link identity or previous pending admission'
   fi
   set_env HUB_ENGINE_LINK_PORT "$port"
   set_env HUB_ENGINE_LINK_BOOTSTRAP_ORIGIN "$preview_url"
   set_env HUB_ENGINE_LINK_JOIN_KEY_FILE /run/engine-headscale/hub-link.join-key
   rm -rf -- "$src"
-  echo "Preview Compat: verified installer artifacts for $expected; prior binaries: $backup"
+  echo "Preview engine daemon: verified installer artifacts for $expected; prior binaries: $backup"
 }
 
 verify() {
   local i ready=0
   for ((i=0;i<45;i++)); do
     if docker exec "$hub" node -e '
-      const {compatLinkConfig}=require("/app/server/dist/compatLink.js");
-      (async()=>{const l=compatLinkConfig(); const r=await fetch(`http://127.0.0.1:${l.port}/__compat_link/${l.hubId}/ready`,{signal:AbortSignal.timeout(2000)});
+      const {engineInstanceConfig}=require("/app/server/dist/engineInstance.js");
+      (async()=>{const l=engineInstanceConfig(); const r=await fetch(`http://127.0.0.1:${l.port}/__engine_link/${l.hubId}/ready`,{signal:AbortSignal.timeout(2000)});
       const addr=await r.text(); if(!r.ok || !/^100\./.test(addr)) throw 0;})().catch(()=>{process.exitCode=1});' >/dev/null 2>&1; then ready=1; break; fi
     sleep 2
   done
@@ -136,12 +136,12 @@ verify() {
   docker exec -i "$hub" node - "$preview_url" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const {createCompatEnrollment,revokeCompatEnrollment}=require('/app/server/dist/compatEnroll.js');
+const {createEngineEnrollment,revokeEngineEnrollment}=require('/app/server/dist/engineEnroll.js');
 const https = new URL(process.argv[2]);
 (async()=>{
-  const {id,token}=createCompatEnrollment('deploy-readiness');
+  const {id,token}=createEngineEnrollment('deploy-readiness');
   try {
-    const get=(p,method='GET')=>fetch(`http://127.0.0.1:4000/device-compat/${p}`,{
+    const get=(p,method='GET')=>fetch(`http://127.0.0.1:4000/engine/${p}`,{
       method, headers:{Host:https.host,'X-Forwarded-Proto':'https'},redirect:'error',signal:AbortSignal.timeout(6000)});
     const result=await get(`enroll.sh?token=${token}`);
     assert.equal(result.status,200);
@@ -150,12 +150,12 @@ const https = new URL(process.argv[2]);
     for (const arch of ['amd64','arm64']) {
       const r=await get(`binary?arch=${arch}&token=${token}`,'HEAD');
       assert.equal(r.status,200);
-      assert.equal(Number(r.headers.get('content-length')),fs.statSync(`/app/server/data/compat/device-compat-linux-${arch}`).size);
+      assert.equal(Number(r.headers.get('content-length')),fs.statSync(`/app/server/data/hub-engine-daemon/hub-engine-daemon-linux-${arch}`).size);
     }
-  } finally { await revokeCompatEnrollment(id); }
-})().catch(()=>{console.error('Preview Compat installer verification failed');process.exitCode=1});
+  } finally { await revokeEngineEnrollment(id); }
+})().catch(()=>{console.error('Preview engine-daemon installer verification failed');process.exitCode=1});
 JS
-  echo 'Preview Compat: linked, managed installer and both architectures verified'
+  echo 'Preview engine daemon: linked, managed installer and both architectures verified'
 }
 
 case "$phase" in
