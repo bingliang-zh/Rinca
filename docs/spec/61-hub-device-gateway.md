@@ -342,7 +342,7 @@ installation locations. The launcher — the Gateway's own executable, not an np
 shim — is installed in `~/.local/bin` (created when needed) without elevation,
 without replacing another command, and removed on uninstall only if it points to
 the Gateway. On success the installer prints `hub-fleet-gateway -h` and
-common service commands. The wrapper offers help, status,
+common service commands. The launcher offers help, status,
 start, stop, restart, logs, enroll, unenroll, and uninstall. The installer succeeds only after the
 service is running and its live connection to the originating Hub is confirmed.
 It reports a bounded failure otherwise. Reinstallation follows the same enrollment
@@ -551,8 +551,8 @@ one manifest (`GET /downloads/fleet-gateway/manifest.json`) and one gzip tar arc
 plus the small update tools an installer needs before any Gateway file exists on
 disk. The Gateway inventory (`hub-fleet-gateway/manifest.json` in the build,
 served as that manifest) is the single inventory: the per-platform Go binary,
-the Node Pi worker sidecar files, the installers
-(`connect.sh`, `connect.ps1`) and the service/control entrypoints. The Hub
+the Node Pi worker sidecar files, and the installer/launcher scripts
+(`connect.sh`, `connect.ps1`). The Hub
 builds the archive and the gateway revision digest from it, and the Gateway
 installs, digests and rolls back the same layout, so a shipped source file
 that is not in the inventory neither downloads nor digests and nothing outside
