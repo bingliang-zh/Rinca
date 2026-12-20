@@ -245,6 +245,196 @@ not extend `compat` to mean the engine-device kind); `unregister/revoke`
 (device) → "unenroll";
 `registration token` → "device token".
 
+## Lifecycle diagrams
+
+This section is a review aid: it re-states the normative sections above as
+flow diagrams and adds nothing to them. Code anchors for cross-checking:
+`server/src/fleetEnrollments.ts`, `server/src/engineEnroll.ts`,
+`server/src/engineHeadscale.ts`, `server/src/fleetDevices.ts`
+(joint dispatch on the shared surface), `server/src/fleetDeviceConnection.ts`,
+`server/src/engineHardwareFrames.ts`, `hub-fleet-gateway/tailnet.js`,
+`cmd/hub-engine-daemon/dial.go`.
+
+### The two independent gates that shape a redeem
+
+Two orthogonal configuration gates decide how an enrollment redeems; they
+are frequently conflated and are not the same switch:
+
+| Gate | Decided by | Controls |
+| --- | --- | --- |
+| Tailnet admission | the five `HUB_HEADSCALE_*` envs — all set or none (a partial set is a config error) | whether redeem requires a joined tailnet address verified server-side (step 5 above) |
+| Zero-token join | `TRUSTED_LAN_MODE` (trusted-LAN / auth-off) | whether redeem may omit the enrollment token entirely |
+
+A public HTTPS Hub with authentication and no Headscale therefore redeems
+with an enrollment token and *no* admission; a trusted-LAN join carries zero
+tokens and is exempt from admission even when Headscale is configured (that
+path predates any admission).
+
+```mermaid
+flowchart TB
+    A["redeem (fleet or engine surface)"] --> B{"enrollment token presented?"}
+    B -- "yes" --> C{"Hub manages a Headscale?"}
+    C -- "yes" --> D["admission required: tagged single-use PreAuthKey, device joined, redeem carries the tailnet address a node of that tag owns; mismatch is refused without consuming the token"]
+    C -- "no" --> E["plain redeem: token consumed, no admission, no address check; application-layer scoping only, no network-layer isolation"]
+    B -- "no (zero token)" --> F{"trusted-LAN mode on?"}
+    F -- "yes" --> G["zero-token direct join as the trusted-LAN shared identity; exempt from admission even with Headscale configured"]
+    F -- "no" --> H["401 invalid_enrollment_token"]
+```
+
+### Fleet device enrollment
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant UI as Fleet UI (owner API key session)
+    participant Hub as Hub
+    participant HS as Headscale
+    participant GW as hub-fleet-gateway (device)
+
+    UI->>Hub: POST /api/fleet/enrollments
+    Hub->>Hub: fleet_enrollments row, the per-owner tag:fleet- tag fixed right here, never device-assertable
+    Hub-->>UI: enrollment token (24 h, single use, password-class)
+    UI->>UI: render one command embedding Hub URL plus token
+
+    GW->>Hub: POST /api/fleet/enroll/tailnet-key (Bearer enrollment token)
+    alt Headscale configured
+        Hub->>HS: mint single-use PreAuthKey, TTL at most 10 min, aclTags = the row's tag
+        Hub-->>GW: login_url + key, sealed to the enrollment-token holder, a lost reply replays, a joined-but-unredeemed or expired key is retired with its node and reissued
+        GW->>GW: tailscale up with the issued key, a client logged into a different tailnet blocks enrollment and is never disconnected
+    else no Headscale configured
+        Hub-->>GW: 404, enroll plain, no tailscale involvement
+    end
+
+    GW->>Hub: POST /api/fleet/enroll with hostname, platform and tailnetAddress
+    Hub->>HS: verify a node carrying this enrollment's tag owns tailnetAddress
+    alt tag or address mismatch
+        Hub-->>GW: 409 tailnet_registration_unverified, token not consumed
+    else verified
+        Hub->>Hub: consume the token, insert fleet_devices, store only the device-token hash
+        Hub-->>GW: device_token, returned exactly once
+        GW->>GW: store it under the Hub URL in credentials.yaml, neither the enrollment token nor any device id is stored
+    end
+```
+
+### Engine device enrollment
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant AD as Admin UI
+    participant Hub as Hub
+    participant HS as Headscale
+    participant DA as hub-engine-daemon installer (device)
+
+    AD->>Hub: POST /admin/api/engine/enrollments
+    Hub-->>AD: enrollment token (engine devices are Hub-global, name hint is admin-only)
+    AD->>AD: render one command embedding Hub URL plus token
+
+    DA->>Hub: POST /engine/tailnet-key (Bearer enrollment token)
+    alt Headscale configured
+        Hub->>HS: mint single-use PreAuthKey with the deployment engine tag
+        Hub-->>DA: the key, managed pairings seal it to a continuation proof so an interrupted join recovers
+    else no Headscale configured
+        Hub-->>DA: no admission available, continue plain
+    end
+    DA->>DA: tailscale up with the issued key, then local readiness: the engine and telemetry are proven up before the Hub enrollment is consumed
+    DA->>Hub: POST /engine/enroll declaring the data-plane tailnet baseUrl plus data token, or monitorOnly, managed installs add hubInstanceId and the continuation proof
+    Hub->>HS: verify the admission key's node owns the declared data-plane address
+    alt verification fails
+        Hub-->>DA: refused without consuming the enrollment token
+    else verified
+        Hub->>Hub: consume the token, insert engine_devices, the device id equals the enrollment id so endpoint, card and frame keys stay one identity
+        opt not monitorOnly
+            Hub->>Hub: register self_host_endpoints keyed engine:enrollment-id with a plaintext provider API key, an independent trust domain
+        end
+        Hub-->>DA: device_token, managed installs seal it so a finalize lost on the wire replays to the continuation holder
+    end
+```
+
+### Shared connection surface and joint dispatch
+
+```mermaid
+flowchart LR
+    F["fleet device running hub-fleet-gateway"] -->|"GET transports, then connect, Bearer device token"| AUTH
+    E["engine device running hub-engine-daemon"] -->|"identical surface, Bearer device token"| AUTH
+    AUTH{"authenticateDeviceConnection: token hash resolves against exactly one device table"}
+    AUTH -->|"fleet_devices row"| S1["fleet session: op frames for Pi sessions, kanban, images"]
+    AUTH -->|"engine_devices row"| S2["engine frame plane: hub.hardware.* proto frames as JSON, connection announces monitor and control capability"]
+    S2 --> C["control_enabled scope bit on the device row: Admin may grant only while the device is dialled in and announced control; revoking is always allowed"]
+```
+
+### Steady-state tailnet posture
+
+Default deny plus exactly three allowances, rendered and uploaded by the Hub
+alone; `autoApprovers` stay empty so no device can advertise routes or act
+as an exit node. Fleet devices listen on nothing: the Hub has no inbound
+rule toward them. With no Headscale configured this whole plane does not
+exist and only application-layer scoping remains.
+
+```mermaid
+flowchart TB
+    subgraph TN["Hub-managed tailnet"]
+        direction LR
+        FA["fleet devices, tag of owner key A"]
+        FB["fleet devices, tag of owner key B"]
+        EN["engine devices, engine tag, listening on 8192 at the tailnet address only"]
+        HUB["Hub node, hub tag"]
+        FA -->|"device to hub, any port"| HUB
+        FB -->|"device to hub, any port"| HUB
+        EN -->|"device to hub, any port"| HUB
+        HUB -->|"hub to engine tag on 8192 TCP, the single inbound allowance"| EN
+        FA -.->|"intra-tag only"| FA
+        FB -.->|"intra-tag only"| FB
+        EN -.->|"intra-tag: one admin-owned trust domain"| EN
+        FA -.->|"cross-key unreachable"| FB
+    end
+    CALLER["inference callers"] -->|"OpenAI-compatible HTTP/SSE"| HUB
+    ADM["Admin UI"] -->|"control-scope grant, device must be dialled in"| HUB
+    HUB -.->|"inference and metrics forwarding, authenticated by the provider API key, a trust domain independent of the device token"| EN
+```
+
+### Retirement: every trigger runs the same pipeline
+
+```mermaid
+flowchart TB
+    subgraph FT["fleet triggers"]
+        direction LR
+        T1["owner deletes the device in Fleet UI"]
+        T2["device unenrolls itself"]
+        T3["owner revokes an unused pending enrollment"]
+        T4["owner deletes the API key, cascading its fleet state"]
+    end
+    subgraph ET["engine triggers"]
+        direction LR
+        T5["Admin revokes the enrollment"]
+        T6["device unenrolls itself on the shared surface"]
+    end
+    FT --> A1
+    ET --> A1
+    A1["device token invalidated: the next dial gets an authoritative 401"] --> A2["device row removed; engine devices ride the enrollment row as a cascade, and the self_host_endpoints row plus catalog cache are removed with it"]
+    A2 --> A3["live connection is closed immediately"]
+    A3 --> A4["Headscale node logout: admission key expired and node removed; a failure keeps the row fenced for retry instead of orphaning the node"]
+    A4 --> A5["policy re-sync: the last device of an owner removes that fleet tag from the rendered document"]
+```
+
+### Full lifecycle state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: browser mints the enrollment token, tag fixed
+    Pending --> Joined: admission issued, device joined the Hub tailnet
+    Pending --> Registered: plain redeem without Headscale, or trusted-LAN zero-token join
+    Joined --> Pending: key expired or reply lost, Hub retires the node and reissues
+    Joined --> Registered: redeem verified tag and address, token consumed, device row created
+    Registered --> Online: device dials transports and connect with its device token
+    Online --> Online: transient failure, backoff and retry, credential untouched
+    Online --> RetiredLocally: authoritative 401 clears only this Hub pairing (gateway credential entry or daemon state file), tailscale identity and other Hubs stay
+    RetiredLocally --> Pending: operator mints a fresh token and re-enrolls
+    Online --> Unenrolled: unenroll or revoke pipeline above
+    Unenrolled --> [*]
+    Pending --> [*]: token expired or revoked before redeem, node logged out if it had joined
+```
+
 ## Open questions
 
 None open. The existing `hub.hardware.*` proto namespace and the Admin
