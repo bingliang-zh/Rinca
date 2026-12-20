@@ -105,8 +105,13 @@ export function attachEngineHardware(
     clearTimeout(call.timer);
     if (!ok) console.error(`[hub] engine frame error: device=${deviceId} op=${call.op} error=${JSON.stringify(payload)}`);
     if (ok) call.resolve(payload);
-    else call.reject(new EngineHardwareUnavailable(
-      /^[a-z0-9_]{1,64}$/.test((payload as any)?.code ?? '') ? (payload as any).code : 'device_error'));
+    else {
+      const safe = (value: unknown) => /^[a-z0-9_]{1,64}$/.test(String(value ?? '')) ? String(value) : undefined;
+      // The frame error's detail (e.g. operation_pending) is what lets the
+      // control layer restore the HTTP semantics the device answered with.
+      call.reject(new EngineHardwareUnavailable(safe((payload as any)?.code) ?? 'device_error',
+        safe((payload as any)?.message)));
+    }
   }
   connection.getSnapshot = async (timeoutMs = REQUEST_TIMEOUT_MS) => {
     const result = await request('hardware.get_snapshot', {}, timeoutMs);

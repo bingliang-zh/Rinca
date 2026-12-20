@@ -210,3 +210,35 @@ func TestDialRequiresAStoredDeviceToken(t *testing.T) {
 		t.Fatalf("runDialSession = %v", err)
 	}
 }
+
+// A refused switch answers as an aborted Connect error whose message is the
+// business code (operation_pending). The frame plane must relay both halves:
+// the Hub restores the 409 semantics from code+message; the code alone would
+// collapse every refusal into a generic unavailable.
+func TestFrameErrorCarriesConnectDetail(t *testing.T) {
+	validator, err := protovalidate.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame := answerHardwareRequest(context.Background(), hardwareSurfaces{
+		control: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"code":"aborted","message":"operation_pending"}`))
+		}),
+	}, validator, "id-1", "hardware.set_mode", json.RawMessage(`{"modeId":"dsv41"}`))
+	body, _ := json.Marshal(frame)
+	if !strings.Contains(string(body), `"code":"aborted"`) || !strings.Contains(string(body), `"message":"operation_pending"`) {
+		t.Fatalf("error frame = %s, want aborted/operation_pending", body)
+	}
+	// An unsafe device message never rides the frame.
+	leak := answerHardwareRequest(context.Background(), hardwareSurfaces{
+		control: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"code":"aborted","message":"user token hunter2 expired"}`))
+		}),
+	}, validator, "id-2", "hardware.set_mode", json.RawMessage(`{"modeId":"dsv41"}`))
+	body, _ = json.Marshal(leak)
+	if strings.Contains(string(body), "hunter2") || !strings.Contains(string(body), `"code":"aborted"`) {
+		t.Fatalf("leaky error frame = %s", body)
+	}
+}

@@ -169,8 +169,16 @@ func sendFrame(ctx context.Context, conn *websocket.Conn, frame any) error {
 // reply is validated against the shared contract before it is relayed.
 func answerHardwareRequest(ctx context.Context, surfaces hardwareSurfaces, validator protovalidate.Validator,
 	id, op string, params json.RawMessage) map[string]any {
-	fail := func(code string) map[string]any {
-		return map[string]any{"v": 1, "type": "response", "id": id, "ok": false, "error": map[string]any{"code": code}}
+	// A frame error carries the Connect code plus, when the device answered
+	// with a safe business message (operation_pending), that detail: the Hub
+	// restores HTTP semantics from the pair, because every control refusal
+	// shares the generic "aborted" Connect code.
+	fail := func(code, detail string) map[string]any {
+		problem := map[string]any{"code": code}
+		if detail != "" {
+			problem["message"] = detail
+		}
+		return map[string]any{"v": 1, "type": "response", "id": id, "ok": false, "error": problem}
 	}
 	var handler http.Handler
 	var response proto.Message
@@ -186,10 +194,10 @@ func answerHardwareRequest(ctx context.Context, surfaces hardwareSurfaces, valid
 		handler, response, procedure = surfaces.control, &controlpb.SetModeResponse{},
 			"/hub.hardware.control.v1.HardwareControlService/SetMode"
 	default:
-		return fail("unsupported_op")
+		return fail("unsupported_op", "")
 	}
 	if handler == nil {
-		return fail("surface_unavailable")
+		return fail("surface_unavailable", "")
 	}
 	if len(params) == 0 || json.Unmarshal(params, new(any)) != nil {
 		params = []byte("{}")
@@ -198,7 +206,7 @@ func answerHardwareRequest(ctx context.Context, surfaces hardwareSurfaces, valid
 	defer cancel()
 	request, err := http.NewRequestWithContext(callCtx, http.MethodPost, "http://device.local"+procedure, strings.NewReader(string(params)))
 	if err != nil {
-		return fail("proxy_error")
+		return fail("proxy_error", "")
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Connect-Protocol-Version", "1")
@@ -208,25 +216,34 @@ func answerHardwareRequest(ctx context.Context, surfaces hardwareSurfaces, valid
 	if recorder.Code != http.StatusOK {
 		code := "device_error"
 		var connectError struct {
-			Code string `json:"code"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
 		}
+		// The Connect code alone is not enough for the Hub to restore the HTTP
+		// semantics (every control refusal arrives as an "aborted" Connect
+		// error); the safe business message rides as the detail.
+		detail := ""
 		if json.Unmarshal(body, &connectError) == nil && safeFrameCode(connectError.Code) {
 			code = connectError.Code
+			if safeFrameCode(connectError.Message) {
+				detail = connectError.Message
+			}
 		}
-		log.Printf("engine frame %s answered %d (%s): %s", op, recorder.Code, code, strings.TrimSpace(string(body)))
-		return fail(code)
+		log.Printf("engine frame %s answered %d (%s): %s", op, recorder.Code,
+			strings.Join([]string{code, detail}, "/"), strings.TrimSpace(string(body)))
+		return fail(code, detail)
 	}
 	if protojson.Unmarshal(body, response) != nil {
 		log.Printf("engine frame %s produced unparseable body: %.200s", op, string(body))
-		return fail("contract_violation")
+		return fail("contract_violation", "")
 	}
 	if err := validator.Validate(response); err != nil {
 		log.Printf("engine frame %s failed contract validation: %v", op, err)
-		return fail("contract_violation")
+		return fail("contract_violation", "")
 	}
 	var payload any
 	if json.Unmarshal(body, &payload) != nil {
-		return fail("proxy_error")
+		return fail("proxy_error", "")
 	}
 	return map[string]any{"v": 1, "type": "response", "id": id, "ok": true, "result": payload}
 }

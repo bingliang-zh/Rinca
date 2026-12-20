@@ -108,9 +108,13 @@ bodies are the existing `hub.hardware.*` proto messages in Connect unary JSON:
   byte-for-byte; both endpoints validate against the shared protovalidate
   contract. Frame size stays within the shared 1 MiB budget.
 - Error codes on this plane: `unsupported_op`, `surface_unavailable`,
-  `device_error` (the daemon's Connect error code when safe),
-  `contract_violation`, `proxy_error`. The Hub records a failed snapshot as an
-  unavailable attempt and never stores a contract-invalid body.
+  `device_error` (fallback when the daemon's Connect error code is unsafe),
+  `contract_violation`, `proxy_error`. When the device refuses a control
+  request, the frame relays the Connect code together with the safe business
+  detail (`aborted` + `operation_pending`) so the Hub restores the HTTP
+  semantics the dial-in path produced; an unsafe message never rides the
+  frame. The Hub records a failed snapshot as an unavailable attempt and never
+  stores a contract-invalid body.
 - The Hub never dials into an engine device for these surfaces; the device's
   `:8192` listener serves the data plane only.
 

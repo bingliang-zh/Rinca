@@ -40,6 +40,14 @@ async function enrollEngineDevice(hostname: string): Promise<{ id: string; token
   return { id: enrollment.id, token };
 }
 
+function statusResult() {
+  return {
+    role: 'CONTROLLER_ROLE_SPARK_HEAD',
+    observed: { mode: 'HARDWARE_MODE_MINER_GLM', modeId: 'glm', classification: 'MODE_CLASSIFICATION_SINGLE_PROFILE', ready: true, services: { 'tensorfold-glm': 'SERVICE_STATE_ACTIVE', 'tensorfold-dsv41': 'SERVICE_STATE_INACTIVE' } },
+    modes: [{ id: 'glm', label: 'GLM 5.3' }, { id: 'dsv41', label: 'DSV 4.1' }],
+  };
+}
+
 function snapshotResult() {
   return { snapshot: {
     version: 1, sampledAt: Date.now(),
@@ -61,7 +69,12 @@ async function connectDaemon(token: string, handlers: Record<string, () => unkno
     ops.push(frame.op);
     const handler = handlers[frame.op] ?? (() => { throw new Error('surface_unavailable'); });
     try {
-      socket.send(JSON.stringify({ v: 1, type: 'response', id: frame.id, ok: true, result: handler() }));
+      const result = handler() as { __frameError?: { code: string; message?: string } } | undefined;
+      if (result && '__frameError' in result) {
+        socket.send(JSON.stringify({ v: 1, type: 'response', id: frame.id, ok: false, error: result.__frameError }));
+        return;
+      }
+      socket.send(JSON.stringify({ v: 1, type: 'response', id: frame.id, ok: true, result }));
     } catch (error) {
       socket.send(JSON.stringify({ v: 1, type: 'response', id: frame.id, ok: false, error: { code: String((error as Error).message) } }));
     }
@@ -153,4 +166,26 @@ it('a replaced daemon connection keeps the newer registration when the old one c
   second.socket.close();
   await settled();
   expect(engineHardwareConnection(id)).toBeNull();
+});
+
+it('a device operation refusal keeps its HTTP semantics through the frame plane', async () => {
+  const { id, token } = await enrollEngineDevice('spark-pending');
+  // The Go control surface answers a refused switch as an aborted Connect
+  // error whose message is the business code; the frame must carry both so
+  // startHardwareControlOperation can answer 409 operation_pending, the same
+  // answer the retired dial-in path produced.
+  const { socket } = await connectDaemon(token, {
+    'hardware.set_mode': () => ({ __frameError: { code: 'aborted', message: 'operation_pending' } }),
+    'hardware.get_status': statusResult,
+  });
+  const { engineHardwareMonitorReady, engineHardwareConnection } = await import('../src/engineHardwareFrames');
+  await settled();
+  expect(engineHardwareMonitorReady(id)).toBe(true);
+  const { setEngineControlScope } = await import('../src/engineEnroll');
+  expect(setEngineControlScope(id, true)).toBe(true);
+  const { startHardwareControlOperation } = await import('../src/hardwareControl');
+  const error = await startHardwareControlOperation(`engine-${id}`, 'dsv41')
+    .then(() => null, (cause: any) => cause);
+  socket.close();
+  expect(error).toMatchObject({ name: 'HardwareControlError', statusCode: 409, message: 'operation_pending' });
 });
