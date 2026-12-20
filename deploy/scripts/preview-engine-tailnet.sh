@@ -25,6 +25,8 @@ port=${port:-9193}
 [[ $port =~ ^[1-9][0-9]{3,4}$ && $port -le 65535 ]] || fail 'invalid userspace link port'
 runtime=.runtime/engine-headscale
 key="$runtime/hub-link.join-key"
+ingress_key="$runtime/hub-ingress.join-key"
+ingress_state=$data/hub-ingress-state
 data=server/data/hub-engine-daemon
 headscale=$(value HUB_HEADSCALE_PREVIEW_CONTAINER)
 headscale=${headscale:-"$hub-headscale"}
@@ -114,6 +116,30 @@ prepare() {
     echo 'Preview engine daemon: bootstrap admission staged for the existing Tailnet'
   else
     echo 'Preview engine daemon: preserving link identity or previous pending admission'
+  fi
+  # Spec 63: when the device-surface ingress is configured it carries the
+  # Hub's one and only tailnet node (the loopback link rides the same node),
+  # so the ingress node needs its own single admission on the Hub tag.
+  if [[ -n $(value HUB_DEVICE_LISTEN_PORT) ]]; then
+    if [[ ! -s "$ingress_state/tailscaled.state" && ! -s $ingress_key ]]; then
+      local iuser itag
+      iuser=$(value HUB_ENGINE_LINK_HUB_USER_ID)
+      iuser=${iuser:-$(value HUB_HEADSCALE_USER_ID)}
+      itag=$(value HUB_ENGINE_LINK_HUB_TAG)
+      itag=${itag:-tag:preview-hub}
+      [[ $iuser =~ ^[1-9][0-9]*$ && $itag =~ ^tag:[a-z][a-z0-9-]*$ ]] || fail 'invalid Hub ingress user or tag'
+      staged_key=$(mktemp "$runtime/.hub-ingress.XXXXXXXX")
+      if ! docker exec "$headscale" headscale preauthkeys create --user "$iuser" --tags "$itag" --expiration 30m > "$staged_key" 2>/dev/null \
+        || ! grep -Eq '^[A-Za-z0-9_-]{24,256}$' "$staged_key"; then
+        rm -f -- "$staged_key"
+        fail 'could not issue a Hub-tagged key for the device-surface ingress'
+      fi
+      mv -f -- "$staged_key" "$ingress_key"
+      echo 'Preview device ingress: bootstrap admission staged'
+    else
+      echo 'Preview device ingress: preserving node identity or previous pending admission'
+    fi
+    set_env HUB_INGRESS_JOIN_KEY_FILE /run/engine-headscale/hub-ingress.join-key
   fi
   set_env HUB_ENGINE_LINK_PORT "$port"
   set_env HUB_ENGINE_LINK_BOOTSTRAP_ORIGIN "$preview_url"
