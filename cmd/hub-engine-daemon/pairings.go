@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/compattailnet"
+	"github.com/bingliangWithBots/ai-proxy-hub/internal/enginetailnet"
 	"github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1/controlv1connect"
 	"github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
 	"golang.org/x/sys/unix"
@@ -378,7 +378,7 @@ func watchPairingRegistration(ctx context.Context, target enrollTarget, revoked 
 			}
 		}
 		if err == nil && state.RegistrationToken != "" {
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.HubURL+"/device-compat/status", nil)
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.HubURL+"/engine/status", nil)
 			if err == nil {
 				req.Header.Set("Authorization", "Bearer "+state.RegistrationToken)
 				response, err := client.Do(req)

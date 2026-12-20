@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/compattailnet"
+	"github.com/bingliangWithBots/ai-proxy-hub/internal/enginetailnet"
 )
 
 const linkPrefix = "/__engine_link/"

@@ -51,7 +51,7 @@ func discoverLocalProfile(profiles map[string]*devicecompat.CompatProfile, model
 }
 
 func runDiscoverCLI() {
-	profiles, err := devicecompat.ResolveHost(devicecompat.HostID(os.Getenv("DEVICE_COMPAT_HOST")))
+	profiles, err := devicecompat.ResolveHost(devicecompat.HostID(os.Getenv("HUB_ENGINE_HOST")))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func runDiscoverCLI() {
 		return names
 	})
 	if len(matches) != 1 {
-		log.Fatalf("cannot identify a single supported loopback engine (matches: %v); set DEVICE_COMPAT_STATIC_PROFILE explicitly", matches)
+		log.Fatalf("cannot identify a single supported loopback engine (matches: %v); set HUB_ENGINE_STATIC_PROFILE explicitly", matches)
 	}
 	fmt.Println(matches[0])
 }

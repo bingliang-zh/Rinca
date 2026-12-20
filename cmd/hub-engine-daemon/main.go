@@ -1,4 +1,4 @@
-// Command device-compat is the single device agent: one binary, one unit,
+// Command hub-engine-daemon is the single device agent: one binary, one unit,
 // three modules.
 //
 //   - compat   :8192  data plane — hub inference and detection traffic,
@@ -327,8 +327,8 @@ func main() {
 			return
 		}
 	}
-	host := devicecompat.HostID(env("DEVICE_COMPAT_HOST", "rebecca"))
-	port := env("DEVICE_COMPAT_PORT", "8192")
+	host := devicecompat.HostID(env("HUB_ENGINE_HOST", "rebecca"))
+	port := env("HUB_ENGINE_PORT", "8192")
 
 	compat, err := devicecompat.New(host, "127.0.0.1")
 	if err != nil {
@@ -339,9 +339,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("contract validator unavailable: %v", err)
 	}
-	pairingsDir := os.Getenv("DEVICE_COMPAT_PAIRINGS_DIR")
+	pairingsDir := os.Getenv("HUB_ENGINE_PAIRINGS_DIR")
 	var controlHandler http.Handler
-	if fixed := os.Getenv("DEVICE_COMPAT_STATIC_PROFILE"); fixed != "" {
+	if fixed := os.Getenv("HUB_ENGINE_STATIC_PROFILE"); fixed != "" {
 		if err := compat.SetProfile(fixed); err != nil {
 			log.Fatal(err)
 		}
@@ -352,7 +352,7 @@ func main() {
 		}
 		if (host == devicecompat.HostRebecca && controller.Role != controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA) ||
 			(host == devicecompat.HostSpark && controller.Role != controlv1.ControllerRole_CONTROLLER_ROLE_SPARK_HEAD) {
-			log.Fatal("DEVICE_COMPAT_HOST and HARDWARE_CONTROL_ROLE must describe the same device profile")
+			log.Fatal("HUB_ENGINE_HOST and HARDWARE_CONTROL_ROLE must describe the same device profile")
 		}
 		controller.CompatProfileNotifier = compat.SetProfile
 		controller.Recover()
@@ -377,7 +377,7 @@ func main() {
 	// host that has not handed it over yet still serves everything else, and
 	// the monitor route answers 401 until its token is provided.
 	monitorTokenFile := firstNonEmpty(
-		os.Getenv("DEVICE_COMPAT_MONITOR_TOKEN_FILE"),
+		os.Getenv("HUB_ENGINE_MONITOR_TOKEN_FILE"),
 		"/etc/ai-proxy-hub/hardware-monitor-agent.token")
 	monitorToken, monitorErr := tokenFileReader(monitorTokenFile)
 	if monitorErr != nil {
@@ -386,22 +386,22 @@ func main() {
 	}
 	var controlToken func() string
 	if controlHandler != nil {
-		controlToken, err = tokenFileReader(firstNonEmpty(os.Getenv("DEVICE_COMPAT_CONTROL_TOKEN_FILE"), os.Getenv("HARDWARE_CONTROL_TOKEN_FILE")))
+		controlToken, err = tokenFileReader(firstNonEmpty(os.Getenv("HUB_ENGINE_CONTROL_TOKEN_FILE"), os.Getenv("HARDWARE_CONTROL_TOKEN_FILE")))
 		if err != nil {
 			log.Fatal(err)
 		}
 	}
-	dataTokens := multiTokenFileReader(os.Getenv("DEVICE_COMPAT_TOKEN_FILE"))
+	dataTokens := multiTokenFileReader(os.Getenv("HUB_ENGINE_TOKEN_FILE"))
 	mux := surfaces.bind(dataTokens, monitorToken, controlToken)
 
-	// Enrollment state: the one-line `device-compat enroll` subcommand writes
+	// Enrollment state: the one-line `hub-engine-daemon enroll` subcommand writes
 	// it; the service only verifies and reports, never auto-onboards.
-	if hubURL := os.Getenv("DEVICE_COMPAT_HUB_URL"); hubURL != "" {
+	if hubURL := os.Getenv("HUB_ENGINE_HUB_URL"); hubURL != "" {
 		go func() {
 			target := enrollTarget{
 				HubURL: strings.TrimRight(hubURL, "/"),
-				StateFile: env("DEVICE_COMPAT_ENROLL_STATE_FILE",
-					"/home/bl/Services/device-compat/enrollment.json"),
+				StateFile: env("HUB_ENGINE_ENROLL_STATE_FILE",
+					"/home/bl/Services/hub-engine-daemon/enrollment.json"),
 			}
 			// A crash after Hub acceptance may leave only the private receipt.
 			// Status verification can recover it without spending another token.
@@ -412,26 +412,26 @@ func main() {
 			if err != nil {
 				log.Printf("enrollment check with %s failed: %v", hubURL, err)
 			} else if !enrolled {
-				log.Printf("not enrolled with %s — run: device-compat enroll", hubURL)
+				log.Printf("not enrolled with %s — run: hub-engine-daemon enroll", hubURL)
 			} else {
 				log.Printf("enrollment with %s verified", hubURL)
 			}
 		}()
 	}
 
-	listener, err := net.Listen("tcp", net.JoinHostPort(env("DEVICE_COMPAT_BIND", "127.0.0.1"), port))
+	listener, err := net.Listen("tcp", net.JoinHostPort(env("HUB_ENGINE_BIND", "127.0.0.1"), port))
 	if err != nil {
 		log.Fatalf("cannot listen on %s: %v", port, err)
 	}
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	log.Printf("device-compat host=%s listening on :%s (control+monitor+data)", host, port)
+	log.Printf("hub-engine-daemon host=%s listening on :%s (control+monitor+data)", host, port)
 	if err := server.Serve(listener); err != nil {
 		log.Fatal(err)
 	}
 }
 
 func reconcileController(compat *devicecompat.Compat, controller *hardwarecontrol.Controller) {
-	if os.Getenv("DEVICE_COMPAT_SKIP_BREEZE_RECONCILE") != "1" {
+	if os.Getenv("HUB_ENGINE_SKIP_BREEZE_RECONCILE") != "1" {
 		go controller.ReconcileBreezeOnStartup(context.Background())
 	}
 	for compat.Profile() == nil {
@@ -477,7 +477,7 @@ func bearerGuard(token func() string, next http.Handler) http.Handler {
 }
 
 // dataPlaneGuard authorizes the compat data plane against the per-hub token
-// set: one line per hub in DEVICE_COMPAT_TOKEN_FILE, any match serves.
+// set: one line per hub in HUB_ENGINE_TOKEN_FILE, any match serves.
 func dataPlaneGuard(tokens func() []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		presented := bearerToken(r)

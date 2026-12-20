@@ -19,7 +19,7 @@ func TestManagedEnrollmentRecoversAnAcceptedRequestWithNoReply(t *testing.T) {
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
-		if r.Method == http.MethodPost && r.URL.Path == "/device-compat/enroll" {
+		if r.Method == http.MethodPost && r.URL.Path == "/engine/enroll" {
 			posts++
 			var submitted enrollTarget
 			if json.NewDecoder(r.Body).Decode(&submitted) != nil || submitted.Hardware == nil || len(submitted.RegistrationReceipt) != 43 {
@@ -29,7 +29,7 @@ func TestManagedEnrollmentRecoversAnAcceptedRequestWithNoReply(t *testing.T) {
 			w.WriteHeader(502) // Hub committed, but ingress failed before forwarding its reply.
 			return
 		}
-		if r.Method == http.MethodGet && r.URL.Path == "/device-compat/status" && available && receipt != "" && r.Header.Get("Authorization") == "Bearer "+receipt {
+		if r.Method == http.MethodGet && r.URL.Path == "/engine/status" && available && receipt != "" && r.Header.Get("Authorization") == "Bearer "+receipt {
 			w.WriteHeader(204)
 			return
 		}
@@ -81,13 +81,13 @@ func TestEnrollmentKeepsCompatAndInferenceCredentialsSeparate(t *testing.T) {
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		switch r.URL.Path {
-		case "/device-compat/enroll":
+		case "/engine/enroll":
 			var request enrollTarget
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.DataPlane.Token != dataToken || request.Hostname != "actual-host" || request.Profile != "spark" {
 				t.Errorf("unexpected registration: %+v, %v", request, err)
 			}
 			_ = json.NewEncoder(w).Encode(enrollState{RegistrationToken: registrationToken})
-		case "/device-compat/status":
+		case "/engine/status":
 			if r.Header.Get("Authorization") != "Bearer "+registrationToken {
 				t.Error("status check did not use the Compat registration credential")
 				w.WriteHeader(http.StatusUnauthorized)
@@ -103,7 +103,7 @@ func TestEnrollmentKeepsCompatAndInferenceCredentialsSeparate(t *testing.T) {
 	dir := t.TempDir()
 	target := enrollTarget{HubURL: hub.URL, StateFile: filepath.Join(dir, "missing", "state.json"), Hostname: "actual-host", Platform: "Linux"}
 	target.DataPlane.Token = dataToken
-	if _, err := Enroll(target); err == nil || !strings.Contains(err.Error(), "DEVICE_COMPAT_HOST") || calls != 0 {
+	if _, err := Enroll(target); err == nil || !strings.Contains(err.Error(), "HUB_ENGINE_HOST") || calls != 0 {
 		t.Fatalf("enrollment must require a local profile: %v, calls=%d", err, calls)
 	}
 	target.Profile = "spark"

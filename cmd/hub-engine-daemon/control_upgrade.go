@@ -22,15 +22,15 @@ var upgradeToken = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 func controlUpgradePairing() (string, pairingManifest, enrollState, error) {
 	var manifest pairingManifest
 	var state enrollState
-	id, enrollment := os.Getenv("DEVICE_COMPAT_HUB_INSTANCE_ID"), os.Getenv("DEVICE_COMPAT_ENROLLMENT_ID")
-	root := os.Getenv("DEVICE_COMPAT_PAIRINGS_DIR")
+	id, enrollment := os.Getenv("HUB_ENGINE_HUB_INSTANCE_ID"), os.Getenv("HUB_ENGINE_ENROLLMENT_ID")
+	root := os.Getenv("HUB_ENGINE_PAIRINGS_DIR")
 	if !upgradeID.MatchString(id) || !upgradeID.MatchString(enrollment) || !filepath.IsAbs(root) || !privateDir(root) {
 		return "", manifest, state, errors.New("invalid local control upgrade identity")
 	}
 	dir := filepath.Join(root, id)
 	manifest, err := readPairingManifest(dir)
 	if err != nil || manifest.Identity.HubID != id || manifest.Identity.EnrollmentID != enrollment ||
-		manifest.Identity.BootstrapURL != os.Getenv("DEVICE_COMPAT_HUB_URL") {
+		manifest.Identity.BootstrapURL != os.Getenv("HUB_ENGINE_HUB_URL") {
 		return "", manifest, state, errors.New("the command does not match an existing pairing on this device")
 	}
 	if _, err := os.Lstat(filepath.Join(dir, pairingRevokedName)); !os.IsNotExist(err) {
@@ -78,7 +78,7 @@ func runControlUpgradeCLI(action string) {
 		}
 		return
 	}
-	grant := os.Getenv("DEVICE_COMPAT_CONTROL_GRANT")
+	grant := os.Getenv("HUB_ENGINE_CONTROL_GRANT")
 	credential := readFirstLine(filepath.Join(dir, "control-token"))
 	if !manifest.Control || !upgradeToken.MatchString(grant) || !upgradeToken.MatchString(credential) {
 		log.Fatal("control upgrade is not staged or its authorization is invalid")
@@ -95,7 +95,7 @@ func runControlUpgradeCLI(action string) {
 	}}
 	deadline := time.Now().Add(75 * time.Second)
 	for {
-		req, err := http.NewRequest(http.MethodPost, manifest.Identity.BootstrapURL+"/device-compat/control", bytes.NewReader(body))
+		req, err := http.NewRequest(http.MethodPost, manifest.Identity.BootstrapURL+"/engine/control", bytes.NewReader(body))
 		if err != nil {
 			log.Fatal(err)
 		}

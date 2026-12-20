@@ -2,13 +2,13 @@
 //
 // The operator flow is one line on the device:
 //
-//	DEVICE_COMPAT_HOST=rebecca \
-//	DEVICE_COMPAT_HUB_URL=https://ai.matrix.local.com \
-//	DEVICE_COMPAT_ENROLL_TOKEN=<admin-generated token> \
-//	DEVICE_COMPAT_PUBLIC_URL=http://<device>:8192 \
-//	device-compat enroll
+//	HUB_ENGINE_HOST=rebecca \
+//	HUB_ENGINE_HUB_URL=https://ai.matrix.local.com \
+//	HUB_ENGINE_ENROLL_TOKEN=<admin-generated token> \
+//	HUB_ENGINE_PUBLIC_URL=http://<device>:8192 \
+//	hub-engine-daemon enroll
 //
-// POST /device-compat/enroll consumes the one-time token and returns a scoped
+// POST /engine/enroll consumes the one-time token and returns a scoped
 // registration credential, independent of the data-plane token.
 package main
 
@@ -97,7 +97,7 @@ func loadEnrollState(path string) (enrollState, error) {
 // Enroll consumes the one-time token and persists the registration credential.
 func Enroll(target enrollTarget) (string, error) {
 	if _, err := devicecompat.ResolveHost(devicecompat.HostID(target.Profile)); err != nil {
-		return "", fmt.Errorf("set DEVICE_COMPAT_HOST to a supported local profile: %w", err)
+		return "", fmt.Errorf("set HUB_ENGINE_HOST to a supported local profile: %w", err)
 	}
 	var pendingPath string
 	resumed := false
@@ -113,7 +113,7 @@ func Enroll(target enrollTarget) (string, error) {
 		return "", err
 	}
 	// Prove the destination is writable before consuming the one-time token.
-	temporary, err := os.CreateTemp(filepath.Dir(target.StateFile), ".compat-registration-*")
+	temporary, err := os.CreateTemp(filepath.Dir(target.StateFile), ".hub-engine-registration-*")
 	if err != nil {
 		return "", err
 	}
@@ -256,7 +256,7 @@ var errReadiness = errors.New("Hub could not verify device readiness")
 
 func exchangeEnrollment(client *http.Client, hubURL, continuation string, payload []byte) (enrollState, error) {
 	var state enrollState
-	request, err := http.NewRequest(http.MethodPost, hubURL+"/device-compat/enroll", bytes.NewReader(payload))
+	request, err := http.NewRequest(http.MethodPost, hubURL+"/engine/enroll", bytes.NewReader(payload))
 	if err != nil {
 		return state, err
 	}
@@ -295,7 +295,7 @@ func registrationValid(hubURL, token string) bool {
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	request, err := http.NewRequest(http.MethodGet, hubURL+"/device-compat/status", nil)
+	request, err := http.NewRequest(http.MethodGet, hubURL+"/engine/status", nil)
 	if err != nil {
 		return false
 	}
@@ -308,58 +308,58 @@ func registrationValid(hubURL, token string) bool {
 	return response.StatusCode == http.StatusNoContent
 }
 
-// runEnrollCLI is the `device-compat enroll` subcommand: read the env, enroll
+// runEnrollCLI is the `hub-engine-daemon enroll` subcommand: read the env, enroll
 // once, print the outcome. It is the whole operator flow.
 func runEnrollCLI() {
 	hostname, err := os.Hostname()
 	if err != nil {
-		log.Fatalf("device-compat enroll: %v", err)
+		log.Fatalf("hub-engine-daemon enroll: %v", err)
 	}
 	hostname, _, _ = strings.Cut(hostname, ".")
 	target := enrollTarget{
-		HubURL: strings.TrimRight(os.Getenv("DEVICE_COMPAT_HUB_URL"), "/"),
-		StateFile: env("DEVICE_COMPAT_ENROLL_STATE_FILE",
-			"/home/bl/Services/device-compat/enrollment.json"),
-		Token:    os.Getenv("DEVICE_COMPAT_ENROLL_TOKEN"),
-		Hostname: env("DEVICE_COMPAT_DEVICE_NAME", hostname),
+		HubURL: strings.TrimRight(os.Getenv("HUB_ENGINE_HUB_URL"), "/"),
+		StateFile: env("HUB_ENGINE_ENROLL_STATE_FILE",
+			"/home/bl/Services/engine/enrollment.json"),
+		Token:    os.Getenv("HUB_ENGINE_ENROLL_TOKEN"),
+		Hostname: env("HUB_ENGINE_DEVICE_NAME", hostname),
 		Platform: "Linux",
-		Profile:  strings.TrimSpace(os.Getenv("DEVICE_COMPAT_HOST")),
+		Profile:  strings.TrimSpace(os.Getenv("HUB_ENGINE_HOST")),
 	}
-	target.DataPlane.BaseURL = strings.TrimRight(os.Getenv("DEVICE_COMPAT_PUBLIC_URL"), "/")
-	target.DataPlane.Token = readFirstLine(os.Getenv("DEVICE_COMPAT_TOKEN_FILE"))
+	target.DataPlane.BaseURL = strings.TrimRight(os.Getenv("HUB_ENGINE_PUBLIC_URL"), "/")
+	target.DataPlane.Token = readFirstLine(os.Getenv("HUB_ENGINE_TOKEN_FILE"))
 	missing := []string{}
-	if monitorFile := os.Getenv("DEVICE_COMPAT_MONITOR_TOKEN_FILE"); monitorFile != "" {
+	if monitorFile := os.Getenv("HUB_ENGINE_MONITOR_TOKEN_FILE"); monitorFile != "" {
 		target.Hardware = &enrollHardware{MonitorToken: readFirstLine(monitorFile)}
 		if target.Hardware.MonitorToken == "" {
-			missing = append(missing, "a token in DEVICE_COMPAT_MONITOR_TOKEN_FILE")
+			missing = append(missing, "a token in HUB_ENGINE_MONITOR_TOKEN_FILE")
 		}
-		if controlFile := os.Getenv("DEVICE_COMPAT_CONTROL_TOKEN_FILE"); controlFile != "" {
+		if controlFile := os.Getenv("HUB_ENGINE_CONTROL_TOKEN_FILE"); controlFile != "" {
 			target.Hardware.ControlToken = readFirstLine(controlFile)
 			if target.Hardware.ControlToken == "" {
-				missing = append(missing, "a token in DEVICE_COMPAT_CONTROL_TOKEN_FILE")
+				missing = append(missing, "a token in HUB_ENGINE_CONTROL_TOKEN_FILE")
 			}
 		}
 	}
 	if target.HubURL == "" {
-		missing = append(missing, "DEVICE_COMPAT_HUB_URL")
+		missing = append(missing, "HUB_ENGINE_HUB_URL")
 	}
 	if target.Token == "" {
-		missing = append(missing, "DEVICE_COMPAT_ENROLL_TOKEN")
+		missing = append(missing, "HUB_ENGINE_ENROLL_TOKEN")
 	}
 	if target.DataPlane.BaseURL == "" {
-		missing = append(missing, "DEVICE_COMPAT_PUBLIC_URL")
+		missing = append(missing, "HUB_ENGINE_PUBLIC_URL")
 	}
 	if target.DataPlane.Token == "" {
-		missing = append(missing, "a token in DEVICE_COMPAT_TOKEN_FILE")
+		missing = append(missing, "a token in HUB_ENGINE_TOKEN_FILE")
 	}
 	if len(missing) > 0 {
-		log.Fatalf("device-compat enroll: missing %s", strings.Join(missing, ", "))
+		log.Fatalf("hub-engine-daemon enroll: missing %s", strings.Join(missing, ", "))
 	}
 	_, err = Enroll(target)
 	if err != nil {
-		log.Fatalf("device-compat enroll: %v", err)
+		log.Fatalf("hub-engine-daemon enroll: %v", err)
 	}
-	log.Printf("device-compat enroll: registered with Hub %s; data plane %s",
+	log.Printf("hub-engine-daemon enroll: registered with Hub %s; data plane %s",
 		target.HubURL, target.DataPlane.BaseURL)
 }
 

@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/compattailnet"
+	"github.com/bingliangWithBots/ai-proxy-hub/internal/enginetailnet"
 	"golang.org/x/sys/unix"
 )
 
@@ -31,18 +31,18 @@ type managedBootstrap struct {
 
 func managedBootstrapFromEnv() (managedBootstrap, string, string, error) {
 	identity := compattailnet.Identity{
-		HubID: os.Getenv("DEVICE_COMPAT_HUB_INSTANCE_ID"), EnrollmentID: os.Getenv("DEVICE_COMPAT_ENROLLMENT_ID"),
-		BootstrapURL: os.Getenv("DEVICE_COMPAT_HUB_URL"), HeadscaleURL: os.Getenv("DEVICE_COMPAT_HEADSCALE_LOGIN_URL"),
+		HubID: os.Getenv("HUB_ENGINE_HUB_INSTANCE_ID"), EnrollmentID: os.Getenv("HUB_ENGINE_ENROLLMENT_ID"),
+		BootstrapURL: os.Getenv("HUB_ENGINE_HUB_URL"), HeadscaleURL: os.Getenv("HUB_HEADSCALE_LOGIN_URL"),
 	}
-	root := os.Getenv("DEVICE_COMPAT_PAIRINGS_DIR")
-	token := os.Getenv("DEVICE_COMPAT_ENROLL_TOKEN")
-	host, name := os.Getenv("DEVICE_COMPAT_HOST"), strings.TrimSpace(os.Getenv("DEVICE_COMPAT_DEVICE_NAME"))
+	root := os.Getenv("HUB_ENGINE_PAIRINGS_DIR")
+	token := os.Getenv("HUB_ENGINE_ENROLL_TOKEN")
+	host, name := os.Getenv("HUB_ENGINE_HOST"), strings.TrimSpace(os.Getenv("HUB_ENGINE_DEVICE_NAME"))
 	if !identity.Valid() || len(token) != 43 || !credentialPattern.MatchString(token) || !filepath.IsAbs(root) || !privateDir(root) ||
 		(host != "rebecca" && host != "spark") || name == "" || strings.ContainsAny(name, "\r\n") {
 		return managedBootstrap{}, "", "", errors.New("invalid managed onboarding context")
 	}
 	return managedBootstrap{
-		Manifest:    pairingManifest{Identity: identity, Control: os.Getenv("DEVICE_COMPAT_CONTROL_AVAILABLE") == "1"},
+		Manifest:    pairingManifest{Identity: identity, Control: os.Getenv("HUB_ENGINE_CONTROL_AVAILABLE") == "1"},
 		Fingerprint: sha256.Sum256([]byte(token)), DeviceName: name, Host: host,
 	}, filepath.Join(root, identity.HubID), token, nil
 }
@@ -222,7 +222,7 @@ func requestManagedAdmission(identity compattailnet.Identity, installToken, proo
 	if err != nil {
 		return grant, err
 	}
-	req, err := http.NewRequest(http.MethodPost, identity.BootstrapURL+"/device-compat/tailnet-key", bytes.NewReader(payload))
+	req, err := http.NewRequest(http.MethodPost, identity.BootstrapURL+"/engine/tailnet-key", bytes.NewReader(payload))
 	if err != nil {
 		return grant, err
 	}
@@ -299,7 +299,7 @@ func runManagedInstallCLI(stage bool) {
 		Hostname: bootstrap.DeviceName, Platform: "Linux", Profile: bootstrap.Host, HubInstanceID: identity.HubID,
 		// The managed shell flow exports this when neither the control probe
 		// nor engine discovery found anything to serve.
-		MonitorOnly:       os.Getenv("DEVICE_COMPAT_MONITOR_ONLY") == "1",
+		MonitorOnly:       os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1",
 		ContinuationProof: readFirstLine(filepath.Join(dir, "continuation-token")),
 		Hardware:          &enrollHardware{MonitorToken: readFirstLine(filepath.Join(dir, "monitor-token"))},
 	}

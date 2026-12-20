@@ -182,7 +182,7 @@ func clientHeaders(header http.Header) map[string]string {
 	headers := map[string]string{}
 	for name, values := range header {
 		lower := strings.ToLower(name)
-		// The Hub's bearer terminates at device-compat, not at the engine.
+		// The Hub's bearer terminates at hub-engine-daemon, not at the engine.
 		if lower == "authorization" || hopByHop[lower] || len(values) == 0 {
 			continue
 		}
