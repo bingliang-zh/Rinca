@@ -394,7 +394,9 @@ func swapIn(state *State, staged string) error {
 // publishes can never claim the revision the Hub published.
 func installPrograms(state *State, staged string) error {
 	for _, member := range fleetgateway.ArchiveMembers() {
-		if member.Kind == "sidecar" {
+		if member.Kind == "sidecar" || member.Kind == "tool" {
+			// Both ship inside `app/`, which swapIn replaces as a unit, so they are
+			// already in place here.
 			continue
 		}
 		directory := filepath.Join(state.Home, member.InstalledDirectory)

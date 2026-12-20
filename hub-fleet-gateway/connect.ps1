@@ -1,33 +1,255 @@
 & {
     param([string]$OriginBase64, [string[]]$InstallerArguments, [string]$EnrollmentTokenBase64)
     $ErrorActionPreference = 'Stop'
-    # The Gateway program is not downloaded file by file: the Hub publishes one
-    # manifest and one archive (hub-fleet-gateway/fleet-gateway-manifest.js) and the packaged
-    # updater (gateway/upgrade.js) verifies and applies that layout. Everything
-    # platform-specific stays in this script and is handed to the updater as
-    # hooks: stop/start the scheduled task, install node_modules for the staged
-    # tree, and pair the Hub. Windows service and launcher details live once in
-    # gateway/service-install.js, which these hooks call.
-    if (!$env:LOCALAPPDATA -or ![IO.Path]::IsPathRooted($env:LOCALAPPDATA) -or $env:OS -ne 'Windows_NT') { throw 'Native Windows is required.' }
-    $root = Join-Path $env:LOCALAPPDATA 'HubFleetGateway'
-    $setup = Join-Path $root 'app\setup.js'
+    # Native Windows connector for the Go gateway (spec 63).
+    #
+    # The Gateway program is not downloaded file by file. The Hub publishes one
+    # manifest plus one gzip tar of its whole release layout, and
+    # internal/fleetgateway/release.go is that layout's inventory: the
+    # hub-fleet-gateway program for every supported platform under bin/, the
+    # unchanged Node Pi program files under app/, and the installer copies at the
+    # Gateway root. This script fetches that pair, verifies the archive digest,
+    # every member digest and the sha256-layout-v1 revision, and installs the
+    # verified tree; the installed hub-fleet-gateway program applies every later
+    # release the same way. The script never carries a file list of its own.
+    #
+    # Node.js stays a prerequisite because Pi is a Node application and the Gateway
+    # launches the unchanged Pi worker sidecar through it; the Gateway program
+    # itself needs no Node runtime and no node_modules. Gateway state is the Go
+    # gateway's own home directory, `%USERPROFILE%\.hub-fleet-gateway`, and the
+    # Gateway runs as an interactive-user scheduled task at logon through a hidden
+    # launcher, so no console window appears and closing one cannot stop it. The
+    # task stores no login password.
+    if (!$env:USERPROFILE -or ![IO.Path]::IsPathRooted($env:USERPROFILE) -or $env:OS -ne 'Windows_NT') { throw 'Native Windows is required.' }
+    $root = Join-Path $env:USERPROFILE '.hub-fleet-gateway'
+    $hubUrl = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($OriginBase64))
+    $taskName = 'HubFleetGateway-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $launcherFile = Join-Path $root 'run-hidden.vbs'
+    $gatewayLog = Join-Path $root 'gateway.log'
+
+    # PowerShell runs one script per task action; -EncodedCommand keeps quoting safe
+    # because nothing here is re-parsed by an outer shell.
+    function Invoke-GatewayPowerShell([string]$Script) {
+        $shell = Join-Path (Join-Path $env:SystemRoot 'System32') (Join-Path 'WindowsPowerShell' 'v1.0\powershell.exe')
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Script))
+        $output = & $shell -NoProfile -NonInteractive -EncodedCommand $encoded 2>&1
+        if ($LASTEXITCODE -ne 0) { throw (($output | Out-String).Trim()) }
+        return ($output | Out-String).Trim()
+    }
+
+    # Single-quoted here-strings: nothing here is interpolated by this script, so
+    # every Gateway path is substituted literally before the script runs.
+    $stopTaskScript = @'
+$ErrorActionPreference = 'Stop'
+$existing = Get-ScheduledTask -TaskName '__TASK__' -ErrorAction SilentlyContinue
+if ($existing -and $existing.State -eq 'Running') { Stop-ScheduledTask -TaskName '__TASK__' }
+'@
+    $removeTaskScript = @'
+$ErrorActionPreference = 'Stop'
+$existing = Get-ScheduledTask -TaskName '__TASK__' -ErrorAction SilentlyContinue
+if ($existing) {
+  if ($existing.State -eq 'Running') { Stop-ScheduledTask -TaskName '__TASK__' }
+  Unregister-ScheduledTask -TaskName '__TASK__' -Confirm:$false
+}
+Remove-Item -LiteralPath '__LAUNCHER__' -Force -ErrorAction SilentlyContinue
+'@
+    # The hidden launcher starts the Gateway with no window, waits for it to exit,
+    # and propagates its exit code, so the task keeps Running state and
+    # restart-on-failure semantics (spec 61).
+    $registerTaskScript = @'
+$ErrorActionPreference = 'Stop'
+$launcherLines = @(
+  'Set shell = CreateObject("WScript.Shell")',
+  'cmd = ""',
+  'For i = 0 To WScript.Arguments.Count - 1',
+  '  cmd = cmd & " """ & WScript.Arguments(i) & """"',
+  'Next',
+  'rc = shell.Run(cmd, 0, True)',
+  'WScript.Quit rc'
+)
+Set-Content -LiteralPath '__LAUNCHER__' -Encoding ASCII -Value $launcherLines
+$action = New-ScheduledTaskAction -Execute '__WSCRIPT__' -Argument '//B //Nologo "__LAUNCHER__" "__PROGRAM__" run' -WorkingDirectory '__ROOT__'
+$trigger = New-ScheduledTaskTrigger -AtLogOn
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -Hidden
+$existing = Get-ScheduledTask -TaskName '__TASK__' -ErrorAction SilentlyContinue
+if ($existing -and $existing.State -eq 'Running') { Stop-ScheduledTask -TaskName '__TASK__' }
+$null = Register-ScheduledTask -TaskName '__TASK__' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force
+'@
+    # Reads the Go gateway's credentials file and asks each Hub to retire this
+    # device (spec 63). Failures are reported but never block local deletion.
+    $unenrollScript = @'
+const { readFileSync } = require('node:fs');
+const file = process.argv[2];
+let hubs = {};
+try { hubs = JSON.parse(readFileSync(file, 'utf8')).hubs ?? {}; }
+catch { console.error('Could not read Gateway credentials; remote unregistration was skipped.'); process.exit(0); }
+for (const [raw, pairing] of Object.entries(hubs)) {
+  const token = typeof pairing?.deviceToken === 'string' ? pairing.deviceToken : '';
+  try {
+    if (!/^https?:\/\/[^/?#@]+$/.test(raw) || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('invalid credential');
+    const response = await fetch(`${raw}/api/fleet/device/unenroll`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    console.log(`Unregistered from ${raw}.`);
+  } catch { console.error(`Could not unenroll from ${raw}; continuing.`); }
+}
+'@
+    # Verifies the downloaded release and installs it: the archive digest and size
+    # the manifest publishes, then every member digest inside it, then the whole
+    # layout digest against the published revision. A Hub that shipped half a
+    # layout, or a download that was tampered with, stops here with the previous
+    # installation untouched. Windows cannot replace a running executable by
+    # truncating it, so each member is written beside its destination and renamed
+    # into place, the way `hub-fleet-gateway upgrade` installs a release. The
+    # installed member names are not cosmetic: the installed layout has to digest
+    # to the revision the Hub published, which is what makes the Hub's "upgrade
+    # available" state agree with what an upgrade installs. Prints this platform's
+    # installed program name and the verified revision.
+    $installReleaseScript = @'
+const { createHash } = require('node:crypto');
+const { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require('node:fs');
+const { basename, dirname, join } = require('node:path');
+const zlib = require('node:zlib');
+const [manifestFile, archiveFile, root] = process.argv.slice(2);
+const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+if (manifest.version !== 1 || manifest.algorithm !== 'sha256-layout-v1') {
+  throw new Error(`Unsupported Gateway manifest (${manifest.algorithm} version ${manifest.version})`);
+}
+if (!Array.isArray(manifest.members) || manifest.members.length === 0) throw new Error('the Hub published no Gateway layout members');
+const archive = readFileSync(archiveFile);
+const digest = data => createHash('sha256').update(data).digest('hex');
+if (digest(archive) !== manifest.archive?.sha256) throw new Error(`the Gateway archive digest does not match the manifest (${digest(archive)})`);
+if (archive.length !== manifest.archive?.size) throw new Error(`the Gateway archive is ${archive.length} bytes; the manifest says ${manifest.archive?.size}`);
+
+/** Parse a ustar archive into member name -> content. */
+function expandTar(buffer) {
+  const BLOCK = 512;
+  const text = (block, start, length) => {
+    const field = block.subarray(start, start + length);
+    const end = field.indexOf(0);
+    return (end === -1 ? field : field.subarray(0, end)).toString('utf8');
+  };
+  const octal = (block, start, length) => Number.parseInt(text(block, start, length).replace(/\0+$/, '').trim(), 8);
+  if (buffer.length < 2 * BLOCK || buffer.length % BLOCK) throw new Error('Truncated Gateway archive');
+  const files = new Map();
+  let offset = 0;
+  let terminated = false;
+  while (offset + BLOCK <= buffer.length) {
+    const header = buffer.subarray(offset, offset + BLOCK);
+    offset += BLOCK;
+    if (header.every(byte => byte === 0)) { terminated = true; continue; }
+    if (terminated) throw new Error('Unexpected Gateway archive member after the end marker');
+    if (text(header, 257, 6) !== 'ustar') throw new Error('Unsupported Gateway archive format');
+    const name = text(header, 0, 100) || text(header, 345, 155);
+    if (!name || name.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(name) || name.split('/').includes('..')) {
+      throw new Error(`Unsafe Gateway archive path: ${name || '(empty)'}`);
+    }
+    const size = octal(header, 124, 12);
+    if (String.fromCharCode(header[156] || 0x30) !== '0') throw new Error(`Unsupported Gateway archive entry type for ${name}`);
+    if (offset + size > buffer.length) throw new Error(`Truncated Gateway archive member: ${name}`);
+    files.set(name, buffer.subarray(offset, offset + size));
+    offset += Math.ceil(size / BLOCK) * BLOCK;
+  }
+  if (!terminated) throw new Error('Gateway archive is missing its end marker');
+  return files;
+}
+
+const files = expandTar(zlib.gunzipSync(archive));
+// `sha256-layout-v1`: each member feeds `tar name || ':' || raw SHA-256(content)`
+// into one SHA-256, in the order the manifest publishes.
+const revisionDigest = createHash('sha256');
+for (const member of manifest.members) {
+  const body = files.get(member.name);
+  if (body === undefined) throw new Error(`the Gateway archive is missing ${member.name}`);
+  if (body.length !== member.size) throw new Error(`${member.name} is ${body.length} bytes; the manifest says ${member.size}`);
+  if (digest(body) !== member.sha256) throw new Error(`${member.name} does not match the published digest`);
+  revisionDigest.update(member.name).update(':').update(createHash('sha256').update(body).digest());
+}
+const goos = 'windows';
+const goarch = { x64: 'amd64', arm64: 'arm64' }[process.arch] ?? process.arch;
+const program = `hub-fleet-gateway-${goos}-${goarch}.exe`;
+if (!manifest.members.some(member => basename(member.name) === program)) {
+  throw new Error(`the Hub publishes no ${goos}/${goarch} Gateway program`);
+}
+for (const member of manifest.members) {
+  const target = join(root, member.name);
+  mkdirSync(dirname(target), { recursive: true });
+  const temporary = `${target}.connect.tmp`;
+  rmSync(temporary, { force: true });
+  writeFileSync(temporary, files.get(member.name));
+  renameSync(temporary, target);
+}
+process.stdout.write(`${program}\t${manifest.revision}\n`);
+'@
+    # The operator configuration is the Go gateway's config.json: the working
+    # directory new Pi sessions start in. Enrollment owns `hubs`, so this only
+    # fills in the directory (cmd/hub-fleet-gateway/config.go schema).
+    $writeConfigScript = @'
+const { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require('node:fs');
+const { dirname } = require('node:path');
+const [file, workingDirectory] = process.argv.slice(2);
+let config = {};
+try { config = JSON.parse(readFileSync(file, 'utf8')); }
+catch (error) { if (error.code !== 'ENOENT') throw new Error(`Cannot read ${file}: ${error.message}`); }
+if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`Expected a JSON object in ${file}`);
+if (config.version !== undefined && config.version !== 1) throw new Error(`Unsupported Gateway configuration version ${config.version}`);
+config.version = 1;
+config.defaultWorkingDirectory = workingDirectory;
+mkdirSync(dirname(file), { recursive: true });
+const temporary = `${file}.${process.pid}.tmp`;
+try {
+  writeFileSync(temporary, `${JSON.stringify(config, null, 2)}\n`);
+  renameSync(temporary, file);
+} catch (error) {
+  rmSync(temporary, { force: true });
+  throw error;
+}
+'@
+    function Invoke-GatewayNode([string]$Script, [string[]]$ScriptArguments) {
+        $stdin = $Script | & $node @ScriptArguments
+        if ($LASTEXITCODE -ne 0) { throw ($stdin | Out-String).Trim() }
+        return ($stdin | Out-String).Trim()
+    }
+
+    function Invoke-GatewayTask([string]$Script) {
+        $quoted = { param($value) ($value -replace "'", "''") }
+        $filled = $Script.Replace('__TASK__', & $quoted $taskName).Replace('__LAUNCHER__', & $quoted $launcherFile)
+        $filled = $filled.Replace('__PROGRAM__', & $quoted $args[0]).Replace('__ROOT__', & $quoted $root)
+        return Invoke-GatewayPowerShell $filled
+    }
+
+    $uninstall = $InstallerArguments.Count -eq 1 -and $InstallerArguments[0] -ceq '--uninstall'
+    # `--upgrade-gateway` is the non-interactive path: Gateway program files and the
+    # service only, no prompts and no pairing. Windows has no Gateway CLI, so
+    # Gateway-only updates re-run this connector (spec 61).
+    $upgradingOnly = $InstallerArguments.Count -eq 1 -and $InstallerArguments[0] -ceq '--upgrade-gateway'
+    if ($InstallerArguments.Count -gt 0 -and !$uninstall -and !$upgradingOnly) { throw 'Unsupported Gateway installer argument.' }
+
+    if ($uninstall) {
+        $null = Invoke-GatewayTask $stopTaskScript
+        $null = Invoke-GatewayTask $removeTaskScript
+        if (!(Test-Path -LiteralPath $root)) { Write-Host 'Gateway is not installed.'; return }
+        if (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue) {
+            $node = (Get-Command node.exe -CommandType Application).Source
+            Invoke-GatewayNode $unenrollScript @('-r', (Join-Path $root 'credentials.json')) | ForEach-Object { Write-Host $_ }
+        } else {
+            Write-Warning 'Node.js or the Gateway credential file is unavailable; remote unregistration could not be attempted.'
+        }
+        Remove-Item -LiteralPath $root -Recurse -Force
+        Write-Host 'Gateway directory removed; Pi and its packages were preserved.'
+        return
+    }
+
     $node = (Get-Command node.exe -CommandType Application).Source
     & $node -e 'process.exit(parseInt(process.versions.node, 10) < 22 ? 1 : 0)'
     if ($LASTEXITCODE -ne 0) { throw 'Node.js 22 or newer is required to connect Gateway.' }
-    $uninstall = $InstallerArguments.Count -eq 1 -and $InstallerArguments[0] -ceq '--uninstall'
-    if ($InstallerArguments.Count -gt 0 -and !$uninstall) { throw 'Unsupported Gateway installer argument.' }
-    $hubUrl = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($OriginBase64))
-
-    if ($uninstall) {
-        if (!(Test-Path -LiteralPath $root)) { throw 'Gateway is not installed.' }
-        if (!(Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'Gateway setup program is missing; inspect the Gateway directory.' }
-        & $node (Join-Path $root 'app\service-install.js') remove $root
-        & $node $setup uninstall
-        if ($LASTEXITCODE -ne 0) { throw 'Gateway uninstallation did not complete.' }
-        return
+    if (!$upgradingOnly) {
+        & $node -e 'process.exit(process.stdin.isTTY ? 0 : 1)'
+        if ($LASTEXITCODE -ne 0) { throw 'An interactive PowerShell terminal is required.' }
     }
-    & $node -e 'process.exit(process.stdin.isTTY ? 0 : 1)'
-    if ($LASTEXITCODE -ne 0) { throw 'An interactive PowerShell terminal is required.' }
     $npm = (Get-Command npm.cmd -CommandType Application).Source
     if ($hubUrl.StartsWith('http://')) { Write-Warning 'HTTP sends your Hub API key unencrypted. Use it only on a trusted network.' }
 
@@ -62,124 +284,94 @@
             throw 'The Windows Gateway directory is not private.'
         }
 
-        # The updater that applies the Hub's published layout: the installed copy when
-        # there is one. A fresh or half-installed Gateway fetches just this one
-        # published tool file; `fetch` then downloads the manifest, archive and
-        # matching tool set it names, and `update` re-runs itself from those copies —
-        # so the code that applies a layout always matches the layout it applies and
-        # this script never carries its own file list.
-        $updater = Join-Path $root 'app\upgrade.js'
-        if (!(Test-Path -LiteralPath $updater -PathType Leaf)) {
-            $bootstrap = Join-Path $root '.bootstrap'
-            if (Test-Path -LiteralPath $bootstrap) { Remove-Item -LiteralPath $bootstrap -Recurse -Force }
-            $null = New-Item -Path $bootstrap -ItemType Directory
-            $bootstrapUpdater = Join-Path $bootstrap 'upgrade.js'
-            Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -MaximumRedirection 0 `
-                -Uri "$hubUrl/downloads/fleet-gateway/upgrade.js" -OutFile $bootstrapUpdater
-            $updater = $bootstrapUpdater
-        }
-
-        $workingDirectory = Read-Host "Pi working directory [$HOME]"
-        if (!$workingDirectory) { $workingDirectory = $HOME }
-        if ($workingDirectory -notmatch '^(?:[a-zA-Z]:[\\/]|\\\\[^\\]+\\[^\\]+)') { throw 'Working directory must be an absolute path.' }
-        $workingDirectory = (Get-Item -LiteralPath $workingDirectory).FullName
-        if (!(Test-Path -LiteralPath $workingDirectory -PathType Container)) { throw 'Working directory does not exist.' }
-        # The enrollment token is one-time and password-class (spec 63). The
-        # Hub embeds it in the served script when it can; otherwise it is
-        # prompted. Empty reuses a saved device credential or joins auth-off.
-        $enrollmentToken = ''
-        if ($EnrollmentTokenBase64 -and $EnrollmentTokenBase64.Trim()) {
-            $candidate = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($EnrollmentTokenBase64.Trim()))
-            if ($candidate -match '^[A-Za-z0-9_-]{43}$') {
-                $enrollmentToken = $candidate
-                Write-Host 'Using the enrollment token supplied by the Hub.'
-            }
-        }
-        if (!$enrollmentToken) { $enrollmentToken = Read-Host "Enrollment token for $hubUrl (empty reuses a valid device credential or joins an auth-off Hub)" }
-        $configurePi = Read-Host 'Configure this Hub for local Pi? [y/N]'
-        $piKey = ''
-        if ($configurePi -match '^[yY]') { $piKey = Read-Host "Hub API key for $hubUrl (Pi model access only, not the enrollment token)" }
-        # Secrets reach the hooks through private files inside the hooks
-        # directory — never a command line, never cmd %expansion%.
-        $tokenFile = Join-Path (Join-Path $root '.hooks') 'enrollment-token'
-        $piKeyFile = Join-Path (Join-Path $root '.hooks') 'pi-key'
-
-        # Hook scripts run through cmd.exe; the values below are interpolated into
-        # them, so quote-unsafe characters in a path are rejected rather than
-        # re-quoted. The key travels in the environment, never on a command line.
-        foreach ($path in @($node, $npm, $root, $prefix)) {
-            if ($path -match '[&|<>^%]') { throw "This path cannot be used by the Gateway installer: $path" }
-        }
-        $hooks = Join-Path $root '.hooks'
-        if (Test-Path -LiteralPath $hooks) { Remove-Item -LiteralPath $hooks -Recurse -Force }
-        $null = New-Item -Path $hooks -ItemType Directory
-        $serviceTool = Join-Path $root 'app\service-install.js'
-        @(
-            '@echo off',
-            'setlocal',
-            "if ""%1""==""stop"" (",
-            "  if exist ""$serviceTool"" ""$node"" ""$serviceTool"" stop $root",
-            '  exit /b 0',
-            ')',
-            "if ""%1""==""start"" (",
-            "  ""$node"" ""$serviceTool"" install $root",
-            '  if errorlevel 1 exit /b 1',
-            "  ""$node"" ""$serviceTool"" start $root",
-            '  exit /b 0',
-            ')',
-            "if ""%1""==""remove"" (",
-            "  if exist ""$serviceTool"" ""$node"" ""$serviceTool"" remove $root",
-            '  exit /b 0',
-            ')',
-            'exit /b 2'
-        ) | Set-Content -LiteralPath (Join-Path $hooks 'service.cmd') -Encoding ASCII
-        @(
-            '@echo off',
-            'setlocal',
-            'set "STAGED=%~1"',
-            'if not exist "%STAGED%\app\package.json" (',
-            '  echo Staged Gateway tree is missing package.json. 1>&2',
-            '  exit /b 1',
-            ')',
-            'pushd "%STAGED%\app"',
-            "call ""$npm"" install --omit=dev --ignore-scripts --no-package-lock --cache ""$root\npm-cache""",
-            'if errorlevel 1 ( popd & exit /b 1 )',
-            "call ""$node"" -e ""require(process.cwd() + '/node_modules/node-pty')""",
-            'if errorlevel 1 ( popd & echo This Windows architecture has no usable Gateway terminal runtime. 1>&2 & exit /b 1 )',
-            'popd',
-            'exit /b 0'
-        ) | Set-Content -LiteralPath (Join-Path $hooks 'prepare.cmd') -Encoding ASCII
-        @(
-            '@echo off',
-            'setlocal',
-            'set "STAGED=%~1"',
-            'if not exist "%STAGED%\app\setup.js" (',
-            '  echo Staged Gateway tree is missing setup.js. 1>&2',
-            '  exit /b 1',
-            ')',
-            "if not exist ""$tokenFile"" ( echo No enrollment token file. 1>&2 & exit /b 1 )",
-            "type ""$tokenFile"" | ""$node"" ""%STAGED%\app\setup.js"" setup ""$hubUrl"" ""$workingDirectory""",
-            'if errorlevel 1 exit /b 1',
-            "if /I ""$configurePi""==""y"" if exist ""$piKeyFile"" (",
-            "  type ""$piKeyFile"" | ""$node"" ""%STAGED%\app\pi-provider.js"" ""$hubUrl""",
-            '  rem Local Pi setup is optional: a failure must not stop the Gateway.',
-            ')',
-            'exit /b 0'
-        ) | Set-Content -LiteralPath (Join-Path $hooks 'pair.cmd') -Encoding ASCII
-
-        [IO.File]::WriteAllText($tokenFile, $enrollmentToken)
-        if ($piKey) { [IO.File]::WriteAllText($piKeyFile, $piKey) }
+        $work = Join-Path $root '.connect'
+        if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+        $null = New-Item -Path $work -ItemType Directory
         try {
-            & $node $updater fetch --hub "$hubUrl" "$root"
-            if ($LASTEXITCODE -ne 0) { throw "Could not download the Gateway published by $hubUrl." }
-            & $node $updater update --hub "$hubUrl" --service-hook (Join-Path $hooks 'service.cmd') `
-                --prepare (Join-Path $hooks 'prepare.cmd') --pair-hook (Join-Path $hooks 'pair.cmd') --expect-connected "$root"
-            $updateStatus = $LASTEXITCODE
+            # One release pair: the manifest that describes the layout and the
+            # archive that carries it. Nothing else is fetched, so nothing outside
+            # the published layout can reach this device.
+            $manifestFile = Join-Path $work 'manifest.json'
+            Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -MaximumRedirection 0 `
+                -Uri "$hubUrl/downloads/fleet-gateway/manifest.json" -OutFile $manifestFile
+            $unavailable = & $node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).unavailable ? "yes" : "no")' $manifestFile
+            if ($LASTEXITCODE -ne 0) { throw 'This Hub publishes an unreadable Gateway manifest.' }
+            if ($unavailable -eq 'yes') { throw 'This Hub publishes no Gateway release; nothing was installed.' }
+            $archiveName = & $node -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).archive?.name ?? ""))' $manifestFile
+            if ($LASTEXITCODE -ne 0 -or $archiveName -ne 'hub-fleet-gateway.tar.gz') { throw "Unexpected Gateway archive name: $archiveName" }
+            $archiveFile = Join-Path $work $archiveName
+            Invoke-WebRequest -UseBasicParsing -TimeoutSec 600 -MaximumRedirection 0 `
+                -Uri "$hubUrl/downloads/fleet-gateway/$archiveName" -OutFile $archiveFile
+
+            $installed = Invoke-GatewayNode $installReleaseScript @('-e', $manifestFile, $archiveFile, $root)
+            if ($installed -notmatch "^(hub-fleet-gateway-windows-[a-z0-9_]+\.exe)\t([0-9a-f]{64})$") {
+                throw 'The Gateway release could not be verified and installed.'
+            }
+            $programName = $Matches[1]
+            Write-Host "Verified the Gateway release $($Matches[2])."
+            $program = Join-Path (Join-Path $root 'bin') $programName
+            if (!(Test-Path -LiteralPath $program -PathType Leaf)) { throw "The installed Gateway program is missing: $program" }
+
+            if (!$upgradingOnly) {
+                $workingDirectory = Read-Host "Pi working directory [$HOME]"
+                if (!$workingDirectory) { $workingDirectory = $HOME }
+                if ($workingDirectory -notmatch '^(?:[a-zA-Z]:[\\/]|\\\\[^\\]+\\[^\\]+)') { throw 'Working directory must be an absolute path.' }
+                $workingDirectory = (Get-Item -LiteralPath $workingDirectory).FullName
+                if (!(Test-Path -LiteralPath $workingDirectory -PathType Container)) { throw 'Working directory does not exist.' }
+                # The enrollment token is one-time and password-class (spec 63). The
+                # Hub embeds it in the served script when it can; otherwise it is
+                # prompted. Empty reuses a saved device credential or joins auth-off.
+                $enrollmentToken = ''
+                if ($EnrollmentTokenBase64 -and $EnrollmentTokenBase64.Trim()) {
+                    $candidate = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($EnrollmentTokenBase64.Trim()))
+                    if ($candidate -match '^[A-Za-z0-9_-]{43}$') {
+                        $enrollmentToken = $candidate
+                        Write-Host 'Using the enrollment token supplied by the Hub.'
+                    }
+                }
+                if (!$enrollmentToken) { $enrollmentToken = Read-Host "Enrollment token for $hubUrl (empty reuses a valid device credential or joins an auth-off Hub)" }
+                $configurePi = Read-Host 'Configure this Hub for local Pi? [y/N]'
+                $piKey = ''
+                if ($configurePi -match '^[yY]') { $piKey = Read-Host "Hub API key for $hubUrl (Pi model access only, not the enrollment token)" }
+
+                Invoke-GatewayNode $writeConfigScript @('-e', (Join-Path $root 'config.json'), $workingDirectory) | Out-Null
+
+                # Pairing happens before the task is registered: a Hub this Gateway
+                # cannot enroll with leaves the installed files in place but never
+                # registers a task that would retry a credential the Hub refused. The
+                # one-time token rides stdin, never a command line (spec 63).
+                $enrollmentToken | & $node $program enroll $hubUrl
+                if ($LASTEXITCODE -ne 0) { throw "Gateway enrollment with $hubUrl failed (exit $LASTEXITCODE)." }
+            }
+
+            $null = Invoke-GatewayTask $stopTaskScript $program
+            $null = Invoke-GatewayTask $registerTaskScript $program
+
+            if (!$upgradingOnly -and $configurePi -match '^[yY]' -and $piKey) {
+                # Local Pi provider setup is the installer's Node step: it imports the
+                # models this key may use into the user's Pi configuration. A failure
+                # is reported and does not undo enrollment or Gateway startup.
+                try {
+                    $piKey | & $node (Join-Path (Join-Path $root 'app') 'pi-provider.js') $hubUrl
+                } catch { Write-Warning "Local Pi setup failed; continuing with Gateway startup: $($_.Exception.Message)" }
+            }
+
+            # The Gateway logs the moment a Hub connection is accepted; that is the
+            # connection confirmation this installer reports, from the log the task
+            # itself writes.
+            $connected = $false
+            if (!$upgradingOnly) {
+                for ($attempt = 0; $attempt -lt 60; $attempt++) {
+                    if ((Test-Path -LiteralPath $gatewayLog -PathType Leaf) -and
+                        (Select-String -LiteralPath $gatewayLog -Pattern 'hub connected' -Quiet)) { $connected = $true; break }
+                    Start-Sleep -Seconds 1
+                }
+            }
+            if ($connected) { Write-Host "Gateway is running and connected to $hubUrl." }
+            else { Write-Warning "Gateway task is registered; it will keep trying to connect. Inspect $gatewayLog." }
+            Write-Host 'Gateway commands: upgrade by re-running this connector; uninstall by running the installed connect.ps1 with --uninstall.'
         } finally {
-            if (Test-Path -LiteralPath $hooks) { Remove-Item -LiteralPath $hooks -Recurse -Force }
-            if (Test-Path -LiteralPath (Join-Path $root '.bootstrap')) { Remove-Item -LiteralPath (Join-Path $root '.bootstrap') -Recurse -Force }
+            if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
         }
-        if ($updateStatus -ne 0) { throw "Gateway update from $hubUrl failed (exit $updateStatus); inspect $root\gateway.log." }
-        Write-Host "Gateway is running and connected to $hubUrl."
     } finally { $env:Path = $originalPath }
 } $HubFleetGatewayOriginBase64 $args $HubFleetGatewayEnrollmentTokenBase64

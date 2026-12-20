@@ -1,63 +1,176 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# macOS/Linux Hub Gateway connector.
+# macOS/Linux Hub Gateway connector for the Go gateway (spec 63).
 #
-# The Gateway program itself is not installed file by file: a Hub publishes one
-# manifest and one archive (see hub-fleet-gateway/fleet-gateway-manifest.js) and the packaged
-# updater (gateway/upgrade.js) verifies and applies that layout on every platform.
-# This script keeps only what is genuinely local to a fresh terminal install:
-# Node.js and Pi preparation, the interactive pairing questions, the launcher
-# registration, uninstall, and the generated hooks the updater calls back into
-# (stop/start the user service, install node_modules for the staged tree).
+# The Gateway program is not installed file by file. A Hub publishes one manifest
+# plus one gzip tar of its whole release layout, and `internal/fleetgateway/release.go`
+# is that layout's inventory: the `hub-fleet-gateway` program for every supported
+# platform under `bin/`, the unchanged Node Pi program files under `app/`, and the
+# installer copies at the Gateway root. This script downloads that pair, verifies
+# the archive digest, every member digest and the `sha256-layout-v1` revision, and
+# installs the verified tree; `hub-fleet-gateway upgrade` applies every later
+# release the same way. The script never carries a file list of its own: the
+# manifest names the members, their sizes, their digests and the revision.
+#
+# Node.js stays a prerequisite because Pi is a Node application and the Gateway
+# launches the unchanged Pi worker sidecar through it; the Gateway program itself
+# needs no Node runtime, and there is no `node_modules` to install for it.
 #
 # HUB_FLEET_GATEWAY_ORIGIN_B64 is supplied by the Hub that serves this script.
 # HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64 optionally embeds the one-time
 # enrollment token (spec 63) so the terminal never has to echo it back.
 
 gateway_dir="$HOME/.hub-fleet-gateway"
-service_label='com.ai-proxy-hub.fleet-gateway'
+launchd_label='com.ai-proxy-hub.fleet-gateway'
+systemd_unit='hub-fleet-gateway.service'
 hub_url=''
+# Set once the release is verified and installed: this platform's Gateway program
+# and the PATH the user service must run with to reach Node and Pi.
+gateway_program=''
+service_path="$PATH"
 
+xml_escape() {
+  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g' -e "s/'/\&apos;/g"
+}
+
+# systemd unit values are quoted strings; a literal % is a specifier and must be
+# doubled, and a quote would end the value.
+systemd_value() {
+  local escaped
+  escaped="$(printf '%s' "$1" | sed 's/%/%%/g')"
+  printf '"%s"' "${escaped//\"/\\\"}"
+}
+
+launchd_plist() {
+  cat <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>Label</key><string>${launchd_label}</string><key>ProgramArguments</key><array><string>$(xml_escape "$program")</string><string>run</string></array><key>EnvironmentVariables</key><dict><key>PATH</key><string>$(xml_escape "$service_path")</string><key>HOME</key><string>$(xml_escape "$HOME")</string></dict><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>StandardOutPath</key><string>$(xml_escape "$gateway_log")</string><key>StandardErrorPath</key><string>$(xml_escape "$gateway_log")</string></dict></plist>
+PLIST
+}
+
+systemd_unit_file() {
+  cat <<UNIT
+[Unit]
+Description=Hub fleet gateway
+After=network-online.target
+
+[Service]
+Type=simple
+Environment=$(systemd_value "PATH=${service_path}")
+Environment=$(systemd_value "HOME=${HOME}")
+ExecStart=$(systemd_value "${program}") run
+Restart=always
+RestartSec=3
+StandardOutput=append:${gateway_log}
+StandardError=append:${gateway_log}
+
+[Install]
+WantedBy=default.target
+UNIT
+}
+
+# The Gateway runs as the current user's service: a launchd agent on macOS, a
+# systemd user unit on Linux. Both start `hub-fleet-gateway run`, which holds the
+# connection to every configured Hub.
 service_stop() {
   case "$(uname -s)" in
-    Darwin) launchctl bootout "gui/$(id -u)/$service_label" 2>/dev/null || true ;;
-    Linux) systemctl --user disable --now "$service_label.service" 2>/dev/null || true
+    Darwin) launchctl bootout "gui/$(id -u)/$launchd_label" 2>/dev/null || true ;;
+    Linux) systemctl --user disable --now "$systemd_unit" 2>/dev/null || true
            systemctl --user daemon-reload 2>/dev/null || true ;;
   esac
 }
 
 remove_service_definition() {
-  rm -f "$HOME/Library/LaunchAgents/$service_label.plist" \
-        "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$service_label.service"
+  rm -f "$HOME/Library/LaunchAgents/$launchd_label.plist" \
+        "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$systemd_unit"
 }
 
-if [[ "${1:-}" == '--uninstall' ]]; then
-  if [[ -f "$gateway_dir/app/service-install.js" ]] && command -v node >/dev/null; then
-    node "$gateway_dir/app/service-install.js" remove || true
-  else
-    service_stop
-    remove_service_definition
+register_service() {
+  local program_file="$1"
+  program="$program_file"
+  gateway_log="$gateway_dir/gateway.log"
+  case "$(uname -s)" in
+    Darwin)
+      local agent="$HOME/Library/LaunchAgents/$launchd_label.plist"
+      mkdir -p "$(dirname "$agent")"
+      launchd_plist >"$agent"
+      service_stop
+      launchctl bootstrap "gui/$(id -u)" "$agent" >/dev/null
+      launchctl kickstart "gui/$(id -u)/$launchd_label" >/dev/null ;;
+    Linux)
+      local unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+      local unit="$unit_dir/$systemd_unit"
+      mkdir -p "$unit_dir"
+      systemd_unit_file >"$unit"
+      systemctl --user daemon-reload
+      systemctl --user enable --now "$systemd_unit" ;;
+  esac
+}
+
+restart_service() {
+  case "$(uname -s)" in
+    Darwin) launchctl kickstart -k "gui/$(id -u)/$launchd_label" >/dev/null 2>&1 || true ;;
+    Linux) systemctl --user restart "$systemd_unit" 2>/dev/null || true ;;
+  esac
+}
+
+service_running() {
+  case "$(uname -s)" in
+    Darwin) launchctl print "gui/$(id -u)/$launchd_label" 2>/dev/null | grep -qE '^[[:space:]]*state = running' ;;
+    Linux) systemctl --user is-active --quiet "$systemd_unit" ;;
+    *) return 1 ;;
+  esac
+}
+
+remove_global_command() {
+  [[ -f "$gateway_dir/global-bin-path" ]] || return 0
+  local global_command
+  IFS= read -r global_command < "$gateway_dir/global-bin-path" || true
+  if [[ "$global_command" == /*/hub-fleet-gateway && -L "$global_command" ]]; then
+    if [[ -w "$(dirname "$global_command")" ]]; then rm -f "$global_command"; else sudo rm -f "$global_command" < /dev/tty; fi
   fi
-  if [[ -f "$gateway_dir/global-bin-path" ]]; then
-    IFS= read -r global_command < "$gateway_dir/global-bin-path" || true
-    if [[ "$global_command" == /*/hub-fleet-gateway && -L "$global_command" && "$(readlink "$global_command")" == "$gateway_dir/hub-fleet-gateway" ]]; then
-      if [[ -w "$(dirname "$global_command")" ]]; then rm "$global_command"; else sudo rm "$global_command" < /dev/tty; fi
-    fi
+}
+
+# `--uninstall` stops the Gateway, unregisters it from every Hub its credentials
+# name, and deletes the Gateway directory; Pi, Pi extensions and Pi sessions stay.
+if [[ "${1:-}" == '--uninstall' ]]; then
+  service_stop
+  remove_service_definition
+  remove_global_command
+  if [[ -f "$gateway_dir/credentials.json" ]] && command -v node >/dev/null; then
+    node --input-type=module - "$gateway_dir/credentials.json" <<'NODE' || true
+import { readFileSync } from 'node:fs';
+const file = process.argv[2];
+let hubs = {};
+try { hubs = JSON.parse(readFileSync(file, 'utf8')).hubs ?? {}; }
+catch { console.error('Could not read Gateway credentials; remote unregistration was skipped.'); process.exit(0); }
+for (const [raw, pairing] of Object.entries(hubs)) {
+  const token = typeof pairing?.deviceToken === 'string' ? pairing.deviceToken : '';
+  try {
+    if (!/^https?:\/\/[^/?#@]+$/.test(raw) || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw Error('invalid credential');
+    const response = await fetch(`${raw}/api/fleet/device/unenroll`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw Error(`HTTP ${response.status}`);
+    console.log(`Unregistered from ${raw}.`);
+  } catch { console.error(`Could not unenroll from ${raw}; continuing.`); }
+}
+NODE
+  else
+    echo 'Node.js or the Gateway credential file is unavailable; remote unregistration could not be attempted.' >&2
   fi
   if [[ ! -e "$gateway_dir" ]]; then echo 'Gateway is not installed.'; exit 0; fi
-  if command -v node >/dev/null && [[ -f "$gateway_dir/app/setup.js" ]]; then
-    exec node "$gateway_dir/app/setup.js" uninstall
-  fi
-  echo 'Node.js or the Gateway setup program is unavailable; remote unregistration could not be attempted.' >&2
   rm -rf -- "$gateway_dir"
   echo 'Gateway directory removed; Pi and its packages were preserved.'
   exit 0
 fi
 
-# `--upgrade-fleet-gateway` is the non-interactive path: Gateway program files only, no
-# Pi checks, no pairing questions. Older installations use it to bootstrap onto
-# the packaged updater, so it must not require one to be present already.
+# `--upgrade-fleet-gateway` is the non-interactive path: Gateway program files
+# only, no Pi checks and no pairing questions. It exists for bootstrapping an
+# installation onto a release it cannot apply by itself; an installed Gateway
+# upgrades through `hub-fleet-gateway upgrade`.
 upgrading_only=0
 if [[ "${1:-}" == '--upgrade-fleet-gateway' ]]; then upgrading_only=1; fi
 [[ ( $# -eq 0 || ( $# -eq 1 && "${1:-}" == '--upgrade-fleet-gateway' ) ) && -n "${HUB_FLEET_GATEWAY_ORIGIN_B64:-}" ]] || { echo 'Use the connect.sh command supplied by the Hub.' >&2; exit 1; }
@@ -79,6 +192,8 @@ else
 fi
 node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)' || { echo 'Node.js 22 or newer is required; upgrade using your system package manager and retry.' >&2; exit 1; }
 command -v npm >/dev/null || { echo 'npm is required; install npm and retry.' >&2; exit 1; }
+command -v curl >/dev/null || { echo 'curl is required; install curl and retry.' >&2; exit 1; }
+command -v tar >/dev/null || { echo 'tar is required; install tar and retry.' >&2; exit 1; }
 
 original_path="$PATH"
 npm_global_bin="$(npm prefix -g)/bin"
@@ -86,6 +201,9 @@ user_prefix="$HOME/.local"
 user_bin="$user_prefix/bin"
 # Keep Pi discoverable on Gateway-only updates, without shadowing an existing Pi.
 case ":$PATH:" in *":$user_bin:"*) ;; *) export PATH="$PATH:$user_bin" ;; esac
+# The user service has no login shell to inherit PATH from, so it gets the
+# directories Node and Pi live in.
+case ":$npm_global_bin:" in *":$user_bin:"*) ;; *) service_path="$PATH:$user_bin" ;; esac
 
 version_status() {
   local label="$1" package="$2" installed_version="$3" upgrade_command="$4" latest relation
@@ -156,60 +274,154 @@ fi
 mkdir -p "$gateway_dir"
 chmod 700 "$gateway_dir"
 
-# The updater that applies the Hub's published layout: the installed copy when
-# there is one. A fresh or half-installed Gateway fetches just this one published
-# tool file; `fetch` then downloads the manifest, archive and matching tool set
-# it names, and `update` re-runs itself from those copies — so the code that
-# applies a layout always matches the layout it applies, and this script never
-# carries its own file list.
-if [[ -f "$gateway_dir/app/upgrade.js" ]]; then
-  updater=(node "$gateway_dir/app/upgrade.js")
-else
-  bootstrap_dir="$gateway_dir/.bootstrap"
-  rm -rf -- "$bootstrap_dir"
-  mkdir -p "$bootstrap_dir"
-  curl -fsSL --max-time 120 -o "$bootstrap_dir/upgrade.js" "$hub_url/downloads/fleet-gateway/upgrade.js" \
-    || { echo "Download failed: $hub_url/downloads/fleet-gateway/upgrade.js" >&2; rm -rf -- "$bootstrap_dir"; exit 1; }
-  updater=(node "$bootstrap_dir/upgrade.js")
-fi
+work_dir="$(mktemp -d "$gateway_dir/.connect.XXXXXXXX")"
+trap 'rm -rf -- "$work_dir"' EXIT
 
-# Hooks the updater calls back into. The service hook keeps the platform service
-# management here in plain shell; the prepare hook installs the staged tree's
-# dependencies and checks that the installed Pi is usable before anything is
-# swapped, so an unusable installation never replaces a working one.
-hooks_dir="$(mktemp -d "$gateway_dir/.hooks.XXXXXXXX")"
-trap 'rm -rf -- "$hooks_dir" "${bootstrap_dir:-}"' EXIT
-cat > "$hooks_dir/service" <<HOOK
-#!/bin/sh
-set -eu
-tool='$gateway_dir/app/service-install.js'
-case "\$1" in
-  stop)
-    if [ -f "\$tool" ]; then '$(command -v node)' "\$tool" stop '$gateway_dir' || true; fi
-    case "\$(uname -s)" in
-      Darwin) launchctl bootout "gui/\$(id -u)/$service_label" 2>/dev/null || true ;;
-      Linux) systemctl --user stop "$service_label.service" 2>/dev/null || true ;;
-    esac ;;
-  start) '$(command -v node)' '$gateway_dir/app/service-install.js' install '$gateway_dir' >/dev/null
-         '$(command -v node)' '$gateway_dir/app/service-install.js' start '$gateway_dir' ;;
-  remove) '$(command -v node)' '$gateway_dir/app/service-install.js' remove '$gateway_dir' || true ;;
-esac
-HOOK
-cat > "$hooks_dir/prepare" <<'HOOK'
-#!/bin/sh
-set -eu
-staged_app="$1/app"
-[ -f "$staged_app/package.json" ] || { echo "Staged Gateway tree is missing package.json." >&2; exit 1; }
-cd "$staged_app"
-npm install --omit=dev --ignore-scripts --no-package-lock --cache "$GATEWAY_NPM_CACHE"
-[ "${GATEWAY_SKIP_PI_CHECK:-0}" = 1 ] && exit 0
-node --input-type=module - "$staged_app/pi-path.mjs" <<'NODE'
-import { pathToFileURL } from 'node:url';
-try { await (await import(pathToFileURL(process.argv[2]).href)).installedPi(); }
-catch (error) { console.error(`Cannot use the installed Pi: ${error.message}`); process.exit(1); }
+# One release pair: the manifest that describes the layout and the archive that
+# carries it. Nothing else is fetched, so nothing outside the published layout can
+# reach this device.
+curl -fsSL --max-time 60 -o "$work_dir/manifest.json" "$hub_url/downloads/fleet-gateway/manifest.json" \
+  || { echo "Download failed: $hub_url/downloads/fleet-gateway/manifest.json" >&2; exit 1; }
+if node -e 'process.exit(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).unavailable ? 0 : 1)' "$work_dir/manifest.json"; then
+  echo "This Hub publishes no Gateway release; nothing was installed." >&2
+  exit 1
+fi
+archive_name="$(node --input-type=module - "$work_dir/manifest.json" <<'NODE'
+import { readFileSync } from 'node:fs';
+const manifest = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+if (manifest.version !== 1 || manifest.algorithm !== 'sha256-layout-v1') {
+  console.error(`Unsupported Gateway manifest (${manifest.algorithm} version ${manifest.version}).`);
+  process.exit(1);
+}
+process.stdout.write(manifest.archive?.name ?? '');
 NODE
-HOOK
-chmod 700 "$hooks_dir/service" "$hooks_dir/prepare"
+)"
+[[ "$archive_name" == hub-fleet-gateway.tar.gz ]] || { echo "Unexpected Gateway archive name: $archive_name" >&2; exit 1; }
+archive_file="$work_dir/$archive_name"
+curl -fsSL --max-time 600 -o "$archive_file" "$hub_url/downloads/fleet-gateway/$archive_name" \
+  || { echo "Download failed: $hub_url/downloads/fleet-gateway/$archive_name" >&2; exit 1; }
+
+# Verify before anything on disk changes: the archive digest and size the manifest
+# publishes, then every member's digest inside it, then the whole layout digest
+# against the published revision. A Hub that shipped half a layout, or a download
+# that was tampered with, stops here with the previous installation untouched.
+expected_archive_sha256="$(node --input-type=module - "$work_dir/manifest.json" <<'NODE'
+import { readFileSync } from 'node:fs';
+const manifest = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+process.stdout.write(manifest.archive?.sha256 ?? '');
+NODE
+)"
+actual_archive_sha256="$(node --input-type=module - "$archive_file" <<'NODE'
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+process.stdout.write(createHash('sha256').update(readFileSync(process.argv[2])).digest('hex'));
+NODE
+)"
+[[ -n "$expected_archive_sha256" && "$actual_archive_sha256" == "$expected_archive_sha256" ]] \
+  || { echo "The Gateway archive digest does not match the manifest ($actual_archive_sha256)." >&2; exit 1; }
+
+staged="$work_dir/staged"
+mkdir -p "$staged"
+tar -xzf "$archive_file" -C "$staged"
+install_plan="$work_dir/install-plan"
+gateway_program="$(node --input-type=module - "$work_dir/manifest.json" "$staged" "$install_plan" <<'NODE'
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+
+const [manifestFile, stagedDir, planFile] = process.argv.slice(2);
+const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+if (!Array.isArray(manifest.members) || manifest.members.length === 0) throw new Error('the Hub published no Gateway layout members');
+const sha256 = body => createHash('sha256').update(body).digest('hex');
+const rawSha256 = body => createHash('sha256').update(body).digest();
+// `sha256-layout-v1`: each member feeds `tar name || ':' || raw SHA-256(content)`
+// into one SHA-256, in the order the manifest publishes.
+const revisionDigest = createHash('sha256');
+for (const member of manifest.members) {
+  let body;
+  try { body = readFileSync(join(stagedDir, member.name)); }
+  catch { throw new Error(`the Gateway archive is missing ${member.name}`); }
+  if (body.length !== member.size) throw new Error(`${member.name} is ${body.length} bytes; the manifest says ${member.size}`);
+  if (sha256(body) !== member.sha256) throw new Error(`${member.name} does not match the published digest`);
+  revisionDigest.update(member.name).update(':').update(rawSha256(body));
+}
+const revision = revisionDigest.digest('hex');
+if (manifest.revision !== revision) {
+  throw new Error(`the Gateway release digests to ${revision}, not the published revision ${manifest.revision}`);
+}
+// Installed modes mirror `FileMode` in internal/fleetgateway/release.go: Gateway
+// programs and the POSIX installer are executable, everything else is plain data.
+const executable = name => name === 'hub-fleet-gateway' || name.startsWith('hub-fleet-gateway-') || name === 'connect.sh';
+const targets = manifest.members.map(member => {
+  const name = basename(member.name);
+  return `${member.name}\t${executable(name) ? '755' : '644'}\t${join(stagedDir, member.name)}`;
+}).sort();
+writeFileSync(planFile, `${targets.join('\n')}\n`);
+const goos = { darwin: 'darwin', linux: 'linux' }[process.platform] ?? process.platform;
+const goarch = { x64: 'amd64', arm64: 'arm64' }[process.arch] ?? process.arch;
+const program = `hub-fleet-gateway-${goos}-${goarch}`;
+if (!manifest.members.some(member => basename(member.name) === program)) {
+  throw new Error(`the Hub publishes no ${goos}/${goarch} Gateway program`);
+}
+process.stdout.write(join(stagedDir, 'bin', program));
+NODE
+)"
+[[ -n "$gateway_program" && -x "$gateway_program" ]] || { echo 'The Gateway release does not carry a usable program for this platform.' >&2; exit 1; }
+echo "Verified the Gateway release $(node --input-type=module -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).revision)' "$work_dir/manifest.json")."
+
+# Install the verified members under the paths the manifest names: `app/` Node
+# programs, `bin/` Gateway programs under their published names, installer copies at
+# the root. The published member names are not cosmetic — the installed layout must
+# digest to the revision the Hub published, which is what makes the Hub's
+# "upgrade available" state agree with what an upgrade installs. Each member is
+# written beside its destination and renamed into place, the way
+# `hub-fleet-gateway upgrade` installs a release: a file being read by the running
+# installer keeps its own bytes instead of being truncated under it.
+while IFS=$'\t' read -r member mode source; do
+  [[ -n "$member" ]] || continue
+  target="$gateway_dir/$member"
+  mkdir -p "$(dirname "$target")"
+  cat "$source" >"$target.connect.tmp"
+  chmod "$mode" "$target.connect.tmp"
+  mv -f "$target.connect.tmp" "$target"
+done <"$install_plan"
+
+installed_program="$gateway_dir/bin/$(basename "$gateway_program")"
+chmod 755 "$installed_program"
+
+# The operator configuration: the working directory new Pi sessions start in.
+# Enrollment owns `hubs`; this only fills in the directory, preserving everything
+# the Gateway already configured (cmd/hub-fleet-gateway/config.go schema).
+configure_working_directory() {
+  node --input-type=module - "$gateway_dir/config.json" "$1" <<'NODE'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+const [file, workingDirectory] = process.argv.slice(2);
+let config = {};
+try { config = JSON.parse(readFileSync(file, 'utf8')); }
+catch (error) { if (error.code !== 'ENOENT') throw new Error(`Cannot read ${file}: ${error.message}`); }
+if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`Expected a JSON object in ${file}`);
+if (config.version !== undefined && config.version !== 1) throw new Error(`Unsupported Gateway configuration version ${config.version}`);
+config.version = 1;
+config.defaultWorkingDirectory = workingDirectory;
+mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+const temporary = `${file}.${process.pid}.tmp`;
+try {
+  writeFileSync(temporary, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  renameSync(temporary, file);
+} catch (error) {
+  rmSync(temporary, { force: true });
+  throw error;
+}
+NODE
+}
+
+# `hub-fleet-gateway enroll` reads the one-time token on stdin, never as an
+# argument, and stores only the device credential it redeems (spec 63). Empty
+# stdin reuses a valid device credential or joins an auth-off Hub.
+enroll_hub() {
+  printf '%s' "$1" | "$installed_program" enroll "$hub_url"
+}
 
 if [[ "$upgrading_only" == 0 ]]; then
   printf 'Configure pi-web-access to use Exa for web search? [Y/n] ' > /dev/tty
@@ -279,40 +491,34 @@ NODE
       IFS= read -r -s pi_key < /dev/tty
       printf '\n' > /dev/tty ;;
   esac
-  export GATEWAY_ENROLLMENT_TOKEN="$enrollment_token" GATEWAY_PI_KEY="$pi_key"
-  export GATEWAY_HUB_URL="$hub_url" GATEWAY_WORKING_DIRECTORY="$working_directory"
-  export GATEWAY_CONFIGURE_PI="$configure_pi"
-  # Pairing happens inside the prepare hook, against the staged tree, so a failed
-  # pairing leaves the previous Gateway exactly as it was.
-  pairing_hook="$hooks_dir/pair"
-  cat > "$pairing_hook" <<'PAIR'
-#!/bin/sh
-set -eu
-app="$1/app"
-if [ ! -f "$app/index.js" ] || ! node -e 'process.exit(typeof require(process.argv[1]).ensureDeviceCredential === "function" ? 0 : 1)' "$app/index.js"; then
-  echo 'The published Gateway does not support safe re-pairing.' >&2; exit 1
-fi
-printf '%s' "$GATEWAY_ENROLLMENT_TOKEN" | node "$app/setup.js" setup "$GATEWAY_HUB_URL" "$GATEWAY_WORKING_DIRECTORY"
-case "$GATEWAY_CONFIGURE_PI" in
-  [yY]|[yY][eE][sS])
-    if [ -n "$GATEWAY_PI_KEY" ] && [ -f "$app/pi-provider.js" ]; then
-      printf '%s' "$GATEWAY_PI_KEY" | node "$app/pi-provider.js" "$GATEWAY_HUB_URL" \
-        || echo 'Local Pi setup failed; continuing with Gateway startup.' >&2
-    fi ;;
-esac
-PAIR
-  chmod 700 "$pairing_hook"
-  pair_flag=(--pair-hook "$pairing_hook")
-else
-  pair_flag=()
-fi
 
-GATEWAY_NPM_CACHE="$gateway_dir/npm-cache" "${updater[@]}" fetch --hub "$hub_url" "$gateway_dir"
-GATEWAY_NPM_CACHE="$gateway_dir/npm-cache" "${updater[@]}" update \
-  --service-hook "$hooks_dir/service" --prepare "$hooks_dir/prepare" ${pair_flag[@]+"${pair_flag[@]}"} --expect-connected --hub "$hub_url" "$gateway_dir"
+  # Pairing happens before the service starts: a Hub this Gateway cannot enroll
+  # with leaves the freshly installed files in place but never registers a service
+  # that would retry a credential the Hub already refused.
+  configure_working_directory "$working_directory"
+  enroll_hub "$enrollment_token"
+  register_service "$installed_program"
+  case "$configure_pi" in
+    [yY]*)
+      if [[ -n "$pi_key" ]]; then
+        # Local Pi provider setup is the installer's Node step: it imports the
+        # models this key may use into the user's Pi configuration. A failure is
+        # reported and does not undo enrollment or Gateway startup.
+        printf '%s' "$pi_key" | node "$gateway_dir/app/pi-provider.js" "$hub_url" \
+          || echo 'Local Pi setup failed; continuing with Gateway startup.' >&2
+      fi ;;
+  esac
+else
+  if service_running; then
+    restart_service
+  else
+    register_service "$installed_program"
+  fi
+  echo "Gateway release installed; restart it with '$installed_program upgrade' next time."
+fi
 
 is_gateway_link() {
-  [[ -L "$1" && "$(readlink "$1")" == "$gateway_dir/hub-fleet-gateway" ]]
+  [[ -L "$1" && "$(readlink "$1")" == "$installed_program" ]]
 }
 global_bin="$npm_global_bin"
 if is_gateway_link "$user_bin/hub-fleet-gateway" ||
@@ -327,19 +533,36 @@ if [[ -e "$global_command" || -L "$global_command" ]]; then
     exit 1
   fi
 else
-  ln -s "$gateway_dir/hub-fleet-gateway" "$global_command"
+  ln -s "$installed_program" "$global_command"
 fi
 printf '%s\n' "$global_command" > "$gateway_dir/global-bin-path"
 case ":$original_path:" in *":$global_bin:"*) ;; *) echo "Add $global_bin to PATH to run hub-fleet-gateway from a new terminal." >&2 ;; esac
 
-node - "$gateway_dir/service-status.json" "$hub_url" "$upgrading_only" <<'NODE'
-const status = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
-const hubs = status.connected || [];
-if (process.argv[4] === '1') {
-  console.log(hubs.length ? `Gateway service is running. Connected Hubs: ${hubs.join(', ')}.`
-    : 'Gateway service is running; it will keep trying to connect to configured Hubs.');
-} else {
-  console.log(`Gateway service is running and connected to ${process.argv[3]}.`);
+# The Gateway logs the moment a Hub connection is accepted; that is the connection
+# confirmation this installer reports, from the log the service itself writes.
+if [[ "$upgrading_only" == 0 ]]; then
+  connected=0
+  for _ in $(seq 1 60); do
+    if grep -q 'hub connected' "$gateway_dir/gateway.log" 2>/dev/null; then connected=1; break; fi
+    service_running || { echo 'The Gateway service is not running; inspect the service log.' >&2; break; }
+    sleep 1
+  done
+  if [[ "$connected" == 1 ]]; then
+    echo "Gateway service is running and connected to ${hub_url}."
+  else
+    echo 'Gateway service is running; it will keep trying to connect. Inspect its log with: tail -f '"$gateway_dir"'/gateway.log' >&2
+  fi
+else
+  echo "Gateway service is running; it will keep trying to connect to configured Hubs."
+fi
+service_commands() {
+  case "$(uname -s)" in
+    Darwin) echo "  Status:   launchctl print gui/$(id -u)/$launchd_label" ;;
+    Linux) echo "  Status:   systemctl --user status $systemd_unit" ;;
+  esac
+  echo "  Logs:     tail -f $gateway_dir/gateway.log"
+  echo "  Upgrade:  $global_command upgrade"
+  echo "  Uninstall: curl -fsSL '$hub_url/connect.sh' | bash -s -- --uninstall"
 }
-NODE
-printf '\nGateway commands:\n  Help:     hub-fleet-gateway -h\n  Status:   hub-fleet-gateway status\n  Restart:  hub-fleet-gateway restart\n  Upgrade:  hub-fleet-gateway upgrade\n  Logs:     hub-fleet-gateway logs\n  Uninstall: hub-fleet-gateway uninstall\n'
+printf '\nGateway commands:\n'
+service_commands

@@ -47,8 +47,25 @@ func TestReleaseInventorySidecarFiles(t *testing.T) {
 
 func TestArchiveMembersAreSortedAndComplete(t *testing.T) {
 	members := ArchiveMembers()
-	if len(members) != len(SidecarProgramFiles)+len(InstallerFiles)+len(SupportedPlatforms) {
+	if len(members) != len(SidecarProgramFiles)+len(PiSetupProgramFiles)+len(InstallerFiles)+len(SupportedPlatforms) {
 		t.Fatalf("member count %d", len(members))
+	}
+	// The Pi setup program ships in `app/` like the sidecar files but under its
+	// own kind, so the sidecar inventory above stays worded as the Pi worker set.
+	for _, file := range PiSetupProgramFiles {
+		found := false
+		for _, member := range members {
+			if member.Name != file {
+				continue
+			}
+			found = true
+			if member.Kind != "tool" || member.InstalledDirectory != AppDirectory || member.Tar != AppDirectory+"/"+file {
+				t.Errorf("Pi setup member %s is %s/%q/%q", file, member.Kind, member.InstalledDirectory, member.Tar)
+			}
+		}
+		if !found {
+			t.Errorf("the release does not publish the Pi setup program %s", file)
+		}
 	}
 	if !slices.IsSortedFunc(members, func(a, b ReleaseMember) int { return strings.Compare(a.Tar, b.Tar) }) {
 		t.Error("archive members are not sorted by tar name")
@@ -93,7 +110,7 @@ func writeLayoutSource(t *testing.T, root, content string) {
 func TestRevisionMatchesTheCrossLanguageVector(t *testing.T) {
 	root := t.TempDir()
 	writeLayoutSource(t, root, "x")
-	const want = "54bf2563697c76c45c5e3ec915313a4f2ac0cb8a19ca1c388a86bc98c0de567d"
+	const want = "f1fe67532335511776cd338f3fd1c74f47a6f378d375eae4d3966e984a3d53d0"
 	if got := Revision(root, "source"); got != want {
 		t.Fatalf("revision = %s, want the cross-language vector %s", got, want)
 	}

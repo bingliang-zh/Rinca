@@ -30,6 +30,13 @@ const SIDECAR_PROGRAM_FILES = ['pi-images.js', 'pi-native-worker.mjs', 'pi-path.
   'pi-ui-component.js', 'pi-ui-dialogs.js'];
 /** Installer scripts, served at the Hub origin and kept at the Gateway root. */
 const INSTALLER_FILES = ['connect.ps1', 'connect.sh'];
+/**
+ * Node Pi setup programs: the installer runs these after pairing to import the
+ * Hub catalog into the user's Pi configuration. They ship in `app/` like the
+ * worker sidecar files but the Go gateway never runs them, so they are a
+ * separate kind; mirrors `PiSetupProgramFiles` in `internal/fleetgateway/release.go`.
+ */
+const PI_SETUP_PROGRAM_FILES = ['pi-provider.js'];
 /** The Gateway programs one Hub release publishes, as [GOOS, GOARCH] pairs. */
 const SUPPORTED_PLATFORMS: Array<[goos: string, goarch: string]> = [
   ['darwin', 'arm64'], ['darwin', 'amd64'], ['linux', 'arm64'], ['linux', 'amd64'], ['windows', 'amd64'],
@@ -48,7 +55,7 @@ const installedBinaryName = 'hub-fleet-gateway';
 
 interface FleetGatewayLayoutMember {
   name: string;
-  kind: 'binary' | 'sidecar' | 'installer';
+  kind: 'binary' | 'sidecar' | 'tool' | 'installer';
   installedDirectory: string;
   tar: string;
 }
@@ -72,6 +79,7 @@ function binaryReleaseName(goos: string, goarch: string): string {
 function archiveMembers(): FleetGatewayLayoutMember[] {
   return [
     ...SIDECAR_PROGRAM_FILES.map(name => ({ name, kind: 'sidecar' as const, installedDirectory: appDirectory, tar: `${appDirectory}/${name}` })),
+    ...PI_SETUP_PROGRAM_FILES.map(name => ({ name, kind: 'tool' as const, installedDirectory: appDirectory, tar: `${appDirectory}/${name}` })),
     ...SUPPORTED_PLATFORMS.map(([goos, goarch]) => {
       const name = binaryReleaseName(goos, goarch);
       return { name, kind: 'binary' as const, installedDirectory: 'bin', tar: `bin/${name}` };

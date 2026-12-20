@@ -41,11 +41,13 @@ case "$(docker info --format '{{.Architecture}}')" in aarch64|arm64) arch=arm64 
 mkdir "$work/public" "$work/dev" "$work/hub" "$work/hub-data" "$work/hs" "$work/fleet" \
   "$work/fleet/bin" "$work/fleet/app"
 chmod 0777 "$work/dev"
-# The published Gateway release layout (internal/fleetgateway/release.go):
-# sidecar files under app/, one binary per platform under bin/, installers at
-# the root. The gateway digests exactly this tree into `gateway.revision`.
-for sidecar in pi-images.js pi-native-worker.mjs pi-path.mjs pi-reply.js pi-ui-component.js pi-ui-dialogs.js; do
-  cp "$ROOT/hub-fleet-gateway/$sidecar" "$work/fleet/app/$sidecar"
+# The published Gateway release layout (internal/fleetgateway/release.go): the
+# Node Pi worker sidecar files and the installer's Pi setup program under `app/`,
+# one Gateway program per supported platform under `bin/`, and the installers at
+# the Gateway root. The gateway digests exactly that tree into `gateway.revision`,
+# so the lab installs the real layout rather than a stub.
+for node_program in pi-images.js pi-native-worker.mjs pi-path.mjs pi-provider.js pi-reply.js pi-ui-component.js pi-ui-dialogs.js; do
+  cp "$ROOT/hub-fleet-gateway/$node_program" "$work/fleet/app/$node_program"
 done
 cp "$ROOT/hub-fleet-gateway/connect.sh" "$ROOT/hub-fleet-gateway/connect.ps1" "$work/fleet/"
 for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64; do
@@ -385,8 +387,8 @@ expected_revision=$(python3 - "$work/fleet" <<'PY'
 import hashlib, os, sys
 root = sys.argv[1]
 members = [('app/' + n, os.path.join(root, 'app', n)) for n in
-           ('pi-images.js', 'pi-native-worker.mjs', 'pi-path.mjs', 'pi-reply.js',
-            'pi-ui-component.js', 'pi-ui-dialogs.js')]
+           ('pi-images.js', 'pi-native-worker.mjs', 'pi-path.mjs', 'pi-provider.js',
+            'pi-reply.js', 'pi-ui-component.js', 'pi-ui-dialogs.js')]
 members += [('bin/hub-fleet-gateway-' + p, os.path.join(root, 'bin', 'hub-fleet-gateway-' + p))
             for p in ('darwin-arm64', 'darwin-amd64', 'linux-arm64', 'linux-amd64',
                       'windows-amd64.exe')]

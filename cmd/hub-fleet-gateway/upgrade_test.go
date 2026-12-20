@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -707,7 +708,12 @@ func TestUpgradeKeepsSidecarFilesDiscoverable(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(sidecars) != len(fleetgateway.SidecarProgramFiles) {
-		t.Errorf("installed %d sidecar files, want %d", len(sidecars), len(fleetgateway.SidecarProgramFiles))
+	// The `app/` tree holds exactly the Node program files the release publishes:
+	// the Pi worker sidecar set plus the installer's Pi setup program.
+	want := append(append([]string{}, fleetgateway.SidecarProgramFiles...), fleetgateway.PiSetupProgramFiles...)
+	slices.Sort(sidecars)
+	slices.Sort(want)
+	if !slices.Equal(sidecars, want) {
+		t.Errorf("installed Node program files %v, want %v", sidecars, want)
 	}
 }

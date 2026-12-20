@@ -3,7 +3,8 @@
 // This is the one authoritative inventory of everything a Hub ships to a
 // gateway after the Go rewrite (spec 63): the gateway programs (one Go binary
 // per supported platform), the unchanged Node Pi worker sidecar program files,
-// and the installer/launcher scripts. The Hub builds its download archive and
+// the Node Pi setup program the installer runs after pairing, and the
+// installer/launcher scripts. The Hub builds its download archive and
 // the gateway revision digest from these lists and publishes both in
 // `GET /downloads/fleet-gateway/manifest.json`; `hub-fleet-gateway upgrade`
 // consumes the same layout.
@@ -38,6 +39,13 @@ var SidecarProgramFiles = []string{
 
 // InstallerFiles are served at the Hub origin and kept at the gateway root.
 var InstallerFiles = []string{"connect.ps1", "connect.sh"}
+
+// PiSetupProgramFiles are the Node files the installer runs after pairing to
+// import the Hub's model catalog into the user's Pi configuration. They ship in
+// `app/` like the worker sidecar files and need only `node:*` builtins, but they
+// are not part of the Pi worker program set: the installer runs them, the Go
+// gateway never does.
+var PiSetupProgramFiles = []string{"pi-provider.js"}
 
 // SupportedPlatforms are the gateway binaries one Hub release publishes.
 var SupportedPlatforms = []struct{ GoOS, GoArch string }{
@@ -86,10 +94,15 @@ func BinaryReleaseName(goos, goarch string) string {
 // ArchiveMembers lists every archive member sorted by tar name, so a Hub and a
 // gateway digest the same sequence in the same order.
 func ArchiveMembers() []ReleaseMember {
-	members := make([]ReleaseMember, 0, len(SidecarProgramFiles)+len(InstallerFiles)+len(SupportedPlatforms))
+	members := make([]ReleaseMember, 0, len(SidecarProgramFiles)+len(InstallerFiles)+len(SupportedPlatforms)+len(PiSetupProgramFiles))
 	for _, file := range SidecarProgramFiles {
 		members = append(members, ReleaseMember{
 			Name: file, Kind: "sidecar", InstalledDirectory: AppDirectory, Tar: AppDirectory + "/" + file,
+		})
+	}
+	for _, file := range PiSetupProgramFiles {
+		members = append(members, ReleaseMember{
+			Name: file, Kind: "tool", InstalledDirectory: AppDirectory, Tar: AppDirectory + "/" + file,
 		})
 	}
 	for _, platform := range SupportedPlatforms {
