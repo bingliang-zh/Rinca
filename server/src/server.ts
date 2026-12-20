@@ -19,6 +19,7 @@ import { fleetDeviceRouter, fleetPublicDeviceRouter, fleetDeviceAuth } from './f
 import { fleetEnrollHandler, fleetEnrollTailnetKeyHandler, fleetEnrollmentsRouter } from './fleetEnrollments';
 import { engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineBinaryHandler, engineTailnetKeyHandler } from './engineEnroll';
 import { closeFleetWebSockets, registerFleetWebSocketUpgrade } from './fleetWebsocket';
+import { assertNetworkModeConfig, deviceNetworkGate, hubDeviceIngressServer, hubNetworkMode } from './networkMode';
 import { closeFleetBrowserSockets, issueFleetBrowserTicket, registerFleetBrowserUpgrade } from './fleetBrowserWebsocket';
 import { startFleetHttp3, stopFleetHttp3 } from './fleetHttp3';
 import { closeUpgradedSockets } from './upgradedConnections';
@@ -28,7 +29,7 @@ import {
   saveImageHistoryEntry,
 } from './historyStore';
 import { ImageMaterializationError, proxyImageRequest } from './images';
-import { fleetGatewayArchiveBytes, fleetGatewayDownload, fleetGatewayToolFile } from './fleetGatewayDownload';
+import { fleetGatewayArchiveBytes, fleetGatewayDownload } from './fleetGatewayDownload';
 import { proxySpeechRequest } from './speech';
 import type { SpeechSynthesisResult } from './ttsTypes';
 import { proxyBreezeTtsRequest, BREEZE_SPEECH_PATH } from './breezeTts';
@@ -207,6 +208,9 @@ app.use(adminSessionMiddleware);
 app.post(paths.engineEnroll, engineEnrollHandler);
 app.get(paths.engineEnrollSh, engineEnrollScriptHandler);
 app.get(paths.engineBinary, engineBinaryHandler);
+// Post-redeem device polls obey the mode binding (spec 63): only the
+// bootstrap surface above stays plain-reachable in both modes.
+app.use(paths.engineStatus, deviceNetworkGate);
 app.get(paths.engineStatus, engineEnrollmentStatusHandler);
 app.post(paths.engineTailnetKey, engineTailnetKeyHandler);
 app.use(adminRouter);
@@ -521,10 +525,9 @@ const connectInstaller = (file: string, type: string, prefix: (origin: string, t
 };
 app.get(paths.connectSh, connectInstaller('connect.sh', 'text/x-shellscript', (encoded, token) => `#!/usr/bin/env bash\nHUB_FLEET_GATEWAY_ORIGIN_B64='${encoded}'\n${token ? `HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
 app.get(paths.connectPs1, connectInstaller('connect.ps1', 'text/plain', (encoded, token) => `$HubFleetGatewayOriginBase64='${encoded}'\n${token ? `$HubFleetGatewayEnrollmentTokenBase64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
-// One Gateway download set: the manifest that describes the published layout, one
-// gzip tar archive of the whole program, and the update tools an installer must
-// run before any Gateway file exists. Everything else stays unlisted and
-// unreachable; see hub-fleet-gateway/fleet-gateway-manifest.js for the inventory.
+// One Gateway download set: the manifest that describes the published layout and
+// one gzip tar archive of the whole program. Everything else stays unlisted and
+// unreachable; see internal/fleetgateway/release.go for the inventory.
 app.get(paths.downloads.fleetGateway.manifest, (_req, res) => {
   const { manifest } = fleetGatewayDownload();
   res.setHeader('Cache-Control', 'no-store');
@@ -535,12 +538,6 @@ app.get(paths.downloads.fleetGateway.archive, (_req, res) => {
   if (!archive) { res.sendStatus(404); return; }
   res.setHeader('Cache-Control', 'no-store');
   res.type('application/gzip').send(archive);
-});
-app.get(paths.downloads.fleetGateway.tool, (req, res) => {
-  const tool = fleetGatewayToolFile(String(req.params.tool));
-  if (!tool) { res.sendStatus(404); return; }
-  res.setHeader('Cache-Control', 'no-store');
-  res.type('text/javascript').send(tool);
 });
 
 app.get(paths.downloads.codex.installSh, (_req: Request, res: Response) => {
@@ -978,6 +975,10 @@ app.use([paths.fleet.devicesByIdSessionsBySessionTerminal, paths.fleet.devicesBy
 app.use(pathBase.fleet, fleetLimiter);
 app.post(paths.fleet.enroll, fleetEnrollHandler);
 app.post(paths.fleet.enrollTailnetKey, fleetEnrollTailnetKeyHandler);
+// Spec 63 mode binding: the device surface is tailnet-only on auth-on Hubs;
+// the arrival-network gate is the outermost device-surface middleware and
+// ignores forwarded headers entirely.
+app.use(pathBase.fleetDevice, deviceNetworkGate);
 app.use(pathBase.fleetDevice, fleetDeviceAuth);
 app.use(fleetPublicDeviceRouter);
 app.use(pathBase.fleetDevice, (_req, res) => { res.sendStatus(404); });
@@ -1015,6 +1016,36 @@ app.post(paths.agent.chat,                 messagesLimiter, apiKeyAuth, ...agent
 
 const PORT = 4000;
 
+/**
+ * The Hub's dedicated device-surface HTTP server (spec 63 mode binding).
+ * An auth-on deployment with HUB_DEVICE_LISTEN_PORT set serves device
+ * requests on this loopback listener exclusively for the tailnet ingress
+ * process (hub-ingress) to splice into; the server mark makes arrival here a
+ * structural tailnet proof. The public listener keeps the same routes under
+ * the arrival-network gate (403 tailnet_required on plain arrivals), so
+ * misrouting a device to the public URL fails closed instead of downgrading.
+ */
+export function createDeviceSurfaceServer(): HttpServer | null {
+  const raw = process.env.HUB_DEVICE_LISTEN_PORT;
+  if (!raw || hubNetworkMode() === 'auth-off') return null;
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid HUB_DEVICE_LISTEN_PORT');
+  const server = createHttpServer(app);
+  Object.defineProperty(server, hubDeviceIngressServer, { value: true });
+  registerFleetWebSocketUpgrade(server);
+  registerFleetBrowserUpgrade(server);
+  server.on('upgrade', (req, socket) => {
+    // The registered device/browser handlers above own those routes; every
+    // other upgrade on the device listener is a misroute and must not
+    // linger. The owned upgrades must be skipped here: the listeners all
+    // run for one event, and destroying a socket handleUpgrade just
+    // accepted would kill the fresh session.
+    if (req.url?.startsWith(paths.fleet.device.connect) || req.url?.split('?')[0] === paths.fleet.browser.connect) return;
+    if (process.env.DEV_PROXY !== '1') socket.destroy();
+  });
+  return server;
+}
+
 export function createRuntimeServer(): HttpServer {
   const server = createHttpServer(app);
   registerFleetWebSocketUpgrade(server);
@@ -1037,10 +1068,15 @@ export function createRuntimeServer(): HttpServer {
 }
 
 export function startServer(): void {
+  // Spec 63: the network mode is fixed at startup — auth-on requires a
+  // managed Headscale, auth-off forbids one. A mis-bound Hub must fail here,
+  // not serve a half-tailnet state.
+  assertNetworkModeConfig();
   recoverInterruptedAdminPreflightJob();
   startComfyUIJobMonitor();
   startHardwareMonitorSampler();
   const runtimeServer = createRuntimeServer();
+  const deviceServer = createDeviceSurfaceServer();
   void startFleetHttp3().then(started => {
     if (started) console.log(`[hub] Fleet HTTP/3 WebSocket on UDP port ${process.env.FLEET_HTTP3_PORT || 4433}`);
   }).catch(error => console.error('[hub] Fleet HTTP/3 startup failed:', error instanceof Error ? error.message : error));
@@ -1051,19 +1087,30 @@ export function startServer(): void {
       console.log(`[hub] Admin: http://localhost:${PORT}/admin/`);
     }
   });
+  deviceServer?.listen(Number(process.env.HUB_DEVICE_LISTEN_PORT), '127.0.0.1', () => {
+    console.log(`[hub] Device surface on 127.0.0.1:${process.env.HUB_DEVICE_LISTEN_PORT} (tailnet ingress only)`);
+  });
   let shuttingDown = false;
   const shutdown = (): void => {
     if (shuttingDown) return;
     shuttingDown = true;
     void (async () => {
       const forceExit = setTimeout(() => process.exit(0), 10_000).unref();
-      const forceClose = setTimeout(() => runtimeServer.closeAllConnections(), 9_000).unref();
+      const forceClose = setTimeout(() => {
+        runtimeServer.closeAllConnections();
+        deviceServer?.closeAllConnections();
+      }, 9_000).unref();
       try {
         closeFleetBrowserSockets();
         closeFleetWebSockets();
         closeUpgradedSockets();
         runtimeServer.closeIdleConnections();
-        await Promise.all([stopFleetHttp3(), new Promise<void>(resolve => runtimeServer.close(() => resolve()))]);
+        deviceServer?.closeIdleConnections();
+        await Promise.all([
+          stopFleetHttp3(),
+          new Promise<void>(resolve => runtimeServer.close(() => resolve())),
+          new Promise<void>(resolve => (deviceServer ?? runtimeServer).close(() => resolve())),
+        ]);
         clearTimeout(forceClose);
         clearTimeout(forceExit);
       } catch (error) {

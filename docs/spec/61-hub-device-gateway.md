@@ -5,9 +5,13 @@ agreed; detailed interfaces and behavior are pending design.
 Fleet device enrollment and the device token are defined in
 [unified device enrollment](63-unified-device-enrollment.md): enrollment uses
 a Hub-minted one-time enrollment token instead of a Hub API key from the
-device, and fleet devices join the Hub-managed tailnet where Headscale is
-configured. The binary is renamed `hub-fleet-gateway` → `hub-fleet-gateway` with
-`~/.hub-fleet-gateway/` state as a hard cut (63).
+device; on auth-on Hubs the Gateway joins the Hub's Headscale with its own
+embedded per-Hub tailnet node and dials only the Hub's tailnet address after
+enrollment, while auth-off Hubs run zero tailnet (63). The binary is renamed
+`hub-fleet-gateway` → `hub-fleet-gateway` with
+`~/.hub-fleet-gateway/` state as a hard cut (63). The Gateway is a single Go
+program; Pi itself remains a Node application run through an unchanged Node
+worker sidecar, so Node is a prerequisite for Pi, not for the Gateway (63).
 This is a target design, not a description of the current implementation.
 
 ```text
@@ -158,7 +162,46 @@ component to distinguish loading from disconnected.
 The Gateway uses the installed Pi SDK for session state and execution, and
 hosts Pi's native interactive UI in a pseudo-terminal for commands and dialogs.
 The Hub-Fleet-Gateway protocol transports session operations and terminal data; Pi's
-RPC mode is not used. Gateway capabilities such as listing persisted sessions
+RPC mode is not used.
+
+### Worker process launch and PTY contract
+
+The Go Gateway launches the Node Pi worker sidecar and is responsible for its
+pseudo-terminal. Validated on Windows 11 26H2 with Go 1.27, Pi 1.8.0 and the
+current node-pty beta as control group (2026-07 experiment, all items green
+against the Charmbracelet ConPTY library):
+
+- Interactive TUI workers always run on a PTY: a standard Unix pty on
+  macOS/Linux, and ConPTY (`github.com/charmbracelet/x/conpty`, with
+  `golang.org/x/sys` for process handles) on Windows 10 1809+. ConPTY output
+  is re-synthesized (reset sequences normalized, extra mode/title sequences
+  injected), so neither Gateway nor browser may byte-match terminal output
+  against a raw child stream; recovery relies on the protocol's own
+  sequencing.
+- Non-interactive auxiliary Pi operations (`pi -p`, version and help probes,
+  and an RPC-mode pipe if an operation chooses to use it) run through plain
+  `os/exec` pipes with no PTY at all — verified reachable without any
+  console, including a full RPC round-trip. This is the launch boundary, not
+  a second session channel: managed Pi sessions still run as worker processes
+  per the protocol above, and the Hub–Gateway protocol remains the only
+  session plane.
+- Windows never spawns the `pi` `.cmd` wrapper and never wraps the child in
+  `cmd.exe /c` (`CreateProcess` cannot execute `.cmd`, and the wrapper
+  invites path-quoting damage and the `Terminate batch job (Y/N)?` prompt).
+  The Gateway resolves the real `node.exe` and the Pi bundle entry from the
+  user's Pi installation and starts the pair directly.
+- Termination order is normative: send the application-level control first
+  (an interrupt sequence, or the idle-exit double Ctrl+C cadence), wait on
+  the process with a timeout, allow a short buffer so the pseudo-terminal
+  flushes trailing bytes, then close the PTY, and only as a last resort
+  force-kill the child. Closing the PTY unblocks a pending read with an
+  invalid-handle error on Windows; that error is the normal end-of-stream
+  signal, not a failure. A process still running after the timeout is
+  force-killed so no orphan worker survives its session.
+- A Pi session file is written only once a real turn is persisted; an
+  empty interactive start-and-exit leaves no session. Session-file discovery
+  follows Pi's own session directory layout and never hardcodes a path
+  dialect beyond Pi's published layout. Gateway capabilities such as listing persisted sessions
 use dedicated operations. Hub queries the Gateway
 for the session list when needed; Pi local data is the source of truth, and Hub
 does not maintain a separate copy of session contents. Version compatibility,
@@ -293,12 +336,13 @@ are not interrupted.
 
 The installer registers and starts a user-level launchd service on macOS or
 systemd user service on Linux, as the installing user. The service uses the
-user's Pi configuration and sessions. Its platform registration file and a global `hub-fleet-gateway` command symlink may
+user's Pi configuration and sessions. Its platform registration file and a global `hub-fleet-gateway` command launcher may
 be stored outside `~/.hub-fleet-gateway`; Pi and its extensions use their normal
-installation locations. The symlink is installed in npm’s global bin directory
-without replacing another command and removed on uninstall only if it points to
-the Gateway wrapper. On success the installer prints `hub-fleet-gateway -h` and
-common service commands. The wrapper offers help, status,
+installation locations. The launcher — the Gateway's own executable, not an npm
+shim — is installed in `~/.local/bin` (created when needed) without elevation,
+without replacing another command, and removed on uninstall only if it points to
+the Gateway. On success the installer prints `hub-fleet-gateway -h` and
+common service commands. The launcher offers help, status,
 start, stop, restart, logs, enroll, unenroll, and uninstall. The installer succeeds only after the
 service is running and its live connection to the originating Hub is confirmed.
 It reports a bounded failure otherwise. Reinstallation follows the same enrollment
@@ -358,9 +402,11 @@ Hub (63); other Hub pairings are unaffected, and the URL stays configured so
 
 On first connection, the user supplies the enrollment token minted in the
 Fleet UI, or no token for an auth-off Hub. The Gateway obtains a device
-connection token specific to that Hub and uses it for subsequent connections.
-It does not retain the enrollment token or store a device ID; any device ID
-remains the Hub's responsibility.
+connection token specific to that Hub and uses it for subsequent connections;
+on an auth-on Hub the redeem response also carries the Hub's tailnet dial
+address, which the Gateway stores beside the token and uses for every later
+device request (63). It does not retain the enrollment token or store a device
+ID; any device ID remains the Hub's responsibility.
 On first enrollment, the Gateway sends the system hostname as the initial device
 display name. The user can rename the device in the Hub Fleet UI; the Hub stores
 the name in its own database. A later Gateway connection must not overwrite a
@@ -374,8 +420,10 @@ the current user (including a user-only ACL on Windows). Do not print tokens or
 include them in logs. Device tokens are not Pi provider credentials. Commenting
 out a Hub URL pauses its connection while retaining its local device token.
 Interactive installation and `hub-fleet-gateway enroll <url>` use the same
-enrollment rules; with tailnet admission configured, enrollment also joins
-the Hub's Headscale with the Hub-assigned per-key tag (63). A non-empty
+enrollment rules; on an auth-on Hub, enrollment runs tailnet admission with
+the Hub-assigned per-owner tag (63) and the join happens in the Gateway's
+embedded per-Hub tailnet node — the host's Tailscale client is neither
+required nor touched. A non-empty
 enrollment token explicitly requests a new enrollment for that Hub.
 With an empty token, validate any saved device token using transport discovery;
 reuse it if accepted and attempt tokenless enrollment for an auth-off Hub if it
@@ -400,7 +448,9 @@ deleted device, the user must enroll it again with a fresh
 enrollment token and obtain a new device token.
 
 An auth-off Hub does not authenticate the initial enrollment; a later device
-token does not make that initial enrollment authenticated. HTTP also exposes
+token does not make that initial enrollment authenticated. An auth-off Hub
+runs zero tailnet: the Gateway never creates a tailnet node and every request
+uses the configured LAN URL. HTTP also exposes
 credentials
 to observers on the network, so auth-off HTTP is appropriate only on a trusted
 network.
@@ -414,8 +464,9 @@ PowerShell. There is no standalone Pi-only switch in either installer.
 After successful interactive enrollment, the standard
 installer asks whether to configure local Pi; pressing Enter selects No.
 An installed Gateway also offers `hub-fleet-gateway enroll <url> --configure-pi`
-after its normal connection check. Both invoke the same Node helper with the
-selected Hub origin and prompt separately for the user's Hub API key, which
+after its normal connection check. Both invoke the same Pi setup step built
+into the Gateway binary, and
+prompt separately for the user's Hub API key, which
 now serves only Pi model access (enrollment itself carries an enrollment
 token, 63). The key travels
 via stdin, not arguments or environment variables. A blank key skips
@@ -447,16 +498,21 @@ writing. Pi setup failure is reported separately and does not undo enrollment.
 
 The Hub serves `GET /connect.sh` for macOS and Linux. It installs Gateway and
 its configuration, credentials, logs and process state under `~/.hub-fleet-gateway`.
-Pi and Pi extensions are installed outside the Gateway directory. The
-interactive installer checks or installs Node.js using system package tools,
+The Gateway itself is a single Go program and needs no Node.js runtime.
+Pi and Pi extensions are installed outside the Gateway directory and remain
+Node applications: the
+interactive installer checks or installs Node.js using system package tools
+solely because Pi requires it,
 installs missing Pi globally through npm and missing Pi packages through Pi.
+The Gateway runs the unchanged Node Pi worker sidecar through the user's Pi
+installation (61 delivery contract; the sidecar files ship inside the
+Gateway's published layout, so they do not depend on npm).
 If the npm global bin or package directory is not writable by the current
 user, install missing Pi with a per-command npm prefix of `~/.local`, without
 sudo or changes to npm configuration. Use `~/.local/bin` on the installer and
 service PATH without overriding an existing Pi on PATH. Register the
-`hub-fleet-gateway` launcher in the npm global bin directory when writable (or reuse
-an existing Gateway symlink there); otherwise register it in `~/.local/bin`
-without elevation. Report any launcher PATH addition needed in a new shell.
+`hub-fleet-gateway` launcher in `~/.local/bin` without elevation; the Gateway
+binary itself never depends on the npm layout. Report any launcher PATH addition needed in a new shell.
 The installer configures the working directory,
 displays the originating Hub URL before requesting its enrollment token,
 enrolls that Hub without retaining the token in Gateway storage, registers and starts its user service, confirms its connection, and reports incomplete steps. Re-running preserves
@@ -491,18 +547,28 @@ installations that do not yet support the command.
 
 The Hub does not ship Gateway program files one download per file. It publishes
 one manifest (`GET /downloads/fleet-gateway/manifest.json`) and one gzip tar archive
-(`GET /downloads/fleet-gateway/fleet-gateway.tar.gz`) that carry the whole Gateway layout,
-plus the small update tools an installer needs before any Gateway file exists on
-disk. `hub-fleet-gateway/fleet-gateway-manifest.js` is the single inventory: the Hub builds the
-archive and the gateway revision digest from it, and the Gateway installs,
-digests and rolls back the same layout, so a shipped source file that is not in
-the inventory neither downloads nor digests and nothing outside it is reachable
-as a download. Installers never carry a second file list; they run the packaged
-updater, which reads the manifest at runtime.
+(`GET /downloads/fleet-gateway/hub-fleet-gateway.tar.gz`) that carry the whole Gateway
+layout. There are no standalone update-tool downloads: the Go
+`hub-fleet-gateway` binary carries the updater, so an installer needs nothing but
+the manifest and the archive. `internal/fleetgateway/release.go` is the single
+authoritative inventory — the cross-compiled `hub-fleet-gateway` program per
+supported platform (`bin/hub-fleet-gateway-<goos>-<goarch>[.exe]`), the unchanged
+Node Pi worker sidecar files (`app/`), and the installer/launcher scripts
+(`connect.sh`, `connect.ps1`) — and `server/src/fleetGatewayDownload.ts` mirrors
+those lists. The Hub builds the archive and the gateway revision digest from that
+inventory, and the Gateway installs, digests and rolls back the same layout, so a
+source file that is not in the inventory neither downloads nor digests and nothing
+outside it is reachable as a download. The per-platform programs arrive in the
+Hub's release source tree under `<dataDir>/hub-fleet-gateway/`, the same delivery
+shape `hub-engine-daemon` uses; a Hub missing any member publishes nothing rather
+than half a layout. Installers never carry a second file list; they select this
+platform's member from the manifest, and `hub-fleet-gateway upgrade` re-reads the
+manifest at runtime for every later update.
 
-An update is transactional: fetch and verify the download, expand it to a
-staging tree, install the staged tree's dependencies, swap the `app/` tree as a
-unit (retaining the installed `node_modules`) with the previous tree kept aside,
+An update is transactional: fetch and verify the download,
+expand it to a
+staging tree, swap the program tree as a
+unit with the previous tree kept aside,
 restart the service through the platform hook, and only then drop the rollback
 copy. A step that fails — including a service that does not report itself
 running — restores the previous Gateway and restarts it, so an interrupted or
@@ -522,7 +588,9 @@ reported as unsuccessful if its device token is no longer valid.
 ### Native Windows installer
 
 Run `irm '<hub>/connect.ps1' | iex` in an interactive Windows PowerShell
-terminal with Node.js 22+ and npm available. It uses the originating Hub and
+terminal with Node.js 22+ and npm available — prerequisites for Pi, which the
+installer installs like the Unix installer does; the Gateway binary itself
+needs no runtime. It uses the originating Hub and
 current Windows user without elevation. It uses an existing npm-installed Pi
 or installs it in the user's npm prefix, with the same default Pi packages.
 The Windows installer does not alter Pi's existing web-search settings.
@@ -535,7 +603,8 @@ reading it. Credentials are created inside that directory and inherit its ACL.
 Run the Gateway as an interactive-user scheduled task at logon, and start and
 verify the originating Hub connection during installation. The task stores
 no login password. The task runs a generated `run-hidden.vbs` launcher through
-`wscript.exe`; the launcher starts `node.exe` with a hidden window, waits for
+`wscript.exe`; the launcher starts the Gateway executable with a hidden window,
+waits for
 it to exit, and propagates its exit code. This avoids a visible console window
 while keeping task Running state, restart-on-failure and stop semantics. The
 installer hides the task and removes the launcher on uninstall. Re-running Connect preserves the installation and other

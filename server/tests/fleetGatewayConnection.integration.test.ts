@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { hashPassword } from '../src/security';
+import { createGatewayReleaseDir, removeGatewayReleaseDir } from './helpers/fleetGatewayRelease';
 import { paths } from '../src/paths';
 
 async function availableUdpPort(): Promise<number> {
@@ -27,14 +28,19 @@ for (const protocol of ['websocket', 'quic'] as const) {
       vi.resetModules();
       const dir = mkdtempSync(join(tmpdir(), 'gateway-hub-'));
       vi.stubEnv('AI_PROXY_HUB_DATA_DIR', dir);
-      new DatabaseSync(join(dir, 'hub.db')).close();
-      writeFileSync(join(dir, 'credentials.json'), JSON.stringify({ adminUsername: 'admin', adminPasswordHash: hashPassword('pw'), sessionEpoch: 1 }));
+      // The Hub only publishes a Gateway release (and thus an upgradable
+      // revision) when the data dir carries the Go programs; materialize
+      // placeholders so the gatewayUpgradable assertion is non-vacuous.
+      const releaseDir = createGatewayReleaseDir();
+      vi.stubEnv('AI_PROXY_HUB_DATA_DIR', releaseDir);
+      writeFileSync(join(releaseDir, 'credentials.json'), JSON.stringify({ adminUsername: 'admin', adminPasswordHash: hashPassword('pw'), sessionEpoch: 1 }));
+      new DatabaseSync(join(releaseDir, 'hub.db')).close();
       const db = await import('../src/db');
       const server = (await import('../src/server')).createRuntimeServer();
       const { createKey } = await import('../src/auth');
       const { startFleetHttp3, stopFleetHttp3 } = await import('../src/fleetHttp3');
-      const { Gateway, ensureDeviceCredential } = require('../../hub-fleet-gateway/index.js');
-      const { openQuic } = require('../../hub-fleet-gateway/quic.js');
+      const { Gateway, ensureDeviceCredential } = require('../../e2e/vendor/hub-fleet-gateway-legacy/index.js');
+      const { openQuic } = require('../../e2e/vendor/hub-fleet-gateway-legacy/quic.js');
       const gatewayDir = join(dir, 'gateway');
       const piState = { version: 'integration-test' };
       const gateway = new Gateway(gatewayDir, {
@@ -95,6 +101,7 @@ for (const protocol of ['websocket', 'quic'] as const) {
         if (previousCAs) setDefaultCACertificates(previousCAs);
         vi.unstubAllEnvs();
         rmSync(dir, { recursive: true, force: true });
+        removeGatewayReleaseDir(releaseDir);
       }
     }, 25000,
   );

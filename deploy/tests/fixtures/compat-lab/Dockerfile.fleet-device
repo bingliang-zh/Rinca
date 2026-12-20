@@ -1,0 +1,25 @@
+# The fleet-device fixture: a real user session that runs the Go
+# `hub-fleet-gateway` and the unchanged Node Pi worker sidecar (spec 63
+# fleet-device matrix). It is deliberately NOT the engine fixture: a fleet
+# device needs a Node runtime and a Pi installation, and it never touches a
+# system Tailscale client — the gateway embeds its own tailnet node, so this
+# image installs no `tailscale` binary at all (the auth-on suite asserts that).
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive container=docker
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl iproute2 sudo python3 systemd systemd-sysv dbus dbus-user-session libpam-systemd util-linux \
+    && rm -rf /var/lib/apt/lists/* \
+    && (getent passwd ubuntu >/dev/null && userdel -r ubuntu || true) \
+    && useradd --create-home --uid 1000 --shell /bin/bash fixture \
+    && systemctl mask systemd-udevd.service systemd-udevd-control.socket systemd-udevd-kernel.socket \
+      systemd-resolved.service systemd-networkd.service systemd-networkd-wait-online.service getty@tty1.service
+# Node 22 from the official image: the Pi worker sidecar runs on the user's
+# node, exactly like a real fleet device.
+COPY --from=node:22-bookworm /usr/local /usr/local
+ENV PATH="/usr/local/bin:${PATH}"
+# The Pi coding agent the sidecar drives, pinned so a suite's Pi layout can
+# never drift underneath it.
+RUN npm install -g @earendil-works/pi-coding-agent@1.8.0 \
+    && node --version && pi --help >/dev/null 2>&1 || test -x /usr/local/bin/pi
+STOPSIGNAL SIGRTMIN+3
+ENTRYPOINT ["/sbin/init"]

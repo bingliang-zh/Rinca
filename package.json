@@ -23,8 +23,12 @@
     "test:compile:types": "pnpm --filter @hub/server exec tsc --noEmit && pnpm --filter @hub/server exec tsc --noEmit -p tsconfig.protocol.json && pnpm --filter @hub/app exec tsc --noEmit -p tsconfig.json && pnpm --filter @hub/admin exec tsc -b && pnpm --filter agent-workspace-mock exec tsc -p tsconfig.json",
     "test:e2e": "pnpm run test:e2e:integration && pnpm run test:e2e:container && pnpm run test:e2e:deploy",
     "test:e2e:container": "pnpm --filter @hub/e2e test",
-    "test:e2e:deploy": "bash deploy/tests/deploy-scripts.test.sh",
-    "test:e2e:integration": "pnpm --filter @hub/server test:integration && pnpm --filter @hub/fleet-gateway test:integration",
+    "test:e2e:deploy": "pnpm run test:e2e:deploy:scripts && pnpm run test:e2e:deploy:engine-device && pnpm run test:e2e:deploy:fleet-device",
+    "test:e2e:deploy:engine-device": "bash deploy/tests/engine-auth-on.test.sh && bash deploy/tests/engine-auth-off.test.sh && bash deploy/tests/engine-daemon-tailnet.test.sh",
+    "test:e2e:deploy:fleet-device": "bash deploy/tests/fleet-device-auth-on.test.sh && bash deploy/tests/fleet-device-auth-off.test.sh",
+    "test:e2e:deploy:scripts": "bash deploy/tests/deploy-scripts.test.sh",
+    "test:e2e:integration": "pnpm --filter @hub/server test:integration && go test ./cmd/... ./internal/...",
+    "test:e2e:irl": "bash deploy/tests/real-devices.test.sh",
     "test:sb:admin": "pnpm --filter @hub/admin test:ui:full",
     "test:sb:ai": "pnpm --filter agent-workspace-mock test:sb:ai",
     "test:sb:browser": "pnpm --filter agent-workspace-mock test:browser",
@@ -35,7 +39,7 @@
     "test:unit:engine-daemon": "bash deploy/tests/engine-daemon-installer.test.sh && bash deploy/tests/engine-daemon-managed-installer.test.sh && python3 deploy/tests/engine-daemon-storage.test.py",
     "test:unit:go": "go test ./cmd/... ./internal/...",
     "test:unit:scripts": "node --disable-warning=ExperimentalWarning --test scripts/*.test.cjs",
-    "test:unit:workspace": "pnpm --filter '!@hub/e2e' --filter '!@hub/proto' -r --workspace-concurrency=1 test"
+    "test:unit:workspace": "pnpm --filter '!@hub/e2e' --filter '!@hub/proto' --filter '!@hub/fleet-gateway-legacy' -r --workspace-concurrency=1 test"
   },
   "devDependencies": {
     "concurrently": "^9.2.4"

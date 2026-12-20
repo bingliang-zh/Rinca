@@ -15,7 +15,8 @@ import { notifyFleetNotice } from './fleetBrowserEvents';
 import { syncTailnetPolicy } from './tailnetPolicySync';
 import { isTailnetIpv4 } from './tailnet';
 import { openAdmission, sealAdmission } from './engineAdmission';
-import { engineHeadscaleConfig, admissionKeyNodeAddresses, expireAdmissionKey, issueAdmissionKey, revokeAdmissionKey, tagOwnsAddress } from './engineHeadscale';
+import { engineHeadscaleConfig, admissionKeyNodeAddresses, expireAdmissionKey, issueAdmissionKey, retireDeviceNode, revokeAdmissionKey, tagOwnsAddress } from './engineHeadscale';
+import { hubNetworkMode, resolveHubDialUrl } from './networkMode';
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -166,7 +167,10 @@ export async function logoutFleetDeviceNode(deviceId: string): Promise<boolean> 
   if (!row) return false;
   const config = engineHeadscaleConfig();
   if (!config) throw new Error('headscale_unavailable');
-  await revokeAdmissionKey(config, row.keyId, row.tag);
+  // Graceful like the engine surface (retireDeviceNode): a fleet device on
+  // an auth-on Hub reaches the Hub only through its own node, so the node
+  // must outlive the token by enough to authenticate once and be told 401.
+  await retireDeviceNode(config, row.keyId, row.tag);
   getDb().prepare(`UPDATE fleet_enrollments SET tailnet_key_id = NULL, tailnet_key_box = NULL,
     tailnet_key_expires_at = NULL WHERE device_id = ? AND tailnet_key_id = ?`).run(deviceId, row.keyId);
   return true;
@@ -233,6 +237,24 @@ export async function fleetEnrollHandler(req: Request, res: Response) {
   const devices = getDb().prepare('SELECT COUNT(*) AS c FROM fleet_devices WHERE api_key_id = ?').get(ownerKeyId) as { c: number };
   if (devices.c >= quota('HUB_MAX_DEVICES_PER_KEY', 20)) { res.status(409).json({ error: 'device_quota_exceeded' }); return; }
 
+  // Spec 63 mode binding: an auth-on redeem also publishes the Hub's own
+  // tailnet dial address, which the agent persists beside the device token
+  // for every later device request. A Hub that manages a Headscale but
+  // cannot name its own dial address must say so here rather than hand out
+  // an unusable enrollment — the token stays unconsumed.
+  let dialUrl: string | null = null;
+  let wantsDial = false;
+  try { wantsDial = hubNetworkMode() === 'auth-on' && Boolean(engineHeadscaleConfig()); }
+  catch { wantsDial = false; }
+  if (wantsDial) {
+    try {
+      dialUrl = await resolveHubDialUrl();
+    } catch { dialUrl = null; }
+    if (!dialUrl) {
+      res.status(503).json({ error: 'hub_dial_address_unavailable' }); return;
+    }
+  }
+
   const deviceId = randomUUID();
   const deviceToken = randomBytes(32).toString('base64url');
   const db = getDb();
@@ -256,7 +278,7 @@ export async function fleetEnrollHandler(req: Request, res: Response) {
   // a failed upload does not invalidate the device token, and the next
   // enrollment or removal retries.
   await syncTailnetPolicy().catch(() => undefined);
-  res.json({ device_token: deviceToken });
+  res.json(dialUrl ? { device_token: deviceToken, dial_url: dialUrl } : { device_token: deviceToken });
 }
 
 fleetEnrollmentsRouter.post(paths.fleet.enrollments, (req: Request, res: Response) => {

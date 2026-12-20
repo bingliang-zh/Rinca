@@ -40,7 +40,7 @@ func TestEnrollStoresTheHubGeneratedDeviceToken(t *testing.T) {
 	defer hub.Close()
 	dir := t.TempDir()
 	target := enrollTarget{HubURL: hub.URL, StateFile: filepath.Join(dir, "state.json"), Hostname: "actual-host", Platform: "Linux", Profile: "spark"}
-	target.DataPlane.Token = dataToken
+	target.DataPlane = &enrollDataPlane{Token: dataToken}
 	accepted, err := Enroll(target)
 	if err != nil || accepted != deviceToken {
 		t.Fatalf("Enroll = %q, %v", accepted, err)
@@ -160,5 +160,109 @@ func TestAuthoritativeRevocationRetiresTheCredential(t *testing.T) {
 	status = http.StatusServiceUnavailable
 	if enrolled, authoritative := verifyEnrollmentStatus(target); enrolled || authoritative {
 		t.Fatal("a 503 must not be treated as revocation")
+	}
+}
+
+func TestEnrollPersistsThePublishedDialAddressAndUsesItForDeviceTraffic(t *testing.T) {
+	// Spec 63 mode binding: an auth-on redeem response carries the Hub
+	// tailnet dial address beside the device token. The daemon persists it
+	// and every later device-surface request goes to it, never to the
+	// public bootstrap URL.
+	const deviceToken = "0123456789012345678901234567890123456789abc"
+	var statusHost string
+	bootstrap := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/engine/enroll":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"device_token": deviceToken, "dial_url": "https://100.64.9.9:55555",
+			})
+		default:
+			t.Errorf("post-enrollment traffic must not use the bootstrap URL: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer bootstrap.Close()
+	dial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/engine/status" {
+			t.Errorf("unexpected dial-surface route %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		statusHost = r.Host
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer dial.Close()
+	dir := t.TempDir()
+	target := enrollTarget{HubURL: bootstrap.URL, StateFile: filepath.Join(dir, "state.json"), Profile: "spark",
+		DataPlane: &enrollDataPlane{BaseURL: "http://100.64.0.9:8192", Token: "inference-credential"}}
+	if _, err := Enroll(target); err != nil {
+		t.Fatalf("Enroll: %v", err)
+	}
+	contents, err := os.ReadFile(target.StateFile)
+	if err != nil || !strings.Contains(string(contents), "100.64.9.9") {
+		t.Fatalf("the dial address must persist beside the device token: %s %v", contents, err)
+	}
+	// The persisted dial address wins over the bootstrap URL. The test
+	// server stands in for the tailnet name; the port pins the destination.
+	dialAddress := "http://" + statusHostTestAddr(t, dial)
+	rewriteDialURL(t, target.StateFile, dialAddress)
+	if enrolled, authoritative := verifyEnrollmentStatus(target); !enrolled || !authoritative {
+		t.Fatalf("status must be asked at the dial address: %v %v", enrolled, authoritative)
+	}
+	if statusHost != dial.URL[len("http://"):] {
+		t.Fatalf("status reached %s, want the dial address", statusHost)
+	}
+}
+
+func statusHostTestAddr(t *testing.T, server *httptest.Server) string {
+	t.Helper()
+	return strings.TrimPrefix(server.URL, "http://")
+}
+
+func rewriteDialURL(t *testing.T, path, address string) {
+	t.Helper()
+	var state enrollState
+	contents, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(contents, &state) != nil {
+		t.Fatalf("unreadable enrollment state: %v", err)
+	}
+	state.DialURL = address
+	body, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMonitorOnlyEnrollmentOmitsTheDataPlaneEntirely(t *testing.T) {
+	// Spec 63: monitorOnly omits the data plane on any network — the field
+	// is absent, not empty, so the Hub never sees an address or key.
+	const deviceToken = "0123456789012345678901234567890123456789abc"
+	var raw map[string]json.RawMessage
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/engine/enroll" {
+			http.NotFound(w, r)
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+			t.Errorf("unreadable enrollment body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"device_token": deviceToken})
+	}))
+	defer hub.Close()
+	target := enrollTarget{HubURL: hub.URL, StateFile: filepath.Join(t.TempDir(), "state.json"),
+		Profile: "spark", MonitorOnly: true}
+	if _, err := Enroll(target); err != nil {
+		t.Fatalf("Enroll: %v", err)
+	}
+	if _, declared := raw["dataPlane"]; declared {
+		t.Fatalf("monitorOnly must not declare a data plane: %v", raw)
+	}
+	if monitorOnly, _ := raw["monitorOnly"]; string(monitorOnly) != "true" {
+		t.Fatalf("monitorOnly must be declared: %v", raw)
 	}
 }

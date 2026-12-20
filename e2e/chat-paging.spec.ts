@@ -31,25 +31,25 @@ beforeAll(async () => {
 });
 
 async function ensureWorkspace(): Promise<string> {
-  const { owner } = await env.readJson<{ owner: string }>('/tmp/keys.json');
-  const { workspaces } = await (await fetch(`${env.base}/api/fleet/workspaces`, {
-    headers: { authorization: `Bearer ${owner}` },
-  })).json();
+  // The container Hub runs auth-off (spec 63): the SPA drops any ?key= and
+  // browses as the anonymous LAN identity, so the fixture's workspace must
+  // live on that identity too — hence no Authorization header here.
+  const { workspaces } = await (await fetch(`${env.base}/api/fleet/workspaces`)).json();
   if (workspaces.length) return workspaces[0].name;
   const created = await (await fetch(`${env.base}/api/fleet/workspaces`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${owner}`, 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json' },
     body: '{}',
   })).json();
   return created.name;
 }
 
 async function openApp(workspaceName: string): Promise<Page> {
-  const { owner } = await env.readJson<{ owner: string }>('/tmp/keys.json');
   const page = await env.browser.newPage({ viewport: { width: 1600, height: 1000 } });
   pages.push(page);
-  // ?key= bootstraps the app's stored API key (web/app/src/api.ts loadToken).
-  await page.goto(`${env.base}/app/fleet?key=${encodeURIComponent(owner)}`);
+  // Auth-off container Hub (spec 63): the SPA browses as the trusted-LAN
+  // identity, the same identity the fixture device and workspace live on.
+  await page.goto(`${env.base}/app/fleet`);
   await page.getByRole('button', { name: workspaceName, exact: true }).first().click();
   await page.waitForSelector('[data-pane-view-trigger]', { timeout: 60_000 });
   return page;
@@ -84,17 +84,17 @@ async function scrollToTranscriptTop(page: Page): Promise<string> {
 
 it('keeps upward chat scroll reachable across a session compaction', async () => {
   const workspaceName = await ensureWorkspace();
-  const { owner } = await env.readJson<{ owner: string }>('/tmp/keys.json');
   const { session } = await env.readJson<{ session: string }>('/tmp/expected.json');
-  const auth = { authorization: `Bearer ${owner}` };
+  // Auth-off container Hub (spec 63): the fixture device is bound to the
+  // Hub's trusted-LAN identity, so these reads are credential-free.
   const deviceId = await waitFor(async () => {
-    const { devices } = await (await fetch(`${env.base}/api/fleet/devices`, { headers: auth })).json();
+    const { devices } = await (await fetch(`${env.base}/api/fleet/devices`, {})).json();
     if (!devices?.length) throw Error('no devices onboarded');
     return devices[0].id;
   }, 'mock device onboarding');
   const snapshot = (before?: string) => fetch(
     `${env.base}/api/fleet/devices/${deviceId}/sessions/${encodeURIComponent(session)}${before ? `?before=${encodeURIComponent(before)}` : ''}`,
-    { headers: auth }).then(async r => {
+    {}).then(async r => {
     const body = await r.json();
     if (!r.ok) throw Error(`snapshot HTTP ${r.status}: ${JSON.stringify(body).slice(0, 160)}`);
     return body as { messages: Array<{ id: string; text: string }>; before: string | null };
@@ -131,7 +131,7 @@ it('keeps upward chat scroll reachable across a session compaction', async () =>
   // through the real prompt route so the change event reaches the pane like
   // an auto-compaction would.
   const prompt = await fetch(`${env.base}/api/fleet/devices/${deviceId}/sessions/${encodeURIComponent(session)}/prompt`, {
-    method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ message: '/compact' }),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: '/compact' }),
   });
   expect(prompt.status).toBe(200);
   await waitFor(async () => {

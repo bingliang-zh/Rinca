@@ -50,17 +50,19 @@ type enrollTarget struct {
 	Hostname  string `json:"hostname"`
 	Platform  string `json:"platform"`
 	Profile   string `json:"profile"`
-	// MonitorOnly marks a device with no detectable engine: the Hub skips its
-	// model and metric readiness probes and enrolls telemetry only.
-	MonitorOnly bool `json:"monitorOnly,omitempty"`
-	DataPlane   struct {
-		BaseURL string `json:"baseUrl"`
-		Token   string `json:"token"`
-	} `json:"dataPlane"`
-	HubInstanceID string `json:"hubInstanceId,omitempty"`
+	// MonitorOnly marks a device with no detectable engine: on any network it
+	// omits the data plane entirely — no base URL, no provider API key, no
+	// self-host endpoint — while still dialing and reporting telemetry
+	// (spec 63).
+	MonitorOnly   bool             `json:"monitorOnly,omitempty"`
+	DataPlane     *enrollDataPlane `json:"dataPlane,omitempty"`
+	HubInstanceID string           `json:"hubInstanceId,omitempty"`
 	// ContinuationProof authenticates a retried Tailnet admission on the
 	// managed flow; it is a header, never a body field (spec 63).
 	ContinuationProof string `json:"-"`
+	// route reaches the Hub device surface through this pairing's tailnet
+	// node on a managed pairing; nil only on the plain auth-off flow.
+	route devicePlaneDial `json:"-"`
 }
 
 type enrollState struct {
@@ -68,6 +70,22 @@ type enrollState struct {
 	// enrollment (spec 63); the agent persists it and re-presents it on every
 	// dialed connection and status check.
 	DeviceToken string `json:"device_token"`
+	// DialURL is the Hub tailnet dial address published on auth-on redeem
+	// (spec 63 mode binding). Every device-surface request after enrollment —
+	// transports, connect, status — goes to this address, never to the public
+	// bootstrap URL; a tailnet outage means backoff, never downgrade. auth-off
+	// publishes nothing and requests keep using the bootstrap URL.
+	DialURL string `json:"dial_url,omitempty"`
+}
+
+// effectiveHubURL is the single address all post-enrollment device requests
+// use: the persisted dial address on auth-on Hubs, the bootstrap URL
+// otherwise (spec 63).
+func (s enrollState) effectiveHubURL(bootstrapURL string) string {
+	if s.DialURL != "" {
+		return strings.TrimRight(s.DialURL, "/")
+	}
+	return strings.TrimRight(bootstrapURL, "/")
 }
 
 func loadEnrollState(path string) (enrollState, error) {
@@ -190,11 +208,15 @@ func exchangeEnrollment(client *http.Client, hubURL, continuation string, payloa
 
 var deviceTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
-// registrationValid checks the Hub device credential, not Fleet device access.
-func registrationValid(hubURL, token string) bool {
+// registrationValid checks the Hub device credential at the address the
+// enrollment published for device traffic (spec 63 mode binding).
+func registrationValid(hubURL, token string, route devicePlaneDial) bool {
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
+	if transport := route.transport(); transport != nil {
+		client.Transport = transport
+	}
 	request, err := http.NewRequest(http.MethodGet, hubURL+"/engine/status", nil)
 	if err != nil {
 		return false
@@ -220,7 +242,10 @@ func verifyEnrollmentStatus(target enrollTarget) (enrolled, authoritative bool) 
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	request, err := http.NewRequest(http.MethodGet, target.HubURL+"/engine/status", nil)
+	if transport := target.route.transport(); transport != nil {
+		client.Transport = transport
+	}
+	request, err := http.NewRequest(http.MethodGet, state.effectiveHubURL(target.HubURL)+"/engine/status", nil)
 	if err != nil {
 		return false, false
 	}
@@ -256,9 +281,17 @@ func runEnrollCLI() {
 		Hostname: env("HUB_ENGINE_DEVICE_NAME", hostname),
 		Platform: "Linux",
 		Profile:  strings.TrimSpace(os.Getenv("HUB_ENGINE_HOST")),
+		// No detectable engine: enroll as monitor-only and omit the data
+		// plane entirely (spec 63).
+		MonitorOnly: os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1",
 	}
-	target.DataPlane.BaseURL = strings.TrimRight(os.Getenv("HUB_ENGINE_PUBLIC_URL"), "/")
-	target.DataPlane.Token = readFirstLine(os.Getenv("HUB_ENGINE_TOKEN_FILE"))
+	target.DataPlane = nil
+	if !target.MonitorOnly {
+		target.DataPlane = &enrollDataPlane{
+			BaseURL: strings.TrimRight(os.Getenv("HUB_ENGINE_PUBLIC_URL"), "/"),
+			Token:   readFirstLine(os.Getenv("HUB_ENGINE_TOKEN_FILE")),
+		}
+	}
 	missing := []string{}
 	if target.HubURL == "" {
 		missing = append(missing, "HUB_ENGINE_HUB_URL")
@@ -266,11 +299,13 @@ func runEnrollCLI() {
 	if target.Token == "" {
 		missing = append(missing, "HUB_ENGINE_ENROLL_TOKEN")
 	}
-	if target.DataPlane.BaseURL == "" {
-		missing = append(missing, "HUB_ENGINE_PUBLIC_URL")
-	}
-	if target.DataPlane.Token == "" {
-		missing = append(missing, "a token in HUB_ENGINE_TOKEN_FILE")
+	if !target.MonitorOnly {
+		if target.DataPlane.BaseURL == "" {
+			missing = append(missing, "HUB_ENGINE_PUBLIC_URL")
+		}
+		if target.DataPlane.Token == "" {
+			missing = append(missing, "a token in HUB_ENGINE_TOKEN_FILE")
+		}
 	}
 	if len(missing) > 0 {
 		log.Fatalf("hub-engine-daemon enroll: missing %s", strings.Join(missing, ", "))
@@ -278,6 +313,10 @@ func runEnrollCLI() {
 	_, err = Enroll(target)
 	if err != nil {
 		log.Fatalf("hub-engine-daemon enroll: %v", err)
+	}
+	if target.MonitorOnly {
+		log.Printf("hub-engine-daemon enroll: registered with Hub %s as a monitor-only device", target.HubURL)
+		return
 	}
 	log.Printf("hub-engine-daemon enroll: registered with Hub %s; data plane %s",
 		target.HubURL, target.DataPlane.BaseURL)
@@ -292,5 +331,12 @@ func VerifyEnrollment(target enrollTarget) (bool, error) {
 	if state.DeviceToken == "" {
 		return false, nil
 	}
-	return registrationValid(target.HubURL, state.DeviceToken), nil
+	return registrationValid(target.HubURL, state.DeviceToken, target.route), nil
+}
+
+// enrollDataPlane is the declared inference forwarding address plus the
+// device-generated provider API key (spec 63).
+type enrollDataPlane struct {
+	BaseURL string `json:"baseUrl"`
+	Token   string `json:"token"`
 }

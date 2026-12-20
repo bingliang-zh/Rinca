@@ -9,11 +9,11 @@
 // is left holding the pagination cursor a rebuilt transcript invalidated.
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const WebSocket = require('/repo/hub-fleet-gateway/node_modules/ws');
+const WebSocket = require('/repo/e2e/vendor/hub-fleet-gateway-legacy/node_modules/ws');
 const fs = require('node:fs');
-const YAML = require('/repo/hub-fleet-gateway/node_modules/yaml');
-const { createPiHandler } = require('/repo/hub-fleet-gateway/pi-state');
-const { ensureDeviceCredential } = require('/repo/hub-fleet-gateway/index');
+const YAML = require('/repo/e2e/vendor/hub-fleet-gateway-legacy/node_modules/yaml');
+const { createPiHandler } = require('/repo/e2e/vendor/hub-fleet-gateway-legacy/pi-state');
+const { ensureDeviceCredential } = require('/repo/e2e/vendor/hub-fleet-gateway-legacy/index');
 
 const hub = 'http://127.0.0.1:4000';
 const home = '/tmp/mock-device-home';
@@ -70,8 +70,9 @@ class MockPiClient {
 fs.mkdirSync(home, { recursive: true });
 fs.writeFileSync(`${home}/config.yaml`, `hubs:\n  - ${hub}\n`);
 fs.writeFileSync(sessionFile, 'session');
-const { owner } = JSON.parse(fs.readFileSync('/tmp/keys.json', 'utf8'));
-await ensureDeviceCredential(home, hub, owner);
+// Auth-off container Hub (spec 63): credential-free enrollment onto the
+// trusted-LAN identity, matching the browser-side fixture identity.
+await ensureDeviceCredential(home, hub, '');
 const credential = YAML.parse(fs.readFileSync(`${home}/credentials.yaml`, 'utf8'))[hub];
 
 const handler = createPiHandler(async () => new MockPiClient(), {

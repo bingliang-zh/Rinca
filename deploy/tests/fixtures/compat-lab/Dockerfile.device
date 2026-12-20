@@ -1,7 +1,7 @@
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive container=docker
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl sudo python3 systemd systemd-sysv dbus dbus-user-session libpam-systemd util-linux \
+      ca-certificates curl iproute2 sudo python3 systemd systemd-sysv dbus dbus-user-session libpam-systemd util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && (getent passwd ubuntu >/dev/null && userdel -r ubuntu || true) \
     && useradd --create-home --uid 1000 --shell /bin/bash fixture \

@@ -58,7 +58,6 @@ function run(script, args, cwd = root) {
 const tsx = require.resolve('tsx/cli', { paths: [path.join(root, 'server')] });
 const vite = path.join(root, 'web/app/node_modules/vite/bin/vite.js');
 run(tsx, ['watch', 'scripts/debug-hub.ts']);
-run(tsx, ['watch', '--include', 'hub-fleet-gateway/**/*.js', '--include', 'hub-fleet-gateway/**/*.mjs', 'scripts/debug-fleet-gateway.cjs']);
 run(vite, ['--host', '127.0.0.1', '--port', app, '--strictPort'], path.join(root, 'web/app'));
 run(vite, ['--host', '127.0.0.1', '--port', admin, '--strictPort'], path.join(root, 'web/admin'));
 run(storybookCli, ['dev', '-p', storybook, '--host', '127.0.0.1', '--no-open', '--ci'], storybookDir);

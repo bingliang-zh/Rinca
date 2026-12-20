@@ -42,41 +42,54 @@ first admission. Provision the link as a Hub-tagged node on this Headscale.
 With a link configured, the Admin installer uses a shared device service
 that adds userspace pairings without changing the system Tailnet login.
 
-## Isolated transport smoke test
+## Engine-device tailnet suite
 
-Run `bash deploy/tests/engine-daemon-tailnet-lab.sh` with Docker available and
+Run `bash deploy/tests/engine-daemon-tailnet.test.sh` (part of
+`pnpm run test:e2e:deploy:engine-device`) with Docker available and
 `headscale/headscale:0.29.7` and `node:22-bookworm` locally available. It creates
 an internal Docker network with two real Headscale instances, a disposable
 CA, and four userspace nodes. The two device nodes must receive the same
 IPv4; the test checks crossed device tokens, fail-closed dialing after one
-node stops, and reconnecting with persistent node state. It does not deploy
-a Hub or substitute for the complete enrollment acceptance in spec 61.
+node stops, and reconnecting with persistent node state. Its second half sets
+side a to the Hub-rendered policy document and asserts the exact reachability
+matrix that document promises — engine↔engine on TCP 8192, Hub→engine, and
+cross-tag engine↔fleet denial — over both the CGNAT and ULA families. It does
+not deploy a Hub or substitute for the complete enrollment acceptance in
+spec 61. The suite carries the same five-minute wall-clock budget as the mode
+matrix suites; `LAB_KEEP=1` leaves its containers up for a post-mortem.
 
-## Full isolated enrollment lab
+## Engine auth-on mode-matrix suite
 
 ```sh
 pnpm build
-docker build --target runtime -t engine-lab-hub:runtime .
-docker build -f deploy/tests/fixtures/engine-lab/Dockerfile.device \
-  -t engine-lab-device:ubuntu24 deploy/tests/fixtures/engine-lab
-bash deploy/tests/engine-daemon-full-lab.sh
+docker build --target runtime -t compat-lab-hub:runtime .
+docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.device \
+  -t compat-lab-device:ubuntu24 deploy/tests/fixtures/compat-lab
+bash deploy/tests/engine-auth-on.test.sh
 ```
 
 Use a disposable Linux Docker VM with private cgroup namespaces: the Ubuntu
 fixture needs `--privileged --cgroupns=private` to run real systemd and reboot.
-No ports are published and the lab never joins a host Tailnet. The script
-runs two real Hub processes and two real Headscale instances on an internal
-network. The device starts with a loopback TensorFold **wire fixture**, not
-GPU inference. It obtains real Admin-issued commands, deliberately kills
-installer phases and drops selected HTTPS responses, reboots the device,
-checks that an interrupted admission's orphan is replaced without touching
-another Hub's node, and validates the two Hubs at the same Tailnet IPv4. It
-also exercises routed inference, device card telemetry, credential separation,
-link loss without fallback, and actual competing systemd mode transitions.
-The lab removes its containers, network and local secrets on exit. Set
-`ENGINE_LAB_HUB_IMAGE` to use another compatible runtime dependency image;
-the script overlays the current checkout's compiled Hub and installer files.
-This is not a physical GPU test or the full repository regression suite.
+No ports are published and the lab never joins a host Tailnet. The script runs
+one real Hub (with its tailnet ingress node and a loopback TLS terminator) and
+one real Headscale instance on an internal network, tagged `tag:hub` and
+`tag:engine` as above. The device starts with a loopback TensorFold **wire
+fixture**, not GPU inference. It obtains real Admin-issued commands, gets a
+real installer kill at two boundaries and asserts each one left no engine node
+behind, lets the retry finish the enrollment, reboots the device and checks
+that the same pairing and node survive, proves plane independence by blinding
+the data-plane bridge, switches device modes over the dialed control plane,
+and confirms that unenroll retires the node and the device token together. It
+also asserts the mode boundaries themselves: an authenticated Hub with an
+incomplete `HUB_HEADSCALE_*` set, and `TRUSTED_LAN_MODE=1` with leftover
+Headscale settings, must both refuse to boot. The suite removes its
+containers, network and local secrets on exit; set `COMPAT_LAB_HUB_IMAGE` /
+`COMPAT_LAB_DEVICE_IMAGE` to use other compatible images. It is one cell of
+the spec 63 mode matrix (see
+[63-unified-device-enrollment.md](../../docs/spec/63-unified-device-enrollment.md));
+its trusted-LAN sibling is `engine-auth-off.test.sh`, and the fleet surface is
+covered by `fleet-device-auth-{on,off}.test.sh`. This is not a physical GPU
+test or the full repository regression suite.
 
 ## Acceptance
 

@@ -9,8 +9,7 @@
 !server/
 !server/package.json
 !server/src/**
-!hub-fleet-gateway/
-!hub-fleet-gateway/package.json
+!e2e/vendor/hub-fleet-gateway-legacy/package.json
 !proto/
 !proto/package.json
 !proto/gen/**

@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { paths } from './paths';
 import { authenticateDeviceConnection, fleetTokenFromAuthorization } from './fleetDevices';
+import { deviceArrivalAllowed } from './networkMode';
 import { attachDeviceConnection, FLEET_MAX_MESSAGE_BYTES } from './fleetDeviceConnection';
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const activeClients = new Set<WebSocket>();
@@ -26,6 +27,13 @@ export function registerFleetWebSocketUpgrade(server: HttpServer): void {
   server.on('upgrade', (req, socket, head) => {
     const pathname = new URL(req.url ?? '/', 'http://fleet.invalid').pathname;
     if (pathname !== route) return;
+    // Spec 63 mode binding: on auth-on Hubs the device connection only ever
+    // arrives over the tailnet; a plain-network upgrade is refused exactly
+    // like a plain-network HTTP request.
+    if (!deviceArrivalAllowed(req)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      return;
+    }
     const token = fleetTokenFromAuthorization(req.headers.authorization);
     const auth = token ? authenticateDeviceConnection(token) : null;
     if (!auth || !token) {

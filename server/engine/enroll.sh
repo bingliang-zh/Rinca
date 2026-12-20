@@ -1,4 +1,8 @@
-# The Hub injects HUB_ENGINE_HUB_URL and HUB_ENGINE_ENROLL_TOKEN above.
+# The trusted-LAN (auth-off) engine installer. Spec 63 mode binding: this
+# Hub runs zero tailnet — no Tailscale is installed, started, or queried
+# anywhere here. The device serves its data plane on a LAN address and dials
+# the Hub over the plain network. The Hub injects HUB_ENGINE_HUB_URL and
+# HUB_ENGINE_ENROLL_TOKEN above.
 set -euo pipefail
 umask 077
 
@@ -6,7 +10,7 @@ fail() { echo "$*" >&2; exit 1; }
 : "${HUB_ENGINE_HUB_URL:?Use the enrollment command supplied by the Hub.}"
 : "${HUB_ENGINE_ENROLL_TOKEN:?Use the enrollment command supplied by the Hub.}"
 [[ "$(uname -s)" == Linux ]] || fail 'Linux is required.'
-for tool in curl systemctl openssl; do
+for tool in curl systemctl loginctl openssl; do
   command -v "$tool" >/dev/null || fail "$tool is required."
 done
 case "$(uname -m)" in
@@ -26,89 +30,29 @@ prompt_on_terminal() {
   } 4>&2 2>/dev/null
 }
 
-headscale_login=${HUB_HEADSCALE_LOGIN_URL:-}
 install_dir="$HOME/.hub-engine-daemon"
 unit_dir="$HOME/.config/systemd/user"
 unit_path="$unit_dir/hub-engine-daemon.service"
-checkpoint="$install_dir/.onboarding-pending"
-
-onboarding_fingerprint() {
-  printf '%s\0%s\0%s' "$HUB_ENGINE_HUB_URL" "$headscale_login" "$HUB_ENGINE_ENROLL_TOKEN" | openssl dgst -sha256
-}
-
-finish_onboarding() {
-  HUB_ENGINE_HUB_URL="$HUB_ENGINE_HUB_URL" HUB_ENGINE_ENROLL_TOKEN="$HUB_ENGINE_ENROLL_TOKEN" \
-    HUB_ENGINE_DEVICE_NAME="$device_name" HUB_ENGINE_HOST="$profile" HUB_ENGINE_PUBLIC_URL="$data_plane" \
-    HUB_ENGINE_TOKEN_FILE="$install_dir/data-token" HUB_ENGINE_ENROLL_STATE_FILE="$install_dir/enrollment.json" \
-    "$install_dir/hub-engine-daemon" enroll
-}
-
-if [[ -n "$headscale_login" && -f "$checkpoint" && ! -L "$checkpoint" ]]; then
-  {
-    IFS= read -r saved_fingerprint && IFS= read -r profile && IFS= read -r device_name && IFS= read -r address
-  } < "$checkpoint" || fail 'Invalid onboarding checkpoint.'
-  [[ $saved_fingerprint == "$(onboarding_fingerprint)" ]] || fail 'Resume with the original Hub onboarding command.'
-  if [[ $(tailscale ip -4) != "$address" ]] || ! tailscale debug prefs | EXPECTED_HEADSCALE="$headscale_login" awk '
-    /^[[:space:]]*"ControlURL"[[:space:]]*:/ {
-      sub(/^[[:space:]]*"ControlURL"[[:space:]]*:[[:space:]]*"/, "")
-      sub(/"[[:space:]]*,?[[:space:]]*$/, "")
-      if ($0 == ENVIRON["EXPECTED_HEADSCALE"]) matched = 1
-    }
-    END { exit !matched }
-  '; then
-    fail 'The original managed Tailnet is unavailable; refusing to resume on a different network.'
-  fi
-  systemctl --user is-active --quiet hub-engine-daemon.service || systemctl --user start hub-engine-daemon.service \
-    || fail 'Could not restart the prepared hub-engine-daemon service.'
-  data_plane="http://$address:8192"
-  finish_onboarding || fail 'Hub enrollment is still pending. Retry with the original command.'
-  rm -f -- "$checkpoint"
-  printf 'hub-engine-daemon is enrolled and running on %s.\n' "$data_plane"
-  exit 0
-fi
 
 profile=${HUB_ENGINE_HOST:-}
 if [[ -z "$profile" ]]; then
   prompt_on_terminal 'Device profile (rebecca or spark): ' profile \
     || fail 'Set HUB_ENGINE_HOST to rebecca or spark for non-interactive setup.'
 fi
+monitor_only=${HUB_ENGINE_MONITOR_ONLY:-0}
+[[ $monitor_only == 0 || $monitor_only == 1 ]] || fail 'Invalid monitor-only selection.'
 strata_config=${HUB_ENGINE_STRATA_CONFIG:-$HOME/Services/strata/strata-nvfp4-coexist.json}
 static_profile=${HUB_ENGINE_STATIC_PROFILE:-}
 case "$profile" in
   rebecca)
     role=rebecca; memory=host-only; breeze=1
-    [[ -n "$headscale_login" || -n "$static_profile" || ( -f "$strata_config" && -r "$strata_config" ) ]] \
+    [[ $monitor_only == 1 || -n "$static_profile" || ( -f "$strata_config" && -r "$strata_config" ) ]] \
       || fail "Strata config missing: $strata_config (set HUB_ENGINE_STRATA_CONFIG)." ;;
   spark)
     role=spark-head; memory=unified; breeze=0
     command -v sudo >/dev/null || fail 'Spark control requires sudo.' ;;
   *) fail 'Unsupported device profile. Choose rebecca or spark.' ;;
 esac
-
-install_system_tailnet_client() (
-  set -e
-  command -v apt-get >/dev/null || fail 'Automatic Tailscale installation requires a supported Debian or Ubuntu system.'
-  # os-release is a root-managed system file; never run a vendor shell script as root.
-  . /etc/os-release
-  local channel=${VERSION_CODENAME:-} keyring=/usr/share/keyrings/tailscale-archive-keyring.gpg
-  case "${ID:-}/$channel" in
-    ubuntu/jammy|ubuntu/noble|debian/bookworm|debian/trixie) ;;
-    *) fail 'Automatic Tailscale installation supports Ubuntu 22.04/24.04 and Debian 12/13.' ;;
-  esac
-  local scratch source=/etc/apt/sources.list.d/tailscale.list
-  scratch=$(mktemp -d)
-  trap 'rm -rf -- "$scratch"' EXIT
-  if [[ ! -e $source ]]; then
-    if [[ ! -e $keyring ]]; then
-      curl --proto '=https' -fsS --max-time 30 "https://pkgs.tailscale.com/stable/$ID/$channel.noarmor.gpg" -o "$scratch/keyring"
-      sudo -n install -m 0644 "$scratch/keyring" "$keyring"
-    fi
-    printf 'deb [signed-by=%s] https://pkgs.tailscale.com/stable/%s %s main\n' "$keyring" "$ID" "$channel" > "$scratch/list"
-    sudo -n install -m 0644 "$scratch/list" "$source"
-  fi
-  sudo -n apt-get update
-  sudo -n apt-get install -y tailscale
-)
 
 allows_unattended_root_command() {
   local policy
@@ -121,28 +65,29 @@ allows_unattended_root_command() {
        END { exit !(rules == 1 && root == 1 && nopass == 1) }' <<<"$policy"
 }
 
-tailnet_address() {
-  local ip
-  ip=$(tailscale ip -4) || fail 'A connected Tailscale instance is required.'
-  [[ "$ip" =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}$ ]] \
-    || fail 'No Tailscale IPv4 address in the supported range.'
-  printf '%s' "$ip"
+# The data plane is reachable on whichever network the deployment trusts:
+# an RFC 1918 address of this machine's LAN. The operator pins it with
+# HUB_ENGINE_LAN_ADDRESS; otherwise it is the source address of the route to
+# the Hub, which is the interface the Hub will reach back over.
+is_lan_ipv4() {
+  local a b
+  IFS=. read -r a b _ < <(printf '%s\n' "$1")
+  [[ $a == 10 || ( $a == 192 && $b == 168 ) || ( $a == 172 && $b =~ ^(1[6-9]|2[0-9]|3[01])$ ) ]] \
+    && [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
 }
-require_logged_out() {
-  local status
-  status=$(tailscale status --json) || fail 'Start the Tailscale service before onboarding.'
-  grep -Eq '"BackendState"[[:space:]]*:[[:space:]]*"NeedsLogin"' <<<"$status" \
-    || fail 'Tailscale is not logged out. This installer will not disconnect an existing Tailnet.'
-}
-if [[ -z "$headscale_login" ]]; then
-  command -v tailscale >/dev/null || fail 'This Hub requires a device already on its Tailnet.'
-  address=$(tailnet_address)
-else
-  command -v loginctl >/dev/null || fail 'Managed onboarding requires systemd-logind.'
-  if ! sudo -n true >/dev/null 2>&1; then
-    (sudo -v </dev/tty) || fail 'Managed Tailnet onboarding requires sudo; authorize it in a terminal.'
+lan_address=
+if [[ $monitor_only != 1 ]]; then
+  lan_address=${HUB_ENGINE_LAN_ADDRESS:-}
+  if [[ -z $lan_address ]]; then
+    hub_host=${HUB_ENGINE_HUB_URL#*://}; hub_host=${hub_host%%/*}; hub_host=${hub_host%%:*}
+    lan_address=$(ip route get "$hub_host" 2>/dev/null | sed -n 's/.*src \([0-9.]*\).*/\1/p' | head -n1) || true
   fi
+  is_lan_ipv4 "$lan_address" \
+    || fail 'No RFC 1918 LAN address for the data plane; set HUB_ENGINE_LAN_ADDRESS (an auth-off Hub trusts the LAN).'
 fi
+
+control_available=
+
 default_name=$(hostname -s) && [[ -n "$default_name" ]] || fail 'Unable to determine the hostname.'
 systemctl --user show-environment >/dev/null || fail 'A running systemd user manager is required.'
 
@@ -158,7 +103,6 @@ fi
 
 mkdir "$install_dir" || fail 'Existing hub-engine-daemon directory; use the enrollment CLI instead.'
 unit_installed=0
-joined_tailnet=0
 linger_enabled=0
 login_user=$(id -un)
 cleanup() {
@@ -168,7 +112,6 @@ cleanup() {
     systemctl --user daemon-reload >/dev/null 2>&1 || true
   fi
   rm -rf -- "$install_dir"
-  if [[ "$joined_tailnet" == 1 ]]; then sudo -n tailscale logout >/dev/null 2>&1 || true; fi
   if [[ "$linger_enabled" == 1 ]]; then sudo -n loginctl disable-linger "$login_user" >/dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
@@ -177,11 +120,11 @@ printf 'Fetching the hub-engine-daemon binary (%s)...\n' "$goarch"
 curl -fsSL --retry 3 "$HUB_ENGINE_HUB_URL/engine/binary?arch=$goarch&token=$HUB_ENGINE_ENROLL_TOKEN" \
   -o "$install_dir/hub-engine-daemon"
 chmod 0700 "$install_dir/hub-engine-daemon"
-control_available=
-if [[ -n "$headscale_login" ]]; then
-  # Check the commands the Spark controller needs without using cached sudo
-  # authorization. Never change a mode during onboarding. Control is a scope
-  # the Admin grants on the Hub (spec 63); the probe only reports capability.
+# Probe local control capability with the fresh binary. The Spark probes check
+# the commands they need without using cached sudo authorization and never
+# change a mode during onboarding. Control is a scope the Admin grants on the
+# Hub (spec 63); the probe only reports capability.
+if [[ $monitor_only != 1 ]]; then
   if [[ $profile == spark && -z $static_profile ]]; then
     control_available=yes
     for unit in tensorfold-glm53.service tensorfold-dsv41.service; do
@@ -206,52 +149,26 @@ if [[ -n "$headscale_login" ]]; then
   if [[ -z $control_available && -z $static_profile ]]; then
     static_profile=$(HUB_ENGINE_HOST="$profile" "$install_dir/hub-engine-daemon" discover)
   fi
+  [[ -z $static_profile || $static_profile =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fail 'Invalid static inference profile.'
 fi
-if [[ -n $static_profile && ! $static_profile =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]]; then
-  fail 'Invalid static inference profile.'
-fi
-if [[ -n "$headscale_login" ]]; then
-  if ! command -v tailscale >/dev/null; then
-    printf 'Installing the Tailscale client...\n'
-    install_system_tailnet_client
-  fi
-  if ! systemctl is-active --quiet tailscaled.service; then
-    sudo -n systemctl enable --now tailscaled.service || fail 'Could not start the Tailscale service.'
-  fi
-  require_logged_out
-  printf 'Joining the Hub Tailnet...\n'
-  join_key=$(mktemp "$install_dir/.tailnet-key.XXXXXX")
-  printf 'header = "Authorization: Bearer %s"\n' "$HUB_ENGINE_ENROLL_TOKEN" | \
-    curl --config - -fsS --max-time 20 -X POST "$HUB_ENGINE_HUB_URL/engine/tailnet-key" -o "$join_key" \
-    || fail 'The Hub could not issue a Tailnet key. Revoke this enrollment before requesting another.'
-  [[ -s "$join_key" ]] || fail 'The Hub returned no Tailnet key.'
-  require_logged_out
-  joined_tailnet=1
-  sudo -n tailscale up --login-server="$headscale_login" --auth-key="file:$join_key" --force-reauth \
-    --accept-dns=false --accept-routes=false --ssh=false --timeout=45s \
-    || fail 'Could not join the Hub Tailnet. Revoke this enrollment before requesting another.'
-  rm -f -- "$join_key"
-  address=$(tailnet_address)
-fi
-data_plane="http://$address:8192"
+data_plane=${lan_address:+"http://$lan_address:8192"}
 data_token=$(openssl rand -hex 32)
 printf '%s\n' "$data_token" > "$install_dir/data-token"
-if [[ -n "$headscale_login" ]]; then
-  # The dialer must reconnect after reboot; the tailnet pairing and the
-  # stored device token outlive the login session.
-  linger=$(loginctl show-user "$login_user" --property=Linger --value) || fail 'Could not check whether the daemon will be started after reboot.'
-  if [[ $linger != yes ]]; then
-    sudo -n loginctl enable-linger "$login_user" || fail 'Could not enable reboot recovery for the daemon.'
-    linger_enabled=1
-  fi
+# The dialer must reconnect after reboot; the stored device token outlives
+# the login session.
+linger=$(loginctl show-user "$login_user" --property=Linger --value) || fail 'Could not check whether the daemon will be started after reboot.'
+if [[ $linger != yes ]]; then
+  sudo -n loginctl enable-linger "$login_user" || fail 'Could not enable reboot recovery for the daemon.'
+  linger_enabled=1
 fi
 mkdir -p "$install_dir/state" "$unit_dir"
 
 cat > "$install_dir/hub-engine-daemon.env" <<ENV
 HUB_ENGINE_HOST=$profile
+HUB_ENGINE_MONITOR_ONLY=$monitor_only
 HUB_ENGINE_STATIC_PROFILE=$static_profile
 HUB_ENGINE_PORT=8192
-HUB_ENGINE_BIND=$address
+HUB_ENGINE_BIND=${lan_address:-127.0.0.1}
 HUB_ENGINE_HUB_URL=$HUB_ENGINE_HUB_URL
 HUB_ENGINE_TOKEN_FILE=$install_dir/data-token
 HUB_ENGINE_ENROLL_STATE_FILE=$install_dir/enrollment.json
@@ -259,7 +176,6 @@ HARDWARE_CONTROL_ROLE=$role
 HARDWARE_CONTROL_STATE_FILE=$install_dir/state/operation.json
 HARDWARE_CONTROL_STRATA_CONFIG=$strata_config
 HARDWARE_CONTROL_MANAGE_BREEZE_TTS=$breeze
-HUB_ENGINE_SKIP_BREEZE_RECONCILE=${headscale_login:+1}
 HARDWARE_MEMORY_ARCHITECTURE=$memory
 ENV
 
@@ -284,35 +200,47 @@ systemctl --user daemon-reload
 systemctl --user enable --now hub-engine-daemon.service
 
 # Confirm the exact inference credential works and the engine profile is ready
-# before spending a single-use token or creating any Hub records.
-ready=0
-for ((attempt=0; attempt<30; attempt++)); do
-  if curl --noproxy '*' -fsS --max-time 2 -H "Authorization: Bearer $data_token" \
-    "$data_plane/models" >/dev/null 2>&1 && { [[ -z "$headscale_login" ]] || \
-    curl --noproxy '*' -fsS --max-time 2 -H "Authorization: Bearer $data_token" "$data_plane/metrics" >/dev/null 2>&1; }; then
-    ready=1
-    break
-  fi
-  sleep 1
-done
+# before spending a single-use token or creating any Hub records. Monitor-only
+# devices serve no data plane, so there is nothing to probe locally.
+ready=1
+if [[ $monitor_only != 1 ]]; then
+  ready=0
+  for ((attempt=0; attempt<30; attempt++)); do
+    if curl --noproxy '*' -fsS --max-time 2 -H "Authorization: Bearer $data_token" \
+      "$data_plane/models" >/dev/null 2>&1 \
+      && curl --noproxy '*' -fsS --max-time 2 -H "Authorization: Bearer $data_token" "$data_plane/metrics" >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 1
+  done
+fi
 if [[ "$ready" != 1 ]]; then
   journalctl --user -u hub-engine-daemon -n 20 --no-pager >&2 || true
   fail 'The hub-engine-daemon listener or engine profile did not become ready; enrollment was not submitted.'
 fi
 
-if [[ -n "$headscale_login" ]]; then
-  printf '%s\n' "$(onboarding_fingerprint)" "$profile" "$device_name" "$address" > "$checkpoint.tmp"
-  mv -f -- "$checkpoint.tmp" "$checkpoint"
-  # The prepared service, node, and local credentials belong to this pending
-  # enrollment. Keep them until the Hub verifies them or the operator revokes.
-  trap - EXIT
-  finish_onboarding || fail 'Hub enrollment is pending. Retry with the original command; the prepared service was retained.'
-  rm -f -- "$checkpoint"
+# The single redeem runs last: there is no tailnet admission to resume, so a
+# failed call is a clean retry of the whole command.
+if [[ $monitor_only == 1 ]]; then
+  HUB_ENGINE_HUB_URL="$HUB_ENGINE_HUB_URL" HUB_ENGINE_ENROLL_TOKEN="$HUB_ENGINE_ENROLL_TOKEN" \
+    HUB_ENGINE_DEVICE_NAME="$device_name" HUB_ENGINE_HOST="$profile" \
+    HUB_ENGINE_MONITOR_ONLY=1 \
+    HUB_ENGINE_ENROLL_STATE_FILE="$install_dir/enrollment.json" \
+    "$install_dir/hub-engine-daemon" enroll
 else
-  finish_onboarding
-  trap - EXIT
+  HUB_ENGINE_HUB_URL="$HUB_ENGINE_HUB_URL" HUB_ENGINE_ENROLL_TOKEN="$HUB_ENGINE_ENROLL_TOKEN" \
+    HUB_ENGINE_DEVICE_NAME="$device_name" HUB_ENGINE_HOST="$profile" \
+    HUB_ENGINE_MONITOR_ONLY=0 HUB_ENGINE_PUBLIC_URL="$data_plane" \
+    HUB_ENGINE_TOKEN_FILE="$install_dir/data-token" HUB_ENGINE_ENROLL_STATE_FILE="$install_dir/enrollment.json" \
+    "$install_dir/hub-engine-daemon" enroll
 fi
-printf 'hub-engine-daemon is enrolled and running on %s.\n' "$data_plane"
+trap - EXIT
+if [[ $monitor_only == 1 ]]; then
+  printf 'hub-engine-daemon is enrolled on the LAN as a monitor-only device.\n'
+else
+  printf 'hub-engine-daemon is enrolled and running on %s.\n' "$data_plane"
+fi
 if [[ -n $control_available ]]; then
   printf 'Mode control is available; grant it to this device in the Hub Admin UI.\n'
 fi

@@ -6,7 +6,9 @@ require (
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2
 	buf.build/go/protovalidate v1.4.0
 	connectrpc.com/connect v1.21.1
+	github.com/charmbracelet/x/conpty v0.2.0
 	github.com/coder/websocket v1.8.15
+	github.com/creack/pty v1.1.24
 	golang.org/x/sys v0.50.0
 	google.golang.org/protobuf v1.36.12
 	tailscale.com v1.106.5

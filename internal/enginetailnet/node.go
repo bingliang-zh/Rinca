@@ -202,7 +202,13 @@ func HasPersistentLogin(dir string, identity Identity) (bool, error) {
 	}
 	prefs := ipn.NewPrefs()
 	if len(entries[profile.Key]) == 0 || ipn.PrefsFromBytes(entries[profile.Key], prefs) != nil ||
-		prefs.ControlURL != identity.HeadscaleURL || prefs.Persist == nil || prefs.Persist.PrivateNodeKey.IsZero() || prefs.Persist.NodeID != profile.NodeID {
+		prefs.ControlURL != identity.HeadscaleURL || prefs.Persist == nil || prefs.Persist.PrivateNodeKey.IsZero() {
+		return false, ErrIdentity
+	}
+	// The persisted node key is the login; a StableNodeID is only stamped
+	// by control planes that hand one out (HEADS). Headscale 0.29 stores an
+	// empty one, so it must match only when present.
+	if prefs.Persist.NodeID != "" && prefs.Persist.NodeID != profile.NodeID {
 		return false, ErrIdentity
 	}
 	if current == "" {
@@ -254,6 +260,18 @@ func (n *Node) Dial(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
 	tailnet := cgnat.Contains(dst.Addr()) || (dst.Addr().Is6() && dst.Addr().IsPrivate())
 	if !tailnet || dst.Port() != 8192 {
 		return nil, errors.New("invalid Compat Tailnet destination")
+	}
+	return n.server.Dial(ctx, "tcp", dst.String())
+}
+
+// DialDevicePlane connects to the Hub's tailnet device surface at the dial
+// address the Hub published at redeem (spec 63 mode binding). The tailnet
+// family is enforced; the port rides the published address, because the
+// Hub's ingress listener port belongs to the deployment, not to the device.
+func (n *Node) DialDevicePlane(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
+	tailnet := cgnat.Contains(dst.Addr()) || (dst.Addr().Is6() && dst.Addr().IsPrivate())
+	if !tailnet {
+		return nil, errors.New("invalid device-plane Tailnet destination")
 	}
 	return n.server.Dial(ctx, "tcp", dst.String())
 }

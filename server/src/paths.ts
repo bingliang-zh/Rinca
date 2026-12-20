@@ -167,9 +167,8 @@ export const paths = {
       installSh:  `${pathBase.download}/codex/install.sh`,
     },
     fleetGateway: {
-      archive:  `${pathBase.download}/fleet-gateway/fleet-gateway.tar.gz`,
+      archive:  `${pathBase.download}/fleet-gateway/hub-fleet-gateway.tar.gz`,
       manifest: `${pathBase.download}/fleet-gateway/manifest.json`,
-      tool:     `${pathBase.download}/fleet-gateway/:tool`,
     },
   },
   engineBase:       '/engine',

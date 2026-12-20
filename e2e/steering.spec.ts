@@ -18,17 +18,17 @@ it('surfaces TUI-steered messages in the chat snapshot while the turn runs', asy
     if ((await env.exec('test -f /tmp/expected.json && test -f /tmp/keys.json')).exitCode === 0) return;
     throw Error(`environment not ready yet; hub log tail: ${(await env.exec('tail -5 /tmp/hub.log 2>&1; tail -5 /tmp/gateway.log 2>&1; tail -3 /tmp/fake-model.log 2>&1')).output}`);
   }, 'container environment readiness', 240_000);
-  const { owner } = await env.readJson<{ owner: string }>('/tmp/keys.json');
   const { session } = await env.readJson<{ session: string }>('/tmp/expected.json');
-  const auth = { authorization: `Bearer ${owner}` };
+  // Auth-off container Hub (spec 63): the fixture device is bound to the
+  // Hub's trusted-LAN identity, so these reads are credential-free.
   const snapshot = (deviceId: string, session: string) =>
-    fetch(`${env.base}/api/fleet/devices/${deviceId}/sessions/${encodeURIComponent(session)}`, { headers: auth })
+    fetch(`${env.base}/api/fleet/devices/${deviceId}/sessions/${encodeURIComponent(session)}`, {})
       .then(async response => {
         if (!response.ok) throw Error(`snapshot HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
         return response.json();
       });
   const { id: deviceId } = await waitFor(async () => {
-    const { devices } = await (await fetch(`${env.base}/api/fleet/devices`, { headers: auth })).json();
+    const { devices } = await (await fetch(`${env.base}/api/fleet/devices`, {})).json();
     if (!devices?.length) throw Error('no devices onboarded');
     return devices[0];
   }, 'device onboarding');
@@ -43,10 +43,10 @@ it('surfaces TUI-steered messages in the chat snapshot while the turn runs', asy
 
   // Drive the turn through the fixture model so the session streams.
   const model = await fetch(`${env.base}/api/fleet/devices/${deviceId}/sessions/${encodeURIComponent(session)}/model`,
-    { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ provider: 'fixture', model: 'fixture' }) });
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: 'fixture', model: 'fixture' }) });
   expect(model.status).toBe(200);
   const prompt = await fetch(`${env.base}/api/fleet/devices/${deviceId}/sessions/${encodeURIComponent(session)}/prompt`,
-    { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Slow task, take your time' }) });
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Slow task, take your time' }) });
   expect(prompt.status).toBe(200);
 
   await waitFor(async () => {
@@ -58,7 +58,7 @@ it('surfaces TUI-steered messages in the chat snapshot while the turn runs', asy
   // queue_update must reach it as a `changed` frame.
   const events: Array<{ type: string }> = [];
   const eventsResponse = await fetch(`${env.base}/api/fleet/devices/${deviceId}/sessions/${encodeURIComponent(session)}/events?mode=chat`,
-    { headers: { ...auth, accept: 'text/event-stream' } });
+    { headers: { accept: 'text/event-stream' } });
   expect(eventsResponse.status).toBe(200);
   void (async () => {
     const reader = eventsResponse.body!.getReader(), decoder = new TextDecoder();
@@ -80,7 +80,7 @@ it('surfaces TUI-steered messages in the chat snapshot while the turn runs', asy
 
   // Enter in the Pi TUI: the terminal-input route writes to the real pty.
   const input = await fetch(`${env.base}/api/fleet/devices/${deviceId}/sessions/${encodeURIComponent(session)}/terminal/input`,
-    { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ data: `${STEERED}\r` }) });
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ data: `${STEERED}\r` }) });
   expect(input.status).toBe(200);
 
   // The snapshot must expose the pending steering message, not hide it.
