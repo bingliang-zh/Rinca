@@ -6,31 +6,31 @@ both device kinds. Specs 60/61/61-gateway/62 keep their protocol
 details and must be reconciled with this document before implementation.
 
 This spec replaces two ad-hoc joins (the Fleet API-key pairing and the
-device-compat enrollment) with one mechanism and two device kinds: hardware
+device-compat enrollment) with one mechanism and two device kinds: engine
 devices and fleet devices.
 
 ## Enrollment terminology
 
-Two kinds of device join a Hub — hardware devices and fleet devices — named
+Two kinds of device join a Hub — engine devices and fleet devices — named
 by their owner tables, not by a class discriminator column. Everything about
 joining is shared.
 
 | Concept | Name | Notes |
 | --- | --- | --- |
-| Hardware device | — | Linux host running the device agent: inference engine compatibility, telemetry, control. Renamed from the historical `device-compat`/`compat` label, which now only describes the engine-compatibility layer inside the agent. |
+| Engine device | — | Linux host running the device agent: inference engine compatibility, telemetry, control. Renamed from the historical `device-compat`/`compat` label, which now only describes the engine-compatibility layer inside the agent. |
 | Join action (both) | **enroll** | The words `onboard` and `pair` are retired. |
 | One-time bootstrap secret (both) | **enrollment token** | 24 h, single-use, minted by the Hub. |
 | Tailnet join | **tailnet admission** | Single-use tagged Headscale PreAuthKey, ≤10 min. |
 | Long-term device credential (both) | **device token** | Exactly one per device. Minted by the Hub at enroll, returned once, stored hashed. |
-| Inference credential (hardware only) | **provider API key** | The `self_host_endpoints` credential used by the Hub target router and by explicitly allowed direct clients. Separate trust domain; not a device credential. |
-| Isolation unit on the tailnet | **tag** | `tag:hardware` for hardware devices; `tag:fleet-<key>` for one owner key's fleet devices. |
+| Inference credential (engine devices only) | **provider API key** | The `self_host_endpoints` credential used by the Hub target router and by explicitly allowed direct clients. Separate trust domain; not a device credential. |
+| Isolation unit on the tailnet | **tag** | `tag:engine` for engine devices; `tag:fleet-<key>` for one owner key's fleet devices. |
 | Removal | **unenroll** | Replaces `unregister`, `revoke`, and `unenroll` as appropriate; token revocation without device removal stays available as an admin action on the device row. |
-| Device rows | `fleet_devices` and the hardware device table, two structurally parallel tables (decided). No `class` column; the table identity is the distinction |
-| Device agents | `hub-gateway` (fleet, name retained for now), device-compat binary for hardware | Hardware-agent renaming is an open question below; `compat` survives only as the name of the engine-compatibility package/layer. |
+| Device rows | `fleet_devices` and the engine device table, two structurally parallel tables (decided). No `class` column; the table identity is the distinction |
+| Device agents | `hub-gateway` (fleet, name retained for now), device-compat binary for engine devices | Engine-agent renaming is an open question below; `compat` survives only as the name of the engine-compatibility package/layer. |
 
 ## Enrollment flow (both kinds)
 
-1. A browser session (Fleet UI for fleet devices, Admin UI for hardware
+1. A browser session (Fleet UI for fleet devices, Admin UI for engine
    devices) asks the Hub to mint an enrollment token. The Hub stores
    `enrollments(id, token_hash, owner_key_id?, tag, expires_at)` in the
    owning surface's enrollment table;
@@ -57,7 +57,7 @@ case.
 
 ## Connection direction (control, monitor, events)
 
-Hardware devices adopt the Fleet Gateway model: the agent dials the Hub and
+Engine devices adopt the Fleet Gateway model: the agent dials the Hub and
 keeps one persistent, device-initiated connection (WebSocket, or QUIC/HTTP/3
 where enabled). Monitor snapshots, mode/profile transitions, control commands,
 and device events are request/response frames plus push events on that
@@ -77,11 +77,11 @@ Consequences:
 - "Enable control" becomes a scope bit on the device row (plus the tag ACL);
   the 15-minute control-grant command and `control_token` are removed.
 
-## Data plane (hardware inference) stays HTTP
+## Data plane (engine inference) stays HTTP
 
-Hardware inference capacity is a shared Hub resource: any API key whose
+Engine inference capacity is a shared Hub resource: any API key whose
 self-host access is enabled (the existing per-key setting toggle controls
-whether the key may use self-host models) may be routed to enrolled hardware
+whether the key may use self-host models) may be routed to enrolled engine
 devices. Self-host endpoint rows are Hub-global, not per-key.
 
 The user-facing model catalog exposes provider and model id only. The device
@@ -91,7 +91,7 @@ errors. Duplicate model ids from several devices are resolved server-side by
 the existing provider-priority routing; no device identifier is exposed to
 disambiguate for users.
 
-LLM traffic does not ride the device-initiated connection. Enrolled hardware
+LLM traffic does not ride the device-initiated connection. Enrolled engine
 devices remain ordinary self-host provider endpoints in the target router
 (`12-target-provider-routing.md` unchanged): the Hub forwards standard
 OpenAI-compatible HTTP/SSE to the device's tailnet address using the
@@ -136,7 +136,7 @@ Default deny plus:
 - `tag:X ↔ tag:X` (intra-tag only)
 
 Properties: fleet devices under one owner key reach each other and the Hub;
-they cannot reach other keys' fleet devices or hardware devices; hardware
+they cannot reach other keys' fleet devices or engine devices; engine devices
 devices reach the Hub. A leaked enrollment token is the only way to join the
 wrong group (24 h, single use). Defense in depth: the tailnet ACL enforces
 reachability; the device-token-authenticated connection enforces device
@@ -192,17 +192,19 @@ by re-enrolling is a hard cut:
 ## Naming reconciliation for existing specs
 
 When reconciling owner specs with this document: "onboard/pair" → "enroll";
-"device-compat device" → "hardware device"; the `device-compat`
+"device-compat device" → "engine device"; the `device-compat`
 binary/role keeps its name until the rename lands, but specs must not extend
-`compat` to mean the hardware device kind; `unregister/revoke` (device) →
+`compat` to mean the engine-device kind; `unregister/revoke` (device) →
 "unenroll";
 `registration token` → "device token".
 
 ## Open questions
 
-1. Target name for the hardware agent binary (currently `device-compat`);
-   candidate `hardware-agent` to match the `hub.hardware.*` proto namespace.
-   Deferred by the operator.
+1. Target name for the engine-device agent binary (currently
+   `device-compat`); candidate `engine-agent`. The existing
+   `hub.hardware.*` proto namespace and the Admin HardwareMonitor page
+   predate this rename and may adopt engine-device vocabulary in a later
+   pass.
 
 Resolved decisions (previously open):
 
@@ -211,7 +213,7 @@ Resolved decisions (previously open):
   table later.
 - auth-off / trusted-LAN deployments may enroll without tailnet admission
   (no Headscale required); such deployments have no network-layer isolation.
-- Hardware inference is Hub-global shared capacity gated by the existing
+- Engine inference is Hub-global shared capacity gated by the existing
   per-key self-host access toggle.
 - Device display names are admin-only; user catalogs expose provider + model
   id only; duplicate model ids resolve by provider priority.
