@@ -114,8 +114,8 @@ it.
   gateways show nothing. Clicking it reuses the same dialog component in an
   upgrade variant: the same platform switch and copy flow present a short
   instruction and the platform's Gateway-only update command instead of the
-  installer: `hub-gateway upgrade --origin` on macOS/Linux, and re-running
-  `connect.ps1` on Windows, which has no `hub-gateway` command. The dialog opens viewport-centered above the
+  installer: `hub-fleet-gateway upgrade --origin` on macOS/Linux, and re-running
+  `connect.ps1` on Windows, which has no `hub-fleet-gateway` command. The dialog opens viewport-centered above the
   board (never clipped to the card) and returns focus to the marker; split
   panes and the Hub chrome must stay visible behind its backdrop.
 - Prototype-only (the mock's Settings pane): device list with name, URL, online
