@@ -33,8 +33,8 @@ for (const protocol of ['websocket', 'quic'] as const) {
       const server = (await import('../src/server')).createRuntimeServer();
       const { createKey } = await import('../src/auth');
       const { startFleetHttp3, stopFleetHttp3 } = await import('../src/fleetHttp3');
-      const { Gateway, ensureDeviceCredential } = require('../../hub-fleet-gateway/index.js');
-      const { openQuic } = require('../../hub-fleet-gateway/quic.js');
+      const { Gateway, ensureDeviceCredential } = require('../../e2e/vendor/hub-fleet-gateway-legacy/index.js');
+      const { openQuic } = require('../../e2e/vendor/hub-fleet-gateway-legacy/quic.js');
       const gatewayDir = join(dir, 'gateway');
       const piState = { version: 'integration-test' };
       const gateway = new Gateway(gatewayDir, {

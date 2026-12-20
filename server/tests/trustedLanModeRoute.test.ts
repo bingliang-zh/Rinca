@@ -56,7 +56,7 @@ describe('trusted LAN access mode', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
     const script = await response.text();
     expect(script).toContain(Buffer.from(baseUrl).toString('base64'));
-    expect(script).toContain('app\\service-install.js');
+    expect(script).toContain('hub-fleet-gateway.tar.gz');
     expect(script).not.toContain('--configure-pi-provider');
   });
   it('validates explicit credentials rather than silently promoting them to the LAN identity', async () => {

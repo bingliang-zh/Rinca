@@ -39,7 +39,7 @@
     "test:unit:engine-daemon": "bash deploy/tests/engine-daemon-installer.test.sh && bash deploy/tests/engine-daemon-managed-installer.test.sh && python3 deploy/tests/engine-daemon-storage.test.py",
     "test:unit:go": "go test ./cmd/... ./internal/...",
     "test:unit:scripts": "node --disable-warning=ExperimentalWarning --test scripts/*.test.cjs",
-    "test:unit:workspace": "pnpm --filter '!@hub/e2e' --filter '!@hub/proto' -r --workspace-concurrency=1 test"
+    "test:unit:workspace": "pnpm --filter '!@hub/e2e' --filter '!@hub/proto' --filter '!@hub/fleet-gateway-legacy' -r --workspace-concurrency=1 test"
   },
   "devDependencies": {
     "concurrently": "^9.2.4"

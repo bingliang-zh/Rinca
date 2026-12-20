@@ -13,6 +13,10 @@ set -euo pipefail
 cd /repo
 
 export AI_PROXY_HUB_DATA_DIR=/tmp/hub-data
+# Spec 63: every Hub now declares a network mode. This hermetic container runs
+# no Headscale, so it is an auth-off (trusted-LAN) Hub; loopback arrival is
+# the trusted network here.
+export TRUSTED_LAN_MODE=1
 mkdir -p /tmp/hub-data /tmp/cwd /tmp/mock-device-agent
 
 echo "=== [1/3] bootstrap hub data and API keys"

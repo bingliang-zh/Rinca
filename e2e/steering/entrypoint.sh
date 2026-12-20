@@ -8,6 +8,10 @@ set -euo pipefail
 cd /repo
 
 export AI_PROXY_HUB_DATA_DIR=/tmp/hub-data
+# Spec 63: every Hub now declares a network mode. This hermetic container runs
+# no Headscale, so it is an auth-off (trusted-LAN) Hub; loopback arrival is
+# the trusted network here.
+export TRUSTED_LAN_MODE=1
 export PI_CODING_AGENT_DIR=/tmp/pi-agent
 mkdir -p /tmp/hub-data /tmp/pi-agent /tmp/gw-home /tmp/cwd
 
