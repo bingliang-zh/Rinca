@@ -7,7 +7,7 @@ import { getDb } from './db';
 import { TRUSTED_LAN_API_KEY_ID } from './auth';
 import { isTrustedLanMode } from './trustedLanMode';
 import { fleetTransportDiscovery } from './fleetTransports';
-import { latestGatewayRevision } from './gatewayDownload';
+import { latestFleetGatewayRevision } from './fleetGatewayDownload';
 import { notifyFleetNotice, watchFleetNotice } from './fleetBrowserEvents';
 import { syncTailnetPolicy } from './tailnetPolicySync';
 
@@ -29,7 +29,7 @@ const cleanName = (value: unknown): string | null => {
 
 fleetDeviceRouter.get(paths.fleet.devices, (req, res) => {
   const devices = getDb().prepare('SELECT id, name, platform FROM fleet_devices WHERE api_key_id = ? ORDER BY rowid').all(req.apiKey!.id);
-  const latest = latestGatewayRevision();
+  const latest = latestFleetGatewayRevision();
   res.setHeader('Cache-Control', 'no-store');
   res.json({ devices: (devices as Array<{ id: string }>).map(device => ({ ...device,
     online: !!fleetConnections.get(device.id), managed: false,
@@ -314,9 +314,18 @@ fleetDeviceRouter.patch(paths.fleet.devicesById, (req, res) => {
 });
 
 fleetDeviceRouter.delete(paths.fleet.devicesById, async (req, res) => {
-  const id = String(req.params.id), result = getDb().prepare('DELETE FROM fleet_devices WHERE id = ? AND api_key_id = ?').run(id, req.apiKey!.id);
+  const id = String(req.params.id), owner = req.apiKey!.id;
+  // Unenroll deletes the device row, invalidates the device token,
+  // disconnects the live connection, and logs the Headscale node out
+  // (spec 63). A failed logout keeps the row for an owner retry instead of
+  // orphaning the node on the tailnet.
+  const { logoutFleetDeviceNode } = await import('./fleetEnrollments');
+  try {
+    await logoutFleetDeviceNode(id);
+  } catch { res.status(503).json({ error: 'headscale_unavailable' }); return; }
+  const result = getDb().prepare('DELETE FROM fleet_devices WHERE id = ? AND api_key_id = ?').run(id, owner);
   if (!result.changes) { res.status(404).json({ error: 'Device not found' }); return; }
-  if (!fleetConnections.closeDevice(id)) notifyFleetNotice(req.apiKey!.id, { kind: 'devices' });
+  if (!fleetConnections.closeDevice(id)) notifyFleetNotice(owner, { kind: 'devices' });
   await syncTailnetPolicy().catch(() => undefined);
   res.sendStatus(204);
 });
@@ -338,7 +347,8 @@ export function authenticateDeviceConnection(token: string): DeviceConnectionAut
       : Boolean(db.prepare('SELECT 1 FROM api_keys WHERE id = ? AND enabled = 1').get(device.api_key_id));
     return valid ? { kind: 'fleet', deviceId: device.id, ownerId: device.api_key_id } : null;
   }
-  const engine = db.prepare('SELECT id FROM engine_enrollments WHERE device_token_hash = ? AND used_at IS NOT NULL AND revoked_at IS NULL')
+  const engine = db.prepare(`SELECT d.id FROM engine_devices d JOIN engine_enrollments e ON e.id = d.enrollment_id
+    WHERE d.token_hash = ? AND e.used_at IS NOT NULL AND e.revoked_at IS NULL`)
     .get(hash(token)) as { id: string } | undefined;
   return engine ? { kind: 'engine', deviceId: engine.id, ownerId: engine.id } : null;
 }
@@ -362,7 +372,7 @@ export function fleetDeviceAuth(req: Request, res: Response, next: NextFunction)
 fleetPublicDeviceRouter.post(paths.fleet.device.revoke, (_req, res) => {
   const { kind, deviceId } = res.locals.deviceConnection as DeviceConnectionAuth;
   if (kind === 'fleet') getDb().prepare('UPDATE fleet_devices SET token_hash = NULL WHERE id = ?').run(deviceId);
-  else getDb().prepare('UPDATE engine_enrollments SET device_token_hash = NULL WHERE id = ?').run(deviceId);
+  else getDb().prepare('UPDATE engine_devices SET token_hash = NULL WHERE id = ?').run(deviceId);
   fleetConnections.closeDevice(deviceId);
   res.sendStatus(204);
 });
@@ -370,6 +380,10 @@ fleetPublicDeviceRouter.post(paths.fleet.device.revoke, (_req, res) => {
 fleetPublicDeviceRouter.post(paths.fleet.device.unenroll, async (_req, res) => {
   const { kind, deviceId, ownerId } = res.locals.deviceConnection as DeviceConnectionAuth;
   if (kind === 'fleet') {
+    const { logoutFleetDeviceNode } = await import('./fleetEnrollments');
+    try {
+      await logoutFleetDeviceNode(deviceId);
+    } catch { res.status(503).json({ error: 'headscale_unavailable' }); return; }
     getDb().prepare('DELETE FROM fleet_devices WHERE id = ?').run(deviceId);
     if (!fleetConnections.closeDevice(deviceId)) notifyFleetNotice(ownerId, { kind: 'devices' });
     await syncTailnetPolicy().catch(() => undefined);

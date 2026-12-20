@@ -82,7 +82,7 @@ OpenAI / Anthropic SDK. See the [API reference](docs/API.md).
 - **Use it**: one `curl` per machine installs a user service that joins
   its local Pi to the Fleet — live session streams, hardware mode
   control, optional scheduled kanban runs. See
-  [gateway/README.md](gateway/README.md).
+  [fleet Gateway on a device](hub-fleet-gateway/README.md).
 
 ## Quick start (local dev)
 
@@ -127,5 +127,5 @@ topology adds a preview instance and a release-tag deploy flow.
 | Architecture | [Mermaid architecture diagram](docs/architecture/project-architecture.md) |
 | Feature specs | [docs/spec/00-overview.md](docs/spec/00-overview.md) |
 | Working conventions | [AGENTS.md](AGENTS.md) |
-| Gateway on a device | [gateway/README.md](gateway/README.md) |
+| Gateway on a device | [fleet Gateway on a device](hub-fleet-gateway/README.md) |
 | Storybook / visual regression | [mock/workspace/README.md](mock/workspace/README.md) |

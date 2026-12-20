@@ -75,6 +75,11 @@
       "keep",
       "recover with instance"
     ],
+    "engine_devices": [
+      "instance engine devices",
+      "keep",
+      "snapshot together with self-host endpoints before change"
+    ],
     "engine_enrollments": [
       "instance engine-device capability registration",
       "keep",

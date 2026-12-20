@@ -47,7 +47,7 @@ export default function KanbanView({ paneId }: KanbanViewProps) {
     {order?.error && <div className={sharedStyles.staticNotice} role="alert">{t('fleet.device_order_error')} <button onClick={order.retry} className={controlStyles.controlButton}>{t('fleet.retry')}</button></div>}
     {error && <div className={sharedStyles.staticNotice} role="alert">{t(error)} <button onClick={reload} className={controlStyles.controlButton}>{t('fleet.retry')}</button></div>}
     {!loaded && !error && <div className={sharedStyles.empty}>{t('fleet.loading_workspace')}</div>}
-    {loaded && !error && !lanes.length && <div className={sharedStyles.empty}>{t('fleet.no_devices_yet_connect_a_device_to_get_started')}</div>}
+    {loaded && !error && !lanes.length && <div className={sharedStyles.empty}>{t('fleet.no_devices_yet_enroll')}</div>}
     <DeviceSort devices={lanes} order={order}>
       {lanes.map(device => <Lane key={device.id} device={device} collapsed={!!collapsed[device.id]}
         toggle={id => setCollapsed(state => ({ ...state, [id]: !state[id] }))} openDeviceSession={openDeviceSession} order={order} reload={reload} paneId={paneId ?? ''} />)}

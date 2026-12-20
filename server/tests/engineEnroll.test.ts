@@ -15,7 +15,7 @@ import { getHardwareControlStatus, resetHardwareControlConfigForTests, startHard
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'compat-enroll-'));
+  dir = mkdtempSync(join(tmpdir(), 'engine-enroll-'));
   vi.stubEnv('AI_PROXY_HUB_DATA_DIR', dir);
   vi.stubEnv('TRUSTED_LAN_MODE', '1');
 });
@@ -95,8 +95,9 @@ it('overrides a unique matching manual card without editing its configuration or
   vi.stubEnv('HARDWARE_CONTROL_CONFIG_FILE', path);
   const { id } = createEngineEnrollment('override');
   const db = getDb();
-  db.prepare(`UPDATE engine_enrollments SET used_at = 1, device_name = 'New name',
-    hardware_origin = 'http://100.64.0.9:8192' WHERE id = ?`).run(id);
+  db.prepare(`UPDATE engine_enrollments SET used_at = 1, device_id = id WHERE id = ?`).run(id);
+  db.prepare(`INSERT INTO engine_devices (id, enrollment_id, name, platform, token_hash, hardware_origin)
+    VALUES (?, ?, 'New name', 'Linux', 'override-hash', 'http://100.64.0.9:8192')`).run(id, id);
   db.prepare(`INSERT INTO self_host_endpoints(id, name, base_url, enabled, created_at, updated_at)
     VALUES (?, 'Compat', 'http://100.64.0.9:8192', 1, 1, 1)`).run(`engine:${id}`);
   expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: 'spark2', label: 'Existing Spark', groupId: 'rack' })]);
@@ -238,8 +239,8 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
       expect((await complete()).status).toBe(401);
       expect((await fetch(`${origin}/engine/status`, { headers: { Authorization: `Bearer ${deviceToken}` } })).status).toBe(204);
       expect(JSON.stringify(listEngineEnrollments())).not.toContain(deviceToken);
-      expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `compat-${id}`, label: 'Fresh Spark' })]);
-      expect(getHardwareTopology().endpoints).toEqual([expect.objectContaining({ id: `engine:${id}`, targetIds: [`compat-${id}`] })]);
+      expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `engine-${id}`, label: 'Fresh Spark' })]);
+      expect(getHardwareTopology().endpoints).toEqual([expect.objectContaining({ id: `engine:${id}`, targetIds: [`engine-${id}`] })]);
       expect((await mint(token)).status).toBe(401);
       expect(await revokeEngineEnrollment(id)).toBe(true);
       expect(getHardwareTopology().targets).toEqual([]);
@@ -256,8 +257,8 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
       });
       expect(admission.status).toBe(200);
       expect(await admission.json()).toEqual({ state: 'join', key: joinKey });
-      const finish = (hubInstanceId?: string, hardware?: { monitorToken: string }) => fetch(`${origin}/engine/enroll`, {
-        method: 'POST', headers: { 'content-type': 'application/json', 'X-Engine-Continuation': proof },
+      const finish = (hubInstanceId?: string, hardware?: { monitorToken: string }, continuation = proof) => fetch(`${origin}/engine/enroll`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'X-Engine-Continuation': continuation },
         body: JSON.stringify({ token: managed.token, hostname: 'Managed Spark', platform: 'Linux', profile: 'spark',
           dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) }, ...(hardware ? { hardware } : {}), hubInstanceId }),
       });
@@ -265,7 +266,21 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
       expect((await finish('different-hub')).status).toBe(400);
       // Dialed devices never present inbound monitor/control credentials (spec 63).
       expect((await finish(link.hubId, { monitorToken: 'm'.repeat(64) })).status).toBe(400);
-      expect((await finish(link.hubId)).status).toBe(200);
+      const finalized = await finish(link.hubId);
+      expect(finalized.status).toBe(200);
+      const issued = await finalized.json() as { device_token: string };
+      // A lost finalize reply is replayable by the continuation holder: the
+      // Hub regenerates nothing and returns the same device token (spec 63).
+      const replay = await finish(link.hubId);
+      expect(replay.status).toBe(200);
+      await expect(replay.json()).resolves.toEqual({ device_token: issued.device_token });
+      // A stranger's finalize after consumption is not a replay privilege.
+      expect((await finish(link.hubId, undefined, 'q'.repeat(43))).status).toBe(401);
+      expect((await fetch(`${origin}/engine/enroll`, { method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: managed.token, hostname: 'Managed Spark', platform: 'Linux', profile: 'spark',
+          dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) }, hubInstanceId: link.hubId }),
+      })).status).toBe(401);
       // Managed devices are never dialed into by the Hub (spec 63).
       const linked = `http://127.0.0.1:${link.port}/__engine_link/${link.hubId}/100.64.0.9`;
       expect(getSelfHostEndpointRecord(`engine:${managed.id}`)?.baseUrl).toBe(linked);
@@ -286,7 +301,7 @@ it('enrolls a monitor-only device without probing models or metrics', async () =
   vi.stubEnv('HUB_HEADSCALE_USER_ID', '7');
   vi.stubEnv('HUB_HEADSCALE_TAG', 'tag:preview-compat');
   writeFileSync(join(dir, 'headscale.token'), 'secret\n', { mode: 0o600 });
-  vi.spyOn(engineHeadscale, 'engineKeyOwnsAddress').mockResolvedValue(true);
+  vi.spyOn(engineHeadscale, 'admissionKeyOwnsAddress').mockResolvedValue(true);
   const pending = createEngineEnrollment('worker');
   getDb().prepare(`UPDATE engine_enrollments SET tailnet_key_id = '42' WHERE id = ?`).run(pending.id);
   await withEnroll(async (enroll, origin) => {
@@ -299,6 +314,6 @@ it('enrolls a monitor-only device without probing models or metrics', async () =
     expect(response.status).toBe(200);
     expect(listEngineEnrollments()[0]).toMatchObject({ deviceName: 'spark worker', profile: 'spark', usedAt: expect.any(Number) });
     expect(getSelfHostEndpointRecord(`engine:${pending.id}`)).toBeNull();
-    expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `compat-${pending.id}` })]);
+    expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `engine-${pending.id}` })]);
   });
 });

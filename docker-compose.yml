@@ -20,7 +20,7 @@ services:
       # section (telemetry topology) and a control section (mode origins).
       - ./.runtime/hardware-control:/run/hardware-control:ro
       # Optional private, per-instance Headscale management credential.
-      - ./.runtime/device-compat-headscale:/run/device-compat-headscale:ro
+      - ./.runtime/engine-headscale:/run/engine-headscale:ro
   # Stateless Pi web-search agent sidecar. Private Compose network only.
   pi-agent:
     build:

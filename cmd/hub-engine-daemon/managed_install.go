@@ -302,11 +302,11 @@ func runManagedInstallCLI(stage bool) {
 	target.DataPlane.BaseURL = "http://" + netip.AddrPortFrom(ip, 8192).String()
 	target.DataPlane.Token = readFirstLine(filepath.Join(dir, "data-token"))
 	if verified, err := VerifyEnrollment(target); err == nil && verified {
-		fmt.Println("Compat pairing already verified")
+		fmt.Println("engine pairing already verified")
 		return
 	}
 	if _, err := Enroll(target); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("Compat pairing verified by the Hub")
+	fmt.Println("Engine pairing verified by the Hub")
 }

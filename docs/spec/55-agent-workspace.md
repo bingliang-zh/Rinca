@@ -5,7 +5,7 @@ legacy implementation, which has been removed. Device Gateway, installer,
 transport, managed-runtime and inference-proxy details below are historical
 and must not be implemented or treated as current behavior; the target is
 [spec 61](61-hub-device-gateway.md) and its draft protocol in
-[spec 62](62-hub-gateway-api-protocol.md). Unrelated workspace behavior remains
+[spec 62](62-hub-fleet-gateway-api-protocol.md). Unrelated workspace behavior remains
 in scope.
 
 Live self-host acceptance and remaining gaps are recorded in the

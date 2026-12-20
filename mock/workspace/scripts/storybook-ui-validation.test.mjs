@@ -21,11 +21,11 @@ test('requires one visual golden per story and all declared interaction states',
   assert.equal(visualSnapshotCoverage(stories, {}).missing.length, 1);
 });
 
-test('requires all five Device Onboarding states', () => {
-  const source = 'AdminDeviceCompat.stories.tsx';
-  const stories = [{ id: 'admin-device-compat--device-onboarding', name: 'Device Onboarding', importPath: `./src/${source}` }];
+test('requires all five Engine Enrollment states', () => {
+  const source = 'AdminEngineDevice.stories.tsx';
+  const stories = [{ id: 'admin-engine-device--engine-enrollment', name: 'Engine Enrollment', importPath: `./src/${source}` }];
   const steps = ['01hardwarepanel', '02createtoken', '03commandissued', '04deviceenrolled', '05deviceunenrolled']
-    .map(step => `device-onboarding-${step}.png`);
+    .map(step => `engine-enrollment-${step}.png`);
   assert.deepEqual(visualSnapshotCoverage(stories, { [source]: steps }).insufficient, []);
   assert.equal(visualSnapshotCoverage(stories, { [source]: steps.slice(0, 4) }).insufficient.length, 1);
 });

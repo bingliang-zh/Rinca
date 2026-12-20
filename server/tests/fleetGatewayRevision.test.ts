@@ -7,7 +7,7 @@ vi.mock('../src/fleetConnections', () => ({
 }));
 import { fleetDeviceRouter } from '../src/fleetDevices';
 import { paths } from '../src/paths';
-import { latestGatewayRevision } from '../src/gatewayDownload';
+import { latestFleetGatewayRevision } from '../src/fleetGatewayDownload';
 
 it('flags only online devices whose revision differs from the served one', async () => {
   const route = fleetDeviceRouter.stack.find((layer: any) => layer.route?.path === paths.fleet.devices) as any;
@@ -18,7 +18,7 @@ it('flags only online devices whose revision differs from the served one', async
     return res.json.mock.lastCall[0].devices as Array<{ id: string; gatewayUpgradable: boolean }>;
   };
 
-  const latest = latestGatewayRevision()!;
+  const latest = latestFleetGatewayRevision()!;
   mocks.all.mockReturnValue([{ id: 'current' }, { id: 'stale' }, { id: 'legacy' }]);
   mocks.online = new Set(['current', 'stale', 'legacy']);
   mocks.revisions = { current: latest, stale: 'f'.repeat(64) };

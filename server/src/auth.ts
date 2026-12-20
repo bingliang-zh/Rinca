@@ -387,11 +387,23 @@ export function createKey(name: string): { key: string; id: string; name: string
 
 export function deleteKey(id: string): void {
   if (id === TRUSTED_LAN_API_KEY_ID) return;
+  // Capture the key ids before the rows go: each still owes a Headscale node
+  // logout (spec 63). Losing that race only orphans a tagged node the
+  // regenerated policy already fences in, so this cleanup stays best-effort.
+  const nodes = getDb().prepare(`SELECT tailnet_key_id AS keyId, tag FROM fleet_enrollments
+    WHERE api_key_id = ? AND tailnet_key_id IS NOT NULL`).all(id) as Array<{ keyId: string; tag: string }>;
   getDb().prepare(`DELETE FROM api_keys WHERE id = ?`).run(id);
   notifyApiKeyChange(id);
   // No FK on client_history (trusted-LAN sentinel key has no api_keys row),
   // so the key's chat/image history is removed explicitly here.
   deleteClientHistoryForKey(id);
+  if (nodes.length) {
+    void import('./engineHeadscale').then(({ engineHeadscaleConfig, revokeAdmissionKey }) => {
+      const config = engineHeadscaleConfig();
+      if (!config) return;
+      return Promise.all(nodes.map(node => revokeAdmissionKey(config, node.keyId, node.tag).catch(() => undefined)));
+    }).catch(() => undefined);
+  }
   // Their fleet tag leaves the rendered tailnet policy with the last row.
   void import('./tailnetPolicySync').then(sync => sync.syncTailnetPolicy().catch(() => undefined)).catch(() => undefined);
 }

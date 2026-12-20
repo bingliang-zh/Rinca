@@ -14,7 +14,7 @@ function port(name, fallback) {
 const hub = port('HUB_DEBUG_PORT', 4100), app = port('HUB_DEBUG_APP_PORT', 5180), admin = port('HUB_DEBUG_ADMIN_PORT', 5181), storybook = port('HUB_DEBUG_STORYBOOK_PORT', 6006);
 if (new Set([hub, app, admin, storybook].map(Number)).size !== 4) throw Error('Debug ports must be distinct');
 const debugDir = path.join(root, '.runtime', 'debug', hub);
-const env = { ...process.env, AI_PROXY_HUB_DATA_DIR: path.join(debugDir, 'hub'), HUB_GATEWAY_HOME: path.join(debugDir, 'gateway'),
+const env = { ...process.env, AI_PROXY_HUB_DATA_DIR: path.join(debugDir, 'hub'), HUB_FLEET_GATEWAY_HOME: path.join(debugDir, 'gateway'),
   HUB_DEBUG_PORT: hub, HUB_DEBUG_APP_PORT: app, HUB_DEBUG_ADMIN_PORT: admin, HUB_DEBUG_ORIGIN: `http://127.0.0.1:${hub}`, TRUSTED_LAN_MODE: '1', DEV_PROXY: '1',
   APP_VITE_URL: `http://127.0.0.1:${app}`, ADMIN_VITE_URL: `http://127.0.0.1:${admin}` };
 
@@ -58,7 +58,7 @@ function run(script, args, cwd = root) {
 const tsx = require.resolve('tsx/cli', { paths: [path.join(root, 'server')] });
 const vite = path.join(root, 'web/app/node_modules/vite/bin/vite.js');
 run(tsx, ['watch', 'scripts/debug-hub.ts']);
-run(tsx, ['watch', '--include', 'gateway/**/*.js', '--include', 'gateway/**/*.mjs', 'scripts/debug-gateway.cjs']);
+run(tsx, ['watch', '--include', 'hub-fleet-gateway/**/*.js', '--include', 'hub-fleet-gateway/**/*.mjs', 'scripts/debug-fleet-gateway.cjs']);
 run(vite, ['--host', '127.0.0.1', '--port', app, '--strictPort'], path.join(root, 'web/app'));
 run(vite, ['--host', '127.0.0.1', '--port', admin, '--strictPort'], path.join(root, 'web/admin'));
 run(storybookCli, ['dev', '-p', storybook, '--host', '127.0.0.1', '--no-open', '--ci'], storybookDir);

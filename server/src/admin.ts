@@ -833,7 +833,7 @@ function temporarySelfHostEndpoint(body: any) {
   const stored = typeof body.id === 'string' ? getSelfHostEndpointRecord(body.id) : null;
   if (stored?.pairedTailnetOrigin) {
     if (url.toString().replace(/\/+$/, '') !== stored.pairedTailnetOrigin) {
-      throw new Error('change the paired address by re-enrolling Compat');
+      throw new Error('change the paired address by re-enrolling the engine device');
     }
     return stored;
   }
@@ -902,7 +902,7 @@ router.get(paths.admin.engine.enrollmentEvents, adminAuth, engineEnrollmentEvent
 
 router.delete(paths.admin.engine.enrollmentById, adminAuth, csrfProtection, async (req: Request, res: Response) => {
   try { await revokeEngineEnrollment(String(req.params.id)); }
-  catch { res.status(503).json({ error: 'compat_revoke_unavailable' }); return; }
+  catch { res.status(503).json({ error: 'engine_revoke_unavailable' }); return; }
   res.json({ ok: true });
 });
 

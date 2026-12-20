@@ -18,7 +18,7 @@ export default defineConfig({
       '/api':    { target: process.env.HUB_DEBUG_ORIGIN || 'http://localhost:4000', ws: true },
       '/health': process.env.HUB_DEBUG_ORIGIN || 'http://localhost:4000',
       '/connect.sh': { target: process.env.HUB_DEBUG_ORIGIN || 'http://localhost:4000', changeOrigin: false },
-      '/downloads/gateway': process.env.HUB_DEBUG_ORIGIN || 'http://localhost:4000',
+      '/downloads/fleet-gateway': process.env.HUB_DEBUG_ORIGIN || 'http://localhost:4000',
     },
   },
 });

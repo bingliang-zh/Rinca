@@ -13,13 +13,13 @@ import ConnectDialog from './ConnectDialog';
 type DeviceCardProps = {
   device: Device;
   rename: (id: string, name: string) => Promise<void>;
-  disconnect: (id: string) => Promise<void>;
+  unenroll: (id: string) => Promise<void>;
   startSession?: (id: string) => Promise<void>;
   starting?: boolean;
   sortDisabled?: boolean;
 };
 
-export default function DeviceCard({ device, rename, disconnect, startSession, starting, sortDisabled }: DeviceCardProps) {
+export default function DeviceCard({ device, rename, unenroll, startSession, starting, sortDisabled }: DeviceCardProps) {
   const t = useT(), sort = useSortableDevice(device.id, sortDisabled);
   const connectionLost = useContext(FleetConnectionLost);
   const [editing, setEditing] = useState(false), [confirming, setConfirming] = useState(false), [upgrading, setUpgrading] = useState(false);
@@ -30,7 +30,7 @@ export default function DeviceCard({ device, rename, disconnect, startSession, s
     if (!editing && !busy && focusName.current) { focusName.current = false; renameTrigger.current?.focus(); }
   }, [editing, busy]);
   const stopEdit = (focus: boolean) => { skipBlur.current = true; focusName.current = focus; setEditing(false); };
-  const cancelDisconnect = () => { if (!pending.current) { setConfirming(false); setError(''); } };
+  const cancelUnenroll = () => { if (!pending.current) { setConfirming(false); setError(''); } };
   const save = async (action: () => Promise<unknown>, done: () => void) => {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError('');
@@ -61,8 +61,8 @@ export default function DeviceCard({ device, rename, disconnect, startSession, s
       </button>}
       <span>{device.platform}</span>
       <span data-device-status className={device.online ? sharedStyles.deviceOnline : sharedStyles.deviceOffline}>{device.online ? t('fleet.online') : t('fleet.offline')}</span>
-      {!device.managed && <button className={[controlStyles.controlButton, (styles.deviceDisconnect)].filter(Boolean).join(' ')} disabled={editing || busy} aria-label={t('fleet.disconnect_name', { name: device.name })}
-        onClick={() => { setError(''); setConfirming(true); }}>{t('fleet.disconnect')}</button>}
+      {!device.managed && <button className={[controlStyles.controlButton, (styles.deviceDisconnect)].filter(Boolean).join(' ')} disabled={editing || busy} aria-label={t('fleet.unenroll_name', { name: device.name })}
+        onClick={() => { setError(''); setConfirming(true); }}>{t('fleet.unenroll')}</button>}
       {startSession && <Button data-device-new-session variant="secondary" size="xs"
         disabled={!device.online || busy || starting}
         onClick={() => {
@@ -73,12 +73,12 @@ export default function DeviceCard({ device, rename, disconnect, startSession, s
     </div>
     {error && !confirming && <p role="alert">{error.startsWith('fleet.') ? t(error) : error}</p>}
     {upgrading && <ConnectDialog mode="upgrade" close={() => setUpgrading(false)} />}
-    <Modal open={confirming && !connectionLost} onClose={cancelDisconnect} title={t('fleet.disconnect_device_title')}
+    <Modal open={confirming && !connectionLost} onClose={cancelUnenroll} title={t('fleet.unenroll_device_title')}
       actions={<>
-        <Button variant="outline" size="sm" disabled={busy} onClick={cancelDisconnect}>{t('fleet.cancel')}</Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={cancelUnenroll}>{t('fleet.cancel')}</Button>
         <Button variant="danger" size="sm" disabled={busy}
-          onClick={() => void save(() => disconnect(device.id), () => setConfirming(false))}>
-          {busy ? t('fleet.disconnecting') : t('fleet.disconnect')}</Button>
+          onClick={() => void save(() => unenroll(device.id), () => setConfirming(false))}>
+          {busy ? t('fleet.unenrolling') : t('fleet.unenroll')}</Button>
       </>}>
       <p className={styles.modalStrong}>{device.name}</p>
       <p className={styles.modalText}>{t('fleet.this_removes_the_device_from_your_list')}</p>

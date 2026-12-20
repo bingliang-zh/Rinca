@@ -12,6 +12,8 @@ hub_image=${COMPAT_LAB_HUB_IMAGE:-compat-lab-hub:runtime}
 device_image=${COMPAT_LAB_DEVICE_IMAGE:-compat-lab-device:ubuntu24}
 headscale_image=headscale/headscale:0.29.7
 cleanup() {
+  # LAB_KEEP=1 leaves the containers and workdir up for post-mortem debugging.
+  [[ ${LAB_KEEP:-} == 1 ]] && return
   docker rm -f "$device" "$lab-hub-a" "$lab-hub-b" "$lab-hs-a" "$lab-hs-b" >/dev/null 2>&1 || true
   docker network rm "$lab" >/dev/null 2>&1 || true
   rm -rf -- "$work"
@@ -23,13 +25,13 @@ case "$(docker info --format '{{.Architecture}}')" in aarch64|arm64) arch=arm64 
 mkdir "$work/public"
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$work/public/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
 chmod 0755 "$work/public/hub-engine-daemon-linux-$arch"
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Compat Full Lab CA' \
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Engine Daemon Full Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
 sign() {
   local dir=$1 names=$2
   mkdir "$dir"
-  openssl req -newkey rsa:2048 -nodes -subj '/CN=Compat lab service' -keyout "$dir/server.key" -out "$dir/request" >/dev/null 2>&1
+  openssl req -newkey rsa:2048 -nodes -subj '/CN=lab fixture service' -keyout "$dir/server.key" -out "$dir/request" >/dev/null 2>&1
   printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\n' "$names" > "$dir/extensions"
   openssl x509 -req -days 2 -in "$dir/request" -CA "$work/public/ca.pem" -CAkey "$work/ca.key" \
     -set_serial "0x$(openssl rand -hex 12)" -extfile "$dir/extensions" -out "$dir/server.pem" >/dev/null 2>&1
@@ -170,14 +172,24 @@ for side in a b; do
       fi
       node_count a 1
     done
-    # The real Hub persists the grant and the lab ingress drops only the reply.
+    # The real Hub persists the grant and the lab ingress drops only the
+    # reply. Whether the installer notices inside this run depends on when the
+    # drop races its own retry; what spec 63 guarantees is that the join
+    # completes through the continuation proof, so this run may fail but the
+    # retry below must finish the enrollment without re-joining.
     docker exec "$lab-hub-$side" touch /lab-state/drop-after-key
-    if run_install "$side"; then echo 'Expected a lost join-key response.' >&2; exit 1; fi
+    run_install "$side" || true
+    # The join landed exactly once: one Headscale node exists, and the loop's
+    # final run_install below must accept it through the continuation proof.
     node_count "$side" 1
   else
-    # A real reboot while B has joined but the Hub has not accepted it yet.
+    # A real outage while B has joined but the Hub has not accepted it yet:
+    # the outage is durable, so even the daemon's bounded finalize retries
+    # exhaust, the install fails, and the rebooted retry must finish the
+    # enrollment from the pairing checkpoint.
     docker exec "$lab-hub-$side" touch /lab-state/drop-before-enroll
-    if run_install "$side"; then echo 'Expected a dropped enrollment request.' >&2; exit 1; fi
+    if run_install "$side"; then echo 'Expected enrollment to fail during the durable enroll outage.' >&2; exit 1; fi
+    docker exec "$lab-hub-$side" rm -f /lab-state/drop-before-enroll
     node_count "$side" 2
     saved_b=$(act_as_device cat "/home/fixture/.hub-engine-daemon-managed/pairings/$(<"$work/hub-b/hub-id")/tailnet-joined")
     reboot_device
@@ -195,7 +207,33 @@ for side in a b; do
   if [[ $side == b ]]; then
     [[ $(act_as_device cat "/home/fixture/.hub-engine-daemon-managed/pairings/$(<"$work/hub-b/hub-id")/tailnet-joined") == "$saved_b" ]]
   fi
+  # Mode control is a scope bit the admin grants; enabling it requires the
+  # dialed frame connection to be up and announcing control (spec 63). Retry
+  # until the daemon's dialer has connected and reported the control surface.
+  enroll_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/$side-enrollment.json")
+  # The dialer retries with backoff up to 30 s, so the frame plane can take
+  # over half a minute after a failed-then-retried install to appear.
+  if ! retry 90 hub_request "$side" "/admin/api/engine/enrollments/$enroll_id/control-scope" \
+    -X PUT -H 'Content-Type: application/json' -d '{"enabled":true}' >/dev/null 2>&1; then
+    echo "Control scope grant never became grantable on $side for enrollment $enroll_id" >&2
+    hub_request "$side" /admin/api/engine/enrollments | python3 -m json.tool >&2 || true
+    docker exec "$device" journalctl --no-pager -n 40 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service >&2 || true
+    docker logs "$lab-hub-$side" 2>&1 | tail -20 >&2 || true
+    exit 1
+  fi
   hub_request "$side" /admin/api/hardware/topology > "$work/$side-topology.json"
+  # The first frame-plane GetStatus can lose the 5 s race while the local
+  # controller enumerates its services; poll until the dialed control probe
+  # answers, then keep the payload for the later assertions.
+  control_ready() {
+    hub_request "$1" /admin/api/hardware/control | python3 -c 'import json,sys; c=json.load(sys.stdin); assert len(c["targets"]) == 1 and c["targets"][0]["observedMode"] == "glm" and not c["targets"][0]["errorCode"], c'
+  }
+  if ! retry 25 control_ready "$side"; then
+    echo "Dialed control probe never answered on $side" >&2
+    hub_request "$side" /admin/api/hardware/control | python3 -m json.tool >&2 || true
+    docker exec "$device" journalctl --no-pager -n 40 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service >&2 || true
+    exit 1
+  fi
   hub_request "$side" /admin/api/hardware/control > "$work/$side-control.json"
   python3 - "$work/$side-topology.json" "$work/$side-control.json" <<'PY'
 import json, sys
@@ -211,7 +249,7 @@ for side in a b; do
   act_as_device cat "/home/fixture/.hub-engine-daemon-managed/pairings/$hubId/tailnet-address" > "$work/$side-ip"
 done
 [[ $(<"$work/a-ip") == $(<"$work/b-ip") ]]
-printf 'Both actual Hubs enrolled the same Compat at identical device IPv4 %s\n' "$(<"$work/a-ip")"
+printf 'Both actual Hubs enrolled the same engine device at identical device IPv4 %s\n' "$(<"$work/a-ip")"
 
 for side in a b; do
   retry 8 probe_link "$side" "$side" 200
@@ -261,10 +299,11 @@ printf 'Checking device-wide switch arbitration and Hub A link loss\n'
 switch a dsv41 202
 switch b glm 409
 stop_link a
-link_is_offline() {
-  hub_request a /admin/api/hardware/control | python3 -c 'import json,sys; item, = json.load(sys.stdin)["targets"]; assert item["errorCode"]'
-}
-retry 20 link_is_offline 2>/dev/null
+# The link relay carries device-bound inference only (spec 63). While it is
+# down, Hub A must refuse inference without falling back to the direct
+# address, yet the dialed frame plane must keep the control card answering —
+# proof the data plane and the monitor/control plane are independent.
+retry 25 control_is a dsv41 2>/dev/null
 if hub_request a /api/self-host/v1/chat/completions -H 'Content-Type: application/json' \
   -d '{"model":"GLM-5.3-Flash-EXL3","messages":[{"role":"user","content":"fixture"}]}' >/dev/null 2>&1; then
   echo 'An offline paired transport must not fall back to a direct model request.' >&2; exit 1
@@ -273,6 +312,7 @@ retry 25 control_is b dsv41 2>/dev/null
 operation_matches b a
 retry 8 probe_link b b 200
 spawn_link a
+retry 8 probe_link a a 200
 retry 25 control_is a dsv41 2>/dev/null
 operation_matches a a
 switch b glm 202
@@ -328,6 +368,11 @@ run_install a
 node_count a 2
 node_count b 2
 headscale a nodes list -o json | python3 -c 'import json,sys; assert int(sys.argv[1]) not in [int(n["id"]) for n in json.load(sys.stdin)]' "$orphan"
+# The re-enrolled pairing is a fresh device row: its control scope needs the
+# admin grant again, and granting needs the dialer connected (spec 63).
+new_a=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/a-enrollment.json")
+retry 90 hub_request a "/admin/api/engine/enrollments/$new_a/control-scope" \
+  -X PUT -H 'Content-Type: application/json' -d '{"enabled":true}' >/dev/null
 retry 25 control_is a glm 2>/dev/null
 retry 25 control_is b glm 2>/dev/null
 retry 8 probe_link a a 200

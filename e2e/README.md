@@ -2,7 +2,7 @@
 
 Hermetic, multi-language E2E tests. Each scenario boots real containers in a
 clean Docker environment — nothing is taken from the host — drives the real
-hub/gateway/agent processes inside them, and asserts from a single vitest
+hub/fleet-gateway/agent processes inside them, and asserts from a single vitest
 process over HTTP. Requires a Docker-compatible runtime (colima on macOS:
 `brew install colima docker && colima start`, with at least `--cpu 4 --memory 6`
 for the containerized suites); assertions run even when the

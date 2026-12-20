@@ -48,5 +48,5 @@ export default function usePreviewDevices() {
     document.dispatchEvent(new Event('visibilitychange'));
   };
   const ordered = useOrderedDevices(devices);
-  return { ...ordered, error, rename: (id: string, name: string) => mutate(id, 'PATCH', name), disconnect: (id: string) => mutate(id, 'DELETE') };
+  return { ...ordered, error, rename: (id: string, name: string) => mutate(id, 'PATCH', name), unenroll: (id: string) => mutate(id, 'DELETE') };
 }

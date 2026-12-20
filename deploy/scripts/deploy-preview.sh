@@ -757,31 +757,31 @@ echo "======================================================================="
 # ---------------------------------------------------------------- remote deploy
 DEPLOY_TS="$(date -u +%Y%m%dT%H%M%SZ)"
 DEPLOY_ID="$DEPLOY_TS-$$"
-COMPAT_STAGE=".compat-installers.$DEPLOY_ID"
-COMPAT_LINK=0
+ENGINE_INSTALLER_STAGE=".engine-installers.$DEPLOY_ID"
+ENGINE_LINK=0
 if [[ $SKIP_DOCKER -eq 0 ]]; then
-  COMPAT_FILE="$(tmp_payload)"
+  ENGINE_FILE="$(tmp_payload)"
   {
     printf 'cd %q || exit 1\n' "$PREVIEW_DIR"
     printf 'set -- preflight %q\n' "$PREVIEW_URL"
-    git -C "$REPO_DIR" show "$CANDIDATE_SHA:deploy/scripts/preview-compat-tailnet.sh" 2>/dev/null || printf 'echo "@COMPAT_LINK 0"\n'
-  } > "$COMPAT_FILE"
-  COMPAT_PROBE="$(run_remote "$COMPAT_FILE")" || die 'Preview Compat preflight failed before deployment'
-  rm -f "$COMPAT_FILE"
-  printf '%s\n' "$COMPAT_PROBE"
-  COMPAT_LINK="$(printf '%s\n' "$COMPAT_PROBE" | awk '/^@COMPAT_LINK /{print $2}')"
-  [[ $COMPAT_LINK == 0 || $COMPAT_LINK == 1 ]] || die 'invalid Preview Compat preflight result'
-  if [[ $COMPAT_LINK == 1 ]]; then
-    ARTIFACTS="$(mktemp -d "${TMPDIR:-/tmp}/preview-compat.XXXXXXXX")"
+    git -C "$REPO_DIR" show "$CANDIDATE_SHA:deploy/scripts/preview-engine-tailnet.sh" 2>/dev/null || printf 'echo "@ENGINE_LINK 0"\n'
+  } > "$ENGINE_FILE"
+  ENGINE_PROBE="$(run_remote "$ENGINE_FILE")" || die 'Preview engine-daemon preflight failed before deployment'
+  rm -f "$ENGINE_FILE"
+  printf '%s\n' "$ENGINE_PROBE"
+  ENGINE_LINK="$(printf '%s\n' "$ENGINE_PROBE" | awk '/^@ENGINE_LINK /{print $2}')"
+  [[ $ENGINE_LINK == 0 || $ENGINE_LINK == 1 ]] || die 'invalid Preview engine-daemon preflight result'
+  if [[ $ENGINE_LINK == 1 ]]; then
+    ARTIFACTS="$(mktemp -d "${TMPDIR:-/tmp}/preview-engine.XXXXXXXX")"
     [[ "$(git -C "$REPO_DIR" rev-parse HEAD)" == "$CANDIDATE_SHA" && -z $(git -C "$REPO_DIR" status --porcelain) ]] \
-      || die 'the installer build requires the exact clean candidate checkout'
+      || die 'the engine-daemon installer build requires the exact clean candidate checkout'
     for arch in amd64 arm64; do
-      (cd "$REPO_DIR" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$ARTIFACTS/device-compat-linux-$arch" ./cmd/device-compat)
+      (cd "$REPO_DIR" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$ARTIFACTS/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
     done
     printf '%s\n' "$CANDIDATE_SHA" > "$ARTIFACTS/revision"
-    (cd "$ARTIFACTS" && shasum -a 256 device-compat-linux-* revision > SHA256SUMS)
-    tar -C "$ARTIFACTS" -cf - SHA256SUMS revision device-compat-linux-amd64 device-compat-linux-arm64 \
-      | "$SSH_BIN" "$SSH_TARGET" "umask 077; cd '$PREVIEW_DIR' && mkdir '$COMPAT_STAGE' && tar -xf - -C '$COMPAT_STAGE'"
+    (cd "$ARTIFACTS" && shasum -a 256 hub-engine-daemon-linux-* revision > SHA256SUMS)
+    tar -C "$ARTIFACTS" -cf - SHA256SUMS revision hub-engine-daemon-linux-amd64 hub-engine-daemon-linux-arm64 \
+      | "$SSH_BIN" "$SSH_TARGET" "umask 077; cd '$PREVIEW_DIR' && mkdir '$ENGINE_INSTALLER_STAGE' && tar -xf - -C '$ENGINE_INSTALLER_STAGE'"
     rm -rf -- "$ARTIFACTS"
   fi
 fi
@@ -802,8 +802,8 @@ PI_TOKEN='$PI_TOKEN'
 PI_SVC_URL='$PI_SVC_URL'
 SKIP_DOCKER='$SKIP_DOCKER'
 BACKUP_ROOT='$BACKUP_ROOT'
-COMPAT_LINK='$COMPAT_LINK'
-COMPAT_STAGE='$COMPAT_STAGE'
+ENGINE_LINK='$ENGINE_LINK'
+ENGINE_INSTALLER_STAGE='$ENGINE_INSTALLER_STAGE'
 PREVIEW_URL='$PREVIEW_URL'
 LOG_DIR="\$SERVICE_ROOT/ai-proxy-hub-preview-deploy-logs"
 umask 077
@@ -948,8 +948,8 @@ if [[ -f server/data/hub.db ]]; then
     timed_phase preview.data.refresh_allowlist python3 deploy/scripts/preview-data.py refresh server/data/hub.db "\$PROD_DIR/server/data/hub.db"
   fi
 fi
-if [[ "\$COMPAT_LINK" == 1 ]]; then
-  timed_phase preview.compat.prepare bash deploy/scripts/preview-compat-tailnet.sh prepare "\$PREVIEW_URL" "\$COMPAT_STAGE" "\$SHA"
+if [[ "\$ENGINE_LINK" == 1 ]]; then
+  timed_phase preview.engine.prepare bash deploy/scripts/preview-engine-tailnet.sh prepare "\$PREVIEW_URL" "\$ENGINE_INSTALLER_STAGE" "\$SHA"
 fi
 DEPLO
 timed remote.data_refresh run_remote "$DEPLOY_FILE"
@@ -969,7 +969,7 @@ FLEET_QUIC='$FLEET_QUIC_ENABLED'
 EXPECTED_VERSION='$CANDIDATE_VERSION'
 LIGHT_HUB_ONLY='$LIGHT_HUB_ONLY'
 ALLOW_MISSING_CONTROL='$ALLOW_MISSING_CONTROL'
-COMPAT_LINK='$COMPAT_LINK'
+ENGINE_LINK='$ENGINE_LINK'
 PREVIEW_URL='$PREVIEW_URL'
 LOG_DIR="\$SERVICE_ROOT/ai-proxy-hub-preview-deploy-logs"
 DEPLOY_LOG="\$LOG_DIR/preview-deploy-\$DEPLOY_ID.log"
@@ -1054,8 +1054,8 @@ check_hardware_control() {
     < deploy/scripts/verify-hardware-control.cjs
 }
 timed_phase preview.hardware.control check_hardware_control
-if [[ "\$COMPAT_LINK" == 1 ]]; then
-  timed_phase preview.compat.verify bash deploy/scripts/preview-compat-tailnet.sh verify "\$PREVIEW_URL"
+if [[ "\$ENGINE_LINK" == 1 ]]; then
+  timed_phase preview.engine.verify bash deploy/scripts/preview-engine-tailnet.sh verify "\$PREVIEW_URL"
 fi
 UPLO
   timed remote.compose_build_and_start run_remote "$UP_FILE"

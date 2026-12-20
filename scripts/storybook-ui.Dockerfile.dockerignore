@@ -9,8 +9,8 @@
 !server/
 !server/package.json
 !server/src/**
-!gateway/
-!gateway/package.json
+!hub-fleet-gateway/
+!hub-fleet-gateway/package.json
 !proto/
 !proto/package.json
 !proto/gen/**

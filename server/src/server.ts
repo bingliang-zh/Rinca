@@ -16,7 +16,7 @@ import { EXTRA_PROVIDER, type ExtraProvider } from './providerTypes';
 import { historyRouter } from './historyRoutes';
 import { workspaceRouter } from './workspaceRoutes';
 import { fleetDeviceRouter, fleetPublicDeviceRouter, fleetDeviceAuth } from './fleetDevices';
-import { fleetEnrollHandler, fleetEnrollmentsRouter } from './fleetEnrollments';
+import { fleetEnrollHandler, fleetEnrollTailnetKeyHandler, fleetEnrollmentsRouter } from './fleetEnrollments';
 import { engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineBinaryHandler, engineTailnetKeyHandler } from './engineEnroll';
 import { closeFleetWebSockets, registerFleetWebSocketUpgrade } from './fleetWebsocket';
 import { closeFleetBrowserSockets, issueFleetBrowserTicket, registerFleetBrowserUpgrade } from './fleetBrowserWebsocket';
@@ -28,7 +28,7 @@ import {
   saveImageHistoryEntry,
 } from './historyStore';
 import { ImageMaterializationError, proxyImageRequest } from './images';
-import { gatewayArchiveBytes, gatewayDownload, gatewayToolFile } from './gatewayDownload';
+import { fleetGatewayArchiveBytes, fleetGatewayDownload, fleetGatewayToolFile } from './fleetGatewayDownload';
 import { proxySpeechRequest } from './speech';
 import type { SpeechSynthesisResult } from './ttsTypes';
 import { proxyBreezeTtsRequest, BREEZE_SPEECH_PATH } from './breezeTts';
@@ -502,36 +502,42 @@ function healthPayload(): Record<string, unknown> {
 
 app.get(paths.health, (_req: Request, res: Response) => res.json(healthPayload()));
 
-const gatewayAssets = path.resolve(__dirname, '../../gateway');
-const connectInstaller = (file: string, type: string, prefix: (origin: string) => string) => (req: Request, res: Response) => {
+const fleetGatewayAssets = path.resolve(__dirname, '../../hub-fleet-gateway');
+const ENROLLMENT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+// A Hub-issued enrollment token may ride the connector URL so the device
+// never has to type it (spec 63); the served script stays no-store because it
+// then carries a password-class secret.
+const connectInstaller = (file: string, type: string, prefix: (origin: string, token: string | null) => string) => (req: Request, res: Response) => {
   try {
     const origin = new URL(`${req.protocol}://${req.get('host')}`);
     if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw Error('Invalid origin');
     const encoded = Buffer.from(origin.origin).toString('base64');
-    const script = readFileSync(path.join(gatewayAssets, file), 'utf8');
+    const query = typeof req.query.token === 'string' ? req.query.token : '';
+    const token = ENROLLMENT_TOKEN.test(query) ? query : null;
+    const script = readFileSync(path.join(fleetGatewayAssets, file), 'utf8');
     res.setHeader('Cache-Control', 'no-store');
-    res.type(type).send(prefix(encoded) + script);
+    res.type(type).send(prefix(encoded, token) + script);
   } catch { res.sendStatus(503); }
 };
-app.get(paths.connectSh, connectInstaller('connect.sh', 'text/x-shellscript', encoded => `#!/usr/bin/env bash\nHUB_GATEWAY_ORIGIN_B64='${encoded}'\n`));
-app.get(paths.connectPs1, connectInstaller('connect.ps1', 'text/plain', encoded => `$HubGatewayOriginBase64='${encoded}'\n`));
+app.get(paths.connectSh, connectInstaller('connect.sh', 'text/x-shellscript', (encoded, token) => `#!/usr/bin/env bash\nHUB_FLEET_GATEWAY_ORIGIN_B64='${encoded}'\n${token ? `HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
+app.get(paths.connectPs1, connectInstaller('connect.ps1', 'text/plain', (encoded, token) => `$HubFleetGatewayOriginBase64='${encoded}'\n${token ? `$HubFleetGatewayEnrollmentTokenBase64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
 // One Gateway download set: the manifest that describes the published layout, one
 // gzip tar archive of the whole program, and the update tools an installer must
 // run before any Gateway file exists. Everything else stays unlisted and
-// unreachable; see gateway/gateway-manifest.js for the inventory.
-app.get(paths.downloads.gateway.manifest, (_req, res) => {
-  const { manifest } = gatewayDownload();
+// unreachable; see hub-fleet-gateway/fleet-gateway-manifest.js for the inventory.
+app.get(paths.downloads.fleetGateway.manifest, (_req, res) => {
+  const { manifest } = fleetGatewayDownload();
   res.setHeader('Cache-Control', 'no-store');
   res.type('application/json').send(manifest);
 });
-app.get(paths.downloads.gateway.archive, (_req, res) => {
-  const archive = gatewayArchiveBytes();
+app.get(paths.downloads.fleetGateway.archive, (_req, res) => {
+  const archive = fleetGatewayArchiveBytes();
   if (!archive) { res.sendStatus(404); return; }
   res.setHeader('Cache-Control', 'no-store');
   res.type('application/gzip').send(archive);
 });
-app.get(paths.downloads.gateway.tool, (req, res) => {
-  const tool = gatewayToolFile(String(req.params.tool));
+app.get(paths.downloads.fleetGateway.tool, (req, res) => {
+  const tool = fleetGatewayToolFile(String(req.params.tool));
   if (!tool) { res.sendStatus(404); return; }
   res.setHeader('Cache-Control', 'no-store');
   res.type('text/javascript').send(tool);
@@ -971,6 +977,7 @@ app.use(historyRouter);
 app.use([paths.fleet.devicesByIdSessionsBySessionTerminal, paths.fleet.devicesByIdSessionsBySessionTerminalInput, paths.fleet.devicesByIdSessionsBySessionTerminalResize], terminalLimiter);
 app.use(pathBase.fleet, fleetLimiter);
 app.post(paths.fleet.enroll, fleetEnrollHandler);
+app.post(paths.fleet.enrollTailnetKey, fleetEnrollTailnetKeyHandler);
 app.use(pathBase.fleetDevice, fleetDeviceAuth);
 app.use(fleetPublicDeviceRouter);
 app.use(pathBase.fleetDevice, (_req, res) => { res.sendStatus(404); });

@@ -24,7 +24,7 @@
     "test:e2e": "pnpm run test:e2e:integration && pnpm run test:e2e:container && pnpm run test:e2e:deploy",
     "test:e2e:container": "pnpm --filter @hub/e2e test",
     "test:e2e:deploy": "bash deploy/tests/deploy-scripts.test.sh",
-    "test:e2e:integration": "pnpm --filter @hub/server test:integration && pnpm --filter @hub/gateway test:integration",
+    "test:e2e:integration": "pnpm --filter @hub/server test:integration && pnpm --filter @hub/fleet-gateway test:integration",
     "test:sb:admin": "pnpm --filter @hub/admin test:ui:full",
     "test:sb:ai": "pnpm --filter agent-workspace-mock test:sb:ai",
     "test:sb:browser": "pnpm --filter agent-workspace-mock test:browser",

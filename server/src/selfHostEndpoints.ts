@@ -20,9 +20,10 @@ export interface SelfHostEndpointRecord extends SelfHostEndpoint {
   pairedTailnetOrigin?: string;
 }
 
-const SELECT_ENDPOINT = `SELECT p.*, e.hardware_hub_id, e.hardware_origin
+const SELECT_ENDPOINT = `SELECT p.*, d.hardware_hub_id, d.hardware_origin
   FROM self_host_endpoints p
-  LEFT JOIN engine_enrollments e ON p.id = 'engine:' || e.id AND e.used_at IS NOT NULL`;
+  LEFT JOIN engine_devices d ON p.id = 'engine:' || d.enrollment_id`;
+
 
 function cleanBaseUrl(raw: unknown): string {
   if (typeof raw !== 'string' || !raw.trim()) throw new Error('baseUrl is required');
@@ -93,7 +94,7 @@ export function saveSelfHostEndpoint(input: {
     : cleanBaseUrl(input.baseUrl);
   if (existing?.pairedTailnetOrigin && (baseUrl !== existing.pairedTailnetOrigin
     || (input.apiKey !== undefined && input.apiKey !== existing.apiKey))) {
-    throw new Error('change the paired address or credentials by re-enrolling Compat');
+    throw new Error('change the paired address or credentials by re-enrolling the engine device');
   }
   if (!baseUrl) throw new Error('baseUrl is required');
   const apiKey = input.apiKey === undefined

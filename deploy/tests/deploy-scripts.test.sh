@@ -1176,7 +1176,7 @@ SH
       { printf 'cat <<PAYLOAD\n'; cat "$up_payload"; printf 'PAYLOAD\n'; } |
         PREVIEW_DIR="$compose_root" SERVICE_ROOT="$compose_root" DEPLOY_ID=test \
         DEPLOY_BUNDLE_FLAG=1 FLEET_QUIC_ENABLED="$quic" CANDIDATE_VERSION=test LIGHT_HUB_ONLY=0 \
-        ALLOW_MISSING_CONTROL=0 COMPAT_LINK=0 PREVIEW_URL=https://preview.example.test PI_CHECK_SNIPPET=: bash -eu |
+        ALLOW_MISSING_CONTROL=0 ENGINE_LINK=0 PREVIEW_URL=https://preview.example.test PI_CHECK_SNIPPET=: bash -eu |
         env -u FLEET_QUIC PATH="$compose_root/bin:$PATH" COMPOSE_TEST_ARGS="$compose_args" bash 2>&1
     )" || compose_status=$?
     if [[ $compose_status -ne 23 ]]; then

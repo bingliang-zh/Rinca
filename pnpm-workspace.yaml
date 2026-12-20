@@ -1,7 +1,7 @@
 packages:
   - 'proto'
   - 'server'
-  - 'gateway'
+  - 'hub-fleet-gateway'
   - 'shared/*'
   - 'web/*'
   - 'mock/workspace'

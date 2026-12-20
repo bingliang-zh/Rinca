@@ -14,7 +14,7 @@ WORKDIR /workspace
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY proto/package.json proto/
 COPY server/package.json server/
-COPY gateway/package.json gateway/
+COPY hub-fleet-gateway/package.json hub-fleet-gateway/
 COPY shared/agent-contract/package.json shared/agent-contract/
 COPY web/admin/package.json web/admin/
 COPY web/app/package.json web/app/

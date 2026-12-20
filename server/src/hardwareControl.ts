@@ -1,11 +1,11 @@
 import * as fs from 'node:fs';
 import { readHardwareConfigSection } from './hardwareRuntimeConfig';
-import { compatHardwareView } from './hardwareMonitor';
+import { engineHardwareView } from './hardwareMonitor';
 import { isTailnetIpv4 } from './tailnet';
 import * as net from 'node:net';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { hardwareControlClient, validateHardwareContract, type HardwareControlClient } from './hardwareWire';
-import { engineHardwareConnection } from './engineHardwareFrames';
+import { EngineHardwareUnavailable, engineHardwareConnection } from './engineHardwareFrames';
 import {
   GetStatusResponseSchema,
   HardwareMode,
@@ -172,14 +172,14 @@ function getConfig(): HardwareControlConfig | null {
 }
 
 function managedControlView() {
-  const pairings = compatHardwareView();
+  const pairings = engineHardwareView();
   return {
     overridden: new Set(pairings.filter(row => row.override).map(row => row.cardId)),
-    targets: pairings.flatMap(({ cardId, id, label, requestBaseUrl, controlEnabled, override }): HardwareControlTargetConfig[] =>
+    targets: pairings.flatMap(({ cardId, deviceId, label, requestBaseUrl, controlEnabled, override }): HardwareControlTargetConfig[] =>
       // Control rides the dialed frame plane and is gated by the scope bit on
       // the device row (spec 63); the control token is retired.
       controlEnabled
-        ? [{ id: cardId, baseUrl: requestBaseUrl ?? '', token: '', hardwareDeviceId: id,
+        ? [{ id: cardId, baseUrl: requestBaseUrl ?? '', token: '', hardwareDeviceId: deviceId,
             managedLabel: override?.label ?? label }]
         : []),
   };
@@ -209,6 +209,16 @@ function contractName<T>(mapping: Record<number, T>, value: number): T | undefin
 
 /** Maps a failed agent call onto the status code and safe code the Admin API shows. */
 function controlError(error: unknown): HardwareControlError {
+  // A frame-plane error carries the device's Connect-shaped code and detail;
+  // the same HTTP semantics the dialed-in Connect path produced must hold.
+  if (error instanceof EngineHardwareUnavailable) {
+    if (error.code === 'aborted') return new HardwareControlError(409, safeErrorCode(error.message));
+    if (error.code === 'invalid_argument') return new HardwareControlError(400, safeErrorCode(error.message));
+    if (error.code === 'deadline_exceeded' || error.code === 'canceled' || error.code === 'device_timeout') {
+      return new HardwareControlError(502, 'hardware_control_timeout');
+    }
+    return new HardwareControlError(502, 'hardware_control_unavailable');
+  }
   if (error instanceof ConnectError) {
     if (error.code === Code.Aborted) {
       return new HardwareControlError(409, safeErrorCode(error.rawMessage));

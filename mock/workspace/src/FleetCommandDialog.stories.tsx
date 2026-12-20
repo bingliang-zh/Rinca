@@ -5,18 +5,28 @@ import { captureInRunner, screenshotViewport } from './acceptance';
 
 export default { title: 'App/Fleet/Command dialog' };
 
-function preview(mode: 'connect' | 'upgrade') {
+function preview(mode: 'enroll' | 'upgrade') {
   return <LangProvider>
     <ConnectDialog close={() => {}} mode={mode} origin="https://hub.example.test" />
   </LangProvider>;
 }
 
-export const Connect = {
-  render: () => preview('connect'),
+export const Enroll = {
+  render: () => {
+    // The enrollment dialog mints a one-time token; stub the mint so the
+    // captured command is deterministic.
+    const original = window.fetch;
+    window.fetch = (input, init) => new URL(input instanceof Request ? input.url : input, window.location.href)
+      .pathname.endsWith('/enrollments')
+      ? Promise.resolve(Response.json({ token: 'a'.repeat(43) }))
+      : original.call(window, input, init);
+    return preview('enroll');
+  },
   tags: ['test'],
   play: async () => {
     await within(document.body).findByRole('dialog');
-    await captureInRunner('[data-modal]', 'fleet-connect-command');
+    await within(document.body).findByDisplayValue(/token=/);
+    await captureInRunner('[data-modal]', 'fleet-enroll-command');
   },
 };
 

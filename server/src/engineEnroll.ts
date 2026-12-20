@@ -11,7 +11,7 @@ import { engineInstanceConfig } from './engineInstance';
 import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } from './engineAdmission';
 import { engineHardwareControlReady } from './engineHardwareFrames';
 import { syncTailnetPolicy } from './tailnetPolicySync';
-import { engineHeadscaleConfig, engineKeyNodeAddresses, engineKeyOwnsAddress, expireCompatKey, issueCompatKey, revokeCompatKey, type EngineHeadscaleConfig } from './engineHeadscale';
+import { engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, revokeAdmissionKey, type EngineHeadscaleConfig } from './engineHeadscale';
 
 const hash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -44,11 +44,12 @@ export function createEngineEnrollment(nameHint: string): { id: string; token: s
 
 export function listEngineEnrollments(): (Omit<EnrollmentRow, 'controlFlag'> & { controlEnabled?: boolean; expiresAt: number })[] {
   const rows = getDb().prepare(`
-    SELECT id, name_hint AS nameHint, device_name AS deviceName, created_at AS createdAt,
-      used_at AS usedAt, device_profile AS profile,
-      CASE WHEN used_at IS NOT NULL AND revoked_at IS NULL AND device_token_hash IS NOT NULL
-        AND control_enabled = 1 THEN 1 ELSE 0 END AS controlFlag
-    FROM engine_enrollments ORDER BY created_at DESC
+    SELECT e.id, e.name_hint AS nameHint, d.name AS deviceName, e.created_at AS createdAt,
+      e.used_at AS usedAt, d.device_profile AS profile,
+      CASE WHEN e.used_at IS NOT NULL AND e.revoked_at IS NULL AND d.token_hash IS NOT NULL
+        AND d.control_enabled = 1 THEN 1 ELSE 0 END AS controlFlag
+    FROM engine_enrollments e LEFT JOIN engine_devices d ON d.enrollment_id = e.id
+    ORDER BY e.created_at DESC
   `).all() as unknown as EnrollmentRow[];
   return rows.map(({ controlFlag, ...row }) => ({
     ...row,
@@ -69,8 +70,10 @@ export function engineEnrollmentSnapshot() {
  */
 export function setEngineControlScope(id: string, enabled: boolean): boolean {
   if (enabled && !engineHardwareControlReady(id)) return false;
-  const changed = getDb().prepare(`UPDATE engine_enrollments SET control_enabled = ?
-    WHERE id = ? AND used_at IS NOT NULL AND revoked_at IS NULL AND device_token_hash IS NOT NULL`)
+  const changed = getDb().prepare(`UPDATE engine_devices SET control_enabled = ?
+    WHERE enrollment_id = ? AND token_hash IS NOT NULL
+      AND EXISTS (SELECT 1 FROM engine_enrollments e WHERE e.id = engine_devices.enrollment_id
+        AND e.used_at IS NOT NULL AND e.revoked_at IS NULL)`)
     .run(enabled ? 1 : 0, id);
   if (changed.changes === 1) publishEnrollments();
   return changed.changes === 1;
@@ -103,18 +106,32 @@ export function engineEnrollmentEvents(_req: Request, res: Response) {
 interface PendingEnrollment {
   id: string;
   created_at: number;
+  used_at: number | null;
   tailnet_key_id: string | null;
   continuation_token_hash: string | null;
   tailnet_key_box: string | null;
   tailnet_key_expires_at: number | null;
   tailnet_recovering: number | null;
+  finalize_token_box: string | null;
 }
 
 function pendingEnrollment(token: string): PendingEnrollment | undefined {
   if (!TOKEN.test(token)) return undefined;
-  return getDb().prepare(`SELECT id, created_at, tailnet_key_id, continuation_token_hash,
-    tailnet_key_box, tailnet_key_expires_at, tailnet_recovering FROM engine_enrollments
+  return getDb().prepare(`SELECT id, created_at, used_at, tailnet_key_id, continuation_token_hash,
+    tailnet_key_box, tailnet_key_expires_at, tailnet_recovering, finalize_token_box FROM engine_enrollments
     WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`)
+    .get(hash(token), Date.now() - TTL) as unknown as PendingEnrollment | undefined;
+}
+
+// finalizeEnrollment also returns a used row: a device whose finalize reply
+// was lost on the wire must be able to replay it inside the enrollment TTL
+// (spec 63). Every consumer other than the finalize handler keeps using the
+// pending-only lookup.
+function finalizeEnrollment(token: string): PendingEnrollment | undefined {
+  if (!TOKEN.test(token)) return undefined;
+  return getDb().prepare(`SELECT id, created_at, used_at, tailnet_key_id, continuation_token_hash,
+    tailnet_key_box, tailnet_key_expires_at, tailnet_recovering, finalize_token_box FROM engine_enrollments
+    WHERE token_hash = ? AND revoked_at IS NULL AND created_at > ?`)
     .get(hash(token), Date.now() - TTL) as unknown as PendingEnrollment | undefined;
 }
 
@@ -122,7 +139,7 @@ export async function engineTailnetKeyHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
   const pending = token && pendingEnrollment(token);
-  if (!pending) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+  if (!pending || pending.used_at !== null) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
   if (issuingTailnetKeys.has(pending.id)) {
     res.status(409).json({ error: 'tailnet_admission_busy' }); return;
   }
@@ -138,12 +155,12 @@ export async function engineTailnetKeyHandler(req: Request, res: Response) {
     if (pending.tailnet_key_id || pending.continuation_token_hash) {
       res.status(409).json({ error: 'tailnet_key_already_issued' }); return;
     }
-    const issued = await issueCompatKey(config, Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL));
+    const issued = await issueAdmissionKey(config, Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL), config.tag);
     const saved = transaction(db => db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = ?
       WHERE id = ? AND tailnet_key_id IS NULL AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`)
       .run(issued.id, pending.id, Date.now() - TTL));
     if (saved.changes !== 1) {
-      await expireCompatKey(config, issued.id);
+      await expireAdmissionKey(config, issued.id);
       res.status(401).json({ error: 'invalid_enrollment_token' }); return;
     }
     res.type('text/plain').send(issued.key);
@@ -179,7 +196,7 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
 
   if (pending.tailnet_key_id) {
     const keyId = pending.tailnet_key_id;
-    const addresses = await engineKeyNodeAddresses(config, keyId);
+    const addresses = await admissionKeyNodeAddresses(config, keyId);
     const live = pendingEnrollment(token);
     if (!live || live.tailnet_key_id !== keyId) { pendingError(); return; }
     if (localNode === 'persisted') {
@@ -196,7 +213,7 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
       WHERE id = ? AND continuation_token_hash = ? AND tailnet_key_id = ?
         AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`).run(pending.id, proofHash, keyId, now());
     if (fenced.changes !== 1) { pendingError(); return; }
-    await revokeCompatKey(config, keyId);
+    await revokeAdmissionKey(config, keyId);
     const retired = db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = NULL,
       tailnet_key_box = NULL, tailnet_key_expires_at = NULL, tailnet_recovering = NULL
       WHERE id = ? AND continuation_token_hash = ? AND tailnet_key_id = ? AND tailnet_recovering = 1
@@ -208,13 +225,13 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
 
   const expires = Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL);
   if (expires <= Date.now()) { pendingError(); return; }
-  const grant = await issueCompatKey(config, expires);
+  const grant = await issueAdmissionKey(config, expires, config.tag);
   const installed = db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = ?,
     tailnet_key_box = ?, tailnet_key_expires_at = ? WHERE id = ? AND continuation_token_hash = ?
     AND tailnet_key_id IS NULL AND tailnet_recovering IS NULL AND used_at IS NULL AND revoked_at IS NULL
     AND created_at > ?`).run(grant.id, sealAdmission(grant.key, proof, aad(grant.id)), expires, pending.id, proofHash, now());
   if (installed.changes !== 1) {
-    await expireCompatKey(config, grant.id);
+    await expireAdmissionKey(config, grant.id);
     pendingError(); return;
   }
   res.json({ state: 'join', key: grant.key });
@@ -251,7 +268,7 @@ export async function revokeEngineEnrollment(id: string): Promise<boolean> {
   if (typeof row.tailnet_key_id === 'string') {
     const config = engineHeadscaleConfig();
     if (!config) throw new Error('headscale_unavailable');
-    await revokeCompatKey(config, row.tailnet_key_id);
+    await revokeAdmissionKey(config, row.tailnet_key_id);
   }
   getDb().prepare('DELETE FROM engine_enrollments WHERE id = ? AND revoked_at IS NOT NULL').run(id);
   publishEnrollments();
@@ -277,8 +294,24 @@ export function engineHubOrigin(req: Request): string | null {
 
 export async function engineEnrollHandler(req: Request, res: Response) {
   const token = typeof req.body?.token === 'string' ? req.body.token : '';
-  const pending = pendingEnrollment(token);
+  const pending = finalizeEnrollment(token);
   if (!pending) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+  if (pending.used_at !== null) {
+    // The Hub committed this finalize but the device never saw the reply.
+    // The continuation holder can replay the call and receive the same
+    // Hub-generated device token again; nobody else can prove holdership.
+    let replayed: string | null = null;
+    const proof = req.get('x-engine-continuation') ?? '';
+    try {
+      if (pending.finalize_token_box && TOKEN.test(proof)) {
+        replayed = openAdmission(pending.finalize_token_box, proof, pending.id);
+      }
+    } catch { replayed = null; }
+    if (!replayed) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ device_token: replayed });
+    return;
+  }
   const name = typeof req.body?.hostname === 'string' ? req.body.hostname.trim().slice(0, 120) : '';
   if (!name || req.body.platform !== 'Linux') { res.status(400).json({ error: 'invalid_device' }); return; }
   const profile = req.body.profile;
@@ -304,7 +337,7 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     const config = engineHeadscaleConfig();
     if (config || pending.tailnet_key_id) {
       if (!config) throw new Error('headscale_unavailable');
-      if (!pending.tailnet_key_id || !await engineKeyOwnsAddress(config, pending.tailnet_key_id, new URL(baseUrl).hostname)) {
+      if (!pending.tailnet_key_id || !await admissionKeyOwnsAddress(config, pending.tailnet_key_id, new URL(baseUrl).hostname)) {
         res.status(409).json({ error: 'tailnet_registration_unverified' }); return;
       }
     }
@@ -341,15 +374,26 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   // (spec 63); the same credential authenticates the dialed connection.
   const deviceToken = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
+  // Managed installs keep the fresh token sealed to the continuation holder
+  // until the device proves it received the reply by dialing with it; a lost
+  // reply then replays instead of stranding a consumed enrollment (spec 63).
+  const finalizeTokenBox = link ? sealAdmission(deviceToken, continuation, pending.id) : null;
   const id = transaction((db) => {
     const enrollment = db.prepare(`UPDATE engine_enrollments
-      SET used_at = ?, device_name = ?, device_profile = ?, device_token_hash = ?, hardware_origin = ?, hardware_hub_id = ?,
-        continuation_token_hash = NULL, tailnet_key_box = NULL, tailnet_key_expires_at = NULL
+      SET used_at = ?, device_id = ?, continuation_token_hash = NULL, tailnet_key_box = NULL,
+        tailnet_key_expires_at = NULL, finalize_token_box = ?
       WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND tailnet_key_id IS ?
         AND tailnet_recovering IS NULL AND created_at > ? RETURNING id`)
-      .get(now, name, profile, hash(deviceToken), baseUrl, link?.hubId ?? null,
-        hash(token), pending.tailnet_key_id, now - TTL);
+      .get(now, pending.id, finalizeTokenBox, hash(token), pending.tailnet_key_id, now - TTL);
     if (typeof enrollment?.id !== 'string') return null;
+    // The device row is the long-term credential and capability holder, the
+    // structural twin of fleet_devices (spec 63); the enrollment row keeps
+    // only enrollment-protocol state. An engine device shares the enrollment
+    // id so endpoint ids, card ids and frame keys stay one stable identity.
+    db.prepare(`INSERT INTO engine_devices
+      (id, enrollment_id, name, platform, device_profile, token_hash, hardware_origin, hardware_hub_id)
+      VALUES (?, ?, ?, 'Linux', ?, ?, ?, ?)`)
+      .run(enrollment.id, enrollment.id, name, profile, hash(deviceToken), baseUrl, link?.hubId ?? null);
     if (!monitorOnly) db.prepare(`INSERT INTO self_host_endpoints (id, name, base_url, api_key, enabled, created_at, updated_at)
       VALUES (?, ?, ?, ?, 1, ?, ?)`).run(engineEndpointId(enrollment.id), name, baseUrl, dataToken, now, now);
     return enrollment.id;
@@ -365,8 +409,8 @@ export async function engineEnrollHandler(req: Request, res: Response) {
 export function engineEnrollmentStatusHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
-  const registered = token && getDb().prepare(`SELECT 1 FROM engine_enrollments
-    WHERE device_token_hash = ? AND used_at IS NOT NULL AND revoked_at IS NULL`).get(hash(token));
+  const registered = token && getDb().prepare(`SELECT 1 FROM engine_devices d JOIN engine_enrollments e ON e.id = d.enrollment_id
+    WHERE d.token_hash = ? AND e.used_at IS NOT NULL AND e.revoked_at IS NULL`).get(hash(token));
   res.sendStatus(registered ? 204 : 401);
 }
 

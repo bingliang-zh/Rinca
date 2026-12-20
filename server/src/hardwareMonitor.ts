@@ -406,7 +406,7 @@ function loadConfig(): HardwareMonitorConfig {
 }
 
 /** Monitor and control must agree on which manual card a pairing shadows. */
-export function compatHardwareView() {
+export function engineHardwareView() {
   const registrations = engineHardwareTargets();
   if (!registrations.length) return [];
   const manual = configCache ??= loadConfig();
@@ -421,11 +421,11 @@ export function compatHardwareView() {
 
 function config(): HardwareMonitorConfig {
   const manual = configCache ??= loadConfig();
-  const managed = compatHardwareView();
+  const managed = engineHardwareView();
   if (!managed.length) return manual;
-  const targets = managed.map(({ cardId, label, baseUrl, requestBaseUrl, endpointId, id, override }): ConfiguredHardwareTarget => ({
+  const targets = managed.map(({ cardId, label, baseUrl, requestBaseUrl, endpointId, deviceId, override }): ConfiguredHardwareTarget => ({
     ...(override ?? { id: cardId, label, groupId: cardId, filesystems: [] }),
-    baseUrl, requestBaseUrl, token: '', endpoints: [endpointId], pairingEndpointId: endpointId, hardwareDeviceId: id,
+    baseUrl, requestBaseUrl, token: '', endpoints: [endpointId], pairingEndpointId: endpointId, hardwareDeviceId: deviceId,
   }));
   return {
     enabled: true,

@@ -15,7 +15,7 @@ RUN corepack enable && corepack prepare pnpm@10.27.0 --activate
 # payload is copied before the server build and is deployed as a workspace
 # production dependency.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY gateway/package.json ./gateway/
+COPY hub-fleet-gateway/package.json ./hub-fleet-gateway/
 COPY server/package.json ./server/
 COPY shared/agent-contract/package.json ./shared/agent-contract/
 COPY proto/package.json ./proto/
@@ -41,7 +41,7 @@ RUN pnpm -r --filter './web/*' --if-present run build:container
 # 3) Build the server (output: /app/server/dist)
 # Copy the complete server only after the web bundle step so backend-only
 # changes can reuse the cached SPA bundle.
-COPY gateway ./gateway
+COPY hub-fleet-gateway ./hub-fleet-gateway
 COPY server ./server
 # Run the same lint gate used by local development and root builds.
 COPY scripts ./scripts
@@ -111,7 +111,7 @@ COPY --from=build /app/runtime-package/package.json  ./package.json
 COPY --from=build /app/runtime-package/src           ./src
 # SPAs served by Express live one level up at /app/public.
 COPY --from=build /app/public               /app/public
-COPY --from=build /app/gateway              /app/gateway
+COPY --from=build /app/hub-fleet-gateway  /app/hub-fleet-gateway
 COPY --from=build --chmod=644 /app/app-metadata.json /app/app-metadata.json
 
 COPY --from=build /app/server/engine/ ./engine/
@@ -162,7 +162,7 @@ COPY --from=build /app/runtime-package/package.json  ./package.json
 COPY --from=build /app/runtime-package/src           ./src
 # SPAs served by Express live one level up at /app/public.
 COPY --from=build /app/public               /app/public
-COPY --from=build /app/gateway              /app/gateway
+COPY --from=build /app/hub-fleet-gateway  /app/hub-fleet-gateway
 COPY --from=build --chmod=644 /app/app-metadata.json /app/app-metadata.json
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

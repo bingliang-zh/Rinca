@@ -100,7 +100,7 @@ flowchart TB
       hw_control["Hardware Control API<br/>Admin session + CSRF<br/>device catalog with legacy enum fallback"]
       unified_enroll["Unified device enrollment<br/>mint 24h single-use enrollment tokens (Admin + CSRF; Fleet UI for fleet)<br/>single device token per device, hashes only<br/>optional tailnet admission"]
       compat_headscale["Optional Preview Headscale<br/>private management API; HTTPS client control<br/>server-assigned tags; Hub-generated default-deny policy"]
-      fleet_devices["Fleet device management<br/>/connect.sh + Gateway download set<br/>(manifest.json + gateway.tar.gz + tools)<br/>/connect.ps1 (Windows Fleet setup)<br/>/api/fleet/enroll, devices<br/>/api/fleet/device/* token auth<br/>per-key ownership + device token hashes"]
+      fleet_devices["Fleet device management<br/>/connect.sh + Gateway download set<br/>(manifest.json + fleet-gateway.tar.gz + tools)<br/>/connect.ps1 (Windows Fleet setup)<br/>/api/fleet/enroll, devices<br/>/api/fleet/device/* token auth<br/>per-key ownership + device token hashes"]
       fleet_transport["Device transports<br/>standard WebSocket + RFC 9220 HTTP/3<br/>per-device connection registry (fleet and engine daemon)"]
       fleet_browser["Fleet browser transport<br/>one ticket-authenticated WebSocket per Fleet tab<br/>owner-scoped topics + bounded terminal streams"]
       workspace_state["Workspace preferences<br/>/api/fleet/workspaces + devices-order<br/>per-key transactional pane tree<br/>shared device order"]
@@ -529,5 +529,5 @@ replacement has WebSocket connectivity over TCP or HTTP/3, Pi session creation, 
 deletion, change notifications and an ephemeral Pi state probe. The
 HTTP/3 client remains unimplemented. Its boundaries and API are in
 [spec 61](../spec/61-hub-device-gateway.md) and
-[spec 62](../spec/62-hub-gateway-api-protocol.md). The separate request-scoped
+[spec 62](../spec/62-hub-fleet-gateway-api-protocol.md). The separate request-scoped
 Pi web agent remains outside the device gateway.

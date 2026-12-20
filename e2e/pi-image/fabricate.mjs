@@ -5,7 +5,7 @@
 process.env.PI_CODING_AGENT_DIR ||= '/tmp/pi-agent';
 
 const fs = await import('node:fs');
-const { installedPi } = await import('/repo/gateway/pi-path.mjs');
+const { installedPi } = await import('/repo/hub-fleet-gateway/pi-path.mjs');
 
 const dir = '/tmp/cwd';
 fs.mkdirSync(dir, { recursive: true });
