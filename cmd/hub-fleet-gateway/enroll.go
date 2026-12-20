@@ -116,7 +116,7 @@ func Enroll(target EnrollTarget) (*Pairing, error) {
 	if err := probeWritable(target.State.Home); err != nil {
 		return nil, err
 	}
-	pairing := &Pairing{}
+	pairing := &Pairing{BootstrapURL: hubURL}
 	var tailnetAddress string
 	if enrollmentToken != "" {
 		admission, err := requestAdmission(client, hubURL, enrollmentToken)

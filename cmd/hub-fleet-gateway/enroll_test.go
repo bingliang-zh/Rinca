@@ -354,6 +354,17 @@ func TestEnrollManagedHubJoinsTailnet(t *testing.T) {
 	if stored.DialURL != "https://100.100.100.7" || stored.HeadscaleURL != "https://headscale.example" {
 		t.Errorf("persisted pairing = %+v", stored)
 	}
+	// The embedded-node identity pins the bootstrap origin from the first
+	// moment: run() re-validates Identity against the persisted pairing, and a
+	// pairing enrolled without its bootstrap URL can never reopen its node.
+	if stored.BootstrapURL != strings.TrimRight(hub.server.URL, "/") {
+		t.Errorf("persisted bootstrapUrl = %q, want the enrollment URL", stored.BootstrapURL)
+	}
+	running := *stored
+	running.BootstrapURL = "https://hub.example"
+	if _, err := running.tailnetIdentity(); err != nil {
+		t.Errorf("the persisted pairing must carry a complete embedded-node identity: %v", err)
+	}
 	if stored.JoinKey != "admissionKEY0123456789abcdef" {
 		t.Error("the spent admission key must stay beside the pairing for an interrupted install")
 	}
