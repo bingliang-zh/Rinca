@@ -37,7 +37,11 @@ export function buildSharedImage(tag: string, dockerfile: string): Promise<void>
     build = (async () => {
       const release = await acquireLock(tag);
       try {
-        await GenericContainer.fromDockerfile(repoRoot, dockerfile).build(tag);
+        // The pi-image Dockerfile uses `RUN --mount=type=cache`, which the
+        // classic builder rejects ("the --mount option requires BuildKit")
+        // on engines whose default is the legacy builder (Docker Desktop);
+        // request the BuildKit build API explicitly.
+        await GenericContainer.fromDockerfile(repoRoot, dockerfile).withBuildkit().build(tag);
       } finally {
         release();
       }
