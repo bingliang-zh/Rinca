@@ -1,5 +1,6 @@
 import { convertSelfHostCustomToolCalls, flattenAttachedDocuments, normalizeSelfHostResponsesRequest, stripSelfHostEncryptedContent, stripSelfHostReasoningItems } from './selfHostContentCompat';
 import { stripSelfHostReasoningContent, normalizeOpenAiFunctionCallOutputs } from './openaiResponsesCompat';
+import { normalizeGeminiChatRequest } from './geminiChatCompat';
 import { Request, Response } from 'express';
 import * as crypto from 'crypto';
 import * as http from 'http';
@@ -76,6 +77,12 @@ function resolveWireRequestBody(
     : requestBody;
   if ((route.providerId === 'azure' || route.providerId === 'deepseek') && isRecord(requestBody)) {
     return { ...requestBody, model: route.upstreamModelId };
+  }
+  // Google's OpenAI-compat layer is protojson-strict: OpenAI-only request
+  // fields 400 it outright, and thinking models reject unsigned replayed
+  // tool calls (see geminiChatCompat.ts).
+  if (route.providerId === 'gemini' && route.endpointKind === 'chat') {
+    return normalizeGeminiChatRequest(requestBody);
   }
   if (route.providerId === 'self-host') {
     return flattenAttachedDocuments(selfHostRequestBody);
