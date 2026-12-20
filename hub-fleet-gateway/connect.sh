@@ -139,29 +139,27 @@ if [[ "${1:-}" == '--uninstall' ]]; then
   service_stop
   remove_service_definition
   remove_global_command
-  if [[ -f "$gateway_dir/credentials.json" ]] && command -v node >/dev/null; then
-    node --input-type=module - "$gateway_dir/credentials.json" <<'NODE' || true
-import { readFileSync } from 'node:fs';
-const file = process.argv[2];
-let hubs = {};
-try { hubs = JSON.parse(readFileSync(file, 'utf8')).hubs ?? {}; }
-catch { console.error('Could not read Gateway credentials; remote unregistration was skipped.'); process.exit(0); }
-for (const [raw, pairing] of Object.entries(hubs)) {
-  const token = typeof pairing?.deviceToken === 'string' ? pairing.deviceToken : '';
-  try {
-    if (!/^https?:\/\/[^/?#@]+$/.test(raw) || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw Error('invalid credential');
-    const response = await fetch(`${raw}/api/fleet/device/unenroll`, {
-      method: 'POST', headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) throw Error(`HTTP ${response.status}`);
-    console.log(`Unregistered from ${raw}.`);
-  } catch { console.error(`Could not unenroll from ${raw}; continuing.`); }
-}
-NODE
-  else
-    echo 'Node.js or the Gateway credential file is unavailable; remote unregistration could not be attempted.' >&2
-  fi
   if [[ ! -e "$gateway_dir" ]]; then echo 'Gateway is not installed.'; exit 0; fi
+  if [[ -f "$gateway_dir/credentials.json" ]]; then
+    goos=$(uname -s | tr '[:upper:]' '[:lower:]')
+    case "$(uname -m)" in
+      x86_64) goarch=amd64 ;;
+      arm64|aarch64) goarch=arm64 ;;
+      *) goarch=unsupported ;;
+    esac
+    program="$gateway_dir/bin/hub-fleet-gateway-$goos-$goarch"
+    # Node's architecture at install time can differ from the current shell
+    # on Apple Silicon (Rosetta).
+    if [[ "$goos" == darwin && ! -x "$program" ]]; then
+      for arch in arm64 amd64; do
+        candidate="$gateway_dir/bin/hub-fleet-gateway-$goos-$arch"
+        if [[ -x "$candidate" ]]; then program="$candidate"; break; fi
+      done
+    fi
+    if [[ ! -x "$program" ]] || ! HUB_FLEET_GATEWAY_HOME="$gateway_dir" "$program" unenroll; then
+      echo 'Remote removal could not be confirmed for all pairings; check Fleet → Devices on each Hub.' >&2
+    fi
+  fi
   rm -rf -- "$gateway_dir"
   echo 'Gateway directory removed; Pi and its packages were preserved.'
   exit 0

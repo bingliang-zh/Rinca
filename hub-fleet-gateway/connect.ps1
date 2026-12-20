@@ -78,26 +78,6 @@ if ($existing -and $existing.State -eq 'Running') { Stop-ScheduledTask -TaskName
 $null = Register-ScheduledTask -TaskName '__TASK__' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force
 Start-ScheduledTask -TaskName '__TASK__'
 '@
-    # Reads the Go gateway's credentials file and asks each Hub to retire this
-    # device (spec 63). Failures are reported but never block local deletion.
-    $unenrollScript = @'
-const { readFileSync } = require('node:fs');
-const file = process.argv[2];
-let hubs = {};
-try { hubs = JSON.parse(readFileSync(file, 'utf8')).hubs ?? {}; }
-catch { console.error('Could not read Gateway credentials; remote unregistration was skipped.'); process.exit(0); }
-for (const [raw, pairing] of Object.entries(hubs)) {
-  const token = typeof pairing?.deviceToken === 'string' ? pairing.deviceToken : '';
-  try {
-    if (!/^https?:\/\/[^/?#@]+$/.test(raw) || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('invalid credential');
-    const response = await fetch(`${raw}/api/fleet/device/unenroll`, {
-      method: 'POST', headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    console.log(`Unregistered from ${raw}.`);
-  } catch { console.error(`Could not unenroll from ${raw}; continuing.`); }
-}
-'@
     # Verifies the downloaded release and installs it: the archive digest and size
     # the manifest publishes, then every member digest inside it, then the whole
     # layout digest against the published revision. A Hub that shipped half a
@@ -236,11 +216,22 @@ try {
         $null = Invoke-GatewayTask $stopTaskScript
         $null = Invoke-GatewayTask $removeTaskScript
         if (!(Test-Path -LiteralPath $root)) { Write-Host 'Gateway is not installed.'; return }
-        if (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue) {
-            $node = (Get-Command node.exe -CommandType Application).Source
-            Invoke-GatewayNode $unenrollScript @('-r', (Join-Path $root 'credentials.json')) | ForEach-Object { Write-Host $_ }
-        } else {
-            Write-Warning 'Node.js or the Gateway credential file is unavailable; remote unregistration could not be attempted.'
+        if (Test-Path -LiteralPath (Join-Path $root 'credentials.json')) {
+            $preferred = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+            $program = @($preferred, 'amd64', 'arm64') | ForEach-Object {
+                Join-Path (Join-Path $root 'bin') "hub-fleet-gateway-windows-$_.exe"
+            } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            $oldHome = $env:HUB_FLEET_GATEWAY_HOME
+            try {
+                $env:HUB_FLEET_GATEWAY_HOME = $root
+                if (!$program) { throw 'Gateway program not found.' }
+                & $program unenroll
+                if ($LASTEXITCODE -ne 0) { throw 'Gateway could not confirm remote removal.' }
+            } catch {
+                Write-Warning 'Remote removal could not be confirmed for all pairings; check Fleet > Devices on each Hub.'
+            } finally {
+                $env:HUB_FLEET_GATEWAY_HOME = $oldHome
+            }
         }
         Remove-Item -LiteralPath $root -Recurse -Force
         Write-Host 'Gateway directory removed; Pi and its packages were preserved.'

@@ -28,6 +28,7 @@ const usage = `Usage: hub-fleet-gateway <command> [arguments]
 Commands:
   enroll <hub-url>   Redeem a one-time enrollment token (piped on stdin) with
                      that Hub and store its device credential.
+  unenroll           Request removal from every paired Hub (used by uninstall).
   run                Connect every configured Hub, serve its Pi session
                      requests, and keep Pi workers and Hub connections alive.
   upgrade            Fetch the Gateway release the Hub publishes and swap it in
@@ -52,7 +53,7 @@ func run(args []string) error {
 	case "-h", "--help", "help":
 		fmt.Println(usage)
 		return nil
-	case "enroll", "run", "upgrade":
+	case "enroll", "unenroll", "run", "upgrade":
 	default:
 		return fmt.Errorf("unknown command %q\n\n%s", command, usage)
 	}
@@ -63,6 +64,8 @@ func run(args []string) error {
 	switch command {
 	case "enroll":
 		return enrollCLI(state, rest)
+	case "unenroll":
+		return unenrollCLI(state, rest)
 	case "run":
 		return runCLI(state, rest)
 	default:
