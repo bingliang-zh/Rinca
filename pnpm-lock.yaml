@@ -61,7 +61,7 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@22.20.8)(@vitest/browser-playwright@4.1.10)(jsdom@26.1.0)(vite@6.4.3(@types/node@22.20.8)(jiti@2.7.0)(tsx@4.23.11)(yaml@2.9.0))
 
-  gateway:
+  hub-fleet-gateway:
     dependencies:
       node-pty:
         specifier: 1.2.0-beta.14
