@@ -2,6 +2,10 @@
 
 Status: role boundaries, installer flow, command surface, and service management
 agreed; detailed interfaces and behavior are pending design.
+Fleet device enrollment and the device token are defined in
+[unified device enrollment](63-unified-device-enrollment.md): enrollment uses
+a Hub-minted one-time enrollment token instead of a Hub API key from the
+device, and fleet devices join the Hub-managed tailnet.
 This is a target design, not a description of the current implementation.
 
 ```text

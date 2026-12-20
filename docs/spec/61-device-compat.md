@@ -1,5 +1,11 @@
 # device-compat: merged device agent
 
+Enrollment, the single device token, and tailnet isolation for this device
+class follow [unified device enrollment](63-unified-device-enrollment.md);
+where this document's multi-token enrollment or Hub-dials-device control
+model conflicts, that spec is the target and this document must be
+reconciled before implementation.
+
 [Complete onboarding and multiple Hubs](#complete-onboarding-and-multiple-hubs)
 defines the target behavior. See [single-Hub implementation](#single-hub-implementation)
 for the first implementation of the managed workflow and its current limits.

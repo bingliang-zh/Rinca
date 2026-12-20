@@ -1,6 +1,6 @@
 # Hub Gateway API 与协议草案
 
-**状态：设计草案；部分功能已实现，原生终端为实验性实现。** 角色、安全和生命周期要求以 [Hub Device Gateway spec](61-hub-device-gateway.md) 为准；本文提出供评审的通信接口和协议。
+**状态：设计草案；部分功能已实现，原生终端为实验性实现。** 角色、安全和生命周期要求以 [Hub Device Gateway spec](61-hub-device-gateway.md) 为准；本文提出供评审的通信接口和协议。配对术语与凭据模型以[统一设备注册 spec](63-unified-device-enrollment.md) 为准：`POST /api/fleet/onboard` 改为使用 Hub 签发的一次性 enrollment token，设备侧不再提交 Hub API key。
 
 ```mermaid
 sequenceDiagram
