@@ -69,9 +69,14 @@ transport/routing stays isolated per Hub pairing.
 
 Engine devices adopt the Fleet Gateway model: the agent dials the Hub and
 keeps one persistent, device-initiated connection (WebSocket, or QUIC/HTTP/3
-where enabled). Monitor snapshots, mode/profile transitions, control commands,
+where enabled). The daemon authenticates on the shared device-connection
+surface of spec 62 (`GET /api/fleet/device/transports` and
+`/api/fleet/device/connect`, Bearer device token); those routes serve both
+device kinds and the Hub dispatches by the authenticated device row. Monitor
+snapshots, mode/profile transitions, control commands,
 and device events are request/response frames plus push events on that
-connection. The Hub never dials into a device for these surfaces, and devices
+connection, carrying the existing proto message payloads as frame bodies.
+The Hub never dials into a device for these surfaces, and devices
 do not accept inbound control traffic.
 
 Consequences:
@@ -150,11 +155,13 @@ Default deny plus:
   tailnet address (existing installer behavior), so on tailnet-managed
   deployments it is unreachable from the host's LAN unless explicitly
   re-bound.
-- `tag:X ↔ tag:X` (intra-tag only)
+- `tag:X ↔ tag:X` (intra-tag only). For `tag:engine` this means all engine
+devices are mutually reachable: they are one admin-owned trust domain with no
+per-key tenancy, matching the Hub-global engine device table.
 
 Properties: fleet devices under one owner key reach each other and the Hub;
 they cannot reach other keys' fleet devices or engine devices; engine devices
-reach the Hub. A leaked enrollment token is the only way to join the
+reach the Hub and each other. A leaked enrollment token is the only way to join the
 wrong group (24 h, single use). Defense in depth: the tailnet ACL enforces
 reachability; the device-token-authenticated connection enforces device
 identity independently of the network layer.
