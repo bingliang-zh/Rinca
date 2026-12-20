@@ -161,10 +161,10 @@ export async function retireDeviceNode(config: EngineHeadscaleConfig, keyId: str
     }
   };
   const task = (async () => {
-    await new Promise<void>(resolve => setTimeout(resolve, graceMs));
+    // An unref'd timer: a pending retirement must not keep a closing process alive.
+    await new Promise<void>(resolve => setTimeout(resolve, graceMs).unref?.());
     await sweep();
   })();
-  task.unref?.();
   pendingNodeRetirements.add(task);
   void task.finally(() => pendingNodeRetirements.delete(task));
 }
