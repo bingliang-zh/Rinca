@@ -75,6 +75,11 @@
       "keep",
       "recover with instance"
     ],
+    "device_compat_enrollments": [
+      "instance legacy",
+      "keep",
+      "dropped by the 20260702.8 data migration; retained until then"
+    ],
     "tailnet_node_retirements": [
       "instance Headscale cleanup queue",
       "keep",

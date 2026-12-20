@@ -1384,6 +1384,20 @@ PYTEST
     echo 'Unclassified table did not stop Preview refresh' >&2; exit 1
   fi
   assert_file_contains "$root/gated.out" 'contains unclassified tables: unclassified'
+  # Spec 63 compatibility: production instances may still carry the retired
+  # device_compat_enrollments table (it drops only in the .8 migration), so
+  # its presence must pass the refresh audit, not stop the deployment.
+  local legacy_compat="$root/legacy-compat.db"
+  cp "$prod/server/data/hub.db" "$legacy_compat"
+  python3 - "$legacy_compat" <<'PYTEST'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute('CREATE TABLE device_compat_enrollments (id TEXT PRIMARY KEY, token_hash TEXT, name_hint TEXT, created_at INTEGER, used_at INTEGER, device_id TEXT)')
+PYTEST
+  if ! python3 "$REPO_ROOT/deploy/scripts/preview-data.py" check "$prev/server/data/hub.db" "$legacy_compat" > "$root/legacy-compat.out" 2>&1; then
+    echo 'Retired device_compat_enrollments in production stopped Preview refresh' >&2
+    cat "$root/legacy-compat.out" >&2; exit 1
+  fi
   prod_fp_before="$(deploy_preview_prod_fp "$prod")"
   local mislabeled_fleet="$root/mislabeled-fleet"
   mkdir "$mislabeled_fleet"

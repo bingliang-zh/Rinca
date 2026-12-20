@@ -434,7 +434,11 @@ by re-enrolling is a hard cut:
   invalid; operators re-enroll with the new one-line command.
 - `DEVICE_COMPAT_MONITOR_TOKEN_FILE`, `DEVICE_COMPAT_CONTROL_TOKEN_FILE`, and
   the multi-token env split collapse into a single device-token credential.
-- New tables; no data migration of enrollment/token rows.
+- New tables; no data migration of enrollment/token rows. Instance
+  databases that predate data version `20260702.8` keep the retired
+  `device_compat_enrollments` table until a deploy-time data migration drops
+  it; until then the Preview refresh policy classifies it as retained
+  instance data so its presence never fails the cross-instance audit.
 - The system Tailscale client dependency is retired: agents embed one
   tailnet node per Hub pairing (tsnet); every existing install re-enrolls,
   and installers neither install nor query Tailscale.
