@@ -32,6 +32,7 @@ export class EngineHardwareUnavailable extends Error {
 }
 
 interface PendingCall {
+  op: string;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
@@ -92,15 +93,17 @@ export function attachEngineHardware(
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id);
+        console.error(`[hub] engine frame timeout: device=${deviceId} op=${op}`);
         reject(new EngineHardwareUnavailable('device_timeout'));
       }, timeoutMs);
-      pending.set(id, { resolve, reject, timer });
+      pending.set(id, { op, resolve, reject, timer });
       try { send(JSON.stringify({ v: 1, type: 'request', id, op, params })); }
       catch { clearTimeout(timer); pending.delete(id); reject(new EngineHardwareUnavailable('device_disconnected')); }
     });
   }
   function finish(call: PendingCall, ok: boolean, payload: unknown): void {
     clearTimeout(call.timer);
+    if (!ok) console.error(`[hub] engine frame error: device=${deviceId} op=${call.op} error=${JSON.stringify(payload)}`);
     if (ok) call.resolve(payload);
     else call.reject(new EngineHardwareUnavailable(
       /^[a-z0-9_]{1,64}$/.test((payload as any)?.code ?? '') ? (payload as any).code : 'device_error'));

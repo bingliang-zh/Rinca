@@ -213,12 +213,15 @@ func answerHardwareRequest(ctx context.Context, surfaces hardwareSurfaces, valid
 		if json.Unmarshal(body, &connectError) == nil && safeFrameCode(connectError.Code) {
 			code = connectError.Code
 		}
+		log.Printf("engine frame %s answered %d (%s): %s", op, recorder.Code, code, strings.TrimSpace(string(body)))
 		return fail(code)
 	}
 	if protojson.Unmarshal(body, response) != nil {
+		log.Printf("engine frame %s produced unparseable body: %.200s", op, string(body))
 		return fail("contract_violation")
 	}
 	if err := validator.Validate(response); err != nil {
+		log.Printf("engine frame %s failed contract validation: %v", op, err)
 		return fail("contract_violation")
 	}
 	var payload any
