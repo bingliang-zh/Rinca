@@ -195,6 +195,12 @@ for side in a b; do
   if [[ $side == b ]]; then
     [[ $(act_as_device cat "/home/fixture/.hub-engine-daemon-managed/pairings/$(<"$work/hub-b/hub-id")/tailnet-joined") == "$saved_b" ]]
   fi
+  # Mode control is a scope bit the admin grants; enabling it requires the
+  # dialed frame connection to be up and announcing control (spec 63). Retry
+  # until the daemon's dialer has connected and reported the control surface.
+  enroll_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/$side-enrollment.json")
+  retry 25 hub_request "$side" "/admin/api/engine/enrollments/$enroll_id/control-scope" \
+    -X PUT -H 'Content-Type: application/json' -d '{"enabled":true}' >/dev/null 2>&1
   hub_request "$side" /admin/api/hardware/topology > "$work/$side-topology.json"
   hub_request "$side" /admin/api/hardware/control > "$work/$side-control.json"
   python3 - "$work/$side-topology.json" "$work/$side-control.json" <<'PY'
