@@ -162,7 +162,42 @@ component to distinguish loading from disconnected.
 The Gateway uses the installed Pi SDK for session state and execution, and
 hosts Pi's native interactive UI in a pseudo-terminal for commands and dialogs.
 The Hub-Fleet-Gateway protocol transports session operations and terminal data; Pi's
-RPC mode is not used. Gateway capabilities such as listing persisted sessions
+RPC mode is not used.
+
+### Worker process launch and PTY contract
+
+The Go Gateway launches the Node Pi worker sidecar and is responsible for its
+pseudo-terminal. Validated on Windows 11 26H2 with Go 1.27, Pi 1.8.0 and the
+current node-pty beta as control group (2026-07 experiment, all items green
+against the Charmbracelet ConPTY library):
+
+- Interactive TUI workers always run on a PTY: a standard Unix pty on
+  macOS/Linux, and ConPTY (`github.com/charmbracelet/x/conpty`, with
+  `golang.org/x/sys` for process handles) on Windows 10 1809+. ConPTY output
+  is re-synthesized (reset sequences normalized, extra mode/title sequences
+  injected), so neither Gateway nor browser may byte-match terminal output
+  against a raw child stream; recovery relies on the protocol's own
+  sequencing.
+- Non-interactive worker operations (`pi -p`, `pi --mode rpc/json`, version
+  and help probes) run through plain `os/exec` pipes with no PTY at all —
+  verified reachable without any console, including a full RPC round-trip.
+- Windows never spawns the `pi` `.cmd` wrapper and never wraps the child in
+  `cmd.exe /c` (`CreateProcess` cannot execute `.cmd`, and the wrapper
+  invites path-quoting damage and the `Terminate batch job (Y/N)?` prompt).
+  The Gateway resolves the real `node.exe` and the Pi bundle entry from the
+  user's Pi installation and starts the pair directly.
+- Termination order is normative: send the application-level control first
+  (an interrupt sequence, or the idle-exit double Ctrl+C cadence), wait on
+  the process with a timeout, allow a short buffer so the pseudo-terminal
+  flushes trailing bytes, then close the PTY, and only as a last resort
+  force-kill the child. Closing the PTY unblocks a pending read with an
+  invalid-handle error on Windows; that error is the normal end-of-stream
+  signal, not a failure. A process still running after the timeout is
+  force-killed so no orphan worker survives its session.
+- A Pi session file is written only once a real turn is persisted; an
+  empty interactive start-and-exit leaves no session. Session-file discovery
+  follows Pi's own session directory layout and never hardcodes a path
+  dialect beyond Pi's published layout. Gateway capabilities such as listing persisted sessions
 use dedicated operations. Hub queries the Gateway
 for the session list when needed; Pi local data is the source of truth, and Hub
 does not maintain a separate copy of session contents. Version compatibility,

@@ -572,6 +572,12 @@ Resolved decisions (previously open):
 - The fleet gateway is rewritten as one Go binary plus the existing Node Pi
   worker sidecar, whose files and in-process Pi API usage stay unchanged
   (decided).
+- The Go Gateway owns the Pi worker's pseudo-terminal: Charmbracelet ConPTY
+  on Windows, Unix pty elsewhere, plain pipes for non-interactive Pi
+  operations, direct `node.exe` + bundle launch (never the `.cmd` wrapper),
+  and the control-then-close-then-force-kill termination order — all
+  validated by the Windows 11 experiment before the rewrite (decided; the
+  contract lands in 61's worker process launch and PTY contract).
 - Each device-kind × network-mode combination gets a mode-matrix e2e lab
   under the existing `deploy/tests/*-lab.sh` conventions with a hard
   five-minute wall-clock budget treated as a test failure when exceeded

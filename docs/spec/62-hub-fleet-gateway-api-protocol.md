@@ -436,7 +436,11 @@ not part of the initial component representation.
 
 Fleet's TUI view attaches a browser terminal emulator to the same Pi worker
 used by Chat. The Gateway sends terminal text and control sequences, and the
-browser forwards terminal input and pane dimensions. Pi owns editing,
+browser forwards terminal input and pane dimensions. Worker output may pass
+through a pseudo-terminal layer that re-synthesizes control sequences (the
+Gateway's worker process launch and PTY contract in spec 61), so terminal
+recovery uses the protocol's cursors and replay markers rather than exact
+byte equivalence. Pi owns editing,
 command completion, model selection, scrolling within its native interface,
 and extension interactions. Opening the TUI or sending terminal input selects
 native presentation. Any pending structured extension prompt is moved to
