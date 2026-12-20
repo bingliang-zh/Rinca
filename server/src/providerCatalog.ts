@@ -1506,6 +1506,137 @@ function rowsFromRawCatalog(raw: any): any[] {
   return data;
 }
 
+/* Google lists far more than chat models under one key (TTS, image/Nano
+ * Banana, transcribe, embeddings, Lyria music, live/robotics/agent variants).
+ * Keep only names that still look like general chat LLMs; the authoritative
+ * gate is the native list's supportedGenerationMethods metadata. */
+const GEMINI_NON_CHAT_MODEL = /(nano-banana|-tts\b|-image\b|transcribe|embedding|lyria|live|robotics|computer-use|genie-|\baqa\b|decision|antigravity|deep-research)/i;
+
+interface GeminiNativeModelRow {
+  name: string;
+  methods: string[];
+  row: Record<string, unknown>;
+}
+
+async function fetchGeminiNativeModelRows(
+  nativeRoot: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<GeminiNativeModelRow[]> {
+  const rows: GeminiNativeModelRow[] = [];
+  let pageToken: string | undefined;
+  for (let page = 0; page < 10; page++) {
+    const url = new URL(`${nativeRoot}/models`);
+    url.searchParams.set('pageSize', '200');
+    if (pageToken) url.searchParams.set('pageToken', pageToken);
+    // The native surface rejects Bearer auth; it requires the goog key header.
+    const raw = await fetchJson(url.toString(), { 'x-goog-api-key': apiKey }, signal);
+    for (const row of Array.isArray(raw?.models) ? raw.models : []) {
+      if (!row || typeof row.name !== 'string' || !row.name.trim()) continue;
+      rows.push({
+        name: row.name.trim(),
+        methods: Array.isArray(row.supportedGenerationMethods)
+          ? row.supportedGenerationMethods.filter((method: unknown): method is string => typeof method === 'string')
+          : [],
+        row,
+      });
+    }
+    pageToken = typeof raw?.nextPageToken === 'string' && raw.nextPageToken ? raw.nextPageToken : undefined;
+    if (!pageToken) break;
+  }
+  return rows;
+}
+
+function geminiChatModelRow(provider: Provider, name: string, native?: GeminiNativeModelRow['row']): ProviderModel {
+  return {
+    ...publicModelMetadata({
+      ...(native?.displayName !== undefined ? { display_name: native.displayName } : {}),
+      ...(native?.description !== undefined ? { description: native.description } : {}),
+      ...(native?.inputTokenLimit !== undefined ? { context_length: native.inputTokenLimit } : {}),
+      ...(native?.outputTokenLimit !== undefined ? { limits: { max_output_tokens: native.outputTokenLimit } } : {}),
+      // Google's model list metadata omits input modalities for these keys,
+      // but every chat row kept by the filter above (Gemini/Gemma chat) is
+      // multimodal; the chat UI reads this flag for its image-attach button.
+      capabilities: { supports: { input_images: true } },
+      input_modalities: ['text', 'image'],
+    }),
+    id: name,
+    object: 'model',
+    provider,
+    // Google's OpenAI-compatible surface exposes Chat Completions only.
+    supported_endpoints: [ENDPOINTS['/chat/completions']],
+  };
+}
+
+/* Plan gating: the metadata list shows every model the account family knows,
+ * but a plan/key can still reject individual ids (retired models answer 404
+ * "no longer available to new users"). countTokens only tokenizes — no
+ * generation, no inference billing — so it is the sanctioned probe. A 404
+ * means this credential cannot use the model at all; any other outcome
+ * (including transport errors) keeps the row so transient failures never
+ * empty the catalog. A 404 can also mean "not supported for countTokens",
+ * so only rows whose metadata advertises countTokens are probed; the rest
+ * are kept unverified rather than risk false removal. */
+/* Plan verdicts are per API key and far more stable than the 5-minute
+ * catalog TTL (plans change on the scale of days). Caching them collapses
+ * steady-state refreshes to a single list request: only ids never probed
+ * (new Google releases) or whose verdict aged out cost a countTokens.
+ * Ambiguous outcomes (429/5xx/transport) are never cached, so they retry
+ * next refresh instead of freezing a wrong answer. */
+const GEMINI_PLAN_VERDICT_TTL_MS = 24 * 60 * 60 * 1000;
+const geminiPlanVerdicts = new Map<string, Map<string, { ok: boolean; checkedAt: number }>>();
+
+export function clearGeminiPlanVerdicts(): void {
+  geminiPlanVerdicts.clear();
+}
+
+async function filterGeminiPlanAvailable(
+  nativeRoot: string,
+  apiKey: string,
+  candidates: GeminiNativeModelRow[],
+  signal?: AbortSignal,
+): Promise<GeminiNativeModelRow[]> {
+  const verdicts = geminiPlanVerdicts.get(apiKey) ?? new Map<string, { ok: boolean; checkedAt: number }>();
+  geminiPlanVerdicts.set(apiKey, verdicts);
+  const now = Date.now();
+  const fresh = (name: string) => {
+    const verdict = verdicts.get(name);
+    return verdict !== undefined && now < verdict.checkedAt + GEMINI_PLAN_VERDICT_TTL_MS;
+  };
+  const usable: GeminiNativeModelRow[] = [];
+  const queue: GeminiNativeModelRow[] = [];
+  const kept = candidates.filter(candidate => {
+    if (!candidate.methods.includes('countTokens')) return true;
+    if (!fresh(candidate.name)) { queue.push(candidate); return false; }
+    // Cached verdict: a cached 'ok' keeps, a cached 404 stays removed.
+    return verdicts.get(candidate.name)!.ok;
+  });
+  const worker = async () => {
+    for (let item = queue.shift(); item; item = queue.shift()) {
+      try {
+        const response = await fetchWithUpstreamTimeout(`${nativeRoot}/${item.name}:countTokens`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify({ contents: [{ parts: [{ text: '.' }] }] }),
+          signal,
+        });
+        await response.body?.cancel();
+        if (response.status === 404) {
+          verdicts.set(item.name, { ok: false, checkedAt: Date.now() });
+          continue;
+        }
+        if (response.ok) verdicts.set(item.name, { ok: true, checkedAt: Date.now() });
+      } catch {
+        if (signal?.aborted) throw signal.reason;
+        // Probe failure: keep the model, the request path still surfaces errors.
+      }
+      usable.push(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, queue.length) }, worker));
+  return candidates.filter(candidate => kept.includes(candidate) || usable.includes(candidate));
+}
+
 export async function getProviderCatalog(provider: Provider, options: ProviderCatalogOptions = {}): Promise<ProviderCatalogState> {
   options.signal?.throwIfAborted();
   const generation = providerGenerationFor(provider);
@@ -1680,22 +1811,36 @@ export async function getProviderCatalog(provider: Provider, options: ProviderCa
     const config = getGeminiConfig();
     if (!config) return cacheState(unavailableState(provider, 'Gemini API key is not configured', checkedAt));
     try {
-      const raw = await fetchJson(`${config.baseUrl}/models`, { Authorization: `Bearer ${config.apiKey}` }, options.signal);
+      // The OpenAI-compatible /models list carries no capability metadata, so
+      // the native v1beta list (one level below the /openai root) is the
+      // source of truth for which ids are usable chat models.
+      const openAiRoot = config.baseUrl.replace(/\/+$/, '');
+      const nativeRoot = /\/openai$/i.test(openAiRoot) ? openAiRoot.slice(0, -'/openai'.length) : openAiRoot;
+      let nativeRows: GeminiNativeModelRow[] | null = null;
+      try {
+        nativeRows = await fetchGeminiNativeModelRows(nativeRoot, config.apiKey, options.signal);
+      } catch (err: any) {
+        options.signal?.throwIfAborted();
+        // A custom proxy base URL may not expose the native surface; fall
+        // back to the compatible list filtered by name only.
+      }
+      const models = nativeRows
+        ? (await filterGeminiPlanAvailable(nativeRoot, config.apiKey,
+            nativeRows
+              .filter(({ methods, name }) => methods.includes('generateContent')
+                && !methods.some(method => method === 'embedContent' || method === 'bidiGenerateContent')
+                && !GEMINI_NON_CHAT_MODEL.test(name)),
+            options.signal))
+          .map(({ name, row }) => geminiChatModelRow(provider, name, row))
+        : rowsFromRawCatalog(await fetchJson(`${openAiRoot}/models`, { Authorization: `Bearer ${config.apiKey}` }, options.signal))
+          .flatMap((row): ProviderModel[] => {
+            const id = typeof row?.id === 'string' && row.id.trim() ? row.id.trim() : null;
+            if (!id || GEMINI_NON_CHAT_MODEL.test(id)) return [];
+            return [geminiChatModelRow(provider, id)];
+          });
       options.signal?.throwIfAborted();
-      const models = rowsFromRawCatalog(raw).flatMap((row): ProviderModel[] => {
-        const id = typeof row?.id === 'string' && row.id.trim() ? row.id.trim() : null;
-        if (!id) return [];
-        return [{
-          ...publicModelMetadata(row),
-          id,
-          object: 'model',
-          provider,
-          // Google's OpenAI-compatible surface exposes Chat Completions only.
-          supported_endpoints: [ENDPOINTS['/chat/completions']],
-        }];
-      });
       emitCatalogSucceeded(provider, models, generation);
-      return cacheState(catalogSuccessState(provider, checkedAt, models, { rawCatalog: raw }));
+      return cacheState(catalogSuccessState(provider, checkedAt, models, { rawCatalog: nativeRows ? { models: nativeRows.map(({ row }) => row) } : undefined }));
     } catch (err: any) {
       options.signal?.throwIfAborted();
       emitCatalogFailed(provider, 'Gemini catalog request failed', generation);
@@ -1820,6 +1965,7 @@ export function clearSelfHostEndpointCatalog(endpointId: string): void {
 }
 
 export function clearProviderCatalogCache(provider?: Provider): void {
+  if (provider === undefined || provider === 'gemini') clearGeminiPlanVerdicts();
   if (provider === 'self-host') {
     clearSelfHostCatalogCache();
     return;
