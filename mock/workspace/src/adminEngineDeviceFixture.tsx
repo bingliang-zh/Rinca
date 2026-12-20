@@ -5,9 +5,9 @@ import { TooltipLayer } from '../../../web/shared/src/components/TooltipLayer';
 import { Layout } from '../../../web/admin/src/Layout';
 import { HardwareMonitor } from '../../../web/admin/src/pages/HardwareMonitor';
 import { UnsavedChangesProvider } from '../../../web/admin/src/unsavedChanges';
-import type { CompatEnrollmentsSnapshot, HardwareControlStatus, HardwareCurrentTarget, HardwareStatusResponse, HardwareTopologyResponse } from '../../../web/admin/src/api';
+import type { EngineEnrollmentsSnapshot, HardwareControlStatus, HardwareCurrentTarget, HardwareStatusResponse, HardwareTopologyResponse } from '../../../web/admin/src/api';
 
-export const completeMockEnrollment = () => window.dispatchEvent(new Event('storybook:device-compat-enrolled'));
+export const completeMockEnrollment = () => window.dispatchEvent(new Event('storybook:engine-enrolled'));
 
 export function deviceControl(mode: string): HardwareControlStatus {
   return { targetId: 'rebecca', label: 'Rebecca', enabled: true, observedMode: mode, ready: true,
@@ -59,7 +59,7 @@ const topology: HardwareTopologyResponse = {
 function mockAdmin(authenticated: boolean) {
   const originalFetch = window.fetch;
   const OriginalEvents = window.EventSource;
-  const enrollments: CompatEnrollmentsSnapshot = { enabled: true, enrollments: [] };
+  const enrollments: EngineEnrollmentsSnapshot = { enabled: true, enrollments: [] };
   const senders = new Set<() => void>();
   const publish = () => senders.forEach(send => send());
   const receivedEnrollment = () => {
@@ -75,7 +75,7 @@ function mockAdmin(authenticated: boolean) {
     close() { senders.delete(this.send); }
   }
   window.EventSource = EnrollmentEvents as unknown as typeof EventSource;
-  window.addEventListener('storybook:device-compat-enrolled', receivedEnrollment);
+  window.addEventListener('storybook:engine-enrolled', receivedEnrollment);
   window.fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input, window.location.href).pathname;
     if (path === '/health') return Response.json({ accessMode: authenticated ? 'authenticated' : 'trusted-lan' });
@@ -88,7 +88,7 @@ function mockAdmin(authenticated: boolean) {
         coverage: { reportingTargets: 1, selectedTargets: 1, state: 'complete' }, summary: target.summary, targets: [target],
       } satisfies HardwareStatusResponse);
     }
-    if (path === '/admin/api/compat/enrollments') {
+    if (path === '/admin/api/engine/enrollments') {
       if (init?.method !== 'POST') return Response.json(enrollments);
       const id = 'story-enrollment';
       // Fixed length and no hyphens inside the random part, so its wrapping is stable before masking.
@@ -96,9 +96,9 @@ function mockAdmin(authenticated: boolean) {
       enrollments.enrollments = [{ id, nameHint: '', deviceName: null, profile: null,
         createdAt: Date.UTC(2025, 11, 1, 12), expiresAt: Date.now() + 86_400_000, usedAt: null }];
       publish();
-      return Response.json({ id, command: `curl -fsSL "https://hub.example.test/device-compat/enroll.sh?token=${token}" | bash` });
+      return Response.json({ id, command: `curl -fsSL "https://hub.example.test/engine/enroll.sh?token=${token}" | bash` });
     }
-    if (path === '/admin/api/compat/enrollments/story-enrollment' && init?.method === 'DELETE') {
+    if (path === '/admin/api/engine/enrollments/story-enrollment' && init?.method === 'DELETE') {
       enrollments.enrollments = [];
       publish();
       return Response.json({ ok: true });
@@ -108,11 +108,11 @@ function mockAdmin(authenticated: boolean) {
   return () => {
     window.fetch = originalFetch;
     window.EventSource = OriginalEvents;
-    window.removeEventListener('storybook:device-compat-enrolled', receivedEnrollment);
+    window.removeEventListener('storybook:engine-enrolled', receivedEnrollment);
   };
 }
 
-export function MockAdminDeviceCompat({ authenticated = false }: { authenticated?: boolean }) {
+export function MockAdminEngineDevice({ authenticated = false }: { authenticated?: boolean }) {
   const [ready, setReady] = useState(false);
   const [router] = useState(() => createMemoryRouter([{
     element: <PageLoadingProvider><UnsavedChangesProvider><Layout /><TooltipLayer /></UnsavedChangesProvider></PageLoadingProvider>,

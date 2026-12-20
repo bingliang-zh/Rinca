@@ -1,12 +1,12 @@
 import { Button, Modal, TextCopy } from '@hub/shared';
 
 /**
- * Presentational device-compat onboarding dialog: token creation, the
- * resulting one-line command, and the enrolled-device list with unenroll.
+ * Presentational engine-device enrollment dialog: enrollment-token creation,
+ * the resulting one-line command, and the enrollment list with unenroll.
  * All state arrives through props; the caller owns the admin API.
  */
 
-export interface CompatEnrollmentRow {
+export interface EngineEnrollmentRow {
   id: string;
   name: string;
   profile: string | null;
@@ -15,7 +15,7 @@ export interface CompatEnrollmentRow {
   controlEnabled?: boolean;
 }
 
-export interface CompatOnboardDialogProps {
+export interface EngineEnrollDialogProps {
   open: boolean;
   onClose: () => void;
   enabled: boolean | null;
@@ -23,33 +23,33 @@ export interface CompatOnboardDialogProps {
   /** Set once a token was minted; the command is the whole enrollment. */
   generated?: { command: string } | null;
   onCreateToken: () => void;
-  enrollments: CompatEnrollmentRow[];
+  enrollments: EngineEnrollmentRow[];
   onUnenroll: (id: string) => void;
   onToggleControl?: (id: string, enabled: boolean) => void;
 }
 
 const dateLabel = (at: number) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
-export function CompatOnboardDialog({
+export function EngineEnrollDialog({
   open, onClose, enabled, error, generated, onCreateToken, enrollments, onUnenroll, onToggleControl,
-}: CompatOnboardDialogProps) {
+}: EngineEnrollDialogProps) {
   return (
-    <Modal open={open} onClose={onClose} title="Device onboarding"
+    <Modal open={open} onClose={onClose} title="Engine enrollment"
       actions={<Button onClick={onClose}>Close</Button>}>
-      <div data-compat-onboard>
+      <div data-engine-enroll>
         <p>Requires a Linux device on the tailnet.</p>
-        {enabled === false && <p>Token creation is unavailable on this Hub.</p>}
+        {enabled === false && <p>Enrollment tokens are unavailable on this Hub.</p>}
         {error && <p role="alert">{error}</p>}
 
         <h3>1 · Create an enrollment token</h3>
-        <Button onClick={onCreateToken} disabled={enabled !== true}>Create token</Button>
+        <Button onClick={onCreateToken} disabled={enabled !== true}>Create enrollment token</Button>
 
         {generated && (
-          <div data-compat-command style={{ marginTop: 12 }}>
-            <p style={{ marginBottom: 4 }}>2 · Run on the device</p>
+          <div data-engine-command style={{ marginTop: 12 }}>
+            <p style={{ marginBottom: 4 }}>2 · Run this once on the device</p>
             <TextCopy text={generated.command} labels={{ field: 'Enrollment command', copy: 'Copy',
               copyAction: 'Copy command', copied: 'Copied', failed: 'Select and copy the command manually.' }} />
-            <p style={{ marginTop: 6, fontSize: 11, opacity: 0.7 }}>Token expires after 24 hours.</p>
+            <p style={{ marginTop: 6, fontSize: 11, opacity: 0.7 }}>The token expires after 24 hours and works once.</p>
           </div>
         )}
 

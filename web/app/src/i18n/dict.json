@@ -3905,37 +3905,37 @@
     "en": "Stop the session",
     "zh": "停止会话"
   },
-  "fleet.connect": {
-    "en": "+ Connect",
-    "zh": "+ 连接"
+  "fleet.enroll": {
+    "en": "+ Enroll",
+    "zh": "+ 注册"
   },
-  "fleet.no_devices_yet_connect_a_device_to_get_started": {
-    "en": "No devices yet. Connect a device to get started.",
-    "zh": "暂无设备，连接一台设备即可开始。"
+  "fleet.no_devices_yet_enroll": {
+    "en": "No devices yet. Enroll a device to get started.",
+    "zh": "暂无设备，注册一台设备即可开始。"
   },
   "fleet.checking_devices": {
     "en": "Checking devices…",
     "zh": "正在查找设备…"
   },
-  "fleet.connect_a_device": {
-    "en": "Connect a device",
-    "zh": "连接设备"
-  },
-  "fleet.close_connection_dialog": {
-    "en": "Close connection dialog",
-    "zh": "关闭连接弹框"
+  "fleet.enroll_a_device": {
+    "en": "Enroll a device",
+    "zh": "注册设备"
   },
   "fleet.device_operating_system": {
     "en": "Device operating system",
     "zh": "设备操作系统"
   },
-  "fleet.connect_instructions": {
-    "en": "Run the command below to connect this device. Enter your Hub API key when prompted.",
-    "zh": "运行下方命令连接此设备，并按提示输入 Hub API key。"
+  "fleet.enroll_instructions": {
+    "en": "Run the command below on the device to enroll it. It carries a one-time enrollment token; if the token expired, open this dialog again.",
+    "zh": "在设备上运行下方命令完成注册。命令内嵌一次性注册令牌；令牌过期后请重新打开本对话框。"
   },
-  "fleet.connection_command": {
-    "en": "Connection command",
-    "zh": "连接命令"
+  "fleet.enrollment_command": {
+    "en": "Enrollment command",
+    "zh": "注册命令"
+  },
+  "fleet.gateway_upgrade_command": {
+    "en": "Gateway upgrade command",
+    "zh": "网关升级命令"
   },
   "fleet.copy": {
     "en": "Copy",
@@ -3961,9 +3961,9 @@
     "en": "Rename {name}",
     "zh": "重命名 {name}"
   },
-  "fleet.disconnect_name": {
-    "en": "Disconnect {name}",
-    "zh": "断开 {name}"
+  "fleet.unenroll_name": {
+    "en": "Unenroll {name}",
+    "zh": "注销 {name}"
   },
   "fleet.online": {
     "en": "Online",
@@ -3973,25 +3973,25 @@
     "en": "Offline",
     "zh": "离线"
   },
-  "fleet.disconnect": {
-    "en": "Disconnect",
-    "zh": "断开"
+  "fleet.unenroll": {
+    "en": "Unenroll",
+    "zh": "注销"
   },
-  "fleet.disconnect_device": {
-    "en": "Disconnect device",
-    "zh": "断开设备"
+  "fleet.unenroll_device": {
+    "en": "Unenroll device",
+    "zh": "注销设备"
   },
-  "fleet.disconnect_device_title": {
-    "en": "Disconnect device?",
-    "zh": "断开设备？"
+  "fleet.unenroll_device_title": {
+    "en": "Unenroll device?",
+    "zh": "注销设备？"
   },
   "fleet.this_removes_the_device_from_your_list": {
     "en": "This removes the device from your list.",
     "zh": "此设备将从列表中移除。"
   },
-  "fleet.disconnecting": {
-    "en": "Disconnecting…",
-    "zh": "正在断开…"
+  "fleet.unenrolling": {
+    "en": "Unenrolling…",
+    "zh": "正在注销…"
   },
   "fleet.new_session_on_device": {
     "en": "+ New session",

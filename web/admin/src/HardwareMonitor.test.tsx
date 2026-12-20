@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   metrics: vi.fn(),
   control: vi.fn(),
-  compatEnrollments: vi.fn(),
+  engineEnrollments: vi.fn(),
   createEngineEnrollment: vi.fn(),
   revokeEngineEnrollment: vi.fn(),
 }));
@@ -41,7 +41,7 @@ vi.mock('./api', async (importOriginal) => {
       hardwareStatus: mocks.status,
       hardwareMetrics: mocks.metrics,
       hardwareControl: mocks.control,
-      compatEnrollments: mocks.compatEnrollments,
+      engineEnrollments: mocks.engineEnrollments,
       createEngineEnrollment: mocks.createEngineEnrollment,
       revokeEngineEnrollment: mocks.revokeEngineEnrollment,
     },
@@ -232,7 +232,7 @@ beforeEach(() => {
     { scope, series }: { scope: string; series: 'summary-and-targets' | 'summary' | 'targets' },
   ) => historyResponse(scope, series));
   mocks.control.mockReset().mockResolvedValue(controlSnapshot());
-  mocks.compatEnrollments.mockReset().mockResolvedValue({ enabled: true, enrollments: [] });
+  mocks.engineEnrollments.mockReset().mockResolvedValue({ enabled: true, enrollments: [] });
   mocks.createEngineEnrollment.mockReset();
   mocks.revokeEngineEnrollment.mockReset();
 });
@@ -276,8 +276,8 @@ describe('hardware selector helpers', () => {
 });
 
 describe('Hardware Monitor UI', () => {
-  it('shows the reported control catalog for an onboarded target in cards and list', async () => {
-    const id = 'compat-ef68f7cb-de2f-4020-9289-f572769ed79b';
+  it('shows the reported control catalog for an enrolled target in cards and list', async () => {
+    const id = 'engine-ef68f7cb-de2f-4020-9289-f572769ed79b';
     const device = { ...target('rebecca', 'Rebecca'), id };
     mocks.status.mockResolvedValue({ ...fleetStatus, targets: [device] });
     mocks.control.mockResolvedValue({ enabled: true, targets: [{ targetId: id, label: 'Rebecca', enabled: true,
@@ -292,30 +292,30 @@ describe('Hardware Monitor UI', () => {
   });
 
   it('mints a profile-neutral command, shows the device-reported profile, and restores a failed revoke', async () => {
-    mocks.compatEnrollments.mockResolvedValue({ enabled: true, enrollments: [
+    mocks.engineEnrollments.mockResolvedValue({ enabled: true, enrollments: [
       { id: 'registered-id', nameHint: '', deviceName: 'Rack Spark', profile: 'spark', usedAt: 120, createdAt: 100, expiresAt: 200 },
       { id: 'expired-id', nameHint: 'Old token', deviceName: null, profile: null, usedAt: null, createdAt: 100, expiresAt: 200 },
     ] });
     mocks.createEngineEnrollment.mockResolvedValue({ id: 'new-id', command: 'fixture installer | bash' });
     mocks.revokeEngineEnrollment.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({ ok: true });
     render(<MemoryRouter><HardwareMonitor /></MemoryRouter>);
-    const open = await screen.findByRole('button', { name: 'Device onboarding' });
-    expect(mocks.compatEnrollments).not.toHaveBeenCalled();
+    const open = await screen.findByRole('button', { name: 'Engine enrollment' });
+    expect(mocks.engineEnrollments).not.toHaveBeenCalled();
     fireEvent.click(open);
-    const dialog = within(await screen.findByRole('dialog', { name: 'Device onboarding' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Engine enrollment' }));
     await dialog.findByText('Rack Spark');
     expect(dialog.getByText('spark')).toBeTruthy();
     expect(dialog.getByText('Expired')).toBeTruthy();
     expect(dialog.queryByRole('combobox', { name: 'Device profile' })).toBeNull();
     expect(dialog.queryByRole('textbox')).toBeNull();
-    fireEvent.click(dialog.getByRole('button', { name: 'Create token' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Create enrollment token' }));
     const command = await dialog.findByRole<HTMLTextAreaElement>('textbox', { name: 'Enrollment command' });
     const copy = dialog.getByRole('button', { name: 'Copy command' });
     expect(command.value).toBe('fixture installer | bash');
     expect(command.closest('[data-text-copy]')).toBe(copy.closest('[data-text-copy]'));
     expect(copy.closest('[data-text-copy]')).not.toBeNull();
-    expect(dialog.getByText('2 · Run on the device')).toBeTruthy();
-    expect(dialog.getByText('Token expires after 24 hours.')).toBeTruthy();
+    expect(dialog.getByText('2 · Run this once on the device')).toBeTruthy();
+    expect(dialog.getByText('The token expires after 24 hours and works once.')).toBeTruthy();
     expect(dialog.queryByText(/DEVICE_COMPAT_HOST|asks for a device name|Tailscale IPv4 address/)).toBeNull();
     expect(mocks.createEngineEnrollment).toHaveBeenCalledWith();
     fireEvent.click(dialog.getByRole('button', { name: 'Unenroll' }));
@@ -349,25 +349,25 @@ describe('Hardware Monitor UI', () => {
     expect(controls.closest('[data-page-body]')).toBeNull();
     expect(container.querySelector('.hardware-subsection-head')).toBeNull();
 
-    const onboarding = screen.getByRole('button', { name: 'Device onboarding' });
-    expect(onboarding.closest('.hardware-view-band')).toBeNull();
-    expect(onboarding.closest('[data-page-body]')).toBeTruthy();
+    const enroll = screen.getByRole('button', { name: 'Engine enrollment' });
+    expect(enroll.closest('.hardware-view-band')).toBeNull();
+    expect(enroll.closest('[data-page-body]')).toBeTruthy();
     const card = screen.getByRole('article', { name: 'Rebecca device' });
-    expect(onboarding.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(enroll.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('keeps Realtime layout and onboarding controls available without targets, but not in History', async () => {
+  it('keeps Realtime layout and enrollment controls available without targets, but not in History', async () => {
     mocks.topology.mockResolvedValue({ enabled: false, groups: [], targets: [], endpoints: [] });
     render(<MemoryRouter initialEntries={['/hardware?scope=fleet&series=summary-and-targets&range=24h']}>
       <HardwareMonitor />
     </MemoryRouter>);
     await screen.findByText('No hardware targets configured');
     expect(screen.getByRole('group', { name: 'Device layout' }).closest('.hardware-view-band')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Device onboarding' }).closest('[data-page-body]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Engine enrollment' }).closest('[data-page-body]')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('tab', { name: 'History' }));
     expect(screen.queryByRole('group', { name: 'Device layout' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Device onboarding' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Engine enrollment' })).toBeNull();
   });
 
   it('uses compact icon-only layout buttons and omits hardware details', async () => {

@@ -14,8 +14,8 @@ import {
 } from '@hub/shared';
 import {
   api,
-  watchCompatEnrollments,
-  type CompatEnrollmentsSnapshot,
+  watchEngineEnrollments,
+  type EngineEnrollmentsSnapshot,
   type HardwareCurrentTarget,
   type HardwareControlStatus,
   type HardwareHistoryPoint,
@@ -35,7 +35,7 @@ import {
 } from '../hardwareVisuals';
 
 import { InferenceDeviceCard } from '../components/InferenceDeviceCard';
-import { CompatOnboardDialog, type CompatEnrollmentRow } from '../components/CompatOnboardDialog';
+import { EngineEnrollDialog, type EngineEnrollmentRow } from '../components/EngineEnrollDialog';
 import deviceStyles from '../components/InferenceDeviceCard.module.css';
 import { HardwareModeSwitch } from '../components/HardwareModeSwitch';
 import styles from './HardwareMonitor.module.css';
@@ -632,13 +632,13 @@ export function HardwareMonitor() {
   const [controlResult, setControlResult] = useState<{ enabled: boolean; targets: HardwareControlStatus[] } | null>(null);
   const [controlStale, setControlStale] = useState(false);
   const statusSequence = useRef(0);
-  const [onboardOpen, setOnboardOpen] = useState(false);
-  const [onboardGenerated, setOnboardGenerated] = useState<{ id: string; command: string } | null>(null);
-  const [onboardEnrollments, setOnboardEnrollments] = useState<CompatEnrollmentRow[]>([]);
-  const [onboardEnabled, setOnboardEnabled] = useState<boolean | null>(null);
-  const [onboardError, setOnboardError] = useState('');
+  const [enrollOpen, setEnrollOpen] = useState(false);
+  const [enrollGenerated, setEnrollGenerated] = useState<{ id: string; command: string } | null>(null);
+  const [enrollRows, setEnrollRows] = useState<EngineEnrollmentRow[]>([]);
+  const [enrollEnabled, setEnrollEnabled] = useState<boolean | null>(null);
+  const [enrollError, setEnrollError] = useState('');
   const [stagedRevokes, setStagedRevokes] = useState<string[]>([]);
-  const onboardSnapshotVersion = useRef(0);
+  const enrollSnapshotVersion = useRef(0);
   const statusAbort = useRef<AbortController | null>(null);
   const metricsSequence = useRef(0);
   const metricsAbort = useRef<AbortController | null>(null);
@@ -738,10 +738,10 @@ export function HardwareMonitor() {
     await refreshControls();
   }, [refreshControls]);
 
-  const acceptEnrollments = useCallback((data: CompatEnrollmentsSnapshot) => {
-    onboardSnapshotVersion.current++;
-    setOnboardEnabled(data.enabled);
-    setOnboardEnrollments(data.enrollments.map((row) => ({
+  const acceptEnrollments = useCallback((data: EngineEnrollmentsSnapshot) => {
+    enrollSnapshotVersion.current++;
+    setEnrollEnabled(data.enabled);
+    setEnrollRows(data.enrollments.map((row) => ({
       id: row.id, name: row.deviceName || row.nameHint || row.id, profile: row.profile,
       status: row.usedAt !== null ? 'enrolled' : row.expiresAt <= Date.now() ? 'expired' : 'pending',
       createdAt: row.usedAt ?? row.createdAt,
@@ -750,44 +750,44 @@ export function HardwareMonitor() {
   }, []);
 
   const refreshEnrollments = useCallback(async () => {
-    const request = ++onboardSnapshotVersion.current;
-    const data = await api.compatEnrollments();
-    if (request === onboardSnapshotVersion.current) acceptEnrollments(data);
+    const request = ++enrollSnapshotVersion.current;
+    const data = await api.engineEnrollments();
+    if (request === enrollSnapshotVersion.current) acceptEnrollments(data);
   }, [acceptEnrollments]);
 
   useEffect(() => {
-    if (!onboardOpen) return;
-    const stop = watchCompatEnrollments(acceptEnrollments);
-    const refresh = () => void refreshEnrollments().catch(() => setOnboardError('Could not load enrollment status.'));
+    if (!enrollOpen) return;
+    const stop = watchEngineEnrollments(acceptEnrollments);
+    const refresh = () => void refreshEnrollments().catch(() => setEnrollError('Could not load enrollment status.'));
     refresh();
     const interval = window.setInterval(refresh, 15_000);
     return () => {
-      onboardSnapshotVersion.current++;
+      enrollSnapshotVersion.current++;
       stop();
       window.clearInterval(interval);
     };
-  }, [onboardOpen, refreshEnrollments, acceptEnrollments]);
+  }, [enrollOpen, refreshEnrollments, acceptEnrollments]);
 
   const createEnrollment = useCallback(async () => {
-    setOnboardError('');
+    setEnrollError('');
     try {
       const created = await api.createEngineEnrollment();
-      setOnboardGenerated(created);
+      setEnrollGenerated(created);
     } catch {
-      setOnboardError('Could not create the enrollment token.');
+      setEnrollError('Could not create the enrollment token.');
       return;
     }
-    await refreshEnrollments().catch(() => setOnboardError('Could not load enrollment status.'));
+    await refreshEnrollments().catch(() => setEnrollError('Could not load enrollment status.'));
   }, [refreshEnrollments]);
 
   // Control is a scope bit on the device row (spec 63); granting requires a
   // live device connection, so a refusal surfaces as an error, not a command.
   const toggleControl = useCallback(async (id: string, enabled: boolean) => {
-    setOnboardError('');
+    setEnrollError('');
     try {
       await api.setEngineControlScope(id, enabled);
     } catch {
-      setOnboardError(enabled
+      setEnrollError(enabled
         ? 'Could not grant mode control. The device must be online with control available.'
         : 'Could not revoke mode control. Refresh the enrollments and try again.');
     }
@@ -795,15 +795,15 @@ export function HardwareMonitor() {
   }, [refreshEnrollments]);
 
   const unenroll = useCallback(async (id: string) => {
-    setOnboardError('');
+    setEnrollError('');
     setStagedRevokes((ids) => [...ids, id]);
     try {
       await api.revokeEngineEnrollment(id);
-      onboardSnapshotVersion.current++;
-      setOnboardEnrollments((rows) => rows.filter((row) => row.id !== id));
-      setOnboardGenerated((generated) => generated?.id === id ? null : generated);
+      enrollSnapshotVersion.current++;
+      setEnrollRows((rows) => rows.filter((row) => row.id !== id));
+      setEnrollGenerated((generated) => generated?.id === id ? null : generated);
     } catch {
-      setOnboardError('Could not revoke the enrollment.');
+      setEnrollError('Could not revoke the enrollment.');
     } finally {
       setStagedRevokes((ids) => ids.filter((staged) => staged !== id));
     }
@@ -909,7 +909,7 @@ export function HardwareMonitor() {
       <PageBody isDocument={false}>
         <div className="hardware-monitor">
       {selectors.view === 'realtime' && (
-        <div><Button onClick={() => setOnboardOpen(true)}>Device onboarding</Button></div>
+        <div><Button onClick={() => setEnrollOpen(true)}>Engine enrollment</Button></div>
       )}
 
       {topologyError && <div className={`error-box ${adminUI.errorBox}`}>{topologyError}</div>}
@@ -970,15 +970,15 @@ export function HardwareMonitor() {
       )}
         </div>
       </PageBody>
-      <CompatOnboardDialog
+      <EngineEnrollDialog
         onToggleControl={(id, enabled) => void toggleControl(id, enabled)}
-        open={onboardOpen}
-        onClose={() => setOnboardOpen(false)}
-        enabled={onboardEnabled}
-        error={onboardError}
-        generated={onboardGenerated}
+        open={enrollOpen}
+        onClose={() => setEnrollOpen(false)}
+        enabled={enrollEnabled}
+        error={enrollError}
+        generated={enrollGenerated}
         onCreateToken={() => void createEnrollment()}
-        enrollments={onboardEnrollments.filter((row) => !stagedRevokes.includes(row.id))}
+        enrollments={enrollRows.filter((row) => !stagedRevokes.includes(row.id))}
         onUnenroll={(id) => void unenroll(id)}
       />
     </>

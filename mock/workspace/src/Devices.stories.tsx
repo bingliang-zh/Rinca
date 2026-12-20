@@ -33,16 +33,16 @@ export const SessionFlow = {
   },
 };
 
-export const DisconnectInSplitWorkspace = {
+export const UnenrollInSplitWorkspace = {
   render: () => <WorkspacePreview hubShell width={1168} height={560} lang="en" deviceCount={1} sessionCount={0} />,
   parameters: { controls: { disable: true } },
   tags: ['test'],
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     await runnerViewport(1280, 800);
-    const trigger = await within(canvasElement).findByRole('button', { name: 'Disconnect Work MacBook' });
+    const trigger = await within(canvasElement).findByRole('button', { name: 'Unenroll Work MacBook' });
     trigger.focus();
     trigger.click();
-    await within(document.body).findByRole('dialog', { name: 'Disconnect device?' });
+    await within(document.body).findByRole('dialog', { name: 'Unenroll device?' });
     // Include both panes and the Hub chrome so a pane-clipped backdrop fails the capture.
     await captureInRunner('[data-layout]', 'disconnect-over-split');
   },
@@ -73,7 +73,7 @@ export const GatewayUpgradeDialogOverSplit = {
     // The command prints the hub origin, which is the dev server's port here and
     // changes per run. Mask the text: this capture is about the backdrop, not
     // about the URL inside the command.
-    const command = document.querySelector<HTMLElement>('textarea[aria-label="Connection command"]');
+    const command = document.querySelector<HTMLElement>('textarea[aria-label="Gateway upgrade command"]');
     if (command) command.style.color = 'transparent';
     // Include both panes and the Hub chrome so a pane-clipped backdrop fails the capture.
     await captureInRunner('[data-layout]', 'gateway-upgrade-over-split');
@@ -101,7 +101,7 @@ export const PopulatedFleet = {
   parameters: { controls: { disable: true } },
 };
 
-export const ConnectDeviceModal = {
+export const EnrollDeviceModal = {
   render: () => <LangProvider><div className="ws" style={{ width: 900, height: 520 }}><ConnectDialog origin="https://hub.example.test" close={() => {}} /></div></LangProvider>,
   tags: ['test'],
   play: async () => {

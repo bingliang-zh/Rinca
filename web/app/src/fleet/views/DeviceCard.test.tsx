@@ -6,12 +6,12 @@ import DeviceCard from './DeviceCard';
 afterEach(cleanup);
 it('renames inline, cancels edits, and only removes after successful confirmation', async () => {
   const rename = vi.fn().mockRejectedValueOnce(new Error('Rename failed')).mockResolvedValue(undefined);
-  const disconnect = vi.fn().mockRejectedValueOnce(new Error('Try again')).mockResolvedValue(undefined);
+  const unenroll = vi.fn().mockRejectedValueOnce(new Error('Try again')).mockResolvedValue(undefined);
   const ui = render(<DeviceCard device={{ id: 'one', name: 'Laptop', platform: 'macOS', online: true }}
-    rename={rename} disconnect={disconnect} />);
+    rename={rename} unenroll={unenroll} />);
   expect(ui.getByRole('button', { name: 'Rename Laptop' }).textContent).toBe('Laptop');
   expect(ui.queryByText('Rename', { exact: true })).toBeNull();
-  expect(ui.getByRole('button', { name: 'Disconnect Laptop' }).previousElementSibling.textContent).toBe('Online');
+  expect(ui.getByRole('button', { name: 'Unenroll Laptop' }).previousElementSibling.textContent).toBe('Online');
   fireEvent.click(ui.getByRole('button', { name: 'Rename Laptop' }));
   fireEvent.change(ui.getByRole('textbox', { name: 'Device name' }), { target: { value: 'Work laptop' } });
   expect(ui.queryByRole('button', { name: 'Save', exact: true })).toBeNull();
@@ -28,15 +28,15 @@ it('renames inline, cancels edits, and only removes after successful confirmatio
   fireEvent.click(ui.getByRole('button', { name: 'Rename Laptop' }));
   fireEvent.keyDown(ui.getByRole('textbox'), { key: 'Escape' });
   expect(ui.queryByRole('textbox')).toBeNull();
-  fireEvent.click(ui.getByRole('button', { name: 'Disconnect Laptop' }));
+  fireEvent.click(ui.getByRole('button', { name: 'Unenroll Laptop' }));
   fireEvent.click(ui.getByRole('button', { name: 'Cancel', exact: true }));
-  expect(disconnect).not.toHaveBeenCalled();
-  fireEvent.click(ui.getByRole('button', { name: 'Disconnect Laptop' }));
-  fireEvent.click(ui.getByRole('button', { name: 'Disconnect', exact: true }));
+  expect(unenroll).not.toHaveBeenCalled();
+  fireEvent.click(ui.getByRole('button', { name: 'Unenroll Laptop' }));
+  fireEvent.click(ui.getByRole('button', { name: 'Unenroll', exact: true }));
   await waitFor(() => expect(ui.getByRole('alert').textContent).toBe('Try again'));
-  fireEvent.click(ui.getByRole('button', { name: 'Disconnect', exact: true }));
+  fireEvent.click(ui.getByRole('button', { name: 'Unenroll', exact: true }));
   await waitFor(() => expect(ui.queryByRole('dialog')).toBeNull());
-  expect(disconnect).toHaveBeenLastCalledWith('one');
+  expect(unenroll).toHaveBeenLastCalledWith('one');
 });
 
 it('starts a session on the clicked device and disables offline creation', async () => {
@@ -54,17 +54,17 @@ it('offers the gateway upgrade command only on upgradable devices', async () => 
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('navigator', { clipboard: { writeText } });
   const plain = render(<DeviceCard device={{ id: 'one', name: 'Laptop', platform: 'macOS', online: true }}
-    rename={vi.fn()} disconnect={vi.fn()} />);
+    rename={vi.fn()} unenroll={vi.fn()} />);
   expect(plain.queryByRole('button', { name: 'Gateway update available' })).toBeNull();
   plain.unmount();
   const ui = render(<DeviceCard device={{ id: 'one', name: 'Laptop', platform: 'macOS', online: true, gatewayUpgradable: true }}
-    rename={vi.fn()} disconnect={vi.fn()} />);
+    rename={vi.fn()} unenroll={vi.fn()} />);
   fireEvent.click(ui.getByRole('button', { name: 'Gateway update available' }));
   const dialog = await waitFor(() => ui.getByRole('dialog', { name: 'Upgrade device gateway' }));
-  expect(ui.getByRole('textbox', { name: 'Connection command' }).value)
+  expect(ui.getByRole('textbox', { name: 'Gateway upgrade command' }).value)
     .toBe(`~/.hub-fleet-gateway/hub-fleet-gateway upgrade --origin ${window.location.origin}`);
   fireEvent.click(ui.getByRole('button', { name: 'Windows', exact: true }));
-  expect(ui.getByRole('textbox', { name: 'Connection command' }).value)
+  expect(ui.getByRole('textbox', { name: 'Gateway upgrade command' }).value)
     .toBe(`irm '${window.location.origin}/connect.ps1' | iex`);
   fireEvent.click(ui.getByRole('button', { name: 'Copy command' }));
   await waitFor(() => expect(writeText).toHaveBeenCalled());

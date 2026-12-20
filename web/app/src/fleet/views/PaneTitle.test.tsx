@@ -13,7 +13,7 @@ vi.mock('../usePreviewDevices', () => ({
     order: { ids: [], ready: true, error: null, retry: () => { /* no-op */ }, move: () => false },
     error: '',
     rename: async () => { /* no-op */ },
-    disconnect: async () => { /* no-op */ },
+    unenroll: async () => { /* no-op */ },
   }),
 }));
 

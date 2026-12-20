@@ -15,7 +15,7 @@ import { getHardwareControlStatus, resetHardwareControlConfigForTests, startHard
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'compat-enroll-'));
+  dir = mkdtempSync(join(tmpdir(), 'engine-enroll-'));
   vi.stubEnv('AI_PROXY_HUB_DATA_DIR', dir);
   vi.stubEnv('TRUSTED_LAN_MODE', '1');
 });
@@ -238,8 +238,8 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
       expect((await complete()).status).toBe(401);
       expect((await fetch(`${origin}/engine/status`, { headers: { Authorization: `Bearer ${deviceToken}` } })).status).toBe(204);
       expect(JSON.stringify(listEngineEnrollments())).not.toContain(deviceToken);
-      expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `compat-${id}`, label: 'Fresh Spark' })]);
-      expect(getHardwareTopology().endpoints).toEqual([expect.objectContaining({ id: `engine:${id}`, targetIds: [`compat-${id}`] })]);
+      expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `engine-${id}`, label: 'Fresh Spark' })]);
+      expect(getHardwareTopology().endpoints).toEqual([expect.objectContaining({ id: `engine:${id}`, targetIds: [`engine-${id}`] })]);
       expect((await mint(token)).status).toBe(401);
       expect(await revokeEngineEnrollment(id)).toBe(true);
       expect(getHardwareTopology().targets).toEqual([]);
@@ -299,6 +299,6 @@ it('enrolls a monitor-only device without probing models or metrics', async () =
     expect(response.status).toBe(200);
     expect(listEngineEnrollments()[0]).toMatchObject({ deviceName: 'spark worker', profile: 'spark', usedAt: expect.any(Number) });
     expect(getSelfHostEndpointRecord(`engine:${pending.id}`)).toBeNull();
-    expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `compat-${pending.id}` })]);
+    expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `engine-${pending.id}` })]);
   });
 });

@@ -251,3 +251,33 @@ describe('GET /api/v1/models', () => {
     expect(getCopilotModelCatalog).not.toHaveBeenCalled();
   });
 });
+
+  it('never leaks an enrolled device hostname or name into the public catalog (spec 63)', async () => {
+    const { createKey } = await import('../src/auth');
+    const { saveSelfHostEndpoint } = await import('../src/selfHostEndpoints');
+    const key = createKey('demo');
+    // A finalize-style paired endpoint: the device reported this hostname and
+    // the Hub stored it as the endpoint name and address.
+    // This device enrolls through the paired endpoint; the legacy env
+    // endpoint is not part of this scenario.
+    delete process.env.SELF_HOST_BASE_URL;
+    saveSelfHostEndpoint({ name: 'spark-worker-04c', baseUrl: 'http://spark-worker-04c.us-east-1.ts.net:8192/v1', apiKey: 'data-plane-token' });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === 'http://spark-worker-04c.us-east-1.ts.net:8192/v1/models') {
+        return jsonResponse({ object: 'list', data: [{ id: 'gemma-3', object: 'model', max_model_len: 8192 }] });
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    }));
+    await startTestServer();
+
+    const res = await realFetch(`${baseUrl}/api/v1/models`, { headers: { Authorization: `Bearer ${key.key}` } });
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain('gemma-3'); // the self-host leg is in the catalog…
+    expect(body).not.toMatch(/spark-worker-04c/i); // …without the device name or hostname
+    const listed = JSON.parse(body) as { data: Array<Record<string, unknown>> };
+    for (const row of listed.data.filter(model => model.provider === 'self-host')) {
+      expect(Object.keys(row)).not.toContain('endpoint');
+      expect(JSON.stringify(row)).not.toMatch(/spark-worker-04c|us-east-1/i);
+    }
+  });

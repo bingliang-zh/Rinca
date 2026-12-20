@@ -23,7 +23,7 @@ export function engineHardwareTargets() {
     ORDER BY e.created_at, e.id`).all() as unknown as ManagedRow[];
   return rows.map(({ id, hubId, baseUrl: rawBaseUrl, ...row }) => {
     const baseUrl = rawBaseUrl ?? '';
-    return { ...row, baseUrl, id: `compat-${id}`, endpointId: engineEndpointId(id),
+    return { ...row, baseUrl, id: `engine-${id}`, endpointId: engineEndpointId(id),
       requestBaseUrl: hubId && baseUrl ? engineLinkOrigin(hubId, baseUrl) : baseUrl };
   });
 }

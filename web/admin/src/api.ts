@@ -599,15 +599,16 @@ export interface PricingCatalog {
 }
 
 export interface CompatEnrollmentsSnapshot {
+export interface EngineEnrollmentsSnapshot {
   enabled: boolean;
   enrollments: Array<{ id: string; nameHint: string; deviceName: string | null; profile: string | null; createdAt: number; expiresAt: number; usedAt: number | null; controlEnabled?: boolean }>;
 }
 
-export function watchCompatEnrollments(onSnapshot: (snapshot: CompatEnrollmentsSnapshot) => void): () => void {
+export function watchEngineEnrollments(onSnapshot: (snapshot: EngineEnrollmentsSnapshot) => void): () => void {
   if (typeof EventSource === 'undefined') return () => {};
   const stream = new EventSource('/admin/api/engine/enrollment-events');
   stream.onmessage = ({ data }) => {
-    let snapshot: CompatEnrollmentsSnapshot;
+    let snapshot: EngineEnrollmentsSnapshot;
     try { snapshot = JSON.parse(data); } catch { return; }
     onSnapshot(snapshot);
   };
@@ -746,7 +747,7 @@ export const api = {
   setEngineControlScope: (id: string, enabled: boolean) => send<{ ok: true }>(
     'PUT', `/admin/api/engine/enrollments/${encodeURIComponent(id)}/control-scope`, { enabled },
   ),
-  compatEnrollments: () => get<CompatEnrollmentsSnapshot>(
+  engineEnrollments: () => get<EngineEnrollmentsSnapshot>(
     '/admin/api/engine/enrollments',
   ),
   revokeEngineEnrollment: (id: string) => send<void>('DELETE', `/admin/api/engine/enrollments/${encodeURIComponent(id)}`),

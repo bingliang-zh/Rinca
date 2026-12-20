@@ -1282,7 +1282,7 @@ describe('self-host endpoint views', () => {
 
     const db = getDb();
     db.prepare('INSERT INTO self_host_endpoints (id,name,base_url,api_key,created_at,updated_at) VALUES (?,?,?,?,?,?)')
-      .run(endpointId, 'Rebecca Compat', origin, 'private-compat-token', 100, 100);
+      .run(endpointId, 'Rebecca Compat', origin, 'private-engine-token', 100, 100);
     expect(hardware.getHardwareTopology().endpoints).toEqual([]);
     db.prepare('INSERT INTO engine_enrollments (id,token_hash,created_at,used_at) VALUES (?,?,?,?)')
       .run(id, 'test-install-hash', 100, 200);
@@ -1298,7 +1298,7 @@ describe('self-host endpoint views', () => {
     await hardware.sampleInferenceTelemetry({ fetch: fetcher, now: () => 1000 });
     const view = hardware.getHardwareStatus(`endpoint:${endpointId}`, 1000);
     expect(view.targets).toMatchObject([{ id: 'rebecca', inferenceSlots: [{ endpointId, state: 'fresh' }] }]);
-    expect(JSON.stringify(view)).not.toMatch(/private-compat-token|100\.64\.0\.3/);
+    expect(JSON.stringify(view)).not.toMatch(/private-engine-token|100\.64\.0\.3/);
     expect(fetcher).toHaveBeenCalledTimes(2);
 
     writeEndpointConfig(null, { rebecca: origin, spark: origin });

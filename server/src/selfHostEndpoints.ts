@@ -93,7 +93,7 @@ export function saveSelfHostEndpoint(input: {
     : cleanBaseUrl(input.baseUrl);
   if (existing?.pairedTailnetOrigin && (baseUrl !== existing.pairedTailnetOrigin
     || (input.apiKey !== undefined && input.apiKey !== existing.apiKey))) {
-    throw new Error('change the paired address or credentials by re-enrolling Compat');
+    throw new Error('change the paired address or credentials by re-enrolling the engine device');
   }
   if (!baseUrl) throw new Error('baseUrl is required');
   const apiKey = input.apiKey === undefined

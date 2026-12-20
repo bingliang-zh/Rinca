@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import { readHardwareConfigSection } from './hardwareRuntimeConfig';
-import { compatHardwareView } from './hardwareMonitor';
+import { engineHardwareView } from './hardwareMonitor';
 import { isTailnetIpv4 } from './tailnet';
 import * as net from 'node:net';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -172,7 +172,7 @@ function getConfig(): HardwareControlConfig | null {
 }
 
 function managedControlView() {
-  const pairings = compatHardwareView();
+  const pairings = engineHardwareView();
   return {
     overridden: new Set(pairings.filter(row => row.override).map(row => row.cardId)),
     targets: pairings.flatMap(({ cardId, id, label, requestBaseUrl, controlEnabled, override }): HardwareControlTargetConfig[] =>
