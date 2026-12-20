@@ -318,6 +318,12 @@ func (c *Connection) runOnce(ctx context.Context, deviceToken string) error {
 			if sessionCtx.Err() != nil {
 				return sessionCtx.Err()
 			}
+			if isHubUnauthorizedClosure(err) {
+				// The Hub confirmed the credential is gone by closing the live
+				// connection; the node may already be off the tailnet, so a
+				// later 401 is not guaranteed to arrive.
+				return fmt.Errorf("%w: the Hub closed this device connection as unauthorized", errCredentialRetired)
+			}
 			return fmt.Errorf("read from %s: %w", hubURL, err)
 		}
 		if len(raw) > MaxFrameBytes {
@@ -327,6 +333,17 @@ func (c *Connection) runOnce(ctx context.Context, deviceToken string) error {
 			return c.send(mustMarshal(frame))
 		})
 	}
+}
+
+// isHubUnauthorizedClosure recognises the Hub's authoritative invalidation
+// over the live socket: close code 1008 with the reason the Hub uses after
+// the device token was revoked or the device was removed (confirm-before-
+// delete unenroll). The pairing's tailnet node can be gone the instant the
+// Hub confirms removal, so this closure — not a later HTTP 401 — is what a
+// removed device reliably observes.
+func isHubUnauthorizedClosure(err error) bool {
+	var closeErr websocket.CloseError
+	return errors.As(err, &closeErr) && closeErr.Code == websocket.StatusPolicyViolation && closeErr.Reason == "Unauthorized"
 }
 
 // reportedRevision publishes the release digest; an unavailable digest goes out

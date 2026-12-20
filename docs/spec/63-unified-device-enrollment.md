@@ -353,7 +353,8 @@ identity independently of the network layer.
   Device-initiated unenroll uses the same Hub cleanup; local unpairing does not
   require the Hub to be reachable. LAN-only has no node to remove.
 - On authoritative credential invalidation (an authentication 401 for the
-  stored device token against an otherwise healthy Hub connection — not
+  stored device token against an otherwise healthy Hub connection, or the
+  Hub closing the live device connection as unauthorized — not
   transient DNS/TLS/network/timeout failures), each device agent clears that
   Hub's stored pairing credential locally, stops dialing it, logs one
   plain-language `enroll again from the Hub` hint, and otherwise stays idle.
@@ -611,10 +612,10 @@ flowchart TB
     R -->|"yes: device row, token, live connection exist"| A1
     R -->|"no: pending, never redeemed"| P1
     T6 --> A1
-    A1["device token invalidated: the next dial gets an authoritative 401"] --> A2["device row removed; engine devices ride the enrollment row as a cascade, and the self_host_endpoints row plus catalog cache are removed with it"]
-    A2 --> A3["live connection is closed immediately"]
-    A3 --> A4["Headscale node logout: admission key expired and node removed; a failure keeps the row fenced for retry instead of orphaning the node"]
-    A4 --> A5["policy re-sync: the last device of an owner removes that fleet tag from the rendered document"]
+    A1["device token invalidated + live connection closed as unauthorized (the device observes this closure or a 401 on its next dial)"] --> A2["fleet: admission key expired, exact node deleted, and removal read back from Headscale"]
+    A2 -->|"not confirmed"| A6["503 removal pending; the fenced row persists, a restart-retryable sweep finishes the job"]
+    A2 -->|"confirmed"| A3["device row removed; engine devices ride the enrollment row as a cascade, and the self_host_endpoints row plus catalog cache are removed with it"]
+    A3 --> A5["policy re-sync: the last device of an owner removes that fleet tag from the rendered document"]
     P1["pending enrollment revoked: the token expires unused, the enrollment row is removed, a joined-but-unredeemed admission is retired with its node"]
 ```
 
@@ -629,7 +630,7 @@ stateDiagram-v2
     Joined --> Registered: redeem verified tag and address, token consumed, device row created
     Registered --> Online: device dials transports and connect with its device token
     Online --> Online: transient failure, backoff and retry, credential untouched
-    Online --> RetiredLocally: authoritative 401 clears only this Hub pairing (gateway credential entry or daemon state file), the pairing's embedded tailnet node is retained for the next re-enroll, other Hubs stay
+    Online --> RetiredLocally: authoritative invalidation (a 401 on dial, or the Hub closing the live connection as unauthorized) clears only this Hub pairing (gateway credential entry or daemon state file), the pairing's embedded tailnet node is retained for the next re-enroll, other Hubs stay
     RetiredLocally --> Pending: operator mints a fresh token and re-enrolls
     Online --> Unenrolled: unenroll or revoke pipeline above
     Unenrolled --> [*]

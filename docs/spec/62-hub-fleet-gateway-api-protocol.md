@@ -42,7 +42,7 @@ sequenceDiagram
 - `POST /api/fleet/device/revoke`：使用 device token 作为 Bearer 凭据，撤销该 token 并关闭关联连接，但保留设备记录。
 - `POST /api/fleet/device/unenroll`：使用 device token 删除设备记录、关闭连接，保留 Fleet 布局，成功返回 204。Gateway 在 `unenroll` 和卸载时调用此接口；若远端失败，报告失败并仍移除对应的本地配置和凭据。
 
-下文的设备端接口使用 `Authorization: Bearer <device_token>`，与用户 API key 和 Pi provider 凭据分开。无效或已撤销的 token 返回 401。Hub 连接本身健康时的 401 是凭据权威的失效信号（区别于 DNS/TLS/网络/超时等瞬时故障）：设备端据此清除该 Hub 的本地 device token、停止拨号并记录一条重新注册提示（63）；瞬时故障仍按既定斐波那契策略无限重试。日志不得包含 token、URL、模型提示词或 session 内容；认证失败只记录不含敏感信息的错误。
+下文的设备端接口使用 `Authorization: Bearer <device_token>`，与用户 API key 和 Pi provider 凭据分开。无效或已撤销的 token 返回 401；Hub 也可以在活动连接上以 close 1008 `Unauthorized` 传达同一结论（确认式删除设备后，节点可能先于下一次 HTTP 拨号被移除）。Hub 连接本身健康时的 401 或该权威 close 是凭据的失效信号（区别于 DNS/TLS/网络/超时等瞬时故障和 Hub 正常重启挂断）：设备端据此清除该 Hub 的本地 device token、停止拨号并记录一条重新注册提示（63）；瞬时故障仍按既定斐波那契策略无限重试。日志不得包含 token、URL、模型提示词或 session 内容；认证失败只记录不含敏感信息的错误。
 
 ### 设备管理实现契约
 
