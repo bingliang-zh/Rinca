@@ -1,21 +1,23 @@
 # Unified Device Enrollment and Credential Model
 
 Status: design agreed in the `refactor/device-naming` worktree; owner document
-for device-class naming, enrollment, device tokens, and tailnet isolation
-across both device classes. Specs 60/61/61-gateway/62 keep their protocol
+for device naming, enrollment, device tokens, and tailnet isolation across
+both device kinds. Specs 60/61/61-gateway/62 keep their protocol
 details and must be reconciled with this document before implementation.
 
 This spec replaces two ad-hoc joins (the Fleet API-key pairing and the
-device-compat enrollment) with one mechanism and two device classes.
+device-compat enrollment) with one mechanism and two device kinds: hardware
+devices and fleet devices.
 
-## Device classes and terminology
+## Enrollment terminology
 
-Two device classes join a Hub. Everything else about joining is shared.
+Two kinds of device join a Hub — hardware devices and fleet devices — named
+by their owner tables, not by a class discriminator column. Everything about
+joining is shared.
 
 | Concept | Name | Notes |
 | --- | --- | --- |
-| Hardware device class | `hardware` | Linux host running the device agent: inference engine compatibility, telemetry, control. Renamed from the historical `device-compat`/`compat` label, which now only describes the engine-compatibility layer inside the agent. |
-| Fleet device class | `fleet` | macOS/Linux/Windows host running `hub-gateway` and the Pi agent. |
+| Hardware device | — | Linux host running the device agent: inference engine compatibility, telemetry, control. Renamed from the historical `device-compat`/`compat` label, which now only describes the engine-compatibility layer inside the agent. |
 | Join action (both) | **enroll** | The words `onboard` and `pair` are retired. |
 | One-time bootstrap secret (both) | **enrollment token** | 24 h, single-use, minted by the Hub. |
 | Tailnet join | **tailnet admission** | Single-use tagged Headscale PreAuthKey, ≤10 min. |
@@ -23,18 +25,19 @@ Two device classes join a Hub. Everything else about joining is shared.
 | Inference credential (hardware only) | **provider API key** | The `self_host_endpoints` credential used by the Hub target router and by explicitly allowed direct clients. Separate trust domain; not a device credential. |
 | Isolation unit on the tailnet | **tag** | `tag:hardware` for hardware devices; `tag:fleet-<key>` for one owner key's fleet devices. |
 | Removal | **unenroll** | Replaces `unregister`, `revoke`, and `unenroll` as appropriate; token revocation without device removal stays available as an admin action on the device row. |
-| Device row | two structurally identical tables during this refactor (decided); a single `devices` table with a `class` column is the end state. |
+| Device rows | `fleet_devices` and the hardware device table, two structurally parallel tables (decided). No `class` column; the table identity is the distinction |
 | Device agents | `hub-gateway` (fleet, name retained for now), device-compat binary for hardware | Hardware-agent renaming is an open question below; `compat` survives only as the name of the engine-compatibility package/layer. |
 
-## Enrollment flow (both classes)
+## Enrollment flow (both kinds)
 
-1. A browser session (Fleet UI for `fleet`, Admin UI for `hardware`) asks the
-   Hub to mint an enrollment token. The Hub stores
-   `enrollments(id, token_hash, class, owner_key_id?, tag, expires_at)`;
+1. A browser session (Fleet UI for fleet devices, Admin UI for hardware
+   devices) asks the Hub to mint an enrollment token. The Hub stores
+   `enrollments(id, token_hash, owner_key_id?, tag, expires_at)` in the
+   owning surface's enrollment table;
    `owner_key_id` comes from the authenticated session, never from a device
    request body.
 2. The UI renders one install/enroll command embedding Hub URL + token
-   (`curl … | bash` style for both classes). The token is a password-class
+   (`curl … | bash` style for both kinds). The token is a password-class
    secret for its 24 h lifetime.
 3. On the device, the agent redeems the enrollment token once:
    - tailnet admission: the Hub mints a single-use PreAuthKey carrying the
@@ -189,9 +192,10 @@ by re-enrolling is a hard cut:
 ## Naming reconciliation for existing specs
 
 When reconciling owner specs with this document: "onboard/pair" → "enroll";
-"device-compat device" as a class → "hardware device"; the `device-compat`
+"device-compat device" → "hardware device"; the `device-compat`
 binary/role keeps its name until the rename lands, but specs must not extend
-`compat` to mean the device class; `unregister/revoke` (device) → "unenroll";
+`compat` to mean the hardware device kind; `unregister/revoke` (device) →
+"unenroll";
 `registration token` → "device token".
 
 ## Open questions
