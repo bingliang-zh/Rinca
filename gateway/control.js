@@ -151,10 +151,10 @@ async function run() {
     if (!creds || typeof creds !== 'object' || Array.isArray(creds)) throw Error('Invalid Gateway credentials');
     if (creds[url]) {
       try {
-        const response = await fetch(`${url}/api/fleet/device/unregister`, { method: 'POST', headers: { Authorization: `Bearer ${creds[url]}` }, redirect: 'error', signal: AbortSignal.timeout(5000) });
+        const response = await fetch(`${url}/api/fleet/device/unenroll`, { method: 'POST', headers: { Authorization: `Bearer ${creds[url]}` }, redirect: 'error', signal: AbortSignal.timeout(5000) });
         if (!response.ok) throw Error(`HTTP ${response.status}`);
         console.log(`Unregistered from ${url}.`);
-      } catch { console.error(`Could not unregister from ${url}; removing local connection.`); }
+      } catch { console.error(`Could not unenroll from ${url}; removing local connection.`); }
     }
     const seq = doc.get('hubs');
     for (let i = seq.items.length - 1; i >= 0; i--) { const item = seq.items[i].toJSON(); if (origin(typeof item === 'string' ? item : item.url) === url) seq.delete(i); }
