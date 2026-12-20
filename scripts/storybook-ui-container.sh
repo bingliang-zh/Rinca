@@ -39,15 +39,47 @@ esac
 # actually *execute* amd64 binaries. Docker Desktop provides this through
 # the Virtualization.framework Rosetta setting (Settings > General > "Use
 # Rosetta for x86/amd64 emulation"), but a running VM can lose the binfmt
-# registration (colima#1389 class of bugs), so the gate verifies by running
+# registration (colima#1389 class of bugs; seen on Docker Desktop 4.103
+# after its idle sleep/VM restart cycle), so the gate verifies by running
 # an amd64 container instead of trusting the engine's configuration.
+# A failed probe on macOS restarts the Docker Desktop engine once and
+# re-probes: cold boot is what re-registers binfmt, so a dead registration
+# is mechanically recoverable and the queue should not die on it.
+amd64_ok() {
+  docker run --rm --platform linux/amd64 alpine uname -m 2>/dev/null | grep -qx x86_64
+}
 if ! docker info --format '{{.OSType}}' 2>/dev/null | grep -qx linux; then
   echo 'Pixel tests require a running Linux Docker engine (start Docker Desktop).' >&2
   exit 1
 fi
-if [[ "$(uname -s)" == Darwin ]] && ! docker run --rm --platform linux/amd64 alpine uname -m 2>/dev/null | grep -qx x86_64; then
-  echo 'Docker engine cannot execute linux/amd64 containers (QEMU fallback is not enough: Chromium crashes). In Docker Desktop use the Apple Virtualization Framework engine (Settings > General > Virtual Machine Type: Apple) with "Use Rosetta for x86/amd64 emulation" enabled, then restart the engine.' >&2
-  exit 1
+if [[ "$(uname -s)" == Darwin ]] && ! amd64_ok; then
+  if [[ ! -d /Applications/Docker.app ]]; then
+    echo 'Docker engine cannot execute linux/amd64 containers (QEMU fallback is not enough: Chromium crashes). In Docker Desktop use the Apple Virtualization Framework engine (Settings > General > Virtual Machine Type: Apple) with "Use Rosetta for x86/amd64 emulation" enabled, then restart the engine.' >&2
+    exit 1
+  fi
+  echo '[test:sb:ui] amd64 execution probe failed; restarting the Docker Desktop engine to re-register binfmt (one attempt)...' >&2
+  osascript -e 'quit app "Docker Desktop"' 2>/dev/null || true
+  # pgrep right after quit can race the app tearing itself down; only
+  # re-launch when nothing is left holding the VM.
+  for _ in 1 2 3 4 5 6; do pgrep -x 'Docker Desktop' >/dev/null || break; sleep 2; done
+  open -a Docker
+  engine_up=
+  for _ in $(seq 1 36); do
+    if docker info >/dev/null 2>&1; then engine_up=1; break; fi
+    sleep 5
+  done
+  [[ -n "$engine_up" ]] || {
+    echo 'Docker Desktop did not come back within 180s after the gate restarted it.' >&2
+    exit 1
+  }
+  # binfmt registration happens on engine cold boot; give it a moment.
+  ok=
+  for _ in 1 2 3 4 5 6; do amd64_ok && { ok=1; break; }; sleep 5; done
+  [[ -n "$ok" ]] || {
+    echo 'Docker engine still cannot execute linux/amd64 containers after an engine restart. Check Docker Desktop Settings > General (Virtual Machine Type: Apple, "Use Rosetta for x86/amd64 emulation") and Resource Saver (a sleeping VM loses its binfmt registration).' >&2
+    exit 1
+  }
+  echo '[test:sb:ui] engine restarted; amd64 execution restored.' >&2
 fi
 
 mkdir -p .runtime/storybook-ui
