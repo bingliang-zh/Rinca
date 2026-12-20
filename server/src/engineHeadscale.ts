@@ -55,7 +55,7 @@ async function request(config: EngineHeadscaleConfig, path: string, method: stri
   return response.json();
 }
 
-export async function issueCompatKey(config: EngineHeadscaleConfig, expiration: number): Promise<{ id: string; key: string }> {
+export async function issueAdmissionKey(config: EngineHeadscaleConfig, expiration: number): Promise<{ id: string; key: string }> {
   const result = await request(config, '/api/v1/preauthkey', 'POST', {
     user: config.userId, reusable: false, ephemeral: false, expiration: new Date(expiration).toISOString(), aclTags: [config.tag],
   }) as { preAuthKey?: { id?: unknown; key?: unknown } } | null;
@@ -93,7 +93,7 @@ export async function engineKeyOwnsAddress(config: EngineHeadscaleConfig, keyId:
   return (await engineKeyNodeAddresses(config, keyId))?.includes(address) ?? false;
 }
 
-export async function expireCompatKey(config: EngineHeadscaleConfig, keyId: string): Promise<void> {
+export async function expireAdmissionKey(config: EngineHeadscaleConfig, keyId: string): Promise<void> {
   await request(config, '/api/v1/preauthkey/expire', 'POST', { id: keyId }, true);
 }
 
@@ -102,8 +102,8 @@ export async function uploadAclPolicy(config: EngineHeadscaleConfig, policyJson:
   await request(config, '/api/v1/policy', 'PUT', { policy: policyJson });
 }
 
-export async function revokeCompatKey(config: EngineHeadscaleConfig, keyId: string): Promise<void> {
+export async function revokeAdmissionKey(config: EngineHeadscaleConfig, keyId: string): Promise<void> {
   if (!id(keyId)) throw new Error('headscale_invalid_key_id');
-  await expireCompatKey(config, keyId);
+  await expireAdmissionKey(config, keyId);
   for (const node of await nodesForKey(config, keyId)) await request(config, `/api/v1/node/${node.id}`, 'DELETE', undefined, true);
 }

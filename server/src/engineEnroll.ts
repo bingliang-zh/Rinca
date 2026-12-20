@@ -11,7 +11,7 @@ import { engineInstanceConfig } from './engineInstance';
 import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } from './engineAdmission';
 import { engineHardwareControlReady } from './engineHardwareFrames';
 import { syncTailnetPolicy } from './tailnetPolicySync';
-import { engineHeadscaleConfig, engineKeyNodeAddresses, engineKeyOwnsAddress, expireCompatKey, issueCompatKey, revokeCompatKey, type EngineHeadscaleConfig } from './engineHeadscale';
+import { engineHeadscaleConfig, engineKeyNodeAddresses, engineKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, revokeAdmissionKey, type EngineHeadscaleConfig } from './engineHeadscale';
 
 const hash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -152,12 +152,12 @@ export async function engineTailnetKeyHandler(req: Request, res: Response) {
     if (pending.tailnet_key_id || pending.continuation_token_hash) {
       res.status(409).json({ error: 'tailnet_key_already_issued' }); return;
     }
-    const issued = await issueCompatKey(config, Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL));
+    const issued = await issueAdmissionKey(config, Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL));
     const saved = transaction(db => db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = ?
       WHERE id = ? AND tailnet_key_id IS NULL AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`)
       .run(issued.id, pending.id, Date.now() - TTL));
     if (saved.changes !== 1) {
-      await expireCompatKey(config, issued.id);
+      await expireAdmissionKey(config, issued.id);
       res.status(401).json({ error: 'invalid_enrollment_token' }); return;
     }
     res.type('text/plain').send(issued.key);
@@ -210,7 +210,7 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
       WHERE id = ? AND continuation_token_hash = ? AND tailnet_key_id = ?
         AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`).run(pending.id, proofHash, keyId, now());
     if (fenced.changes !== 1) { pendingError(); return; }
-    await revokeCompatKey(config, keyId);
+    await revokeAdmissionKey(config, keyId);
     const retired = db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = NULL,
       tailnet_key_box = NULL, tailnet_key_expires_at = NULL, tailnet_recovering = NULL
       WHERE id = ? AND continuation_token_hash = ? AND tailnet_key_id = ? AND tailnet_recovering = 1
@@ -222,13 +222,13 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
 
   const expires = Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL);
   if (expires <= Date.now()) { pendingError(); return; }
-  const grant = await issueCompatKey(config, expires);
+  const grant = await issueAdmissionKey(config, expires);
   const installed = db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = ?,
     tailnet_key_box = ?, tailnet_key_expires_at = ? WHERE id = ? AND continuation_token_hash = ?
     AND tailnet_key_id IS NULL AND tailnet_recovering IS NULL AND used_at IS NULL AND revoked_at IS NULL
     AND created_at > ?`).run(grant.id, sealAdmission(grant.key, proof, aad(grant.id)), expires, pending.id, proofHash, now());
   if (installed.changes !== 1) {
-    await expireCompatKey(config, grant.id);
+    await expireAdmissionKey(config, grant.id);
     pendingError(); return;
   }
   res.json({ state: 'join', key: grant.key });
@@ -265,7 +265,7 @@ export async function revokeEngineEnrollment(id: string): Promise<boolean> {
   if (typeof row.tailnet_key_id === 'string') {
     const config = engineHeadscaleConfig();
     if (!config) throw new Error('headscale_unavailable');
-    await revokeCompatKey(config, row.tailnet_key_id);
+    await revokeAdmissionKey(config, row.tailnet_key_id);
   }
   getDb().prepare('DELETE FROM engine_enrollments WHERE id = ? AND revoked_at IS NOT NULL').run(id);
   publishEnrollments();
