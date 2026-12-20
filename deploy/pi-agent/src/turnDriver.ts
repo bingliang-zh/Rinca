@@ -87,6 +87,8 @@ export interface ModelRoundResult {
   usage?: AgentUsage;
   stopReason?: string;
   errorCode?: AgentErrorCode;
+  /** Provider/runtime error detail; the driver redacts it into the terminal event. */
+  errorMessage?: string;
 }
 
 /** One model/tool-loop round independent of the underlying runtime. */
@@ -275,7 +277,7 @@ export async function runAgentTurn(
       emit(options, { type: 'response.failed', code: 'agent_model_not_supported', retryable: false });
       return { stopReason: '', usage: aggregate };
     }
-    emit(options, { type: 'response.failed', code: 'agent_runtime_unavailable', retryable: true });
+    emit(options, { type: 'response.failed', code: 'agent_runtime_unavailable', retryable: true, message: redactErrorMessage(err) });
     return { stopReason: '', usage: aggregate };
   }
 
@@ -342,6 +344,7 @@ export async function runAgentTurn(
         type: 'response.failed',
         code: result.errorCode ?? 'agent_runtime_unavailable',
         retryable: true,
+        message: redactErrorMessage(result.errorMessage ?? result.errorCode ?? 'agent turn failed'),
       });
       return { stopReason: '', usage: aggregate };
     }

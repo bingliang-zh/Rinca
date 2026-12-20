@@ -129,6 +129,8 @@ interface SessionState {
   stopReason: string | undefined;
   /** First fatal error seen inside the Pi loop; the turn must explicitly fail. */
   failureCode: AgentErrorCode | null;
+  /** Provider error text carried by the failing terminal assistant message. */
+  failureMessage: string | null;
   /** Wall clock of the latest assistant `message_start`; null between rounds. */
   assistantStartAtMs: number | null;
   /** Bridge-measured wall duration (ms) of the last complete final-round pair. */
@@ -146,6 +148,7 @@ function createSessionState(): SessionState {
     usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
     stopReason: undefined,
     failureCode: null,
+    failureMessage: null,
     assistantStartAtMs: null,
     finalRoundMs: null,
     finalRoundOutputTokens: null,
@@ -352,7 +355,7 @@ export class PiAgentSessionRuntime implements ModelExecutor {
         if (opts.signal.aborted) return { status: 'aborted', usage: stateUsage(state) };
         const afterPrompt = terminalFailure(this.deps.policy, state);
         if (afterPrompt) {
-          return { status: 'failed', errorCode: afterPrompt, usage: stateUsage(state) };
+          return { status: 'failed', errorCode: afterPrompt, errorMessage: state.failureMessage ?? undefined, usage: stateUsage(state) };
         }
         return {
           status: 'ok',
@@ -364,7 +367,7 @@ export class PiAgentSessionRuntime implements ModelExecutor {
         if (opts.signal.aborted) return { status: 'aborted', usage: stateUsage(state) };
         const afterThrow = terminalFailure(this.deps.policy, state);
         if (afterThrow) {
-          return { status: 'failed', errorCode: afterThrow, usage: stateUsage(state) };
+          return { status: 'failed', errorCode: afterThrow, errorMessage: state.failureMessage ?? undefined, usage: stateUsage(state) };
         }
         throw err instanceof Error ? err : new Error(String(err));
       } finally {
@@ -466,6 +469,12 @@ function handleEvent(
     // A native error message must not become an empty successful Chat turn.
     if (event.message.stopReason === 'error' && state.failureCode === null) {
       state.failureCode = 'agent_runtime_unavailable';
+      // pi-ai surfaces the provider error text on the terminal message; keep
+      // it so the driver's response.failed can carry the real reason.
+      const providerError = (event.message as { errorMessage?: unknown }).errorMessage;
+      if (typeof providerError === 'string' && providerError.length > 0) {
+        state.failureMessage = providerError;
+      }
     }
     // Fallback for providers that deliver the whole answer in the terminal
     // message instead of streaming text deltas: still surface the final text.

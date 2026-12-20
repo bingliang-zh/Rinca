@@ -288,6 +288,11 @@ function mapAssistantToRound(message: PiAssistantMessage): ModelRoundResult {
     return {
       status: 'failed',
       errorCode: 'agent_runtime_unavailable',
+      // pi-ai keeps the provider's error text here (HTTP status + message);
+      // forward it so the client can tell "model overloaded" from a bug.
+      ...(typeof message.errorMessage === 'string' && message.errorMessage.length > 0
+        ? { errorMessage: message.errorMessage }
+        : {}),
       usage: usageFrom(message.usage),
     };
   }
