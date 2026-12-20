@@ -93,6 +93,37 @@ sidecar files.
   (enroll → tsnet join → WS connect → frame round trip → sessions.changed)
   with the gateway pointed at a stub worker factory, keeping the TUI/PTY
   layer to the os-matrix pack. Wall-clock budget 5 min like the engine suites.
-- **Deletion step**: removing the retired Node program files must land
+- **Deletion step (DONE)**: the retired Node program is deleted in
+  `refactor(fleet-gateway)!: delete the retired Node gateway program ...`
+  after the download switch (`feat(server)!: publish the Go fleet-gateway
+  release layout`) and installer rewrite landed; the four container suites
+  that still exercise the old protocol use the frozen double in
+  `e2e/vendor/hub-fleet-gateway-legacy/` (see its README).
+- **Container-tier Go upgrade scenario (OWED)**: spec 63 requires the
+  transactional upgrade of the *Go* binary (old -> new -> rollback with the
+  service running) to live somewhere. Today it is unit-covered in
+  `cmd/hub-fleet-gateway/upgrade_test.go` (manifest digest verify, atomic
+  `app/` swap, node_modules retention, abort-on-tamper) and install-covered
+  by `deploy/tests/fleet-device-auth-{on,off}.test.sh`, but no container
+  drives a live old->new->rollback of the running service. The deleted
+  `e2e/fleet-gateway-upgrade` scenario drove the retired Node pipeline and
+  cannot be repointed; rebuild it against the Go layout as the next suite.
+- **Unit coverage for the six sidecar files (OWED)**: pi-images.js,
+  pi-path.mjs, pi-reply.js, pi-ui-component.js, pi-ui-dialogs.js,
+  pi-native-worker.mjs still ship in the release layout as product code,
+  but their only unit suites are the frozen copies under
+  `e2e/vendor/hub-fleet-gateway-legacy/test/` (pi-images/pi-path/pi-reply/
+  pi-ui-component/pi-ui-dialogs(+integration)/pi-native-client), which no
+  CI runner executes. Re-home them (node --test in some workspace) without
+  editing the frozen copies.
+- **`hub-fleet-gateway pi provider` CLI**: spec 61's provider list/set is
+  not ported into the Go binary; until then the installer runs
+  `node app/pi-provider.js <hub>` (shipped as a `tool`-kind layout member)
+  for the local-Pi import.
+- **Binary delivery**: the Hub publishes per-platform Go binaries from
+  `<AI_PROXY_HUB_DATA_DIR>/hub-fleet-gateway/`; a Hub with no mounted
+  binaries publishes `unavailable` (null revision) — asserted by
+  `server/tests/fleetGatewayDownloadRoute.test.sh`. Release packs drop the
+  cross-compiled binaries there.
   together with the download/installer switch and the `pnpm test` script
   updates in one commit so no state ships half a program.

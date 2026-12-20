@@ -77,22 +77,6 @@ importers:
         specifier: 1.0.0
         version: 1.0.0
 
-  hub-fleet-gateway:
-    dependencies:
-      node-pty:
-        specifier: 1.2.0-beta.14
-        version: 1.2.0-beta.14
-      ws:
-        specifier: 8.21.3
-        version: 8.21.3
-      yaml:
-        specifier: ^2.9.0
-        version: 2.9.0
-    optionalDependencies:
-      '@currentspace/http3':
-        specifier: 1.0.0
-        version: 1.0.0
-
   mock/workspace:
     dependencies:
       dompurify:

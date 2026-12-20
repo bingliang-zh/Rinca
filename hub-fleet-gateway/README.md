@@ -1,5 +1,25 @@
 # Hub Fleet Gateway
 
+The fleet device gateway is a single Go program (`cmd/hub-fleet-gateway`):
+it holds the per-Hub tsnet node, the Hub WebSocket, the terminal/PTY relay,
+and its own transactional self-upgrade. `connect.sh` / `connect.ps1` in this
+directory are the device installers: they download the Hub's published
+release (`/downloads/fleet-gateway/manifest.json`), verify the archive
+sha256 and every member digest, and install
+
+    ~/.hub-fleet-gateway/bin/hub-fleet-gateway   # the Go binary (per platform)
+    ~/.hub-fleet-gateway/app/*.js|*.mjs          # Node Pi worker sidecar
+    ~/.hub-fleet-gateway/app/pi-provider.js      # local-Pi Hub import (setup tool)
+
+The six `pi-*` sidecar files in this directory are product code shipped
+inside `app/`: Pi itself requires them in-process, so they stay Node and are
+never rewritten (spec 61). `hub-fleet-gateway run` spawns
+`node app/pi-native-worker.mjs` per Pi session. The retired Node gateway
+program that used to live here is gone (spec 63 hard cut); a frozen copy of
+it lives in `e2e/vendor/hub-fleet-gateway-legacy/` for protocol test
+doubles. See `docs/design/fleet-gateway-go-handoff.md` for the release
+layout and follow-ups.
+
 On macOS or Linux, install and enroll from a Hub with an interactive terminal:
 
 ```sh

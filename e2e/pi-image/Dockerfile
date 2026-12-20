@@ -14,7 +14,6 @@ WORKDIR /repo
 RUN corepack enable && corepack prepare pnpm@10.27.0 --activate
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY hub-fleet-gateway/package.json ./hub-fleet-gateway/
 # Frozen protocol test double of the retired Node gateway (e2e only; spec 63).
 COPY e2e/vendor/hub-fleet-gateway-legacy/package.json ./e2e/vendor/hub-fleet-gateway-legacy/
 COPY server/package.json ./server/

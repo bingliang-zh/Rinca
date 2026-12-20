@@ -50,7 +50,7 @@ test('all covers every tier and reports failures from both queues', async () => 
     lint: { status: 1 }, 'test:sb:ai': { error: new Error('spawn failed') },
   });
   assert.equal(result, 1);
-  assert.equal(calls.length, 14);
+  assert.equal(calls.length, plans.all.length);
   assert.deepEqual(calls.map(args => args[0]).sort(), plans.all.map(suite => suite.args[0]).sort());
   assert.match(logs.join('\n'), /Failed:.*Lint.*Storybook AI review/);
   assert.match(logs.join('\n'), /Total wall time: [\d.]+s/);
