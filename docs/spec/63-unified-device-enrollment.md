@@ -141,14 +141,29 @@ passed every test in the pre-binding codebase):
 | fleet-device auth-off | trusted-LAN Hub, zero tailnet | zero-token join → connect over the LAN URL → one Pi session operation round-trip |
 
 Wiring (no orphan suites): `test:e2e:deploy` covers the deployment surface
-in two named groups — the engine-device suites and the fleet-device suites —
-alongside the existing deployment-script tests. Each matrix suite is a
+in three named groups — `test:e2e:deploy:scripts` (the pre-existing
+deployment-script regression), `test:e2e:deploy:engine-device` and
+`test:e2e:deploy:fleet-device` — and `test:e2e:deploy` stays the umbrella that
+runs all three, so existing invocations keep working. Each matrix suite is a
 `deploy/tests/<surface>-<mode>.test.sh` wired into exactly one of those
 groups; a suite that no `package.json` script reaches does not count as
-shipped. The two suites currently living unreferenced as
-`engine-daemon-tailnet-lab.sh` and `engine-daemon-full-lab.sh` fold into the
-engine-device group under these names when the mode binding lands; nothing
-keeps a separate `*-lab.sh` identity.
+shipped. The `<mode>` half is `auth-on`/`auth-off` and the `<surface>` half is
+the device kind as spelled in the table above, so the four cell suites are
+`engine-auth-on`, `engine-auth-off`, `fleet-device-auth-on` and
+`fleet-device-auth-off` (the engine pair keeps the `engine-` surface the
+engine row already uses; the pattern does not mandate the longer
+`engine-device-` spelling). Neither of the two unreferenced lab scripts keeps
+a separate identity: the full isolated enrollment lab became the engine
+auth-on suite, and the cross-instance transport scenario that the isolated
+tailnet lab carried now ships as the engine-device group's
+`engine-daemon-tailnet.test.sh`. That suite is not a matrix cell — it is the
+one place two independent Headscale controls, deliberately colliding Tailnet
+IPv4s, swapped pairing credentials, fail-closed dialing on node loss,
+interrupted-login recovery, and the Hub-rendered policy's v4/v6 reachability
+matrix (including engine↔fleet denial) are proven, properties a single-Hub
+matrix cell cannot reach. `scripts/test-suites.test.cjs` pins the table: every
+listed suite must exist, carry the budget, and be reachable from exactly one
+group script.
 
 Harness contract:
 
