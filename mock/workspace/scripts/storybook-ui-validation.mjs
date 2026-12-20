@@ -26,14 +26,14 @@ export function visualSnapshotCoverage(stories, snapshotsBySource) {
 }
 
 const VISUAL_STATE_MINIMUMS = {
-  'admin-device-compat--device-card': 2,
-  'admin-device-compat--device-onboarding': 5,
+  'admin-engine-device--device-card': 2,
+  'admin-engine-device--engine-enrollment': 5,
   'app-fleet-workspace--rename-workspace': 2,
   'app-fleet-workspace--duplicate-and-create-workspace': 2,
   'app-fleet-workspace--delete-and-recreate-last-workspace': 2,
   'app-fleet-device-connection--disconnected': 2,
   'app-fleet-devices--session-flow': 2,
-  'app-fleet-devices--connect-device-modal': 2,
+  'app-fleet-devices--enroll-device-modal': 2,
   'app-fleet-devices-and-sessions--device-rows-stay-editable-and-full-width': 3,
   'app-fleet-devices-and-sessions--one-order-shared-by-both-views': 2,
   'app-fleet-devices-and-sessions--device-starts-and-deletes-its-session': 6,
