@@ -129,36 +129,46 @@ Consequences of the binding:
 ## Mode-matrix e2e verification
 
 Every combination of device kind and network mode ships with one end-to-end
-lab, because a mis-set mode is exactly the drift a unit test cannot see (an
+suite, because a mis-set mode is exactly the drift a unit test cannot see (an
 authenticated Hub without Headscale that still forced tailnet data planes
 passed every test in the pre-binding codebase):
 
-| Lab | Mode | Proves |
+| Suite | Mode | Proves |
 | --- | --- | --- |
 | engine auth-on | authenticated Hub + Headscale | mint → admission → redeem (dial address returned) → dial over the tailnet address → data plane on `100.64/10` → device-surface request over the plain network refused `tailnet_required` → unenroll retires node and token |
 | engine auth-off | trusted-LAN Hub, zero tailnet | enroll with no admission step → LAN data plane declared and forwarded → inference round-trip → an agent-side check proves no tailnet node was created |
-| fleet auth-on | authenticated Hub + Headscale | same enrollment chain on the fleet surface → `transports`/`connect` over the dial address → one Pi session operation round-trip → 401 retirement path |
-| fleet auth-off | trusted-LAN Hub, zero tailnet | zero-token join → connect over the LAN URL → one Pi session operation round-trip |
+| fleet-device auth-on | authenticated Hub + Headscale | same enrollment chain on the fleet surface → `transports`/`connect` over the dial address → one Pi session operation round-trip → 401 retirement path |
+| fleet-device auth-off | trusted-LAN Hub, zero tailnet | zero-token join → connect over the LAN URL → one Pi session operation round-trip |
+
+Wiring (no orphan suites): `test:e2e:deploy` covers the deployment surface
+in two named groups — the engine-device suites and the fleet-device suites —
+alongside the existing deployment-script tests. Each matrix suite is a
+`deploy/tests/<surface>-<mode>.test.sh` wired into exactly one of those
+groups; a suite that no `package.json` script reaches does not count as
+shipped. The two suites currently living unreferenced as
+`engine-daemon-tailnet-lab.sh` and `engine-daemon-full-lab.sh` fold into the
+engine-device group under these names when the mode binding lands; nothing
+keeps a separate `*-lab.sh` identity.
 
 Harness contract:
 
-- The wall-clock budget is a first-class assertion: each lab records its own
-  duration and fails when it exceeds five minutes, so a lab cannot silently
-  drift from "fast e2e" to "slow e2e". Slow is a failure, not a warning.
+- The wall-clock budget is a first-class assertion: each suite records its
+  own duration and fails when it exceeds five minutes, so a suite cannot
+  silently drift from "fast e2e" to "slow e2e". Slow is a failure, not a
+  warning.
 - Determinism over realism: binaries are built before the clock starts, the
   fixture CA is generated locally, and nothing inside the timed window may
   reach the public internet — the whole scenario runs on one Docker network,
   with the "LAN" being that network and the tailnet provided by a
   Headscale container.
-- Labs assert the mode boundaries themselves, not just the happy path:
+- Suites assert the mode boundaries themselves, not just the happy path:
   starting an authenticated Hub without `HUB_HEADSCALE_*` must fail as a
-  configuration error, and an auth-on lab must observe at least one refused
-  plain-network device-surface request (or an injected equivalent) so the
-  403 gate cannot rot into dead code.
-- Labs follow the existing `deploy/tests/*-lab.sh` conventions (self-built
-  fixture images, `LAB_KEEP=1` post-mortem, nonzero exit on any unproven
-  step) and run in the standard verification set; a lab excluded from the
-  set does not count as shipped.
+  configuration error, and an auth-on suite must observe at least one
+  refused plain-network device-surface request (or an injected equivalent)
+  so the 403 gate cannot rot into dead code.
+- Failure post-mortem keeps the existing `LAB_KEEP=1` convention; every
+  unproven step exits nonzero, per the established `deploy/tests/*.test.sh`
+  behavior.
 
 ## Connection direction (control, monitor, events)
 
@@ -603,7 +613,9 @@ Resolved decisions (previously open):
   and the control-then-close-then-force-kill termination order — all
   validated by the Windows 11 experiment before the rewrite (decided; the
   contract lands in 61's worker process launch and PTY contract).
-- Each device-kind × network-mode combination gets a mode-matrix e2e lab
-  under the existing `deploy/tests/*-lab.sh` conventions with a hard
-  five-minute wall-clock budget treated as a test failure when exceeded
-  (decided; see Mode-matrix e2e verification).
+- Each device-kind × network-mode combination gets a mode-matrix e2e suite
+  wired into `test:e2e:deploy`, which splits into engine-device and
+  fleet-device groups; the unreferenced `*-lab.sh` scripts fold into the
+  engine-device group instead of keeping a separate identity, and every
+  suite carries a hard five-minute wall-clock budget treated as a test
+  failure when exceeded (decided; see Mode-matrix e2e verification).
