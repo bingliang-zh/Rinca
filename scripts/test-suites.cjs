@@ -28,7 +28,9 @@ const plans = {
     pnpm('Admin browser regression', 'test:sb:admin'),
     pnpm('Real-boundary integration', 'test:e2e:integration'),
     pnpm('Docker E2E', 'test:e2e:container'),
-    pnpm('Deployment scripts', 'test:e2e:deploy'),
+    pnpm('Deployment: scripts', 'test:e2e:deploy:scripts'),
+    pnpm('Deployment: engine devices', 'test:e2e:deploy:engine-device'),
+    pnpm('Deployment: fleet devices', 'test:e2e:deploy:fleet-device'),
     pnpm('Real-device matrix', 'test:e2e:irl'),
   ],
 };

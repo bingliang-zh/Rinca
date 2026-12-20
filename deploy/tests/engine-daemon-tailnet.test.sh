@@ -1,21 +1,33 @@
 #!/usr/bin/env bash
-# Isolated tailnet lab. Proves the transport on an open policy and the
-# Hub-rendered policy's cross-tag denial (spec 63) against real Headscale
-# instances. Does not use a Hub deployment, host Tailscale, or published
-# ports. The full onboarding acceptance suite is separate.
+# Engine-device tailnet suite (spec 63 mode matrix, engine-device group).
+# Proves the transport on an open policy and the Hub-rendered policy's
+# cross-tag denial (spec 63) against real Headscale instances: two
+# independent Headscale controls, two device nodes deliberately landing on
+# the same Tailnet IPv4, crossed pairing tokens, fail-closed dialing once a
+# node goes offline, persistent-login recovery, and the exact reachability
+# matrix of the Hub-rendered policy document for both v4 and v6. No Hub
+# deployment, no host Tailscale, no published ports; the enrollment chain
+# itself rides the engine auth-on/auth-off suites.
 set -euo pipefail
 umask 077
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 # Colima only shares selected host paths; HOME is shared by the project profile.
-work=$(mktemp -d "$HOME/.engine-daemon-tailnet-lab.XXXXXXXX")
+work=$(mktemp -d "$HOME/.engine-daemon-tailnet.XXXXXXXX")
 name="engine-tailnet-${work##*.}"
 a="$name-a" b="$name-b"
 cleanup() {
+  # LAB_KEEP=1 leaves the containers and workdir up for post-mortem debugging.
+  [[ ${LAB_KEEP:-} == 1 ]] && return
   docker rm -f "$a" "$b" >/dev/null 2>&1 || true
   docker network rm "$name" >/dev/null 2>&1 || true
   rm -rf -- "$work"
 }
 trap cleanup EXIT
+# The suite's wall-clock budget is a first-class assertion (spec 63): slow
+# is a failure. The Go test binary is compiled and both images verified
+# before the clock starts, and nothing inside the window leaves the internal
+# Docker network.
+wall_clock_limit=300
 arch=$(docker info --format '{{.Architecture}}')
 case "$arch" in
   aarch64|arm64) arch=arm64 ;;
@@ -24,8 +36,10 @@ case "$arch" in
 esac
 headscale_image=headscale/headscale:0.29.7
 runner_image=node:22-bookworm
+for image in "$headscale_image" "$runner_image"; do docker image inspect "$image" >/dev/null; done
 mkdir "$work/input"
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go test -c -o "$work/input/tailnet.test" ./internal/enginetailnet)
+start_seconds=$SECONDS
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Engine Tailnet Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/input/ca.pem" >/dev/null 2>&1
@@ -121,3 +135,10 @@ if ! docker run --rm --network "$name" -v "$work/input:/lab:ro" \
   docker logs "$a"
   exit 1
 fi
+
+elapsed=$((SECONDS - start_seconds))
+if (( elapsed > wall_clock_limit )); then
+  printf 'Suite took %ss, over the %ss wall-clock budget — slow is a failure.\n' "$elapsed" "$wall_clock_limit" >&2
+  exit 1
+fi
+printf 'engine-device tailnet suite passed in %ss\n' "$elapsed"

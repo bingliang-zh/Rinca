@@ -1,7 +1,25 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { plans, runSuites } = require('./test-suites.cjs');
+
+// The deploy tier's named groups (spec 63 mode matrix): every suite listed
+// here must exist, carry the wall-clock budget, and be reached by exactly one
+// group script. This is the watchdog against the failure mode spec 63 calls
+// out — a suite that no package.json script reaches does not count as shipped.
+const deployGroups = {
+  'test:e2e:deploy:engine-device': [
+    'engine-auth-on.test.sh',
+    'engine-auth-off.test.sh',
+    'engine-daemon-tailnet.test.sh',
+  ],
+  'test:e2e:deploy:fleet-device': [
+    'fleet-device-auth-on.test.sh',
+    'fleet-device-auth-off.test.sh',
+  ],
+};
 
 const ok = { status: 0 };
 
@@ -37,7 +55,8 @@ test('all covers every tier and reports failures from both queues', async () => 
   assert.match(logs.join('\n'), /Failed:.*Lint.*Storybook AI review/);
   assert.match(logs.join('\n'), /Total wall time: [\d.]+s/);
   for (const command of ['test:compile', 'test:unit:workspace', 'test:unit:go', 'test:sb:ui', 'test:sb:ai',
-    'test:sb:browser', 'test:sb:admin', 'test:e2e:integration', 'test:e2e:container', 'test:e2e:deploy',
+    'test:sb:browser', 'test:sb:admin', 'test:e2e:integration', 'test:e2e:container',
+    'test:e2e:deploy:scripts', 'test:e2e:deploy:engine-device', 'test:e2e:deploy:fleet-device',
     'test:e2e:irl']) {
     assert.ok(calls.some(args => args.includes(command)), command);
   }
@@ -93,4 +112,35 @@ test('an interrupted quick suite stops the plan', async () => {
   const { calls, result } = await run('quick', { lint: { signal: 'SIGTERM' } });
   assert.deepEqual(calls, [['lint']]);
   assert.equal(result, 143);
+});
+
+test('the deploy tier reaches every mode-matrix suite through exactly one named group', () => {
+  const testsDir = path.join(__dirname, '..', 'deploy', 'tests');
+  const scripts = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).scripts;
+  const reachable = new Set();
+  for (const [group, suites] of Object.entries(deployGroups)) {
+    const command = scripts[group];
+    assert.ok(command, `package.json must define the ${group} script`);
+    for (const suite of suites) {
+      const file = path.join(testsDir, suite);
+      assert.ok(fs.existsSync(file), `deploy/tests/${suite} must exist`);
+      assert.ok(command.includes(`bash deploy/tests/${suite}`), `${group} must run deploy/tests/${suite}`);
+      // Spec 63: the five-minute wall-clock budget is a first-class assertion.
+      assert.match(fs.readFileSync(file, 'utf8'), /wall_clock_limit=300/, `${suite} must cap its wall clock at 300s`);
+      assert.ok(!reachable.has(suite), `${suite} is wired into more than one deploy group`);
+      reachable.add(suite);
+    }
+  }
+  // The umbrella keeps existing invocations working: it runs the
+  // deployment-script group plus both device groups.
+  for (const group of ['test:e2e:deploy:scripts', ...Object.keys(deployGroups)]) {
+    assert.ok(scripts['test:e2e:deploy'].includes(`pnpm run ${group}`), `test:e2e:deploy must run ${group}`);
+  }
+});
+
+test('no deploy suite keeps a separate *-lab.sh identity', () => {
+  const testsDir = path.join(__dirname, '..', 'deploy', 'tests');
+  for (const entry of fs.readdirSync(testsDir)) {
+    assert.ok(!entry.endsWith('.sh') || !entry.includes('-lab'), `deploy/tests/${entry} keeps an orphan lab identity`);
+  }
 });
