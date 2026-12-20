@@ -63,7 +63,7 @@ joining is shared.
    node that joined with this enrollment's own Headscale admission key
    before consuming the enrollment token. Same-tag nodes from an earlier
    enrollment do not qualify. A routine reconnect resumes its existing
-   pairing; re-enrollment after removal joins a fresh node.
+   pairing; a new Fleet enrollment joins a fresh node.
 
 Fleet enrollment no longer accepts a Hub API key from the device. The
 key↔device binding is remembered server-side in the `enrollments` row.
@@ -77,6 +77,13 @@ pairing (Network mode and transport binding): a device paired with several
 auth-on Hubs holds that many simultaneous, independent node identities, and
 transport/routing stays isolated per Hub pairing. The host's Tailscale client
 is never involved.
+
+Re-enrolling Fleet against the same configured Hub URL creates a new device
+registration and replaces the local pairing for that URL once enrollment
+succeeds. It does not require the old registration to be removed first and
+does not revoke it implicitly: the old Fleet device and, on auth-on Hubs,
+its Headscale node remain until explicitly removed. The old device still
+counts against the owner's quota. Pairings for other Hub URLs are unchanged.
 
 ## Network mode and transport binding
 
@@ -351,7 +358,12 @@ identity independently of the network layer.
   Failure leaves removal pending and retryable, including after restart. No
   wait for an online device or a grace period for delivering a 401 is required.
   Device-initiated unenroll uses the same Hub cleanup; local unpairing does not
-  require the Hub to be reachable. LAN-only has no node to remove.
+  require the Hub to be reachable. LAN-only has no node to remove. Deleting the
+  owner's API key cascades the same guarantee: every admission its enrollment
+  rows still name — joined or not — is durably queued for expiry and node
+  removal inside the key-deletion transaction, so a Headscale outage or a Hub
+  restart between commit and confirmation cannot strand the node, and the
+  queue drains to a read-back confirmation like any other removal.
 - On authoritative credential invalidation (an authentication 401 for the
   stored device token against an otherwise healthy Hub connection, or the
   Hub closing the live device connection as unauthorized — not
