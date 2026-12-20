@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEq
 const HASH = /^[a-f0-9]{64}$/;
 
 export function continuationHash(proof: string): string {
-  return createHash('sha256').update('compat-admission-proof\0').update(proof).digest('hex');
+  return createHash('sha256').update('engine-admission-proof\0').update(proof).digest('hex');
 }
 
 export function verifiesContinuation(proof: string, expected: string): boolean {
@@ -11,7 +11,7 @@ export function verifiesContinuation(proof: string, expected: string): boolean {
 }
 
 function boxKey(proof: string): Buffer {
-  return createHash('sha256').update('compat-admission-escrow\0').update(proof).digest();
+  return createHash('sha256').update('engine-admission-escrow\0').update(proof).digest();
 }
 
 // Only an authenticated holder of the continuation secret can reopen an

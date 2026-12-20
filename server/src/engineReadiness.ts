@@ -6,7 +6,7 @@ const TIMEOUT_MS = 5_000;
 const headers = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 /** Called only after confirming that Headscale bound this address to this enrollment. */
-export async function verifyCompatReadiness(
+export async function verifyEngineReadiness(
   origin: string, monitorToken: string, controlToken: string | null,
   monitorOnly = false,
 ): Promise<void> {
@@ -24,11 +24,11 @@ export async function verifyCompatReadiness(
       if (Math.abs(Date.now() - snapshot.sampledAt) > 60_000) throw new Error('device_snapshot_stale');
     });
   if (controlToken) {
-    await verifyCompatControl(origin, controlToken);
+    await verifyEngineControl(origin, controlToken);
   }
 }
 
-export async function verifyCompatControl(origin: string, token: string): Promise<string[]> {
+export async function verifyEngineControl(origin: string, token: string): Promise<string[]> {
   const response = await hardwareControlClient(origin).getStatus({}, { headers: headers(token), timeoutMs: TIMEOUT_MS });
   validateHardwareContract(GetStatusResponseSchema, response);
   if (!response.observed || !response.modes.length) throw new Error('device_control_unavailable');

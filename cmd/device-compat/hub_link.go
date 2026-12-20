@@ -16,7 +16,7 @@ import (
 	"github.com/bingliangWithBots/ai-proxy-hub/internal/compattailnet"
 )
 
-const linkPrefix = "/__compat_link/"
+const linkPrefix = "/__engine_link/"
 
 func runHubLinkCLI() {
 	id := os.Getenv("COMPAT_LINK_HUB_ID")

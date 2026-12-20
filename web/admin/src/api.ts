@@ -605,7 +605,7 @@ export interface CompatEnrollmentsSnapshot {
 
 export function watchCompatEnrollments(onSnapshot: (snapshot: CompatEnrollmentsSnapshot) => void): () => void {
   if (typeof EventSource === 'undefined') return () => {};
-  const stream = new EventSource('/admin/api/compat/enrollment-events');
+  const stream = new EventSource('/admin/api/engine/enrollment-events');
   stream.onmessage = ({ data }) => {
     let snapshot: CompatEnrollmentsSnapshot;
     try { snapshot = JSON.parse(data); } catch { return; }
@@ -740,16 +740,16 @@ export const api = {
   setHardwareMode: (targetId: string, mode: string) => send<{ operation: { id?: string; state: string; mode?: string } }>(
     'POST', `/admin/api/hardware/control/${encodeURIComponent(targetId)}`, { mode },
   ),
-  createCompatEnrollment: () => send<{ id: string; command: string }>(
-    'POST', '/admin/api/compat/enrollments',
+  createEngineEnrollment: () => send<{ id: string; command: string }>(
+    'POST', '/admin/api/engine/enrollments',
   ),
   enableCompatControl: (id: string) => send<{ command: string }>(
-    'POST', `/admin/api/compat/enrollments/${encodeURIComponent(id)}/control`,
+    'POST', `/admin/api/engine/enrollments/${encodeURIComponent(id)}/control`,
   ),
   compatEnrollments: () => get<CompatEnrollmentsSnapshot>(
-    '/admin/api/compat/enrollments',
+    '/admin/api/engine/enrollments',
   ),
-  revokeCompatEnrollment: (id: string) => send<void>('DELETE', `/admin/api/compat/enrollments/${encodeURIComponent(id)}`),
+  revokeEngineEnrollment: (id: string) => send<void>('DELETE', `/admin/api/engine/enrollments/${encodeURIComponent(id)}`),
   hardwareStatus: (scope: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ scope });
     return get<HardwareStatusResponse>(`/admin/api/hardware/status?${query}`, signal);

@@ -14,8 +14,8 @@ import { verifyPassword, hashPassword, timingSafeEqualHex } from './security';
 import { clearProviderCatalogCache, clearSelfHostEndpointCatalog, getProviderDiagnosticStates, PROVIDER_RAW_MODEL_METADATA, type ProviderModel, type SelfHostDiscoveryState } from './providerCatalog';
 import { detectSavedSelfHostEndpoint, detectSelfHostEndpoint } from './providerCatalog';
 import { deleteSelfHostEndpoint, getSelfHostEndpointRecord, listSelfHostEndpoints, saveSelfHostEndpoint } from './selfHostEndpoints';
-import { compatEnrollmentEvents, compatEnrollmentSnapshot, compatHubOrigin, createCompatEnrollment, revokeCompatEnrollment } from './compatEnroll';
-import { mintControlUpgrade } from './compatControlUpgrade';
+import { engineEnrollmentEvents, engineEnrollmentSnapshot, engineHubOrigin, createEngineEnrollment, revokeEngineEnrollment } from './engineEnroll';
+import { mintControlUpgrade } from './engineControlUpgrade';
 import { getAzureOpenAiConfig, getDeepSeekConfig, getGeminiConfig, publicServiceConfig, saveServiceConfig } from './serviceConfig';
 import { pingService, type PingableService } from './servicePing';
 import type { Provider } from './providers';
@@ -868,38 +868,38 @@ router.post(paths.admin.providers.selfHost.endpointsByIdDetect, adminAuth, csrfP
   }
 });
 
-router.post(paths.admin.compat.enrollments, adminAuth, csrfProtection, (req: Request, res: Response) => {
+router.post(paths.admin.engine.enrollments, adminAuth, csrfProtection, (req: Request, res: Response) => {
   // One one-time token per call; the response embeds the single command the
   // operator runs on the device.
   const hint = typeof req.body?.nameHint === 'string' ? req.body.nameHint.slice(0, 120) : '';
-  const origin = compatHubOrigin(req);
+  const origin = engineHubOrigin(req);
   if (!origin) { res.status(400).json({ error: 'invalid_origin' }); return; }
-  const { id, token } = createCompatEnrollment(hint);
+  const { id, token } = createEngineEnrollment(hint);
   // Keep the URL out of the pipeline's command text: Bash can report that
   // text if the installer is interrupted by a signal.
-  const command = `bash -o pipefail -c 'curl -fsS "$1" | bash' compat-onboard '${origin}${paths.deviceCompatEnrollSh}?token=${token}'`;
+  const command = `bash -o pipefail -c 'curl -fsS "$1" | bash' engine-enroll '${origin}${paths.engineEnrollSh}?token=${token}'`;
   res.setHeader('Cache-Control', 'no-store');
   res.json({ id, command });
 });
 
-router.post(paths.admin.compat.enableControl, adminAuth, csrfProtection, (req: Request, res: Response) => {
+router.post(paths.admin.engine.enableControl, adminAuth, csrfProtection, (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
-  const origin = compatHubOrigin(req);
+  const origin = engineHubOrigin(req);
   if (!origin?.startsWith('https://')) { res.status(400).json({ error: 'https_required' }); return; }
   const token = mintControlUpgrade(String(req.params.id));
   if (!token) { res.status(409).json({ error: 'control_upgrade_unavailable' }); return; }
-  res.json({ command: `bash -o pipefail -c 'curl -fsS "$1" | bash' compat-control '${origin}${paths.deviceCompatControlSh}?token=${token}'` });
+  res.json({ command: `bash -o pipefail -c 'curl -fsS "$1" | bash' engine-control '${origin}${paths.engineControlSh}?token=${token}'` });
 });
 
-router.get(paths.admin.compat.enrollments, adminAuth, (_req: Request, res: Response) => {
+router.get(paths.admin.engine.enrollments, adminAuth, (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.json(compatEnrollmentSnapshot());
+  res.json(engineEnrollmentSnapshot());
 });
 
-router.get(paths.admin.compat.enrollmentEvents, adminAuth, compatEnrollmentEvents);
+router.get(paths.admin.engine.enrollmentEvents, adminAuth, engineEnrollmentEvents);
 
-router.delete(paths.admin.compat.enrollmentById, adminAuth, csrfProtection, async (req: Request, res: Response) => {
-  try { await revokeCompatEnrollment(String(req.params.id)); }
+router.delete(paths.admin.engine.enrollmentById, adminAuth, csrfProtection, async (req: Request, res: Response) => {
+  try { await revokeEngineEnrollment(String(req.params.id)); }
   catch { res.status(503).json({ error: 'compat_revoke_unavailable' }); return; }
   res.json({ ok: true });
 });

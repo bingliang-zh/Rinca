@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { expect, it } from 'vitest';
-import { verifyCompatReadiness } from '../src/compatReadiness';
+import { verifyEngineReadiness } from '../src/engineReadiness';
 
 const monitorPath = '/hub.hardware.monitor.v1.HardwareMonitorService/GetSnapshot';
 const controlPath = '/hub.hardware.control.v1.HardwareControlService/GetStatus';
@@ -35,13 +35,13 @@ it('probes only the hardware snapshot, never models or metrics, and rejects stal
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('missing fixture address');
     const origin = `http://127.0.0.1:${address.port}`;
-    await expect(verifyCompatReadiness(origin, 'monitor', null)).resolves.toBeUndefined();
+    await expect(verifyEngineReadiness(origin, 'monitor', null)).resolves.toBeUndefined();
     expect(requests.slice().sort()).toEqual([`POST ${monitorPath}`]);
     stale = true;
-    await expect(verifyCompatReadiness(origin, 'monitor', null)).rejects.toThrow('device_snapshot_stale');
+    await expect(verifyEngineReadiness(origin, 'monitor', null)).rejects.toThrow('device_snapshot_stale');
     stale = false;
-    await expect(verifyCompatReadiness(origin, 'inference', null)).rejects.toThrow();
-    await expect(verifyCompatReadiness(origin, 'monitor', 'control')).rejects.toThrow();
+    await expect(verifyEngineReadiness(origin, 'inference', null)).rejects.toThrow();
+    await expect(verifyEngineReadiness(origin, 'monitor', 'control')).rejects.toThrow();
     expect(requests).toContain(`POST ${controlPath}`);
     expect(requests.some(request => request.includes('SetMode'))).toBe(false);
     // An engine mid-restart answers models and metrics with errors; readiness
@@ -71,7 +71,7 @@ it('probes the same snapshot for a monitor-only device', async () => {
     await once(server, 'listening');
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('missing fixture address');
-    await verifyCompatReadiness(`http://127.0.0.1:${address.port}`, 'monitor', null, true);
+    await verifyEngineReadiness(`http://127.0.0.1:${address.port}`, 'monitor', null, true);
     expect(requests).toEqual([`POST ${monitorPath}`]);
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));

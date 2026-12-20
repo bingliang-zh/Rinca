@@ -16,8 +16,9 @@ import { EXTRA_PROVIDER, type ExtraProvider } from './providerTypes';
 import { historyRouter } from './historyRoutes';
 import { workspaceRouter } from './workspaceRoutes';
 import { fleetDeviceRouter, fleetPublicDeviceRouter, fleetDeviceAuth } from './fleetDevices';
-import { compatEnrollmentStatusHandler, compatEnrollHandler, compatEnrollScriptHandler, compatBinaryHandler, compatTailnetKeyHandler } from './compatEnroll';
-import { compatControlUpgradeBinary, compatControlUpgradeHandler, compatControlUpgradeScript } from './compatControlUpgrade';
+import { fleetEnrollHandler, fleetEnrollmentsRouter } from './fleetEnrollments';
+import { engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineBinaryHandler, engineTailnetKeyHandler } from './engineEnroll';
+import { engineControlUpgradeBinary, engineControlUpgradeHandler, engineControlUpgradeScript } from './engineControlUpgrade';
 import { closeFleetWebSockets, registerFleetWebSocketUpgrade } from './fleetWebsocket';
 import { closeFleetBrowserSockets, issueFleetBrowserTicket, registerFleetBrowserUpgrade } from './fleetBrowserWebsocket';
 import { startFleetHttp3, stopFleetHttp3 } from './fleetHttp3';
@@ -213,14 +214,14 @@ const adminSessionMiddleware = session({
 
 app.use(adminSessionMiddleware);
 
-app.post(paths.deviceCompatControl, compatControlUpgradeHandler);
-app.get(paths.deviceCompatControlSh, compatControlUpgradeScript);
-app.get(paths.deviceCompatControlBinary, compatControlUpgradeBinary);
-app.post(paths.deviceCompatEnroll, compatEnrollHandler);
-app.get(paths.deviceCompatEnrollSh, compatEnrollScriptHandler);
-app.get(paths.deviceCompatBinary, compatBinaryHandler);
-app.get(paths.deviceCompatStatus, compatEnrollmentStatusHandler);
-app.post(paths.deviceCompatTailnetKey, compatTailnetKeyHandler);
+app.post(paths.engineControl, engineControlUpgradeHandler);
+app.get(paths.engineControlSh, engineControlUpgradeScript);
+app.get(paths.engineControlBinary, engineControlUpgradeBinary);
+app.post(paths.engineEnroll, engineEnrollHandler);
+app.get(paths.engineEnrollSh, engineEnrollScriptHandler);
+app.get(paths.engineBinary, engineBinaryHandler);
+app.get(paths.engineStatus, engineEnrollmentStatusHandler);
+app.post(paths.engineTailnetKey, engineTailnetKeyHandler);
 app.use(adminRouter);
 
 // Static UI: each SPA gets its own bundle so admin code never ships to /app
@@ -982,10 +983,12 @@ app.use([paths.api.chat.history, paths.api.image.history._index, paths.api.tts.h
 app.use(historyRouter);
 app.use([paths.fleet.devicesByIdSessionsBySessionTerminal, paths.fleet.devicesByIdSessionsBySessionTerminalInput, paths.fleet.devicesByIdSessionsBySessionTerminalResize], terminalLimiter);
 app.use(pathBase.fleet, fleetLimiter);
+app.post(paths.fleet.enroll, fleetEnrollHandler);
 app.use(pathBase.fleetDevice, fleetDeviceAuth);
 app.use(fleetPublicDeviceRouter);
 app.use(pathBase.fleetDevice, (_req, res) => { res.sendStatus(404); });
 app.use(pathBase.fleet, apiKeyAuth);
+app.use(paths.fleet.enrollments, fleetEnrollmentsRouter);
 app.post(paths.fleet.browser.ticket, issueFleetBrowserTicket);
 app.use(fleetDeviceRouter);
 app.use(workspaceRouter);

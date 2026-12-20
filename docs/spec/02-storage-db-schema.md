@@ -42,32 +42,35 @@ Fleet data version `20260702.1` creates the named workspace and transaction
 cursor tables. Existing tab positions are kept; older text order keys are
 converted to zero-based owner-local positions, using row order to break ties.
 
-Device compatibility enrollments (`device_compat_enrollments`) are Hub-instance
-records. The table contains a UUID, install-token hash, display hint, creation
-and consumption times, and the device-reported name and profile. Data version
-`20260702.5` stores the name directly and adds a separate registration-credential
-hash and nullable Headscale pre-auth key ID. The usable Headscale key is never
-stored by the Hub. Migration copies the display name from the legacy Fleet reference without
-changing any Fleet records; old registrations have no Compat credential until
-they re-enroll. The enrollment ID identifies its paired self-host endpoint.
-Data version `20260702.6` adds nullable `hardware_origin`, `monitor_token`,
-`control_token`, and `hardware_hub_id` for verified managed registrations.
-Existing registrations retain their manual hardware configuration. The
-hardware origin is verified at enrollment and is independent of later edits
-to the Self-host endpoint. A non-null Hub ID pins the registration to that
-instance's dedicated Tailnet transport, with no direct connection fallback.
-The Hub identity file (`compat/hub-instance-id` by default) is instance state;
-it is not refreshed from production. Pending userspace enrollments also store
-`continuation_token_hash`, an authenticated `tailnet_key_box` recoverable only
-with the device's continuation secret, the admission expiry, and a recovery
-fence. Finalization clears those temporary credentials. `revoked_at` fences
-installation and status checks before remote cleanup; an Admin may retry the
-cleanup without un-revoking the pairing.
-These credentials are instance secrets, never part of enrollment metadata
-responses. Preview keeps both records local and never imports production
-enrollments or endpoints. Data version `20260702.7` adds a nullable hash and
-creation time for the one-time control enablement grant; publication clears
-both fields without replacing the registration or its endpoint.
+Unified device enrollment (spec 63) replaced every legacy enrollment store
+with two structurally parallel, per-surface tables. `fleet_enrollments` holds
+Fleet-device enrollments: a UUID id, the owning Hub API key (`api_key_id`,
+taken from the authenticated mint request — never from a device body), a
+SHA-256 `token_hash` of the 24 h single-use enrollment token, the immutable
+per-owner tailnet tag derived from the key id, creation/used/revoked times,
+and the `device_id` the enrollment minted at redeem. `engine_enrollments`
+mirrors the same shape for engine devices (`name_hint` instead of an owner
+key, since engine devices are Hub-global). Both enrollment tables store only
+hashed enrollment tokens and the Hub-generated device-token hash lives on the
+device row (`fleet_devices.token_hash` / the engine device's token hash);
+plaintext tokens are returned once and never persisted. Live enrollment
+tokens, tailscale keys, and receipts are instance secrets, never part of
+enrollment metadata responses.
+
+Data version `20260702.8` performs the hard cut: it drops the legacy
+`device_compat_enrollments` table and creates `engine_enrollments` and
+`fleet_enrollments` fresh. Per the compatibility policy no enrollment or
+token rows are migrated — old enrollments and device tokens become invalid
+and every device re-enrolls with the new one-line command, so dropping the
+legacy rows is the contract, not data loss. While the Hub-side enrollment
+ceremony is still being replaced, `engine_enrollments` keeps deprecated
+transitional columns (registration/monitor/control credential hashes, the
+continuation and boxed-key recovery state, and the one-time control grant);
+they are removed together with the ceremony code in the engine-daemon slice
+and are never read by the new enrollment paths. Preview never imports
+production enrollments or endpoints; both tables stay local per instance. The
+Hub identity file (`hub-engine-daemon/hub-instance-id` by default) is instance
+state and is not refreshed from production.
 
 ## Fleet storage and inventory
 

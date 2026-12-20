@@ -263,7 +263,7 @@ function createStructuredTables(): void {
       data    TEXT NOT NULL
     );
 
-    CREATE TABLE IF NOT EXISTS device_compat_enrollments (
+    CREATE TABLE IF NOT EXISTS engine_enrollments (
       id         TEXT PRIMARY KEY,
       token_hash TEXT NOT NULL UNIQUE,
       name_hint  TEXT NOT NULL DEFAULT '',
@@ -455,6 +455,18 @@ function createStructuredTables(): void {
       platform TEXT NOT NULL, token_hash TEXT UNIQUE
     );
     CREATE INDEX IF NOT EXISTS fleet_devices_owner ON fleet_devices(api_key_id);
+
+    CREATE TABLE IF NOT EXISTS fleet_enrollments (
+      id TEXT PRIMARY KEY,
+      api_key_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      tag TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      used_at INTEGER,
+      revoked_at INTEGER,
+      device_id TEXT
+    );
+    CREATE INDEX IF NOT EXISTS fleet_enrollments_owner ON fleet_enrollments(api_key_id);
 
     CREATE TABLE IF NOT EXISTS fleet_workspaces (
       api_key_id TEXT NOT NULL,
@@ -803,35 +815,35 @@ export function getDb(): DatabaseSync {
   dropRetiredComfyUITelemetry();
   ensureAdminPreflightJobSchema();
   createStructuredTables();
-  if (!columnNames('device_compat_enrollments').has('device_profile')) {
-    db!.exec('ALTER TABLE device_compat_enrollments ADD COLUMN device_profile TEXT');
+  if (!columnNames('engine_enrollments').has('device_profile')) {
+    db!.exec('ALTER TABLE engine_enrollments ADD COLUMN device_profile TEXT');
   }
-  if (!columnNames('device_compat_enrollments').has('device_name')) {
-    db!.exec(`ALTER TABLE device_compat_enrollments ADD COLUMN device_name TEXT;
-      UPDATE device_compat_enrollments SET device_name = (
-        SELECT name FROM fleet_devices WHERE fleet_devices.id = device_compat_enrollments.device_id
+  if (!columnNames('engine_enrollments').has('device_name')) {
+    db!.exec(`ALTER TABLE engine_enrollments ADD COLUMN device_name TEXT;
+      UPDATE engine_enrollments SET device_name = (
+        SELECT name FROM fleet_devices WHERE fleet_devices.id = engine_enrollments.device_id
       ) WHERE device_id IS NOT NULL;`);
   }
-  if (!columnNames('device_compat_enrollments').has('registration_token_hash')) {
-    db!.exec('ALTER TABLE device_compat_enrollments ADD COLUMN registration_token_hash TEXT');
+  if (!columnNames('engine_enrollments').has('registration_token_hash')) {
+    db!.exec('ALTER TABLE engine_enrollments ADD COLUMN registration_token_hash TEXT');
   }
   if (!columnNames('hardware_sample').has('cpu_power_milli')) {
     db!.exec('ALTER TABLE hardware_sample ADD COLUMN cpu_power_milli INTEGER');
   }
-  const compatColumns = columnNames('device_compat_enrollments');
+  const compatColumns = columnNames('engine_enrollments');
   for (const [column, type] of [
     ['monitor_token', 'TEXT'], ['control_token', 'TEXT'], ['hardware_origin', 'TEXT'], ['hardware_hub_id', 'TEXT'],
     ['continuation_token_hash', 'TEXT'], ['tailnet_key_box', 'TEXT'], ['tailnet_key_expires_at', 'INTEGER'],
     ['tailnet_recovering', 'INTEGER'], ['revoked_at', 'INTEGER'],
     ['control_grant_hash', 'TEXT'], ['control_grant_created_at', 'INTEGER'],
   ]) {
-    if (!compatColumns.has(column)) db!.exec(`ALTER TABLE device_compat_enrollments ADD COLUMN ${column} ${type}`);
+    if (!compatColumns.has(column)) db!.exec(`ALTER TABLE engine_enrollments ADD COLUMN ${column} ${type}`);
   }
-  if (!columnNames('device_compat_enrollments').has('tailnet_key_id')) {
-    db!.exec('ALTER TABLE device_compat_enrollments ADD COLUMN tailnet_key_id TEXT');
+  if (!columnNames('engine_enrollments').has('tailnet_key_id')) {
+    db!.exec('ALTER TABLE engine_enrollments ADD COLUMN tailnet_key_id TEXT');
   }
   db!.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_device_compat_registration_token
-    ON device_compat_enrollments(registration_token_hash) WHERE registration_token_hash IS NOT NULL`);
+    ON engine_enrollments(registration_token_hash) WHERE registration_token_hash IS NOT NULL`);
   ensureFleetWorkspacePositionSchema();
   ensureFleetStorage(db);
   db.exec(`

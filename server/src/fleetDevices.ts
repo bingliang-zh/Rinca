@@ -1,5 +1,5 @@
 import { paths } from './paths';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { fleetConnections, type FleetSessionEvent } from './fleetConnections';
@@ -25,17 +25,6 @@ const cleanName = (value: unknown): string | null => {
   const name = value.trim();
   return name && [...name].length <= 128 ? name : null;
 };
-
-fleetDeviceRouter.post(paths.fleet.onboard, (req, res) => {
-  const name = cleanName(req.body?.hostname), platform = req.body?.platform;
-  if (!name || !['macOS', 'Linux', 'Windows'].includes(platform)) { res.status(400).json({ error: 'Invalid device' }); return; }
-  const token = randomBytes(32).toString('base64url');
-  getDb().prepare('INSERT INTO fleet_devices (id, api_key_id, name, platform, token_hash) VALUES (?, ?, ?, ?, ?)')
-    .run(randomUUID(), req.apiKey!.id, name, platform, hash(token));
-  res.setHeader('Cache-Control', 'no-store');
-  notifyFleetNotice(req.apiKey!.id, { kind: 'devices' });
-  res.json({ device_token: token });
-});
 
 fleetDeviceRouter.get(paths.fleet.devices, (req, res) => {
   const devices = getDb().prepare('SELECT id, name, platform FROM fleet_devices WHERE api_key_id = ? ORDER BY rowid').all(req.apiKey!.id);

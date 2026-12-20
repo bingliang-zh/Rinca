@@ -639,6 +639,7 @@ export function deleteClientHistoryForKey(apiKeyId: string): void {
       db.prepare('DELETE FROM workspace_transaction_clients WHERE api_key_id = ?').run(apiKeyId);
     }
     db.prepare(`DELETE FROM fleet_devices WHERE api_key_id = ?`).run(apiKeyId);
+    db.prepare(`DELETE FROM fleet_enrollments WHERE api_key_id = ?`).run(apiKeyId);
     db.prepare(`DELETE FROM fleet_workspace_clients WHERE api_key_id = ?`).run(apiKeyId);
     db.prepare(`DELETE FROM fleet_workspaces WHERE api_key_id = ?`).run(apiKeyId);
     db.exec('COMMIT');

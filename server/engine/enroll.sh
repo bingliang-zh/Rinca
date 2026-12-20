@@ -1,10 +1,10 @@
-# The Hub injects DEVICE_COMPAT_HUB_URL and DEVICE_COMPAT_ENROLL_TOKEN above.
+# The Hub injects HUB_ENGINE_HUB_URL and HUB_ENGINE_ENROLL_TOKEN above.
 set -euo pipefail
 umask 077
 
 fail() { echo "$*" >&2; exit 1; }
-: "${DEVICE_COMPAT_HUB_URL:?Use the enrollment command supplied by the Hub.}"
-: "${DEVICE_COMPAT_ENROLL_TOKEN:?Use the enrollment command supplied by the Hub.}"
+: "${HUB_ENGINE_HUB_URL:?Use the enrollment command supplied by the Hub.}"
+: "${HUB_ENGINE_ENROLL_TOKEN:?Use the enrollment command supplied by the Hub.}"
 [[ "$(uname -s)" == Linux ]] || fail 'Linux is required.'
 for tool in curl systemctl openssl; do
   command -v "$tool" >/dev/null || fail "$tool is required."
@@ -26,22 +26,22 @@ prompt_on_terminal() {
   } 4>&2 2>/dev/null
 }
 
-headscale_login=${DEVICE_COMPAT_HEADSCALE_LOGIN_URL:-}
-install_dir="$HOME/.device-compat"
+headscale_login=${HUB_HEADSCALE_LOGIN_URL:-}
+install_dir="$HOME/.hub-engine-daemon"
 unit_dir="$HOME/.config/systemd/user"
-unit_path="$unit_dir/device-compat.service"
+unit_path="$unit_dir/hub-engine-daemon.service"
 checkpoint="$install_dir/.onboarding-pending"
 
 onboarding_fingerprint() {
-  printf '%s\0%s\0%s' "$DEVICE_COMPAT_HUB_URL" "$headscale_login" "$DEVICE_COMPAT_ENROLL_TOKEN" | openssl dgst -sha256
+  printf '%s\0%s\0%s' "$HUB_ENGINE_HUB_URL" "$headscale_login" "$HUB_ENGINE_ENROLL_TOKEN" | openssl dgst -sha256
 }
 
 finish_onboarding() {
-  DEVICE_COMPAT_HUB_URL="$DEVICE_COMPAT_HUB_URL" DEVICE_COMPAT_ENROLL_TOKEN="$DEVICE_COMPAT_ENROLL_TOKEN" \
-    DEVICE_COMPAT_DEVICE_NAME="$device_name" DEVICE_COMPAT_HOST="$profile" DEVICE_COMPAT_PUBLIC_URL="$data_plane" \
-    DEVICE_COMPAT_TOKEN_FILE="$install_dir/data-token" DEVICE_COMPAT_ENROLL_STATE_FILE="$install_dir/enrollment.json" \
-    DEVICE_COMPAT_MONITOR_TOKEN_FILE="$monitor_file" DEVICE_COMPAT_CONTROL_TOKEN_FILE="$control_file" \
-    "$install_dir/device-compat" enroll
+  HUB_ENGINE_HUB_URL="$HUB_ENGINE_HUB_URL" HUB_ENGINE_ENROLL_TOKEN="$HUB_ENGINE_ENROLL_TOKEN" \
+    HUB_ENGINE_DEVICE_NAME="$device_name" HUB_ENGINE_HOST="$profile" HUB_ENGINE_PUBLIC_URL="$data_plane" \
+    HUB_ENGINE_TOKEN_FILE="$install_dir/data-token" HUB_ENGINE_ENROLL_STATE_FILE="$install_dir/enrollment.json" \
+    HUB_ENGINE_MONITOR_TOKEN_FILE="$monitor_file" HUB_ENGINE_CONTROL_TOKEN_FILE="$control_file" \
+    "$install_dir/hub-engine-daemon" enroll
 }
 
 if [[ -n "$headscale_login" && -f "$checkpoint" && ! -L "$checkpoint" ]]; then
@@ -59,7 +59,7 @@ if [[ -n "$headscale_login" && -f "$checkpoint" && ! -L "$checkpoint" ]]; then
   '; then
     fail 'The original managed Tailnet is unavailable; refusing to resume on a different network.'
   fi
-  systemctl --user is-active --quiet device-compat.service || systemctl --user start device-compat.service \
+  systemctl --user is-active --quiet hub-engine-daemon.service || systemctl --user start hub-engine-daemon.service \
     || fail 'Could not restart the prepared Compat service.'
   data_plane="http://$address:8192"
   monitor_file="$install_dir/monitor-token"
@@ -67,22 +67,22 @@ if [[ -n "$headscale_login" && -f "$checkpoint" && ! -L "$checkpoint" ]]; then
   if [[ $control_flag == yes ]]; then control_file="$install_dir/control-token"; fi
   finish_onboarding || fail 'Hub enrollment is still pending. Retry with the original command.'
   rm -f -- "$checkpoint"
-  printf 'device-compat is enrolled and running on %s.\n' "$data_plane"
+  printf 'hub-engine-daemon is enrolled and running on %s.\n' "$data_plane"
   exit 0
 fi
 
-profile=${DEVICE_COMPAT_HOST:-}
+profile=${HUB_ENGINE_HOST:-}
 if [[ -z "$profile" ]]; then
   prompt_on_terminal 'Device profile (rebecca or spark): ' profile \
-    || fail 'Set DEVICE_COMPAT_HOST to rebecca or spark for non-interactive setup.'
+    || fail 'Set HUB_ENGINE_HOST to rebecca or spark for non-interactive setup.'
 fi
-strata_config=${DEVICE_COMPAT_STRATA_CONFIG:-$HOME/Services/strata/strata-nvfp4-coexist.json}
-static_profile=${DEVICE_COMPAT_STATIC_PROFILE:-}
+strata_config=${HUB_ENGINE_STRATA_CONFIG:-$HOME/Services/strata/strata-nvfp4-coexist.json}
+static_profile=${HUB_ENGINE_STATIC_PROFILE:-}
 case "$profile" in
   rebecca)
     role=rebecca; memory=host-only; breeze=1
     [[ -n "$headscale_login" || -n "$static_profile" || ( -f "$strata_config" && -r "$strata_config" ) ]] \
-      || fail "Strata config missing: $strata_config (set DEVICE_COMPAT_STRATA_CONFIG)." ;;
+      || fail "Strata config missing: $strata_config (set HUB_ENGINE_STRATA_CONFIG)." ;;
   spark)
     role=spark-head; memory=unified; breeze=0
     command -v sudo >/dev/null || fail 'Spark control requires sudo.' ;;
@@ -151,23 +151,23 @@ default_name=$(hostname -s) && [[ -n "$default_name" ]] || fail 'Unable to deter
 systemctl --user show-environment >/dev/null || fail 'A running systemd user manager is required.'
 
 [[ ! -e "$unit_path" && ! -L "$unit_path" && ! -e "$install_dir" && ! -L "$install_dir" ]] \
-  || fail 'Existing device-compat installation; use the enrollment CLI instead.'
+  || fail 'Existing hub-engine-daemon installation; use the enrollment CLI instead.'
 
-device_name=${DEVICE_COMPAT_DEVICE_NAME:-}
+device_name=${HUB_ENGINE_DEVICE_NAME:-}
 if [[ -z "$device_name" ]]; then
   prompt_on_terminal "Device name [$default_name]: " device_name || device_name=$default_name
 fi
 [[ "$device_name" == *[![:space:]]* ]] || device_name=$default_name
 [[ $device_name != *$'\n'* && $device_name != *$'\r'* ]] || fail 'Device name must fit on one line.'
 
-mkdir "$install_dir" || fail 'Existing device-compat directory; use the enrollment CLI instead.'
+mkdir "$install_dir" || fail 'Existing hub-engine-daemon directory; use the enrollment CLI instead.'
 unit_installed=0
 joined_tailnet=0
 linger_enabled=0
 login_user=$(id -un)
 cleanup() {
   if [[ "$unit_installed" == 1 ]]; then
-    systemctl --user disable --now device-compat.service >/dev/null 2>&1 || true
+    systemctl --user disable --now hub-engine-daemon.service >/dev/null 2>&1 || true
     rm -f -- "$unit_path"
     systemctl --user daemon-reload >/dev/null 2>&1 || true
   fi
@@ -177,10 +177,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-printf 'Fetching the device-compat binary (%s)...\n' "$goarch"
-curl -fsSL --retry 3 "$DEVICE_COMPAT_HUB_URL/device-compat/binary?arch=$goarch&token=$DEVICE_COMPAT_ENROLL_TOKEN" \
-  -o "$install_dir/device-compat"
-chmod 0700 "$install_dir/device-compat"
+printf 'Fetching the hub-engine-daemon binary (%s)...\n' "$goarch"
+curl -fsSL --retry 3 "$HUB_ENGINE_HUB_URL/engine/binary?arch=$goarch&token=$HUB_ENGINE_ENROLL_TOKEN" \
+  -o "$install_dir/hub-engine-daemon"
+chmod 0700 "$install_dir/hub-engine-daemon"
 monitor_file=
 control_file=
 if [[ -n "$headscale_login" ]]; then
@@ -201,7 +201,7 @@ if [[ -n "$headscale_login" ]]; then
   fi
   if [[ $profile == rebecca && -z $static_profile ]]; then
     if breeze=$(HARDWARE_CONTROL_ROLE=rebecca HARDWARE_CONTROL_STATE_FILE="$install_dir/state/operation.json" \
-      HARDWARE_CONTROL_STRATA_CONFIG="$strata_config" "$install_dir/device-compat" probe-rebecca-control); then
+      HARDWARE_CONTROL_STRATA_CONFIG="$strata_config" "$install_dir/hub-engine-daemon" probe-rebecca-control); then
       control_file="$install_dir/control-token"
     else
       breeze=0
@@ -209,7 +209,7 @@ if [[ -n "$headscale_login" ]]; then
     fi
   fi
   if [[ -z $control_file && -z $static_profile ]]; then
-    static_profile=$(DEVICE_COMPAT_HOST="$profile" "$install_dir/device-compat" discover)
+    static_profile=$(HUB_ENGINE_HOST="$profile" "$install_dir/hub-engine-daemon" discover)
   fi
 fi
 if [[ -n $static_profile && ! $static_profile =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]]; then
@@ -226,8 +226,8 @@ if [[ -n "$headscale_login" ]]; then
   require_logged_out
   printf 'Joining the Hub Tailnet...\n'
   join_key=$(mktemp "$install_dir/.tailnet-key.XXXXXX")
-  printf 'header = "Authorization: Bearer %s"\n' "$DEVICE_COMPAT_ENROLL_TOKEN" | \
-    curl --config - -fsS --max-time 20 -X POST "$DEVICE_COMPAT_HUB_URL/device-compat/tailnet-key" -o "$join_key" \
+  printf 'header = "Authorization: Bearer %s"\n' "$HUB_ENGINE_ENROLL_TOKEN" | \
+    curl --config - -fsS --max-time 20 -X POST "$HUB_ENGINE_HUB_URL/engine/tailnet-key" -o "$join_key" \
     || fail 'The Hub could not issue a Tailnet key. Revoke this enrollment before requesting another.'
   [[ -s "$join_key" ]] || fail 'The Hub returned no Tailnet key.'
   require_logged_out
@@ -252,35 +252,35 @@ if [[ -n "$monitor_file" ]]; then
 fi
 mkdir -p "$install_dir/state" "$unit_dir"
 
-cat > "$install_dir/device-compat.env" <<ENV
-DEVICE_COMPAT_HOST=$profile
-DEVICE_COMPAT_STATIC_PROFILE=$static_profile
-DEVICE_COMPAT_PORT=8192
-DEVICE_COMPAT_BIND=$address
-DEVICE_COMPAT_HUB_URL=$DEVICE_COMPAT_HUB_URL
-DEVICE_COMPAT_CONTROL_TOKEN_FILE=$install_dir/control-token
-DEVICE_COMPAT_MONITOR_TOKEN_FILE=$monitor_file
-DEVICE_COMPAT_TOKEN_FILE=$install_dir/data-token
-DEVICE_COMPAT_ENROLL_STATE_FILE=$install_dir/enrollment.json
+cat > "$install_dir/hub-engine-daemon.env" <<ENV
+HUB_ENGINE_HOST=$profile
+HUB_ENGINE_STATIC_PROFILE=$static_profile
+HUB_ENGINE_PORT=8192
+HUB_ENGINE_BIND=$address
+HUB_ENGINE_HUB_URL=$HUB_ENGINE_HUB_URL
+HUB_ENGINE_CONTROL_TOKEN_FILE=$install_dir/control-token
+HUB_ENGINE_MONITOR_TOKEN_FILE=$monitor_file
+HUB_ENGINE_TOKEN_FILE=$install_dir/data-token
+HUB_ENGINE_ENROLL_STATE_FILE=$install_dir/enrollment.json
 HARDWARE_CONTROL_ROLE=$role
 HARDWARE_CONTROL_STATE_FILE=$install_dir/state/operation.json
 HARDWARE_CONTROL_STRATA_CONFIG=$strata_config
 HARDWARE_CONTROL_MANAGE_BREEZE_TTS=$breeze
-DEVICE_COMPAT_SKIP_BREEZE_RECONCILE=${headscale_login:+1}
+HUB_ENGINE_SKIP_BREEZE_RECONCILE=${headscale_login:+1}
 HARDWARE_MEMORY_ARCHITECTURE=$memory
 ENV
 
 unit_installed=1
 cat > "$unit_path" <<'UNIT'
 [Unit]
-Description=device-compat (control + monitor + data planes)
+Description=hub-engine-daemon (control + monitor + data planes)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-EnvironmentFile=%h/.device-compat/device-compat.env
-ExecStart=%h/.device-compat/device-compat
+EnvironmentFile=%h/.hub-engine-daemon/hub-engine-daemon.env
+ExecStart=%h/.hub-engine-daemon/hub-engine-daemon
 Restart=on-failure
 RestartSec=10
 
@@ -288,7 +288,7 @@ RestartSec=10
 WantedBy=default.target
 UNIT
 systemctl --user daemon-reload
-systemctl --user enable --now device-compat.service
+systemctl --user enable --now hub-engine-daemon.service
 
 # Confirm the exact inference credential works and the engine profile is ready
 # before spending a single-use token or creating any Hub records.
@@ -303,8 +303,8 @@ for ((attempt=0; attempt<30; attempt++)); do
   sleep 1
 done
 if [[ "$ready" != 1 ]]; then
-  journalctl --user -u device-compat -n 20 --no-pager >&2 || true
-  fail 'The device-compat listener or engine profile did not become ready; enrollment was not submitted.'
+  journalctl --user -u hub-engine-daemon -n 20 --no-pager >&2 || true
+  fail 'The hub-engine-daemon listener or engine profile did not become ready; enrollment was not submitted.'
 fi
 
 if [[ -n "$monitor_file" ]]; then
@@ -321,7 +321,7 @@ else
   finish_onboarding
   trap - EXIT
 fi
-printf 'device-compat is enrolled and running on %s.\n' "$data_plane"
+printf 'hub-engine-daemon is enrolled and running on %s.\n' "$data_plane"
 if [[ -n $control_file || -z $headscale_login && -z $static_profile ]]; then
   printf 'Control credential file: %s/control-token\n' "$install_dir"
 fi

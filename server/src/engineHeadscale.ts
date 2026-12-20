@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-export interface CompatHeadscaleConfig {
+export interface EngineHeadscaleConfig {
   loginUrl: string;
   apiOrigin: string;
   tokenFile: string;
@@ -27,13 +27,13 @@ function origin(value: string | undefined): URL {
   return url;
 }
 
-export function compatHeadscaleConfig(): CompatHeadscaleConfig | null {
-  const login = process.env.DEVICE_COMPAT_HEADSCALE_LOGIN_URL;
-  const api = process.env.DEVICE_COMPAT_HEADSCALE_API_URL;
-  const tokenFile = process.env.DEVICE_COMPAT_HEADSCALE_TOKEN_FILE;
-  const userId = id(process.env.DEVICE_COMPAT_HEADSCALE_USER_ID);
-  const tag = process.env.DEVICE_COMPAT_HEADSCALE_TAG;
-  if (!login && !api && !tokenFile && !process.env.DEVICE_COMPAT_HEADSCALE_USER_ID && !tag) return null;
+export function engineHeadscaleConfig(): EngineHeadscaleConfig | null {
+  const login = process.env.HUB_HEADSCALE_LOGIN_URL;
+  const api = process.env.HUB_HEADSCALE_API_URL;
+  const tokenFile = process.env.HUB_HEADSCALE_TOKEN_FILE;
+  const userId = id(process.env.HUB_HEADSCALE_USER_ID);
+  const tag = process.env.HUB_HEADSCALE_TAG;
+  if (!login && !api && !tokenFile && !process.env.HUB_HEADSCALE_USER_ID && !tag) return null;
   const publicUrl = origin(login), apiUrl = origin(api);
   if (publicUrl.protocol !== 'https:' || !/^https:\/\/(?:[A-Za-z0-9.-]+|\[[A-Fa-f0-9:]+\])(?::\d+)?$/.test(publicUrl.origin)
     || !['http:', 'https:'].includes(apiUrl.protocol) || !privateApiHost(apiUrl.hostname)
@@ -43,7 +43,7 @@ export function compatHeadscaleConfig(): CompatHeadscaleConfig | null {
   return { loginUrl: publicUrl.origin, apiOrigin: apiUrl.origin, tokenFile, userId, tag };
 }
 
-async function request(config: CompatHeadscaleConfig, path: string, method: string, payload?: object, allowMissing = false): Promise<unknown> {
+async function request(config: EngineHeadscaleConfig, path: string, method: string, payload?: object, allowMissing = false): Promise<unknown> {
   const token = readFileSync(config.tokenFile, 'utf8').trim();
   if (!/^[\x21-\x7e]{16,512}$/.test(token)) throw new Error('invalid_headscale_config');
   const response = await fetch(config.apiOrigin + path, {
@@ -55,7 +55,7 @@ async function request(config: CompatHeadscaleConfig, path: string, method: stri
   return response.json();
 }
 
-export async function issueCompatKey(config: CompatHeadscaleConfig, expiration: number): Promise<{ id: string; key: string }> {
+export async function issueCompatKey(config: EngineHeadscaleConfig, expiration: number): Promise<{ id: string; key: string }> {
   const result = await request(config, '/api/v1/preauthkey', 'POST', {
     user: config.userId, reusable: false, ephemeral: false, expiration: new Date(expiration).toISOString(), aclTags: [config.tag],
   }) as { preAuthKey?: { id?: unknown; key?: unknown } } | null;
@@ -65,7 +65,7 @@ export async function issueCompatKey(config: CompatHeadscaleConfig, expiration: 
   return { id: keyId, key };
 }
 
-async function nodesForKey(config: CompatHeadscaleConfig, keyId: string): Promise<Array<{ id: string; addresses: string[] }>> {
+async function nodesForKey(config: EngineHeadscaleConfig, keyId: string): Promise<Array<{ id: string; addresses: string[] }>> {
   const result = await request(config, '/api/v1/node', 'GET') as { nodes?: Array<{
     id?: unknown; tags?: unknown; ipAddresses?: unknown; preAuthKey?: { id?: unknown };
   }> } | null;
@@ -83,21 +83,21 @@ async function nodesForKey(config: CompatHeadscaleConfig, keyId: string): Promis
   });
 }
 
-export async function compatKeyNodeAddresses(config: CompatHeadscaleConfig, keyId: string): Promise<string[] | null> {
+export async function engineKeyNodeAddresses(config: EngineHeadscaleConfig, keyId: string): Promise<string[] | null> {
   const nodes = await nodesForKey(config, keyId);
   if (nodes.length > 1) throw new Error('headscale_admission_has_multiple_nodes');
   return nodes[0]?.addresses ?? null;
 }
 
-export async function compatKeyOwnsAddress(config: CompatHeadscaleConfig, keyId: string, address: string): Promise<boolean> {
-  return (await compatKeyNodeAddresses(config, keyId))?.includes(address) ?? false;
+export async function engineKeyOwnsAddress(config: EngineHeadscaleConfig, keyId: string, address: string): Promise<boolean> {
+  return (await engineKeyNodeAddresses(config, keyId))?.includes(address) ?? false;
 }
 
-export async function expireCompatKey(config: CompatHeadscaleConfig, keyId: string): Promise<void> {
+export async function expireCompatKey(config: EngineHeadscaleConfig, keyId: string): Promise<void> {
   await request(config, '/api/v1/preauthkey/expire', 'POST', { id: keyId }, true);
 }
 
-export async function revokeCompatKey(config: CompatHeadscaleConfig, keyId: string): Promise<void> {
+export async function revokeCompatKey(config: EngineHeadscaleConfig, keyId: string): Promise<void> {
   if (!id(keyId)) throw new Error('headscale_invalid_key_id');
   await expireCompatKey(config, keyId);
   for (const node of await nodesForKey(config, keyId)) await request(config, `/api/v1/node/${node.id}`, 'DELETE', undefined, true);

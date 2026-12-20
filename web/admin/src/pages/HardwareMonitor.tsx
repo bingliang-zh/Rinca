@@ -771,7 +771,7 @@ export function HardwareMonitor() {
   const createEnrollment = useCallback(async () => {
     setOnboardError('');
     try {
-      const created = await api.createCompatEnrollment();
+      const created = await api.createEngineEnrollment();
       setOnboardGenerated(created);
     } catch {
       setOnboardError('Could not create the enrollment token.');
@@ -794,7 +794,7 @@ export function HardwareMonitor() {
     setOnboardError('');
     setStagedRevokes((ids) => [...ids, id]);
     try {
-      await api.revokeCompatEnrollment(id);
+      await api.revokeEngineEnrollment(id);
       onboardSnapshotVersion.current++;
       setOnboardEnrollments((rows) => rows.filter((row) => row.id !== id));
       setOnboardGenerated((generated) => generated?.id === id ? null : generated);

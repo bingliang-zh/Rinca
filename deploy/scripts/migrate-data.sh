@@ -99,7 +99,7 @@ def validate_data_dir(data_dir: Path, expected: str) -> None:
             device_order = {row[1] for row in con.execute('PRAGMA table_info(fleet_device_order)')}
             if not {'api_key_id', 'data', 'updated_at'} <= device_order or 'workspace_state' in tables:
                 fail(f"hub.db has incompatible Fleet device-order storage for data version {expected}")
-        if migrations_dir == default_migrations_dir and tuple(map(int, expected.split('.'))) >= (20260702, 5):
+        if migrations_dir == default_migrations_dir and (20260702, 5) <= tuple(map(int, expected.split('.'))) < (20260702, 8):
             columns = {row[1] for row in con.execute('PRAGMA table_info(device_compat_enrollments)')}
             indexes = {row[1] for row in con.execute('PRAGMA index_list(device_compat_enrollments)')}
             if not {'device_name', 'registration_token_hash', 'tailnet_key_id'} <= columns or 'idx_device_compat_registration_token' not in indexes:
@@ -111,6 +111,21 @@ def validate_data_dir(data_dir: Path, expected: str) -> None:
                 fail(f"hub.db has incompatible Compat capability storage for data version {expected}")
             if tuple(map(int, expected.split('.'))) >= (20260702, 7) and not {'control_grant_hash', 'control_grant_created_at'} <= columns:
                 fail(f"hub.db has incompatible Compat control authorization storage for data version {expected}")
+        if migrations_dir == default_migrations_dir and tuple(map(int, expected.split('.'))) >= (20260702, 8):
+            # Unified enrollment kernel (spec 63): two structurally parallel
+            # enrollment tables replace the legacy Compat registration store.
+            enrollment_requirements = {
+                'engine_enrollments': {'id', 'token_hash', 'name_hint', 'created_at', 'used_at', 'device_id', 'revoked_at'},
+                'fleet_enrollments': {'id', 'api_key_id', 'token_hash', 'tag', 'created_at', 'used_at', 'revoked_at', 'device_id'},
+            }
+            for table, required in enrollment_requirements.items():
+                actual = {row[1] for row in con.execute(f'PRAGMA table_info({table})')}
+                if not required <= actual:
+                    fail(f"hub.db has incompatible {table} storage for data version {expected}")
+            if 'device_compat_enrollments' in tables:
+                fail(f"hub.db keeps retired device_compat_enrollments for data version {expected}")
+            if 'fleet_enrollments_owner' not in {row[1] for row in con.execute('PRAGMA index_list(fleet_enrollments)')}:
+                fail(f"hub.db has incompatible fleet enrollment indexing for data version {expected}")
     finally:
         con.close()
 

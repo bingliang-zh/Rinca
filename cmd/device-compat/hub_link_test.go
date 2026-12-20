@@ -60,15 +60,15 @@ func TestHubLinkRoutesOnlyItsOwnVerifiedAddressAndDoesNotFollowRedirects(t *test
 			t.Fatal("link forwarded a redirect")
 		}
 	}
-	call("/__compat_link/hub-b/100.64.0.1/v1/models", 404)
-	call("/__compat_link/hub-a/192.168.1.1/v1/models", 404)
-	call("/__compat_link/hub-a/100.64.0.1:8080/v1/models", 404)
-	call("/__compat_link/hub-a/100.64.0.1/v1%2fmodels", 404)
+	call("/__engine_link/hub-b/100.64.0.1/v1/models", 404)
+	call("/__engine_link/hub-a/192.168.1.1/v1/models", 404)
+	call("/__engine_link/hub-a/100.64.0.1:8080/v1/models", 404)
+	call("/__engine_link/hub-a/100.64.0.1/v1%2fmodels", 404)
 	if dials.Load() != 0 {
 		t.Fatal("rejected inputs reached the transport")
 	}
-	call("/__compat_link/hub-a/100.64.0.1/v1/models?limit=1", 200)
-	call("/__compat_link/hub-a/100.64.0.1/metrics", 502)
+	call("/__engine_link/hub-a/100.64.0.1/v1/models?limit=1", 200)
+	call("/__engine_link/hub-a/100.64.0.1/metrics", 502)
 	if destinationHits.Load() != 2 {
 		t.Fatal("unexpected upstream request count")
 	}

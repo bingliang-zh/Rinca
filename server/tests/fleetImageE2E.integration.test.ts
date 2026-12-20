@@ -36,8 +36,11 @@ const PNG_HEADER = '89504e470d0a1a0a';
 const raster = (bytes: number) => Buffer.concat([Buffer.from(PNG_HEADER, 'hex'), Buffer.alloc(bytes - 8, 0x42)]);
 
 async function onboardDevice(key: string) {
-  const response = await fetch(`${base}/api/fleet/onboard`, { method: 'POST',
-    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+  const mint = await fetch(`${base}/api/fleet/enrollments`, { method: 'POST', headers: { authorization: `Bearer ${key}` } });
+  expect(mint.ok).toBe(true);
+  const { token } = await mint.json();
+  const response = await fetch(`${base}/api/fleet/enroll`, { method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ hostname: 'verify-device', platform: 'macOS' }) });
   expect(response.ok).toBe(true);
   return (await response.json()).device_token as string;

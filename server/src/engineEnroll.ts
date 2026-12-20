@@ -5,11 +5,11 @@ import { isTailnetIpv4 } from './tailnet';
 import type { Request, Response } from 'express';
 import { getDb } from './db';
 import { clearSelfHostEndpointCatalog } from './providerCatalog';
-import { compatEndpointId } from './compatEndpointId';
-import { compatLinkConfig, compatLinkOrigin } from './compatLink';
-import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } from './compatAdmission';
-import { verifyCompatReadiness } from './compatReadiness';
-import { compatHeadscaleConfig, compatKeyNodeAddresses, compatKeyOwnsAddress, expireCompatKey, issueCompatKey, revokeCompatKey, type CompatHeadscaleConfig } from './compatHeadscale';
+import { engineEndpointId } from './engineEndpointId';
+import { engineInstanceConfig, engineLinkOrigin } from './engineInstance';
+import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } from './engineAdmission';
+import { verifyEngineReadiness } from './engineReadiness';
+import { engineHeadscaleConfig, engineKeyNodeAddresses, engineKeyOwnsAddress, expireCompatKey, issueCompatKey, revokeCompatKey, type EngineHeadscaleConfig } from './engineHeadscale';
 
 const hash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -17,8 +17,8 @@ const TTL = 24 * 60 * 60 * 1000;
 const TAILNET_KEY_TTL = 10 * 60 * 1000;
 const issuingTailnetKeys = new Set<string>();
 
-const scriptPath = path.join(__dirname, '..', 'compat', 'enroll.sh');
-const managedScriptPath = path.join(__dirname, '..', 'compat', 'managed-enroll.sh');
+const scriptPath = path.join(__dirname, '..', 'engine', 'enroll.sh');
+const managedScriptPath = path.join(__dirname, '..', 'engine', 'managed-enroll.sh');
 const enrollmentStreams = new Set<Response>();
 
 interface Enrollment {
@@ -31,32 +31,32 @@ interface Enrollment {
   canEnableControl?: boolean;
 }
 
-export function createCompatEnrollment(nameHint: string): { id: string; token: string } {
+export function createEngineEnrollment(nameHint: string): { id: string; token: string } {
   const id = crypto.randomUUID();
   const token = crypto.randomBytes(32).toString('base64url');
-  getDb().prepare('INSERT INTO device_compat_enrollments (id, token_hash, name_hint, created_at) VALUES (?, ?, ?, ?)')
+  getDb().prepare('INSERT INTO engine_enrollments (id, token_hash, name_hint, created_at) VALUES (?, ?, ?, ?)')
     .run(id, hash(token), nameHint.slice(0, 120), Date.now());
   publishEnrollments();
   return { id, token };
 }
 
-export function listCompatEnrollments(): (Enrollment & { expiresAt: number })[] {
+export function listEngineEnrollments(): (Enrollment & { expiresAt: number })[] {
   const rows = getDb().prepare(`
     SELECT id, name_hint AS nameHint, device_name AS deviceName, created_at AS createdAt,
       used_at AS usedAt, device_profile AS profile,
       CASE WHEN device_profile = 'rebecca' AND used_at IS NOT NULL AND revoked_at IS NULL
         AND hardware_hub_id IS NOT NULL AND registration_token_hash IS NOT NULL
         AND hardware_origin IS NOT NULL AND monitor_token IS NOT NULL AND control_token IS NULL THEN 1 ELSE 0 END AS canEnableControl
-    FROM device_compat_enrollments ORDER BY created_at DESC
+    FROM engine_enrollments ORDER BY created_at DESC
   `).all() as unknown as Enrollment[];
   return rows.map(({ canEnableControl, ...row }) => ({ ...row, ...(canEnableControl ? { canEnableControl: true } : {}), expiresAt: row.createdAt + TTL }));
 }
 
-export function compatEnrollmentSnapshot() {
-  return { enabled: true, enrollments: listCompatEnrollments() };
+export function engineEnrollmentSnapshot() {
+  return { enabled: true, enrollments: listEngineEnrollments() };
 }
 
-const snapshotEvent = () => `data: ${JSON.stringify(compatEnrollmentSnapshot())}\n\n`;
+const snapshotEvent = () => `data: ${JSON.stringify(engineEnrollmentSnapshot())}\n\n`;
 
 export function publishEnrollments() {
   if (!enrollmentStreams.size) return;
@@ -66,7 +66,7 @@ export function publishEnrollments() {
   }
 }
 
-export function compatEnrollmentEvents(_req: Request, res: Response) {
+export function engineEnrollmentEvents(_req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Accel-Buffering', 'no');
   res.type('text/event-stream');
@@ -93,12 +93,12 @@ interface PendingEnrollment {
 function pendingEnrollment(token: string): PendingEnrollment | undefined {
   if (!TOKEN.test(token)) return undefined;
   return getDb().prepare(`SELECT id, created_at, tailnet_key_id, continuation_token_hash,
-    tailnet_key_box, tailnet_key_expires_at, tailnet_recovering FROM device_compat_enrollments
+    tailnet_key_box, tailnet_key_expires_at, tailnet_recovering FROM engine_enrollments
     WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`)
     .get(hash(token), Date.now() - TTL) as unknown as PendingEnrollment | undefined;
 }
 
-export async function compatTailnetKeyHandler(req: Request, res: Response) {
+export async function engineTailnetKeyHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
   const pending = token && pendingEnrollment(token);
@@ -108,9 +108,9 @@ export async function compatTailnetKeyHandler(req: Request, res: Response) {
   }
   issuingTailnetKeys.add(pending.id);
   try {
-    const config = compatHeadscaleConfig();
+    const config = engineHeadscaleConfig();
     if (!config) { res.sendStatus(404); return; }
-    const link = compatLinkConfig();
+    const link = engineInstanceConfig();
     if (link) {
       await managedAdmission(req, res, token, pending, config, link.hubId);
       return;
@@ -119,7 +119,7 @@ export async function compatTailnetKeyHandler(req: Request, res: Response) {
       res.status(409).json({ error: 'tailnet_key_already_issued' }); return;
     }
     const issued = await issueCompatKey(config, Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL));
-    const saved = transaction(db => db.prepare(`UPDATE device_compat_enrollments SET tailnet_key_id = ?
+    const saved = transaction(db => db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = ?
       WHERE id = ? AND tailnet_key_id IS NULL AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`)
       .run(issued.id, pending.id, Date.now() - TTL));
     if (saved.changes !== 1) {
@@ -135,7 +135,7 @@ export async function compatTailnetKeyHandler(req: Request, res: Response) {
 }
 
 async function managedAdmission(req: Request, res: Response, token: string, pending: PendingEnrollment,
-  config: CompatHeadscaleConfig, hubId: string): Promise<void> {
+  config: EngineHeadscaleConfig, hubId: string): Promise<void> {
   const proof = req.get('x-compat-continuation') ?? '';
   const localNode = req.body?.localNode;
   if (!TOKEN.test(proof) || proof === token || req.body?.hubInstanceId !== hubId
@@ -149,7 +149,7 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
   const aad = (keyId: string) => `${hubId}:${pending.id}:${keyId}`;
   if (!pending.continuation_token_hash) {
     if (localNode !== 'unregistered' || pending.tailnet_key_id) { pendingError(); return; }
-    const claimed = db.prepare(`UPDATE device_compat_enrollments SET continuation_token_hash = ?
+    const claimed = db.prepare(`UPDATE engine_enrollments SET continuation_token_hash = ?
       WHERE id = ? AND continuation_token_hash IS NULL AND tailnet_key_id IS NULL
         AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`).run(proofHash, pending.id, now());
     if (claimed.changes !== 1) { pendingError(); return; }
@@ -159,7 +159,7 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
 
   if (pending.tailnet_key_id) {
     const keyId = pending.tailnet_key_id;
-    const addresses = await compatKeyNodeAddresses(config, keyId);
+    const addresses = await engineKeyNodeAddresses(config, keyId);
     const live = pendingEnrollment(token);
     if (!live || live.tailnet_key_id !== keyId) { pendingError(); return; }
     if (localNode === 'persisted') {
@@ -172,12 +172,12 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
     }
     // Fence finalization before retiring a spent, expired, or interrupted
     // admission. Persist the fence so recovery can retry after a lost reply.
-    const fenced = db.prepare(`UPDATE device_compat_enrollments SET tailnet_recovering = 1
+    const fenced = db.prepare(`UPDATE engine_enrollments SET tailnet_recovering = 1
       WHERE id = ? AND continuation_token_hash = ? AND tailnet_key_id = ?
         AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`).run(pending.id, proofHash, keyId, now());
     if (fenced.changes !== 1) { pendingError(); return; }
     await revokeCompatKey(config, keyId);
-    const retired = db.prepare(`UPDATE device_compat_enrollments SET tailnet_key_id = NULL,
+    const retired = db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = NULL,
       tailnet_key_box = NULL, tailnet_key_expires_at = NULL, tailnet_recovering = NULL
       WHERE id = ? AND continuation_token_hash = ? AND tailnet_key_id = ? AND tailnet_recovering = 1
         AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`).run(pending.id, proofHash, keyId, now());
@@ -189,7 +189,7 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
   const expires = Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL);
   if (expires <= Date.now()) { pendingError(); return; }
   const grant = await issueCompatKey(config, expires);
-  const installed = db.prepare(`UPDATE device_compat_enrollments SET tailnet_key_id = ?,
+  const installed = db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = ?,
     tailnet_key_box = ?, tailnet_key_expires_at = ? WHERE id = ? AND continuation_token_hash = ?
     AND tailnet_key_id IS NULL AND tailnet_recovering IS NULL AND used_at IS NULL AND revoked_at IS NULL
     AND created_at > ?`).run(grant.id, sealAdmission(grant.key, proof, aad(grant.id)), expires, pending.id, proofHash, now());
@@ -213,22 +213,22 @@ function transaction<T>(run: (db: ReturnType<typeof getDb>) => T): T {
   }
 }
 
-export async function revokeCompatEnrollment(id: string): Promise<boolean> {
+export async function revokeEngineEnrollment(id: string): Promise<boolean> {
   const row = transaction((db) => {
-    const found = db.prepare(`UPDATE device_compat_enrollments SET revoked_at = COALESCE(revoked_at, ?), tailnet_key_box = NULL
+    const found = db.prepare(`UPDATE engine_enrollments SET revoked_at = COALESCE(revoked_at, ?), tailnet_key_box = NULL
       WHERE id = ? RETURNING tailnet_key_id, used_at`).get(Date.now(), id);
-    if (found && found.used_at !== null) db.prepare('DELETE FROM self_host_endpoints WHERE id = ?').run(compatEndpointId(id));
+    if (found && found.used_at !== null) db.prepare('DELETE FROM self_host_endpoints WHERE id = ?').run(engineEndpointId(id));
     return found;
   });
   if (!row) return false;
-  if (row.used_at !== null) clearSelfHostEndpointCatalog(compatEndpointId(id));
+  if (row.used_at !== null) clearSelfHostEndpointCatalog(engineEndpointId(id));
   // A failed remote cleanup leaves a correctly fenced row for an Admin retry.
   if (typeof row.tailnet_key_id === 'string') {
-    const config = compatHeadscaleConfig();
+    const config = engineHeadscaleConfig();
     if (!config) throw new Error('headscale_unavailable');
     await revokeCompatKey(config, row.tailnet_key_id);
   }
-  getDb().prepare('DELETE FROM device_compat_enrollments WHERE id = ? AND revoked_at IS NOT NULL').run(id);
+  getDb().prepare('DELETE FROM engine_enrollments WHERE id = ? AND revoked_at IS NOT NULL').run(id);
   publishEnrollments();
   return true;
 }
@@ -240,7 +240,7 @@ function tailnetOrigin(value: unknown): string | null {
 }
 
 // Use a strict origin grammar before embedding the origin in a shell command.
-export function compatHubOrigin(req: Request): string | null {
+export function engineHubOrigin(req: Request): string | null {
   try {
     const host = req.get('host') ?? '';
     if (!/^(?:[A-Za-z0-9.-]+|\[[a-fA-F0-9:]+\])(?::\d+)?$/.test(host)) return null;
@@ -249,7 +249,7 @@ export function compatHubOrigin(req: Request): string | null {
   } catch { return null; }
 }
 
-export async function compatEnrollHandler(req: Request, res: Response) {
+export async function engineEnrollHandler(req: Request, res: Response) {
   const token = typeof req.body?.token === 'string' ? req.body.token : '';
   const pending = pendingEnrollment(token);
   if (!pending) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
@@ -282,19 +282,19 @@ export async function compatEnrollHandler(req: Request, res: Response) {
   }
 
   try {
-    const config = compatHeadscaleConfig();
+    const config = engineHeadscaleConfig();
     if (config || pending.tailnet_key_id || monitorToken) {
       if (!config) throw new Error('headscale_unavailable');
-      if (!pending.tailnet_key_id || !await compatKeyOwnsAddress(config, pending.tailnet_key_id, new URL(baseUrl).hostname)) {
+      if (!pending.tailnet_key_id || !await engineKeyOwnsAddress(config, pending.tailnet_key_id, new URL(baseUrl).hostname)) {
         res.status(409).json({ error: 'tailnet_registration_unverified' }); return;
       }
     }
   } catch {
     res.status(503).json({ error: 'headscale_unavailable' }); return;
   }
-  let link: ReturnType<typeof compatLinkConfig>;
-  try { link = compatLinkConfig(); }
-  catch { res.status(503).json({ error: 'compat_link_unavailable' }); return; }
+  let link: ReturnType<typeof engineInstanceConfig>;
+  try { link = engineInstanceConfig(); }
+  catch { res.status(503).json({ error: 'engine_link_unavailable' }); return; }
   if (link ? req.body.hubInstanceId !== link.hubId || !monitorToken : req.body.hubInstanceId !== undefined || pending.continuation_token_hash !== null) {
     res.status(400).json({ error: 'invalid_pairing_hub' }); return;
   }
@@ -315,14 +315,14 @@ export async function compatEnrollHandler(req: Request, res: Response) {
     res.status(400).json({ error: 'invalid_monitor_only' }); return;
   }
   if (monitorToken) {
-    try { await verifyCompatReadiness(link ? compatLinkOrigin(link.hubId, baseUrl) : baseUrl, monitorToken, controlToken, monitorOnly); }
+    try { await verifyEngineReadiness(link ? engineLinkOrigin(link.hubId, baseUrl) : baseUrl, monitorToken, controlToken, monitorOnly); }
     catch { res.status(502).json({ error: 'device_readiness_failed' }); return; }
   }
   const registrationToken = typeof registrationReceipt === 'string'
     ? registrationReceipt : crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
   const id = transaction((db) => {
-    const enrollment = db.prepare(`UPDATE device_compat_enrollments
+    const enrollment = db.prepare(`UPDATE engine_enrollments
       SET used_at = ?, device_name = ?, device_profile = ?, registration_token_hash = ?, monitor_token = ?, control_token = ?, hardware_origin = ?, hardware_hub_id = ?,
         continuation_token_hash = NULL, tailnet_key_box = NULL, tailnet_key_expires_at = NULL
       WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND tailnet_key_id IS ?
@@ -331,51 +331,51 @@ export async function compatEnrollHandler(req: Request, res: Response) {
         hash(token), pending.tailnet_key_id, now - TTL);
     if (typeof enrollment?.id !== 'string') return null;
     if (!monitorOnly) db.prepare(`INSERT INTO self_host_endpoints (id, name, base_url, api_key, enabled, created_at, updated_at)
-      VALUES (?, ?, ?, ?, 1, ?, ?)`).run(compatEndpointId(enrollment.id), name, baseUrl, dataToken, now, now);
+      VALUES (?, ?, ?, ?, 1, ?, ?)`).run(engineEndpointId(enrollment.id), name, baseUrl, dataToken, now, now);
     return enrollment.id;
   });
   if (!id) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
-  clearSelfHostEndpointCatalog(compatEndpointId(id));
+  clearSelfHostEndpointCatalog(engineEndpointId(id));
   publishEnrollments();
   res.setHeader('Cache-Control', 'no-store');
   res.json({ registration_token: registrationToken });
 }
 
-export function compatEnrollmentStatusHandler(req: Request, res: Response) {
+export function engineEnrollmentStatusHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
-  const registered = token && getDb().prepare(`SELECT 1 FROM device_compat_enrollments
+  const registered = token && getDb().prepare(`SELECT 1 FROM engine_enrollments
     WHERE registration_token_hash = ? AND used_at IS NOT NULL AND revoked_at IS NULL`).get(hash(token));
   res.sendStatus(registered ? 204 : 401);
 }
 
-export function compatEnrollScriptHandler(req: Request, res: Response) {
+export function engineEnrollScriptHandler(req: Request, res: Response) {
   const token = typeof req.query.token === 'string' ? req.query.token : '';
   const pending = pendingEnrollment(token);
   if (!pending) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
-  const origin = compatHubOrigin(req);
+  const origin = engineHubOrigin(req);
   if (!origin) { res.status(400).json({ error: 'invalid_origin' }); return; }
   let loginUrl: string | undefined;
-  let link: ReturnType<typeof compatLinkConfig>;
-  try { loginUrl = compatHeadscaleConfig()?.loginUrl; link = compatLinkConfig(); }
+  let link: ReturnType<typeof engineInstanceConfig>;
+  try { loginUrl = engineHeadscaleConfig()?.loginUrl; link = engineInstanceConfig(); }
   catch { res.status(503).json({ error: 'headscale_unavailable' }); return; }
   if (link && (!loginUrl || !origin.startsWith('https://'))) {
     res.status(503).json({ error: 'managed_pairing_requires_https_headscale' }); return;
   }
   res.setHeader('Cache-Control', 'no-store');
   res.type('text/x-shellscript').send(
-    `#!/usr/bin/env bash\nDEVICE_COMPAT_HUB_URL='${origin}'\nDEVICE_COMPAT_ENROLL_TOKEN='${token}'\n`
-    + (loginUrl ? `DEVICE_COMPAT_HEADSCALE_LOGIN_URL='${loginUrl}'\n` : '')
-    + (link ? `DEVICE_COMPAT_HUB_INSTANCE_ID='${link.hubId}'\nDEVICE_COMPAT_ENROLLMENT_ID='${pending.id}'\n` : '')
+    `#!/usr/bin/env bash\nHUB_ENGINE_HUB_URL='${origin}'\nHUB_ENGINE_ENROLL_TOKEN='${token}'\n`
+    + (loginUrl ? `HUB_HEADSCALE_LOGIN_URL='${loginUrl}'\n` : '')
+    + (link ? `HUB_ENGINE_INSTANCE_ID='${link.hubId}'\nHUB_ENGINE_ENROLLMENT_ID='${pending.id}'\n` : '')
     + fs.readFileSync(link ? managedScriptPath : scriptPath, 'utf8'));
 }
 
-export function compatBinaryHandler(req: Request, res: Response) {
+export function engineBinaryHandler(req: Request, res: Response) {
   const token = typeof req.query.token === 'string' ? req.query.token : '';
   if (!pendingEnrollment(token)) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
   const arch = req.query.arch;
   if (arch !== 'amd64' && arch !== 'arm64') { res.status(400).json({ error: 'invalid_arch' }); return; }
-  const binary = path.resolve(process.env.AI_PROXY_HUB_DATA_DIR || path.join(__dirname, '..', 'data'), 'compat', `device-compat-linux-${arch}`);
+  const binary = path.resolve(process.env.AI_PROXY_HUB_DATA_DIR || path.join(__dirname, '..', 'data'), 'hub-engine-daemon', `hub-engine-daemon-linux-${arch}`);
   if (!fs.existsSync(binary)) { res.status(503).json({ error: 'binary_unavailable' }); return; }
   res.setHeader('Cache-Control', 'no-store');
   res.type('application/octet-stream').sendFile(binary);

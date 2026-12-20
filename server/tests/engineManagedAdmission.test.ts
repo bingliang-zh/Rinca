@@ -4,14 +4,14 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
 import { closeDbForTests, getDb } from '../src/db';
-import { compatEnrollHandler, compatEnrollmentStatusHandler, compatTailnetKeyHandler, createCompatEnrollment, revokeCompatEnrollment } from '../src/compatEnroll';
-import { compatLinkConfig } from '../src/compatLink';
-import { verifyCompatReadiness } from '../src/compatReadiness';
+import { engineEnrollHandler, engineEnrollmentStatusHandler, engineTailnetKeyHandler, createEngineEnrollment, revokeEngineEnrollment } from '../src/engineEnroll';
+import { engineInstanceConfig } from '../src/engineInstance';
+import { verifyEngineReadiness } from '../src/engineReadiness';
 
-vi.mock('../src/compatReadiness', () => ({ verifyCompatReadiness: vi.fn() }));
+vi.mock('../src/engineReadiness', () => ({ verifyEngineReadiness: vi.fn() }));
 
 it('replays a saved grant, repairs only an orphaned node, fences a raced commit and retries revoked-node cleanup', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'compat-admission-'));
+  const dir = mkdtempSync(join(tmpdir(), 'engine-admission-'));
   const secretFile = join(dir, 'headscale-token');
   writeFileSync(secretFile, 'fixture-headscale-management');
   const nodes = new Map<string, string>();
@@ -32,9 +32,9 @@ it('replays a saved grant, repairs only an orphaned node, fences a raced commit 
     nodes.delete(req.params.id);
     res.json({});
   });
-  fixture.post('/device-compat/tailnet-key', compatTailnetKeyHandler);
-  fixture.post('/device-compat/enroll', compatEnrollHandler);
-  fixture.get('/device-compat/status', compatEnrollmentStatusHandler);
+  fixture.post('/engine/tailnet-key', engineTailnetKeyHandler);
+  fixture.post('/engine/enroll', engineEnrollHandler);
+  fixture.get('/engine/status', engineEnrollmentStatusHandler);
   const server = fixture.listen(0, '127.0.0.1');
   try {
     await new Promise<void>(resolve => server.once('listening', resolve));
@@ -42,22 +42,22 @@ it('replays a saved grant, repairs only an orphaned node, fences a raced commit 
     if (!address || typeof address === 'string') throw new Error('missing test server');
     const origin = `http://127.0.0.1:${address.port}`;
     vi.stubEnv('AI_PROXY_HUB_DATA_DIR', dir);
-    vi.stubEnv('DEVICE_COMPAT_HEADSCALE_LOGIN_URL', 'https://headscale.example.test');
-    vi.stubEnv('DEVICE_COMPAT_HEADSCALE_API_URL', origin);
-    vi.stubEnv('DEVICE_COMPAT_HEADSCALE_TOKEN_FILE', secretFile);
-    vi.stubEnv('DEVICE_COMPAT_HEADSCALE_USER_ID', '7');
-    vi.stubEnv('DEVICE_COMPAT_HEADSCALE_TAG', 'tag:compat');
-    vi.stubEnv('DEVICE_COMPAT_LINK_PORT', '19193');
-    const { hubId } = compatLinkConfig()!;
+    vi.stubEnv('HUB_HEADSCALE_LOGIN_URL', 'https://headscale.example.test');
+    vi.stubEnv('HUB_HEADSCALE_API_URL', origin);
+    vi.stubEnv('HUB_HEADSCALE_TOKEN_FILE', secretFile);
+    vi.stubEnv('HUB_HEADSCALE_USER_ID', '7');
+    vi.stubEnv('HUB_HEADSCALE_TAG', 'tag:compat');
+    vi.stubEnv('HUB_ENGINE_LINK_PORT', '19193');
+    const { hubId } = engineInstanceConfig()!;
     const proof = 'p'.repeat(43);
-    const { id, token } = createCompatEnrollment('interrupted device');
+    const { id, token } = createEngineEnrollment('interrupted device');
     nodes.set('777', '100.64.0.77'); // unrelated node even though it carries the same tag
-    const claim = (localNode = 'unregistered', continuation = proof, bearer = token) => fetch(`${origin}/device-compat/tailnet-key`, {
+    const claim = (localNode = 'unregistered', continuation = proof, bearer = token) => fetch(`${origin}/engine/tailnet-key`, {
       method: 'POST', headers: { Authorization: `Bearer ${bearer}`, 'X-Compat-Continuation': continuation, 'Content-Type': 'application/json' },
       body: JSON.stringify({ hubInstanceId: hubId, localNode }),
     });
     expect(await (await claim()).json()).toEqual({ state: 'join', key: key(41) });
-    let row = getDb().prepare('SELECT * FROM device_compat_enrollments WHERE id = ?').get(id);
+    let row = getDb().prepare('SELECT * FROM engine_enrollments WHERE id = ?').get(id);
     expect(JSON.stringify(row)).not.toContain(proof);
     expect(JSON.stringify(row)).not.toContain(key(41));
     expect(await (await claim()).json()).toEqual({ state: 'join', key: key(41) });
@@ -68,7 +68,7 @@ it('replays a saved grant, repairs only an orphaned node, fences a raced commit 
     expect(removed).toEqual([]);
 
     const receipt = 'r'.repeat(43);
-    const enroll = (ip: string) => fetch(`${origin}/device-compat/enroll`, {
+    const enroll = (ip: string) => fetch(`${origin}/engine/enroll`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Compat-Continuation': proof },
       body: JSON.stringify({ token, hostname: 'Spark', platform: 'Linux', profile: 'spark', hubInstanceId: hubId, registrationReceipt: receipt,
         hardware: { monitorToken: 'm'.repeat(43) }, dataPlane: { baseUrl: `http://${ip}:8192`, token: 'd'.repeat(43) } }),
@@ -77,7 +77,7 @@ it('replays a saved grant, repairs only an orphaned node, fences a raced commit 
     let entered: () => void = () => undefined;
     const blocked = new Promise<void>(resolve => { release = resolve; });
     const verifying = new Promise<void>(resolve => { entered = resolve; });
-    vi.mocked(verifyCompatReadiness).mockImplementationOnce(async () => { entered(); await blocked; });
+    vi.mocked(verifyEngineReadiness).mockImplementationOnce(async () => { entered(); await blocked; });
     const staleCommit = enroll('100.64.0.8');
     await verifying;
     try {
@@ -91,21 +91,21 @@ it('replays a saved grant, repairs only an orphaned node, fences a raced commit 
 
     nodes.set('42', '100.64.0.9');
     expect((await enroll('100.64.0.9')).status).toBe(200);
-    row = getDb().prepare('SELECT continuation_token_hash, tailnet_key_box FROM device_compat_enrollments WHERE id = ?').get(id);
+    row = getDb().prepare('SELECT continuation_token_hash, tailnet_key_box FROM engine_enrollments WHERE id = ?').get(id);
     expect(row).toEqual({ continuation_token_hash: null, tailnet_key_box: null });
     failCleanup = true;
-    await expect(revokeCompatEnrollment(id)).rejects.toThrow();
-    const status = () => fetch(`${origin}/device-compat/status`, { headers: { Authorization: `Bearer ${receipt}` } });
+    await expect(revokeEngineEnrollment(id)).rejects.toThrow();
+    const status = () => fetch(`${origin}/engine/status`, { headers: { Authorization: `Bearer ${receipt}` } });
     expect((await status()).status).toBe(401);
     expect((await claim()).status).toBe(401);
     expect(getDb().prepare('SELECT id FROM self_host_endpoints').all()).toEqual([]);
     failCleanup = false;
-    expect(await revokeCompatEnrollment(id)).toBe(true);
+    expect(await revokeEngineEnrollment(id)).toBe(true);
     expect(removed).toEqual(['41', '42']);
     expect([...nodes.keys()]).toEqual(['777']);
 
-    const stale = createCompatEnrollment('expired');
-    getDb().prepare('UPDATE device_compat_enrollments SET created_at = 1 WHERE id = ?').run(stale.id);
+    const stale = createEngineEnrollment('expired');
+    getDb().prepare('UPDATE engine_enrollments SET created_at = 1 WHERE id = ?').run(stale.id);
     expect((await claim('unregistered', proof, stale.token)).status).toBe(401);
     expect(nextId).toBe(42);
   } finally {

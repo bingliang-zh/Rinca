@@ -600,7 +600,7 @@ describe('admin session boundary', () => {
 
   it('allows authenticated administrators to mint ownerless Compat installation tokens', async () => {
     await startApp();
-    const url = `${baseUrl}/admin/api/compat/enrollments`;
+    const url = `${baseUrl}/admin/api/engine/enrollments`;
     const post = (headers: Record<string, string>) => realFetch(url, { method: 'POST', redirect: 'manual', headers });
     expect((await post({})).status).toBe(302);
     const cookie = await login();
@@ -610,7 +610,7 @@ describe('admin session boundary', () => {
     expect(result.status).toBe(200);
     expect(result.headers.get('cache-control')).toBe('no-store');
     const { command } = await result.json();
-    const installer = command.match(/ compat-onboard '([^'\n]+)'$/)?.[1];
+    const installer = command.match(/ engine-enroll '([^'\n]+)'$/)?.[1];
     expect(installer).toBeTruthy();
     expect((await realFetch(installer)).status).toBe(200);
   });

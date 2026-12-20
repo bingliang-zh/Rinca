@@ -19,8 +19,8 @@ import { readHardwareConfigSection } from './hardwareRuntimeConfig';
 import { isTailnetIpv4 } from './tailnet';
 import { emitLogEvent } from './logger';
 import { getSelfHostEndpointRecord, listSelfHostEndpointRecords } from './selfHostEndpoints';
-import { compatEnrollmentId } from './compatEndpointId';
-import { compatHardwareTargets } from './compatHardwareTargets';
+import { engineEnrollmentId } from './engineEndpointId';
+import { engineHardwareTargets } from './engineHardwareTargets';
 import { InferenceMonitor, type InferenceEndpoint } from './inferenceMonitor';
 import {
   deleteHardwareTelemetryBefore,
@@ -327,7 +327,7 @@ function configuredEndpoints(value: unknown, field: string): string[] | undefine
   if (!Array.isArray(value) || value.length > 8) {
     throw new Error(`${field} must be an array of at most eight endpoint ids`);
   }
-  const ids = value.map((item, index) => typeof item === 'string' && compatEnrollmentId(item)
+  const ids = value.map((item, index) => typeof item === 'string' && engineEnrollmentId(item)
     ? item : stableId(item, `${field}[${index}]`));
   if (new Set(ids).size !== ids.length) throw new Error(`${field} contains a duplicate endpoint id`);
   return ids;
@@ -404,7 +404,7 @@ function loadConfig(): HardwareMonitorConfig {
 
 /** Monitor and control must agree on which manual card a pairing shadows. */
 export function compatHardwareView() {
-  const registrations = compatHardwareTargets();
+  const registrations = engineHardwareTargets();
   if (!registrations.length) return [];
   const manual = configCache ??= loadConfig();
   return registrations.flatMap(row => {
@@ -441,14 +441,14 @@ export function resetHardwareMonitorConfigForTests(): void {
 }
 
 function boundEndpointTargets(current: HardwareMonitorConfig, endpoint: { id: string; baseUrl: string; pairedTailnetOrigin?: string }): ConfiguredHardwareTarget[] {
-  const enrollmentId = compatEnrollmentId(endpoint.id);
+  const enrollmentId = engineEnrollmentId(endpoint.id);
   const origin = endpoint.pairedTailnetOrigin ?? endpoint.baseUrl;
   const ipv4 = /^http:\/\/([0-9.]+):8192$/.exec(origin)?.[1];
   let automatic: ConfiguredHardwareTarget | undefined;
   const paired = enrollmentId && current.targets.some(target => target.pairingEndpointId === endpoint.id);
   if (!paired && enrollmentId && ipv4 && isTailnetIpv4(ipv4)) {
     const matches = current.targets.filter(target => !target.pairingEndpointId && target.baseUrl === origin);
-    if (matches.length === 1 && getDb().prepare(`SELECT 1 FROM device_compat_enrollments
+    if (matches.length === 1 && getDb().prepare(`SELECT 1 FROM engine_enrollments
       WHERE id = ? AND used_at IS NOT NULL`).get(enrollmentId)) automatic = matches[0];
   }
   return current.targets.filter(target => target === automatic || target.endpoints?.includes(endpoint.id));
