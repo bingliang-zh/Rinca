@@ -11,7 +11,7 @@ import { getPublicPricingCatalog } from './pricing';
 import { byModel, summary, dailyUsageBundle, dailyPerf, perfPoints, fromMsForDays, modelList, providerModelList, recent, type UsageSurface } from './stats';
 import { readUsageProvider } from './usageProviderFilter';
 import { verifyPassword, hashPassword, timingSafeEqualHex } from './security';
-import { clearProviderCatalogCache, clearSelfHostEndpointCatalog, getProviderDiagnosticStates, llmModelExistsInCatalog, PROVIDER_RAW_MODEL_METADATA, type ProviderModel, type SelfHostDiscoveryState } from './providerCatalog';
+import { clearProviderCatalogCache, clearSelfHostEndpointCatalog, getProviderDiagnosticStates, PROVIDER_RAW_MODEL_METADATA, type ProviderModel, type SelfHostDiscoveryState } from './providerCatalog';
 import { detectSavedSelfHostEndpoint, detectSelfHostEndpoint } from './providerCatalog';
 import { deleteSelfHostEndpoint, getSelfHostEndpointRecord, listSelfHostEndpoints, saveSelfHostEndpoint } from './selfHostEndpoints';
 import { compatEnrollmentEvents, compatEnrollmentSnapshot, compatHubOrigin, createCompatEnrollment, revokeCompatEnrollment } from './compatEnroll';
@@ -938,13 +938,8 @@ router.get(paths.admin.services._index, adminAuth, (_req: Request, res: Response
   res.json(publicServiceConfig());
 });
 
-router.patch(paths.admin.services._index, adminAuth, csrfProtection, async (req: Request, res: Response) => {
+router.patch(paths.admin.services._index, adminAuth, csrfProtection, (req: Request, res: Response) => {
   try {
-    const defaultModel = typeof req.body?.defaultLlmModel === 'string' ? req.body.defaultLlmModel.trim() : '';
-    if (defaultModel && !(await llmModelExistsInCatalog(defaultModel))) {
-      res.status(400).json({ error: `Default model '${defaultModel}' is not present in any provider catalog` });
-      return;
-    }
     saveServiceConfig(req.body ?? {});
     if ('azureLlmEndpoint' in req.body || 'azureLlmKey' in req.body || 'azureLlmModels' in req.body) clearProviderCatalogCache('azure');
     if ('deepseekApiKey' in req.body) clearProviderCatalogCache('deepseek');

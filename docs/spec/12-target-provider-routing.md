@@ -161,10 +161,12 @@ When a default is configured, the request resolves as if it had named that
 model id; the route, response echo, and usage records carry the resolved
 model, never `default`. When no default is configured, an absent model remains
 `400 missing_model` and a literal `default` id falls through to ordinary exact
-catalog matching. The Admin page only saves a default that currently exists in
-some provider catalog (current or last-known rows); if the model later
-disappears, dependent requests fail with the ordinary `model_not_allowed` /
-provider-availability errors rather than silently selecting another model.
+catalog matching. The Admin page offers the default as a free-form combobox
+(catalog suggestions plus manual entry, clearable); the saved id is not
+required to exist in a provider catalog at save time. If the model does not
+exist or later disappears, dependent requests fail with the ordinary
+`model_not_allowed` / provider-availability errors rather than silently
+selecting another model.
 `GET /api/v1/models` exposes the configured id as `default_model` and adds a
 virtual `default` catalog row (owned by `ai-proxy-hub`, supporting all three
 LLM endpoints) so name-validating clients can discover and select the

@@ -70,7 +70,7 @@ function DefaultModelPreview({ defaultLlmModel }: { defaultLlmModel: string }) {
 }
 
 async function headerReady() {
-  await within(document.body).findByRole('combobox', { name: 'Default LLM model' });
+  await within(document.body).findByLabelText('Default LLM model');
   (document.activeElement as HTMLElement | null)?.blur();
   await settle();
 }
@@ -86,11 +86,11 @@ export const HeaderSelector = {
   play: async () => {
     await headerReady();
     await captureInRunner(header(), 'default-model-empty');
-    await userEvent.selectOptions(
-      await within(document.body).findByRole('combobox', { name: 'Default LLM model' }),
-      'gemma-3',
-    );
-    await userEvent.click(within(document.body).getByRole('button', { name: "Apply" }));
+    const input = await within(document.body).findByLabelText('Default LLM model');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'gemma-3');
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.click(within(document.body).getByRole('button', { name: 'Apply' }));
     await within(document.body).findByRole('button', { name: "Apply" });
     await settle();
     (document.activeElement as HTMLElement | null)?.blur();

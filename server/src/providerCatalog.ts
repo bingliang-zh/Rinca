@@ -1789,17 +1789,6 @@ export async function getAggregateModelCatalog(apiKey: ApiKey): Promise<Aggregat
   return { ...list, models: toCodexModelCatalog(data), default_model: defaultModel };
 }
 
-/** Whether a model id exists in any provider's current or last-known catalog,
- * used to validate the admin-configured default model before saving it. */
-export async function llmModelExistsInCatalog(modelId: string): Promise<boolean> {
-  for (const provider of getActiveProviders()) {
-    const catalog = await getProviderCatalog(provider);
-    const rows = catalog.available ? catalog.models : catalog.lastKnownModels ?? catalog.models;
-    if (rows.some((row) => row.id === modelId)) return true;
-  }
-  return false;
-}
-
 function toCodexModelCatalog(models: ProviderModel[]): CodexCatalogWireModel[] {
   // Same canonical facts, expressed using Codex ModelInfo field names.
   return buildCodexModelCatalog(models).map(entry => toCodexCatalogWireModel(entry));

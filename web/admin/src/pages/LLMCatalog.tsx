@@ -46,13 +46,14 @@ export function LLMCatalog({ active = true }: { active?: boolean }) {
   }, [active, services]);
   const catalogModelIds = [...new Set(providers.flatMap(row => (row.available ? row.models ?? [] : []).map(model => model.id)))].sort();
   const savedDefault = services?.defaultLlmModel ?? '';
-  const defaultModelOptions = savedDefault && !catalogModelIds.includes(savedDefault)
+  const defaultModelSuggestions = savedDefault && !catalogModelIds.includes(savedDefault)
     ? [...catalogModelIds, savedDefault].sort() : catalogModelIds;
+  const trimmedDefaultModel = defaultModel.trim();
   async function saveDefaultModel() {
     if (defaultModelBusy) return;
     setDefaultModelBusy(true); setDefaultModelError('');
     try {
-      const next = await api.saveServices({ defaultLlmModel: defaultModel });
+      const next = await api.saveServices({ defaultLlmModel: trimmedDefaultModel });
       setServices(next); setDefaultModel(next.defaultLlmModel ?? '');
     } catch (error) {
       setDefaultModelError(error instanceof Error ? error.message : 'Could not save the default model.');
@@ -70,13 +71,14 @@ export function LLMCatalog({ active = true }: { active?: boolean }) {
   return <>
     <div className={`${adminUI.sectionHeaderBase} ${adminUI.sectionHeader} ${adminUI.providerDetailHeader}`}>
       <div className={adminUI.defaultModelControl} data-default-model-control>
-        <select aria-label="Default LLM model" disabled={!services || defaultModelBusy}
-          value={defaultModel} onChange={(event) => setDefaultModel(event.target.value)}>
-          <option value="">No default model</option>
-          {defaultModelOptions.map((id) => <option key={id} value={id}>{id}</option>)}
-        </select>
+        <input aria-label="Default LLM model" list="default-llm-model-options" autoComplete="off" spellCheck={false}
+          disabled={!services || defaultModelBusy} placeholder="No default model"
+          value={defaultModel} onChange={(event) => setDefaultModel(event.target.value)} />
+        <datalist id="default-llm-model-options">
+          {defaultModelSuggestions.map((id) => <option key={id} value={id} />)}
+        </datalist>
         <Button variant="outline" size="sm" onClick={() => void saveDefaultModel()}
-          disabled={!services || defaultModelBusy || defaultModel === savedDefault}>{defaultModelBusy ? 'Saving…' : 'Apply'}</Button>
+          disabled={!services || defaultModelBusy || trimmedDefaultModel === savedDefault}>{defaultModelBusy ? 'Saving…' : 'Apply'}</Button>
       </div>
       <div className={adminUI.sectionActions}><ReadIndicator label="Provider diagnostics" state={readState}
         tooltipText={`Updated: ${readState.checkedAt ? formatLocalDateTime24(readState.checkedAt) : '—'}`} />
