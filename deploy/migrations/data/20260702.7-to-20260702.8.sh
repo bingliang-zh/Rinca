@@ -11,7 +11,11 @@ with sqlite3.connect(Path(sys.argv[1]).resolve().as_uri()+'?mode=rw',uri=True) a
     # and their multi-credential columns retire without migration; every
     # device re-enrolls with the new one-line command.
     db.execute('DROP TABLE IF EXISTS device_compat_enrollments')
-    if 'fleet_devices' in tables:
+    if 'fleet_devices' in tables and 'token_hash' in {
+        row[1] for row in db.execute('PRAGMA table_info(fleet_devices)')
+    }:
+        # Spec 63 hard cut: the unified redeem returns a fresh device token,
+        # so every pre-existing Fleet credential is retired with the join.
         db.execute('UPDATE fleet_devices SET token_hash = NULL WHERE token_hash IS NOT NULL')
     # Endpoints keyed by the retired enrollment identity die with it; every
     # device re-enrolls and its endpoint returns as engine:<new-id>. Older
