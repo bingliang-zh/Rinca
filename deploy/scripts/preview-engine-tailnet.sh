@@ -154,15 +154,20 @@ prepare() {
 }
 
 verify() {
-  local i ready=0
-  for ((i=0;i<45;i++)); do
-    if docker exec "$hub" node -e '
-      const {engineInstanceConfig}=require("/app/server/dist/engineInstance.js");
-      (async()=>{const l=engineInstanceConfig(); const r=await fetch(`http://127.0.0.1:${l.port}/__engine_link/${l.hubId}/ready`,{signal:AbortSignal.timeout(2000)});
-      const addr=await r.text(); if(!r.ok || !/^100\./.test(addr)) throw 0;})().catch(()=>{process.exitCode=1});' >/dev/null 2>&1; then ready=1; break; fi
-    sleep 2
-  done
-  [[ $ready == 1 ]] || fail 'the dedicated loopback link did not join the configured Headscale'
+  # The Hub's ingress and engine-data link share one embedded node. The old
+  # probe expected a synthetic /ready route that the pinned TCP proxy does
+  # not expose; verify the actual joined Headscale node instead.
+  local hub_id
+  hub_id=$(<"$data/hub-instance-id")
+  docker exec "$headscale" headscale nodes list -o json | python3 -c '
+import json,re,sys
+hub_id=sys.argv[1]
+nodes=json.load(sys.stdin)
+expected="compat-"+hub_id
+matches=[n for n in nodes if n.get("name")==expected and "tag:preview-hub" in (n.get("tags") or [])
+         and n.get("online") and any(re.fullmatch(r"100\.64\.\d+\.\d+", a) for a in n.get("ip_addresses", []))]
+assert len(matches)==1, "Hub ingress node is not online in Preview Headscale"
+' "$hub_id" || fail 'the Hub ingress node did not join the configured Headscale'
   rm -f -- "$key"
   docker exec -i "$hub" node - "$preview_url" <<'JS'
 const assert = require('node:assert/strict');
@@ -181,7 +186,9 @@ const https = new URL(process.argv[2]);
     for (const arch of ['amd64','arm64']) {
       const r=await get(`binary?arch=${arch}&token=${token}`,'HEAD');
       assert.equal(r.status,200);
-      assert.equal(Number(r.headers.get('content-length')),fs.statSync(`/app/server/data/hub-engine-daemon/hub-engine-daemon-linux-${arch}`).size);
+      const path=`/app/server/data/hub-engine-daemon/hub-engine-daemon-linux-${arch}`;
+      const artifact=fs.existsSync(path+'.gz') ? path+'.gz' : path;
+      assert.equal(Number(r.headers.get('content-length')),fs.statSync(artifact).size);
     }
   } finally { await revokeEngineEnrollment(id); }
 })().catch(()=>{console.error('Preview engine-daemon installer verification failed');process.exitCode=1});
