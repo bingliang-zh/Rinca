@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settings — Devices</title>
+<style>
+  :root { --bg:#0c0c0c; --panel:#111; --panel-hi:#161616; --border:#242424; --border-hi:#3a3a3a;
+    --text:#e6e6e6; --dim:#b5b5b5; --muted:#6a6a6a; --ok:#5fbf6a; --error:#ff5a5a;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,"Cascadia Mono","Ubuntu Mono","DejaVu Sans Mono","Liberation Mono",monospace; --sans:"SF Pro Text",-apple-system,"Segoe UI","Ubuntu","Noto Sans","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Roboto,"Helvetica Neue",Arial,sans-serif; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--text); font:12px/1.5 var(--sans); padding:14px; max-width:720px; margin:0 auto; }
+  h1 { font-size:14px; margin-bottom:12px; }
+  .row { display:flex; align-items:center; gap:10px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:10px; }
+  .card .name { font-weight:600; font-size:13px; }
+  .card .url { font-family:var(--mono); color:var(--muted); font-size:11px; margin-top:3px; word-break:break-all; }
+  .card .seen { color:var(--muted); font-size:11px; margin-top:2px; }
+  .dot { width:8px; height:8px; border-radius:50%; flex:none; }
+  .dot.on { background:var(--ok); } .dot.off { background:var(--muted); }
+  .card.off { opacity:.6; }
+  .actions { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; }
+  button { background:transparent; border:1px solid var(--border); border-radius:6px; color:var(--dim);
+    font:12px var(--sans); padding:4px 10px; cursor:pointer; }
+  button:hover { border-color:var(--border-hi); color:var(--text); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#000; }
+  button.danger:hover { border-color:var(--error); color:var(--error); }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:center; justify-content:center; }
+  .modal.open { display:flex; }
+  .modal .box { background:var(--panel); border:1px solid var(--border-hi); border-radius:10px; padding:18px; width:min(480px, 92vw); }
+  .modal h2 { font-size:13px; margin-bottom:10px; }
+  .modal p { color:var(--dim); margin-bottom:10px; }
+  .modal code { display:block; background:var(--bg); border:1px solid var(--border); border-radius:6px;
+    padding:8px 10px; font:11px var(--mono); white-space:pre-wrap; word-break:break-all; color:var(--dim); }
+  .modal .row2 { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
+  input { width:100%; background:var(--bg); border:1px solid var(--border); border-radius:6px; color:var(--text);
+    font:12px var(--sans); padding:7px 10px; margin-top:6px; }
+  input:focus { outline:none; border-color:var(--border-hi); }
+</style>
+</head>
+<body>
+<h1>Devices</h1>
+<div id="list"></div>
+<div class="row">
+  <button class="primary" onclick="document.getElementById('connect').classList.add('open')">+ Connect device</button>
+</div>
+<div class="modal" id="connect">
+  <div class="box">
+    <h2>Connect a device</h2>
+    <p>Run the one-click script on the device, paste your API key when prompted, and give it a name.</p>
+    <code>curl -fsSL https://ai.example.invalid/setup.sh | bash -s -- --hub https://ai.example.invalid --name riko</code>
+    <p style="margin-top:10px">Or register manually:</p>
+    <div class="row"><span style="width:90px; color:var(--dim)">Device name</span><input id="cName" placeholder="riko"></div>
+    <div class="row"><span style="width:90px; color:var(--dim)">Reachable URL</span><input id="cUrl" placeholder="http://172.17.0.1:14318"></div>
+    <div class="row"><span style="width:90px; color:var(--dim)">API key</span><input id="cKey" type="password" placeholder="bk-…"></div>
+    <div class="row2">
+      <button onclick="document.getElementById('connect').classList.remove('open')">Cancel</button>
+      <button class="primary" onclick="register()">Register</button>
+    </div>
+  </div>
+</div>
+<script>
+const DEVICES = [
+  { id:'riko', url:'http://172.17.0.1:14318', online:true, seen:'2s ago' },
+  { id:'spark', url:'http://172.17.0.1:14319', online:true, seen:'8s ago' },
+  { id:'old-mini', url:'http://192.168.1.42:4318', online:false, seen:'3d ago' },
+];
+function render() {
+  const el = document.getElementById('list'); el.innerHTML = '';
+  for (const d of DEVICES) {
+    const c = document.createElement('div');
+    c.className = 'card' + (d.online ? '' : ' off');
+    c.innerHTML = `<div class="row"><span class="dot ${d.online ? 'on' : 'off'}"></span>
+      <span class="name" contenteditable="true" spellcheck="false">${d.id}</span>
+      <div class="actions">
+        <button onclick="alert('disconnect ${d.id} (mock)')">Disconnect</button>
+        <button class="danger" onclick="this.closest('.card').remove()">Remove</button>
+      </div></div>
+      <div class="url">${d.url}</div>
+      <div class="seen">${d.online ? 'online · last seen ' + d.seen : 'offline · last seen ' + d.seen}</div>`;
+    c.querySelector('.name').onblur = e => { d.id = e.target.textContent.trim() || d.id; e.target.textContent = d.id; };
+    el.append(c);
+  }
+}
+function register() {
+  const name = document.getElementById('cName').value.trim();
+  const url = document.getElementById('cUrl').value.trim();
+  if (!name || !url) return alert('name and url required (mock)');
+  DEVICES.push({ id:name, url, online:false, seen:'never' });
+  document.getElementById('connect').classList.remove('open');
+  render();
+}
+render();
+</script>
+</body>
+</html>

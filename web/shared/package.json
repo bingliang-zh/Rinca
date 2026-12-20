@@ -1,0 +1,27 @@
+{
+  "name": "@hub/shared",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.module.css": "./src/styles.module.css",
+    "./components/Layout.module.css": "./src/components/Layout.module.css"
+  },
+  "peerDependencies": {
+    "@mui/icons-material": "^9.0.0",
+    "@mui/material": "^9.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.0.0"
+  },
+  "devDependencies": {
+    "@mui/icons-material": "^9.3.1",
+    "@mui/material": "^9.3.1",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.4",
+    "typescript": "^5.9.3"
+  }
+}

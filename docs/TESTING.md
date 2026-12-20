@@ -1,0 +1,122 @@
+# Testing
+
+All commands run from the repository root. There are five entry points, and
+every sub-suite lives in the namespace of the one that owns it:
+
+| Command | Purpose |
+| --- | --- |
+| `pnpm lint` | Static checks: i18n, browser-local time, design rules, route paths and the v1 allowlist, route formatting. |
+| `pnpm test:compile` | Contracts and compilation: typecheck (TypeScript, Buf, Go vet/build) and generated-code freshness. |
+| `pnpm test:unit` | Unit suites: all workspace packages, root tooling, Go, the device-compat installer, and engine compatibility. |
+| `pnpm test:storybook` | Visual and browser layer: pixel regression, AI story review, Fleet and Admin browser regressions. |
+| `pnpm test:e2e` | Business chain: real-boundary integration, Docker E2E, deployment scripts. |
+| `pnpm test` | The quick gate for editing: `pnpm lint` + `pnpm test:compile` + the fast workspace subset. |
+| `pnpm test:all` | Every suite above, including Docker, Go, browsers, and AI review. Reports failures after running the remaining suites. |
+
+Each tier lists its parts, so a single suite can be run on its own:
+
+| Command | Purpose |
+| --- | --- |
+| `pnpm test:compile:types`, `:proto`, `:generated`, `:go` | Typecheck, Buf lint/format, generated-code freshness, Go vet and build. |
+| `pnpm test:unit:workspace` | Serial unit tests of every workspace package except Docker E2E and generated proto. |
+| `pnpm test:unit:scripts` | Root tooling: development startup, route paths, translations, browser-local time, the Docker entrypoint, and this runner. |
+| `pnpm test:unit:go` | The Go suites: device compatibility, hardware control, and hardware monitoring. |
+| `pnpm test:unit:device-compat` | Installer shell and storage regression. |
+| `pnpm test:unit:engine-compat` | Engine switcher, telemetry, and tool compatibility. |
+| `pnpm test:sb:ui` / `pnpm test:sb:ai` | Containerized pixel regression / AI story review. |
+| `pnpm test:sb:browser` | Fleet browser regressions. They start an isolated Storybook unless `STORYBOOK_URL` is supplied. |
+| `pnpm test:sb:admin` | The opt-in Admin browser regression suite. |
+| `pnpm test:e2e:integration` | Server and Gateway tests that boot the real HTTP app against a temporary SQLite store or a real peer. |
+| `pnpm test:e2e:container` | The [Docker E2E suite](../e2e/README.md). |
+| `pnpm test:e2e:deploy` | Deployment script regression. |
+| `pnpm --filter <package> test` | One package's unit suite, such as `@hub/server`, `@hub/gateway`, `@hub/app`, or `@hub/admin`. Its boundary tests run with `test:integration`. |
+
+## Full-suite scheduling and timing
+
+`pnpm test:all` starts the Storybook AI review alongside the main test queue.
+The main queue still runs one suite at a time, so pixel regression and Docker
+E2E do not compete for the Docker engine. The Fleet browser suite runs after
+both finish to avoid two host Storybook servers writing the same Vite cache.
+Ordinary failures do not stop either queue; interruptions stop active suites
+and prevent further launches. `pnpm test` and `pnpm test:storybook` keep their
+existing order and fail-fast behavior.
+
+The runner reports each suite's duration, per-queue duration and the total
+wall time; overlapping durations should not be added together. Pixel logs
+also break down image build, container run, artifact copy, story discovery,
+interaction snapshots, page capture, and comparison or golden updates.
+
+## Prerequisites for `pnpm test:all`
+
+Go, Buf, Python, a running Docker engine, and browsers for the two host
+browser suites. Install the Fleet browser with
+
+```bash
+pnpm --filter agent-workspace-mock exec playwright install --only-shell chromium
+```
+
+The Admin suite can use its installed Chromium or system Chrome. The Storybook
+AI review needs access to its review endpoint and credentials
+(`STORYBOOK_AI_MODEL` / `STORYBOOK_AI_EFFORT` switch the reviewer; the default
+is `GLM-5.3-Flash-EXL3` at `high` effort). The pixel suite installs its own
+browser and uses the same `linux/amd64` image and goldens on Linux and macOS.
+See the [workspace setup](../mock/workspace/README.md). Docker configuration
+lint (`lint:docker`) and live deployment verification remain separate gates.
+
+## Storybook commands
+
+| Command | Purpose |
+| --- | --- |
+| `pnpm test:storybook` | Pixel regression, AI review, then the Fleet and Admin browser regressions. |
+| `pnpm test:sb:ui` | Run interaction-state Vis snapshots and full-page golden comparisons in Docker without AI calls. |
+| `pnpm test:sb:ai` | Review story source, titles, and categories with the configured review model, without UI tests. |
+
+Development does not require Docker: `pnpm dev` starts Storybook with the
+debug stack. To start Storybook on its own, run `pnpm storybook`; to build
+it, run `pnpm --filter agent-workspace-mock build-storybook`. For snapshot
+updates, credentials, and resuming a review, see the
+[Storybook workspace guide](../mock/workspace/README.md).
+
+## Lint
+
+| Command | Purpose |
+| --- | --- |
+| `pnpm lint` | Run all checks and summarize the results: i18n, browser-local time, design rules, route paths and the v1 allowlist, route formatting, and package script ordering. |
+| `pnpm lint --fix` | Apply the route path, formatting, and script ordering fixes; optionally wire this into your own pre-commit hook. |
+| `pnpm lint:docker` | Static validation of the Dockerfiles, compose files, and deployment scripts. |
+| `pnpm lint:scripts` | Check that root `package.json` scripts stay in dictionary order (also covered by `pnpm lint`; `pnpm lint --fix` repairs it). |
+
+## Quick verification snippets
+
+Run the server regression tests:
+
+```bash
+pnpm --filter @hub/server test
+```
+
+Smoke-test authenticated model and extra/media discovery:
+
+```bash
+curl -s "$BASE/api/v1/models" \
+  -H "Authorization: Bearer YOUR_API_KEY"
+# Expected: {"object":"list","data":[... "provider": "...", "supported_endpoints": ...]}
+
+curl -s "$BASE/api/extra" \
+  -H "Authorization: Bearer YOUR_API_KEY"
+# Expected: {"image":{"models":[...],"defaultModel":"..."}}
+```
+
+Verify Anthropic SSE keepalive behavior (the first frame should be a real
+Anthropic `ping` event, not a comment):
+
+```bash
+curl -N "$BASE/api/v1/messages" \
+  -H "x-api-key: YOUR_API_KEY" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d '{"model":"claude-sonnet-4.6","max_tokens":16,"stream":true,"messages":[{"role":"user","content":"say hi"}]}' \
+  | sed -n '1,4p'
+# Expected first frame:
+# event: ping
+# data: {"type":"ping"}
+```

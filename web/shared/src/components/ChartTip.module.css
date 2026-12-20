@@ -1,0 +1,9 @@
+.tip {
+  position: fixed; z-index: 60; pointer-events: none;
+  max-width: 320px;
+  background: var(--panel); border: 1px solid var(--border-hi);
+  padding: 6px 10px;
+  font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--text);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.line { white-space: pre; }

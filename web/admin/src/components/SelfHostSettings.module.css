@@ -1,0 +1,18 @@
+.manager { display: grid; gap: 12px; min-width: 0; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.head [data-admin-form-note] { flex: 1 1 250px; min-width: 0; margin: 0; }
+.list { display: grid; gap: 0; min-width: 0; }
+.row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; min-width: 0; padding: 10px 0; border-top: 1px solid var(--border); }
+.copy { min-width: 0; display: grid; gap: 3px; flex: 1 1 230px; }
+.copy strong { overflow-wrap: anywhere; }
+.copy code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--font-data); }
+.row > [data-admin-extra-state] { flex: 0 0 auto; }
+.actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; flex: 0 1 auto; }
+/* Keep row tools on the 22px badge rhythm used across admin sections. */
+.actions :global([data-ui-button]) { min-height: 22px; padding: 0 8px; }
+.editor [data-admin-form-note] { margin: 0; }
+.editor [data-admin-detect-result] { margin-top: 0; }
+@media (max-width: 720px) {
+  .actions { flex: 1 1 100%; justify-content: flex-start; }
+  .actions :global([data-ui-button]) { flex: 1 1 auto; }
+}

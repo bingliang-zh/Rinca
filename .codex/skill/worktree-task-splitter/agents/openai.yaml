@@ -1,0 +1,4 @@
+interface:
+  display_name: "Worktree Task Splitter"
+  short_description: "Split a coding task into isolated agent worktrees and prompts"
+  default_prompt: "Split this coding task into isolated worktree/branch assignments for external agents."

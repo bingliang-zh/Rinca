@@ -1,0 +1,6 @@
+/* One page rhythm for both hosts: a padded column with a fixed gap, so an
+   Admin section list and an App page body stack identically. */
+.pageBody { display: flex; flex-direction: column; gap: 16px; padding: 16px 12px; width: 100%; margin: 0 auto; flex: 1; min-height: 0; min-width: 0; overflow-y: auto; }
+.pageBody > * { flex: 0 0 auto; }
+.pageBodyDocument { max-width: 1300px; }
+.pageBodyCanvas { padding: 0; overflow: hidden; display: flex; flex-direction: column; }

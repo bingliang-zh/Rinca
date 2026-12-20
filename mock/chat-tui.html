@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Session — TUI</title>
+<style>
+  :root { --bg:#0a0a0a; --border:#242424; --border-hi:#3a3a3a; --text:#d4d4d4; --muted:#6a6a6a;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,"Cascadia Mono","Ubuntu Mono","DejaVu Sans Mono","Liberation Mono",monospace; --sans:"SF Pro Text",-apple-system,"Segoe UI","Ubuntu","Noto Sans","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Roboto,"Helvetica Neue",Arial,sans-serif; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--text); font:12px/1.55 var(--mono); height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:10px; padding:9px 14px; border-bottom:1px solid var(--border); font-family:var(--sans); }
+  header h1 { font-size:14px; font-weight:600; }
+  .mode { margin-left:auto; display:flex; gap:4px; }
+  .mode a { color:var(--dim); text-decoration:none; padding:2px 8px; border-radius:5px; font-size:11px; }
+  .mode a:hover { background:#161616; }
+  #term { flex:1; overflow-y:auto; padding:12px 16px; }
+  .ln { white-space:pre-wrap; word-break:break-all; }
+  .dim { color:var(--muted); } .grn { color:#5fbf6a; } .red { color:#ff5a5a; }
+  .yel { color:#c28b23; } .cyn { color:#56b6c1; } .blu { color:#6c8cff; } .mag { color:#c678dd; } .wht { color:#e6e6e6; }
+  .b { font-weight:600; }
+  .rule { border-top:1px solid var(--border); margin:8px 0; }
+  .composer { border-top:1px solid var(--border); padding:10px 16px; }
+  textarea { width:100%; background:#111; color:var(--text); border:1px solid var(--border); border-radius:6px;
+    padding:9px 12px; font:12px var(--mono); resize:none; height:42px; }
+  textarea:focus { outline:none; border-color:var(--border-hi); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Session — TUI</h1>
+  <div class="mode"><a href="/chat-rich.html?session=s1">rich mode</a></div>
+</header>
+<div id="term"></div>
+<div class="composer"><textarea id="input" placeholder="$ ask the agent…"></textarea></div>
+<script>
+const $ = s => document.querySelector(s);
+const params = new URLSearchParams(location.search);
+const id = params.get('session') || 's1';
+const META = { s1:{title:'Refactor harness gateway auth'}, s2:{title:'Fix SearXNG proxy route'},
+  s3:{title:'Migrate sessions store to DB'}, s4:{title:'Write spec 63'},
+  s5:{title:'One-click setup script'}, s6:{title:'Kanban dashboard'}, s7:{title:'frp STCP hardening'} };
+document.title = (META[id]?.title ?? 'New session') + ' — TUI';
+$('#title').textContent = '⌗ ' + (META[id]?.title ?? 'New session');
+const term = document.getElementById('term');
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+function ln(html) { const d = document.createElement('div'); d.className = 'ln'; d.innerHTML = html; term.append(d); term.scrollTop = 1e6; }
+function rule() { const d = document.createElement('div'); d.className = 'rule'; term.append(d); }
+
+// mock transcript in TUI style: raw rpc-ish detail with ANSI-like coloring
+ln('<span class="dim">── session ' + id + ' · device riko · model qwen3.8-flash-next (xhigh) ──</span>');
+ln('<span class="mag">❯</span> <span class="wht">run the tests and fix what fails</span>');
+ln('<span class="dim">◆ agent_start</span>  <span class="dim">rpc: { isStreaming: true, pendingMessageCount: 0 }</span>');
+ln('<span class="cyn">● tool</span> <span class="blu">bash</span> <span class="dim">$</span> pnpm --filter server test');
+ln('  <span class="dim">│</span> <span class="grn">✓</span> 8 passing <span class="dim">(1.2s)</span>  <span class="grn">✓</span> 6 passing <span class="dim">(0.8s)</span>');
+ln('  <span class="dim">└ exit 0 · 2.1s</span>');
+ln('<span class="cyn">● tool</span> <span class="blu">edit</span> <span class="dim">src/gateway.ts:214</span>');
+ln('  <span class="dim">│</span> <span class="red">- const binding = loadHarnessBindings()[capability.owner];</span>');
+ln('  <span class="dim">│</span> <span class="grn">+ const binding = loadRuntimeBindings()[capability.owner];</span>');
+ln('  <span class="dim">└ applied · 1 hunk</span>');
+ln('<span class="yel">◆ thinking</span> <span class="dim">xhigh · 1,204 tok · 8.3s</span>');
+ln('<span class="grn">◆ agent_end</span> <span class="dim">willRetry: false</span>');
+ln('<span class="wht b">All 14 tests pass. The failing one was a stale import after the rename.</span>');
+ln('<span class="dim">◆ agent_settled · cost $0.0141 · ctx 41.2k/262k</span>');
+rule();
+ln('<span class="dim">type a message · /commands: /status /compact /model /think</span>');
+const input = document.getElementById('input');
+const replies = [
+  '<span class="cyn">● tool</span> <span class="blu">bash</span> <span class="dim">$</span> git log --oneline -3',
+  '  <span class="dim">│</span> a24916e <span class="dim">feat: remove device filter from kanban</span>',
+  '  <span class="dim">│</span> 9cf9a40 <span class="dim">feat: sortablejs drag-and-drop for kanban rows and cards</span>',
+  '  <span class="dim">└ exit 0</span>',
+  '<span class="wht b">HEAD is at a24916e.</span>',
+];
+let ri = 0, busy = false;
+input.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.shiftKey) return;
+  e.preventDefault();
+  const text = input.value.trim(); if (!text || busy) return;
+  input.value = '';
+  if (text.startsWith('/status')) { ln('<span class="dim">{ isStreaming: false, isCompacting: false, pendingMessageCount: 0, sessionFile: "~/.pi/agent/sessions/' + id + '.jsonl" }</span>'); return; }
+  ln('<span class="mag">❯</span> <span class="wht">' + esc(text) + '</span>');
+  ln('<span class="dim">◆ agent_start</span>');
+  busy = true;
+  setTimeout(() => {
+    for (const l of replies) ln(l);
+    ln('<span class="grn">◆ agent_settled</span>');
+    busy = false;
+  }, 1000);
+});
+</script>
+</body>
+</html>

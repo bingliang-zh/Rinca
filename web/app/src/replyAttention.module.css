@@ -1,0 +1,44 @@
+.border {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  pointer-events: none;
+  animation: reply-border 2400ms ease-in-out both;
+}
+
+.badge {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  flex: 0 0 10px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.badge span { animation: reply-badge 2400ms ease-in-out both; }
+
+@keyframes reply-border {
+  0%, 52%, 100% { opacity: 0; }
+  20%, 70% { opacity: 0.85; }
+}
+
+@keyframes reply-badge {
+  0%, 52%, 100% { opacity: 1; }
+  20%, 70% { opacity: 0.5; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .border { animation-timing-function: steps(1, end); animation-name: reply-steady; }
+  .badge span { animation: none; }
+  @keyframes reply-steady {
+    from { opacity: 0.85; }
+    to { opacity: 0; }
+  }
+}

@@ -1,0 +1,6 @@
+.panel { position: relative; padding: 8px; color: var(--text); font-family: var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.panel [role='option'] { cursor: pointer; padding: 4px 8px; }
+.panel [aria-selected='true'] { background: var(--selection); }
+.panel [aria-disabled='true'] { cursor: default; }
+.waiting { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; padding: 2px 4px; color: var(--muted); background: var(--panel); pointer-events: none; }
+.componentText { max-height: min(26vh, 200px); overflow: auto; margin: 0 0 8px; white-space: pre; }

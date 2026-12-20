@@ -1,0 +1,71 @@
+.devices.standalone { container-type:size; }
+.devices {
+  height:100%;
+  display:flex;
+  flex-direction:column;
+  overflow:auto;
+}
+.devices .body {
+  padding:14px 16px;
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  color:var(--dim);
+  font-size:12px;
+  line-height:1.6;
+}
+.devices .body p {
+  margin:0 0 10px;
+}
+.devices code {
+  font-family:var(--mono);
+  font-size:11px;
+  background:var(--panel-hi);
+  border:1px solid var(--border);
+  border-radius:4px;
+  padding:1px 5px;
+}
+.devices .body .deviceState { margin-top:16px; color:var(--muted); }
+.modalText { margin:0 0 10px; font:12px/1.6 var(--sans); color:var(--text-dim); }
+.modalStrong { margin:0 0 6px; font:700 12px var(--mono); color:var(--text); overflow-wrap:anywhere; }
+.modalError { margin:0 0 8px; font:12px/1.5 var(--mono); color:var(--error); overflow-wrap:anywhere; }
+.connectPlatforms { display:flex; gap:4px; margin-bottom:12px; }
+.connectPlatforms button { background:transparent; border-color:transparent; }
+.connectPlatforms button[aria-pressed="true"] { color:var(--text); background:var(--panel-hi); border-color:var(--border); }
+.deviceConnectContent .previewNote { margin:12px 0 0; color:var(--muted); font-size:10px; }
+
+
+/* Device rows use the compact stacked-board layout at every pane width. */
+.deviceList { display:flex; flex-direction:column; gap:4px; margin-top:0; align-items:stretch; }
+.deviceList > [data-ui-button] { align-self:flex-start; }
+.deviceList > [data-device-connect] { width:120px; }
+.deviceRow { display:grid; grid-template-columns:minmax(0,1fr); align-items:center; gap:5px 12px; padding:8px 12px; border:1px solid var(--border); border-radius:0; min-width:0; position:relative; }
+:global(.ws) .deviceName { font-size:12px; color:var(--text); overflow-wrap:anywhere; }
+.deviceMeta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; font-size:11px; }
+:global(.ws) button.deviceDisconnect { padding:2px 0; border:0; background:transparent; color:var(--error); font-size:11px; line-height:inherit; }
+:global(.ws) button.deviceUpgradable { display:inline-flex; align-items:center; gap:4px; padding:2px 0; border:0; background:transparent; color:var(--warning); font-size:11px; line-height:inherit; }
+button.deviceUpgradable:hover, button.deviceUpgradable:focus-visible { color:var(--accent); }
+/* Dialog buttons keep the workspace control box; only their intent is themed,
+   so the variant lives with the dialog that uses it rather than as a
+   workspace-wide element hook. */
+.deviceConnectContent button.devicePrimary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+.deviceConnectContent button.deviceDanger { color:var(--error); }
+button.deviceDisconnect:hover, button.deviceDisconnect:focus-visible { color:var(--error); }
+.deviceTitle { min-width:0; height:24px; display:flex; align-items:center; gap:6px; }
+.deviceTitle .deviceNameEdit { flex:1; }
+:global(.ws) .deviceNameEdit, .deviceNameEdit { display:block; width:100%; min-width:0; min-height:0; height:24px; box-sizing:border-box; margin:0; padding:0; border:0; border-radius:2px; background:transparent; text-align:left; font:12px/22px var(--sans); cursor:text; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+:global(.ws) .deviceNameInput:focus, .deviceNameInput:focus { outline:1px solid var(--border-hi); outline-offset:2px; background:transparent; }
+:global(.ws) .deviceNameEdit:hover, .deviceNameEdit:hover, .deviceNameEdit:focus-visible { text-decoration:underline dashed; text-underline-offset:3px; }
+.deviceEmpty { margin:0 0 10px; color:var(--muted); font-size:12px; }
+.deviceEmptyState { flex:1; min-height:0; max-width:none; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+.deviceEmptyState .deviceList { align-items:center; }
+.deviceEmptyState .deviceList > [data-ui-button] { align-self:center; }
+@container (max-width:240px) { .devices .body { padding:10px 8px; } }
+@container (width < 440px) {
+  .deviceRow > [role="alert"] { text-align:right; }
+  .deviceRow .deviceMeta { justify-content:flex-end; }
+}
+@container (min-width:440px) {
+  :global(.ws) article.deviceRow { grid-template-columns:minmax(0,1fr) auto; }
+  :global(.ws) article.deviceRow > [role="alert"] { grid-column:1/-1; }
+}

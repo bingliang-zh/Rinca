@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sessions</title>
+<style>
+  :root { --bg:#0c0c0c; --panel:#111; --panel-hi:#161616; --border:#242424; --border-hi:#3a3a3a;
+    --text:#e6e6e6; --dim:#b5b5b5; --muted:#6a6a6a; --ok:#5fbf6a; --warning:#c28b23; --error:#ff5a5a;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,"Cascadia Mono","Ubuntu Mono","DejaVu Sans Mono","Liberation Mono",monospace; --sans:"SF Pro Text",-apple-system,"Segoe UI","Ubuntu","Noto Sans","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Roboto,"Helvetica Neue",Arial,sans-serif; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--text); font:12px/1.5 var(--sans); display:flex; height:100vh; }
+  .rail { width:170px; flex:none; border-right:1px solid var(--border); padding:10px 8px; overflow-y:auto; }
+  .rail .title { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; padding:2px 6px 8px; }
+  .dev { display:flex; align-items:center; gap:7px; padding:5px 8px; border-radius:6px; cursor:pointer; color:var(--dim); }
+  .dev:hover { background:var(--panel-hi); }
+  .dev.active { background:var(--panel-hi); color:var(--text); }
+  .dev .dot { width:7px; height:7px; border-radius:50%; flex:none; }
+  .dot.on { background:var(--ok); } .dot.off { background:var(--muted); }
+  main { flex:1; min-width:0; display:flex; flex-direction:column; }
+  .top { display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--border); }
+  .top h1 { font-size:14px; }
+  .tagfilter { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; }
+  .chip { padding:2px 9px; border:1px solid var(--border); border-radius:99px; color:var(--dim); cursor:pointer; font-size:11px; }
+  .chip.active { border-color:var(--border-hi); background:var(--panel-hi); color:var(--text); }
+  .list { flex:1; overflow-y:auto; padding:8px 10px; }
+  .srow { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:7px; cursor:pointer; }
+  .srow:hover { background:var(--panel-hi); }
+  .srow .t { font-weight:500; }
+  .srow .st { margin-left:auto; font-size:11px; flex:none; }
+  .st.running { color:var(--text); } .st.blocked { color:var(--warning); } .st.idle { color:var(--muted); }
+  .st.completed { color:var(--ok); } .st.failed { color:var(--error); }
+  .srow .tags { display:flex; gap:4px; }
+  .tag { font-size:10px; padding:0 6px; border-radius:3px; line-height:17px; border:1px solid var(--border-hi); color:var(--dim); }
+  .tag.fav { border-color:var(--warning); color:var(--warning); }
+  .star { cursor:pointer; color:var(--muted); font-size:13px; flex:none; }
+  .star.on { color:var(--warning); }
+  .drawer { position:fixed; top:0; right:-320px; width:min(300px, 90vw); height:100vh; background:var(--panel);
+    border-left:1px solid var(--border); transition:right .18s ease; padding:14px; z-index:10; }
+  .drawer.open { right:0; }
+  .drawer h2 { font-size:13px; margin-bottom:10px; }
+  .drawer .dev { margin-bottom:4px; }
+  @media (max-width: 700px) {
+    .rail { width:100%; max-width:none; border-right:none; border-bottom:1px solid var(--border); }
+    body { flex-direction:column; }
+    .rail { max-height:120px; }
+  }
+</style>
+</head>
+<body>
+<div class="rail">
+  <div class="title">Devices</div>
+  <div class="dev" data-dev="all"><span class="dot on" style="background:var(--dim)"></span>All devices</div>
+  <div class="dev" data-dev="riko"><span class="dot on"></span>riko</div>
+  <div class="dev" data-dev="spark"><span class="dot on"></span>spark</div>
+  <div class="dev" data-dev="hub-docker"><span class="dot on"></span>hub-docker</div>
+</div>
+<main>
+  <div class="top">
+    <h1>Sessions</h1>
+    <div class="tagfilter" id="tagfilter"></div>
+    <button class="chip" onclick="document.getElementById('drawer').classList.add('open')">☰</button>
+  </div>
+  <div class="list" id="list"></div>
+</main>
+<div class="drawer" id="drawer">
+  <h2>Filters & devices</h2>
+  <p style="color:var(--muted); font-size:11px; margin-bottom:8px">Mobile: device picker + tag filters live here.</p>
+  <div id="drawerDevs"></div>
+</div>
+<script>
+const EMBED = new URLSearchParams(location.search).has('embed');
+const openSession = id => EMBED
+  ? parent.postMessage({type:'open-session', id}, '*')
+  : (location.href = '/chat-rich.html?session=' + id);
+const DEVICES = ['riko','spark','hub-docker'];
+const SESSIONS = [
+  { id:'s1', device:'riko', title:'Refactor harness gateway auth', status:'running', tags:['fav','infra'] },
+  { id:'s2', device:'riko', title:'Fix SearXNG proxy route', status:'blocked', tags:[] },
+  { id:'s5', device:'riko', title:'One-click setup script', status:'completed', tags:['fav'] },
+  { id:'s3', device:'spark', title:'Migrate sessions store to DB', status:'running', tags:['infra'] },
+  { id:'s6', device:'spark', title:'Kanban dashboard', status:'idle', tags:[] },
+  { id:'s4', device:'hub-docker', title:'Write spec 63', status:'completed', tags:[] },
+  { id:'s7', device:'hub-docker', title:'frp STCP hardening', status:'failed', tags:[] },
+];
+let devFilter = 'all', tagFilter = null;
+const ALL_TAGS = ['fav','infra'];
+const $ = s => document.querySelector(s);
+
+function render() {
+  document.querySelectorAll('.dev').forEach(d => d.classList.toggle('active', d.dataset.dev === devFilter));
+  const rows = SESSIONS.filter(s => (devFilter === 'all' || s.device === devFilter) && (!tagFilter || s.tags.includes(tagFilter)));
+  const list = $('#list'); list.innerHTML = '';
+  for (const s of rows) {
+    const row = document.createElement('div');
+    row.className = 'srow';
+    row.innerHTML = `<span class="star ${s.tags.includes('fav') ? 'on' : ''}">★</span>
+      <span class="t">${s.title}</span>
+      <span class="tags">${s.tags.filter(t => t !== 'fav').map(t => `<span class="tag">${t}</span>`).join('')}</span>
+      <span class="st ${s.status}">${s.status}</span>`;
+    row.querySelector('.star').onclick = e => {
+      e.stopPropagation();
+      s.tags = s.tags.includes('fav') ? s.tags.filter(t => t !== 'fav') : [...s.tags, 'fav'];
+      renderTags(); render();
+    };
+    row.onclick = () => openSession(s.id);
+    list.append(row);
+  }
+}
+function renderTags() {
+  const el = $('#tagfilter'); el.innerHTML = '';
+  for (const t of ALL_TAGS) {
+    const c = document.createElement('span');
+    c.className = 'chip' + (tagFilter === t ? ' active' : '');
+    c.textContent = '#' + t;
+    c.onclick = () => { tagFilter = tagFilter === t ? null : t; renderTags(); render(); };
+    el.append(c);
+  }
+  const dd = $('#drawerDevs'); dd.innerHTML = '';
+  for (const d of ['all', ...DEVICES]) {
+    const r = document.createElement('div');
+    r.className = 'dev' + (devFilter === d ? ' active' : ''); r.dataset.dev = d;
+    r.textContent = d; r.onclick = () => { devFilter = d; renderTags(); render(); };
+    dd.append(r);
+  }
+}
+document.querySelectorAll('.rail .dev').forEach(d => d.onclick = () => { devFilter = d.dataset.dev; render(); });
+renderTags(); render();
+</script>
+</body>
+</html>

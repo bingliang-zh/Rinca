@@ -1,0 +1,14 @@
+:global(.agent-settings) .option {
+  display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; min-width: 0;
+}
+:global(.agent-settings) .switch { height: 34px; display: flex; align-items: center; }
+:global(.agent-settings) .caption {
+  font-family: var(--mono); font-size: var(--font-label); color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.1em; line-height: 1.3;
+}
+@media (max-width: 768px) {
+  :global(.agent-settings) :global(.agent-settings-fields) .option {
+    flex-direction: row; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  :global(.agent-settings) :global(.agent-settings-fields) .caption { flex: 1; }
+}

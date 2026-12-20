@@ -1,0 +1,12 @@
+# One compatibility-layer instance per host. Switching the model behind this
+# host changes COMPAT_PROFILE (and its model facts) in engine-compat.env; it
+# must never start a second container, which is how the previous per-model
+# layout ended up with an orphan competing for the same listen port.
+services:
+  engine-compat:
+    image: engine-compat:local
+    container_name: engine-compat
+    restart: unless-stopped
+    env_file:
+      - engine-compat.env
+    network_mode: host

@@ -1,0 +1,18 @@
+.root {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.track { display: inline-block; white-space: nowrap; }
+.root[data-scroll="true"] .track {
+  animation: marquee var(--marquee-duration) infinite;
+  animation-timing-function: linear(0 0%, 0 var(--marquee-hold), 1 var(--marquee-end), 1 100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .root[data-scroll="true"] .track { animation: none; }
+}
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--marquee-offset)); }
+}

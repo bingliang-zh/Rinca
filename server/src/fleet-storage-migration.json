@@ -1,0 +1,26 @@
+{
+  "createOrder": "CREATE TABLE IF NOT EXISTS fleet_device_order (\n    api_key_id TEXT NOT NULL PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL\n);",
+  "migrate": [
+    "CREATE TEMP TABLE fleet_shell_migration (",
+    "    api_key_id TEXT PRIMARY KEY, id TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL",
+    ");",
+    "INSERT INTO fleet_shell_migration",
+    "SELECT api_key_id, lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)),2) || '-a' || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6))), data, updated_at",
+    "FROM workspace_state WHERE name = 'shell';",
+    "INSERT INTO fleet_device_order (api_key_id, data, updated_at)",
+    "SELECT api_key_id, data, updated_at FROM workspace_state WHERE name = 'device-order'",
+    "ON CONFLICT(api_key_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+    "WHERE excluded.updated_at > fleet_device_order.updated_at;",
+    "INSERT INTO fleet_workspaces (api_key_id, id, name, name_key, is_default, data, position, updated_at)",
+    "SELECT m.api_key_id, m.id, 'Recovered workspace ' || m.id, 'recovered workspace ' || m.id,",
+    "       NOT EXISTS (SELECT 1 FROM fleet_workspaces w WHERE w.api_key_id = m.api_key_id),",
+    "       m.data, coalesce((SELECT max(w.position) FROM fleet_workspaces w WHERE w.api_key_id = m.api_key_id), -1) + 1, m.updated_at",
+    "FROM fleet_shell_migration m;",
+    "INSERT INTO fleet_workspace_clients (api_key_id, workspace_id, client_id, sequence, payload_hash)",
+    "SELECT c.api_key_id, m.id, c.client_id, c.sequence, coalesce(c.payload_hash, '')",
+    "FROM workspace_transaction_clients c JOIN fleet_shell_migration m USING (api_key_id);",
+    "DELETE FROM workspace_transaction_clients WHERE api_key_id IN (SELECT api_key_id FROM fleet_shell_migration);",
+    "DROP TABLE fleet_shell_migration;",
+    "DROP TABLE workspace_state;"
+  ]
+}

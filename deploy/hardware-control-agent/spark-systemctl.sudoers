@@ -1,0 +1,7 @@
+# Install as /etc/sudoers.d/hardware-control-agent (mode 0440).
+# The agent accepts only the two fixed mode values and never accepts unit
+# names or command arguments from a caller. A switch retires the other profile
+# with `disable --now` and enables the incoming one, so both verbs are needed;
+# the bare `enable` is the rollback path, which restores the retired profile's
+# enablement without starting it on a node that has not freed memory yet.
+bl ALL=(root) NOPASSWD: /usr/bin/systemctl enable --now tensorfold-glm53.service, /usr/bin/systemctl enable --now tensorfold-dsv41.service, /usr/bin/systemctl disable --now tensorfold-glm53.service, /usr/bin/systemctl disable --now tensorfold-dsv41.service, /usr/bin/systemctl enable tensorfold-glm53.service, /usr/bin/systemctl enable tensorfold-dsv41.service

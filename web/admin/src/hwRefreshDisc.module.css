@@ -1,0 +1,19 @@
+.disc {
+  display:inline-flex;
+  align-items:center;
+  margin:0;
+  padding:0;
+  border:0;
+  background:transparent;
+  cursor:pointer;
+  color:var(--muted);
+  animation:hw-disc-tone calc(var(--hw-interval) * 2) linear forwards;
+}.disc:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:50%; }.disc svg { display:block; transform:scaleX(-1); }.track { fill:none; stroke:color-mix(in srgb, var(--text) 18%, transparent); stroke-width:2; }.arc { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; animation:hw-disc-drain var(--hw-interval) linear forwards; }
+
+@keyframes hw-disc-drain { to { stroke-dashoffset:43.9823; } }
+@keyframes hw-disc-tone {
+  0%,49.99% { color:var(--muted); }
+  50%,99.99% { color:var(--warn); }
+  100% { color:var(--error); }
+}
+

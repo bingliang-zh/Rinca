@@ -1,0 +1,163 @@
+.ct {
+  position:relative;
+  height:100%;
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  font-family:var(--mono);
+}
+.ct .term {
+  flex:1;
+  overflow-y:auto;
+}
+.ct .term > :first-child {
+  padding-top:10px;
+}
+.ct .term > :last-child {
+  padding-bottom:10px;
+}
+.ct .ln {
+  padding:1px 16px;
+  white-space:pre-wrap;
+  word-break:break-word;
+  line-height:1.55;
+}
+.ct .dim {
+  color:var(--muted);
+}
+.ct .red {
+  color:var(--error);
+}
+.ct .cyn {
+  color:var(--cyan);
+}
+.ct .wht {
+  color:var(--text);
+}
+.ct .text { white-space:pre-wrap; }
+.ct .code { margin:4px 0; padding:6px 8px; overflow-x:auto; background:color-mix(in srgb, var(--bg) 82%, var(--text) 8%); border-left:2px solid var(--border-hi); }
+.ct .activity { padding:1px 0; color:var(--muted); }
+.ct .activity summary { cursor:pointer; list-style:none; }
+.ct .activity summary::-webkit-details-marker { display:none; }
+.ct .activityBody { padding:2px 0 2px 12px; border-left:1px solid var(--border-hi); color:var(--text-dim); white-space:pre-wrap; overflow-wrap:anywhere; }
+.ct .failed { color:var(--error); }
+.ct .ln.user { background:var(--panel-hi); margin:6px 0; padding-top:6px; padding-bottom:6px; }
+.ct .ln.user, .ct .ln.assistant { display:grid; grid-template-columns:10px minmax(0,1fr); gap:6px; }
+.ct .composer {
+  background:var(--panel-hi);
+  display:flex;
+  align-items:stretch;
+  gap:6px;
+  border-top-color:var(--focus);
+}
+.ct .prompt {
+  flex:none;
+  padding-top:6px;
+  color:var(--ok);
+  font:13px/1.5 var(--mono);
+}
+.ct textarea {
+  flex:1;
+  width:0;
+  background:var(--panel-hi);
+  border:0;
+  border-radius:0;
+  font:12px/1.5 var(--mono);
+  caret-color:var(--ok);
+}
+.ct textarea:focus {
+  outline:none;
+}
+.ct .palette {
+  border-radius:0;
+  font-family:var(--mono);
+}
+/* Pane bounds own containment; secondary chrome never competes with close/input. */
+.devices {
+  width:100%;
+}
+.cr .log, .ct .term {
+  flex:1 1 0;
+  min-height:0;
+}
+.chatRenderer {
+  height:100%;
+  min-height:0;
+  position:relative;
+}
+/* Spec 65: touch devices answer Pi dialogs from a tappable sheet above the
+   terminal instead of arrow keys inside it. */
+.dialogLayer {
+  position:absolute;
+  inset:0;
+  z-index:6;
+  display:flex;
+  align-items:flex-end;
+  padding:10px;
+  background:color-mix(in srgb, #000 38%, transparent);
+}
+.dialogLayer > div {
+  flex:1;
+  min-width:0;
+  background:var(--panel);
+  border:1px solid var(--border-hi);
+  max-height:100%;
+  overflow:auto;
+}
+.chatRenderer[hidden] {
+  display:none;
+}
+.chatArea {
+	position:relative;
+	height:100%;
+	min-height:0;
+	display:flex;
+	flex-direction:column;
+}
+@container (max-width: 600px) {
+.kb .card {
+  padding:7px 8px;
+}
+}
+@container (max-width: 240px) {
+.palette .cmd {
+  gap:0;
+  padding:2px 4px;
+  min-height:22px;
+}
+.palette .cmd span {
+  display:none;
+}
+.cr .log {
+  padding:0 4px;
+}
+.ct .ln {
+  padding-left:4px;
+  padding-right:4px;
+}
+.ss .list {
+  padding:2px;
+}
+.ss .srow { padding:8px 6px; }
+.ss .sessionMeta { gap:3px 8px; }
+.ss .sessionRow { gap:0; }
+.ss .srow { gap:3px; }
+.hd { gap:2px; }
+}
+@container (max-height: 100px) {
+.cr .composer, .ct .composer {
+  height:min(34px, 100%);
+  padding:0 2px;
+}
+.cr textarea {
+  padding:2px;
+}
+.ct textarea {
+  padding:2px;
+}
+.ct .prompt {
+  padding-top:2px;
+}
+}
+
+

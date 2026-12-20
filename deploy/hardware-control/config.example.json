@@ -1,0 +1,74 @@
+{
+  "monitor": {
+    "groups": [
+      {
+        "id": "rebecca",
+        "label": "Rebecca",
+        "kind": "standalone"
+      },
+      {
+        "id": "spark-cluster",
+        "label": "Spark cluster",
+        "kind": "cluster"
+      }
+    ],
+    "targets": [
+      {
+        "id": "rebecca",
+        "label": "Rebecca",
+        "groupId": "rebecca",
+        "role": "standalone host",
+        "baseUrl": "http://host.docker.internal:18192",
+        "tokenFile": "/run/hardware-control/tokens/monitor/rebecca.token",
+        "filesystems": [
+          "/"
+        ],
+        "endpoints": [
+          "22222222-3333-4444-8555-666666666666"
+        ]
+      },
+      {
+        "id": "spark",
+        "label": "Spark · worker",
+        "groupId": "spark-cluster",
+        "role": "vLLM rank 1",
+        "baseUrl": "http://host.docker.internal:18193",
+        "tokenFile": "/run/hardware-control/tokens/monitor/spark.token",
+        "filesystems": [
+          "/"
+        ],
+        "endpoints": [
+          "11111111-2222-4333-8444-555555555555"
+        ]
+      },
+      {
+        "id": "spark2",
+        "label": "Spark 2 · head",
+        "groupId": "spark-cluster",
+        "role": "vLLM rank 0 / HTTP head",
+        "baseUrl": "http://host.docker.internal:18194",
+        "tokenFile": "/run/hardware-control/tokens/monitor/spark2.token",
+        "filesystems": [
+          "/"
+        ],
+        "endpoints": [
+          "11111111-2222-4333-8444-555555555555"
+        ]
+      }
+    ]
+  },
+  "control": {
+    "targets": [
+      {
+        "id": "rebecca",
+        "baseUrl": "http://host.docker.internal:18195",
+        "tokenFile": "/run/hardware-control/tokens/control/rebecca.token"
+      },
+      {
+        "id": "spark2",
+        "baseUrl": "http://host.docker.internal:18196",
+        "tokenFile": "/run/hardware-control/tokens/control/spark2.token"
+      }
+    ]
+  }
+}

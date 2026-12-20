@@ -1,0 +1,32 @@
+[Unit]
+Description=AI Proxy Hub read-only hardware monitor agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hardware-monitor
+Group=hardware-monitor
+EnvironmentFile=-/etc/ai-proxy-hub/hardware-monitor-agent.env
+# The agent is one static Go binary. Hosts upgraded from the previous Python
+# revision keep their old script in place, so rolling back means restoring the
+# earlier ExecStart line rather than deleting anything.
+ExecStart=/opt/ai-proxy-hub/hardware-monitor-agent/hardware-monitor-agent
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+ReadOnlyPaths=/proc /sys /etc/ai-proxy-hub /opt/ai-proxy-hub
+
+[Install]
+WantedBy=multi-user.target

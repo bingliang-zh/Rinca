@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# Preview only. Reuse the explicitly configured Headscale; never modify its
+# ingress, ACL, containers, other nodes or the host's Tailscale login.
+set -euo pipefail
+umask 077
+phase=${1:?missing phase}
+preview_url=${2:?missing Preview origin}
+[[ $preview_url =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo 'Invalid Preview HTTPS origin' >&2; exit 1; }
+value() { awk -v key="$1" 'index($0,key "=")==1 {print substr($0,length(key)+2);exit}' .env; }
+fail() { printf 'Preview Compat: %s\n' "$*" >&2; exit 1; }
+login=$(value DEVICE_COMPAT_HEADSCALE_LOGIN_URL)
+api=$(value DEVICE_COMPAT_HEADSCALE_API_URL)
+manage=$(value DEVICE_COMPAT_HEADSCALE_TOKEN_FILE)
+hub=$(value CONTAINER_NAME)
+if [[ -z $login && -z $api && -z $manage ]]; then
+  [[ -z $(value DEVICE_COMPAT_LINK_PORT) ]] || fail 'the configured link requires a Headscale control origin and management API'
+  echo 'Preview Compat: no managed Tailnet configured; skipping'
+  if [[ $phase == preflight ]]; then echo '@COMPAT_LINK 0'; fi
+  exit 0
+fi
+[[ $login =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ && -n $api && -n $manage && $hub =~ ^[a-zA-Z0-9_.-]+$ && $hub == *preview* ]] \
+  || fail 'missing or invalid Preview-only Headscale dependencies'
+port=$(value DEVICE_COMPAT_LINK_PORT)
+port=${port:-9193}
+[[ $port =~ ^[1-9][0-9]{3,4}$ && $port -le 65535 ]] || fail 'invalid userspace link port'
+runtime=.runtime/device-compat-headscale
+key="$runtime/hub-link.join-key"
+data=server/data/compat
+headscale=$(value DEVICE_COMPAT_PREVIEW_HEADSCALE_CONTAINER)
+headscale=${headscale:-"$hub-headscale"}
+[[ $headscale =~ ^[a-zA-Z0-9_.-]+$ && $headscale == *preview* && $headscale != "$hub" ]] \
+  || fail 'a Preview-only Headscale container is required for first admission'
+
+preflight() {
+  curl --proto '=https' -fsS --max-time 12 "$login/key?v=130" \
+    | python3 -c 'import json,sys; assert json.load(sys.stdin).get("publicKey")' \
+    || fail 'Headscale HTTPS is not ready; check the external ingress and certificate before deploying'
+  # Probe the same private management endpoint the old running Hub uses.
+  docker exec "$hub" node -e '
+    const fs = require("node:fs");
+    const [url,file] = process.argv.slice(1);
+    (async () => {
+      const r = await fetch(url + "/api/v1/node", {headers:{Authorization:"Bearer "+fs.readFileSync(file,"utf8").trim()},redirect:"error",signal:AbortSignal.timeout(6000)});
+      if (!r.ok) process.exitCode=1;
+    })().catch(() => { process.exitCode=1; });' "$api" "$manage" \
+    || fail 'Preview cannot reach its configured private Headscale management API'
+  if [[ ! -s "$data/hub-link-state/tailscaled.state" && ! -s $key ]]; then
+    local actual
+    # Inspect the same Headscale over the former Hub private API and over
+    # the configured container CLI. Match the existing node inventory
+    # before granting access in a similarly named container.
+    actual=$(docker exec "$headscale" headscale nodes list -o json) || fail 'configured Preview Headscale is not running'
+    printf '%s' "$actual" | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin),list)' \
+      || fail 'configured Preview Headscale did not return its node inventory'
+    # A match by immutable public machine keys is sufficient even if devices
+    # are offline; the empty-Tailnet case must be explicitly provisioned first.
+    printf '%s' "$actual" | docker exec -i "$hub" node -e '
+      const fs=require("node:fs"); const [url,file]=process.argv.slice(1);
+      (async()=>{ const cli=JSON.parse(fs.readFileSync(0,"utf8"));
+        const r=await fetch(url+"/api/v1/node",{headers:{Authorization:"Bearer "+fs.readFileSync(file,"utf8").trim()},redirect:"error",signal:AbortSignal.timeout(6000)});
+        if(!r.ok) throw 0;
+        const keys=new Set(((await r.json()).nodes ?? []).map(n=>n.machineKey ?? n.machine_key).filter(Boolean));
+        if (!cli.some(n=>keys.has(n.machine_key ?? n.machineKey))) throw 0;
+      })().catch(()=>{process.exitCode=1});' "$api" "$manage" \
+      || fail 'the local Headscale container could not be matched to the Preview management API'
+  fi
+  echo 'Preview Compat: existing Headscale HTTPS and private management API verified'
+  echo '@COMPAT_LINK 1'
+}
+
+set_env() {
+  local name=$1 val=$2
+  python3 - "$name" "$val" <<'PY'
+import os,sys,tempfile
+from pathlib import Path
+name,value=sys.argv[1:]
+p=Path('.env')
+lines=[line for line in p.read_text().splitlines() if not line.startswith(name+'=')]
+fd,temp=tempfile.mkstemp(prefix='.env.compat-', dir='.')
+with os.fdopen(fd,'w') as file:
+    file.write('\n'.join(lines+[name+'='+value])+'\n')
+os.replace(temp,p)
+PY
+}
+
+prepare() {
+  local stage=${3:?missing artifact stage} expected=${4:?missing revision}
+  [[ $stage =~ ^\.compat-installers\.[0-9]{8}T[0-9]{6}Z-[0-9]+$ && $expected =~ ^[a-f0-9]{40}$ ]] || fail 'invalid artifact stage'
+  local src="$stage" file
+  [[ $(<"$src/revision") == "$expected" && $(git rev-parse HEAD) == "$expected" ]] || fail 'installer build revision does not match Preview'
+  (cd "$src" && sha256sum --strict -c SHA256SUMS) || fail 'installer checksum verification failed'
+  install -d -m 0700 "$data" "$runtime"
+  local backup
+  backup=$(mktemp -d "$runtime/installers-before.XXXXXXXX")
+  for file in device-compat-linux-amd64 device-compat-linux-arm64; do
+    if [[ -f "$data/$file" ]]; then cp -a -- "$data/$file" "$backup/"; fi
+    install -m 0755 "$src/$file" "$data/.$file.next"
+    mv -f -- "$data/.$file.next" "$data/$file"
+  done
+  if [[ ! -s "$data/hub-link-state/tailscaled.state" && ! -s $key ]]; then
+    local user tag staged_key
+    user=$(value DEVICE_COMPAT_LINK_HUB_USER_ID)
+    user=${user:-$(value DEVICE_COMPAT_HEADSCALE_USER_ID)}
+    tag=$(value DEVICE_COMPAT_LINK_HUB_TAG)
+    tag=${tag:-tag:preview-hub}
+    [[ $user =~ ^[1-9][0-9]*$ && $tag =~ ^tag:[a-z][a-z0-9-]*$ ]] || fail 'invalid Hub link user or tag'
+    staged_key=$(mktemp "$runtime/.hub-link.XXXXXXXX")
+    if ! docker exec "$headscale" headscale preauthkeys create --user "$user" --tags "$tag" --expiration 30m > "$staged_key" 2>/dev/null \
+      || ! grep -Eq '^[A-Za-z0-9_-]{24,256}$' "$staged_key"; then
+      rm -f -- "$staged_key"
+      fail 'could not issue a short-lived Hub-tagged key on the existing Preview Tailnet'
+    fi
+    mv -f -- "$staged_key" "$key"
+    echo 'Preview Compat: bootstrap admission staged for the existing Tailnet'
+  else
+    echo 'Preview Compat: preserving link identity or previous pending admission'
+  fi
+  set_env DEVICE_COMPAT_LINK_PORT "$port"
+  set_env COMPAT_LINK_BOOTSTRAP_ORIGIN "$preview_url"
+  set_env COMPAT_LINK_JOIN_KEY_FILE /run/device-compat-headscale/hub-link.join-key
+  rm -rf -- "$src"
+  echo "Preview Compat: verified installer artifacts for $expected; prior binaries: $backup"
+}
+
+verify() {
+  local i ready=0
+  for ((i=0;i<45;i++)); do
+    if docker exec "$hub" node -e '
+      const {compatLinkConfig}=require("/app/server/dist/compatLink.js");
+      (async()=>{const l=compatLinkConfig(); const r=await fetch(`http://127.0.0.1:${l.port}/__compat_link/${l.hubId}/ready`,{signal:AbortSignal.timeout(2000)});
+      const addr=await r.text(); if(!r.ok || !/^100\./.test(addr)) throw 0;})().catch(()=>{process.exitCode=1});' >/dev/null 2>&1; then ready=1; break; fi
+    sleep 2
+  done
+  [[ $ready == 1 ]] || fail 'the dedicated loopback link did not join the configured Headscale'
+  rm -f -- "$key"
+  docker exec -i "$hub" node - "$preview_url" <<'JS'
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const {createCompatEnrollment,revokeCompatEnrollment}=require('/app/server/dist/compatEnroll.js');
+const https = new URL(process.argv[2]);
+(async()=>{
+  const {id,token}=createCompatEnrollment('deploy-readiness');
+  try {
+    const get=(p,method='GET')=>fetch(`http://127.0.0.1:4000/device-compat/${p}`,{
+      method, headers:{Host:https.host,'X-Forwarded-Proto':'https'},redirect:'error',signal:AbortSignal.timeout(6000)});
+    const result=await get(`enroll.sh?token=${token}`);
+    assert.equal(result.status,200);
+    const script=await result.text();
+    assert(script.includes('DEVICE_COMPAT_HUB_INSTANCE_ID=') && script.includes('managed-stage'));
+    for (const arch of ['amd64','arm64']) {
+      const r=await get(`binary?arch=${arch}&token=${token}`,'HEAD');
+      assert.equal(r.status,200);
+      assert.equal(Number(r.headers.get('content-length')),fs.statSync(`/app/server/data/compat/device-compat-linux-${arch}`).size);
+    }
+  } finally { await revokeCompatEnrollment(id); }
+})().catch(()=>{console.error('Preview Compat installer verification failed');process.exitCode=1});
+JS
+  echo 'Preview Compat: linked, managed installer and both architectures verified'
+}
+
+case "$phase" in
+  preflight) preflight ;;
+  prepare) prepare "$@" ;;
+  verify) verify ;;
+  *) fail 'unknown deployment phase' ;;
+esac

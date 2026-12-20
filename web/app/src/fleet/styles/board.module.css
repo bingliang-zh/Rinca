@@ -1,0 +1,112 @@
+.kb {
+  height:100%;
+  display:flex;
+  flex-direction:column;
+  overflow:auto;
+}
+.kb .board {
+  min-height:0;
+  display:grid;
+  grid-template-columns:repeat(3, minmax(0, 1fr));
+  align-content:start;
+}
+.kb .column {
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  padding:0 8px 8px;
+  border-left:1px solid var(--border);
+}
+.kb .column:first-child {
+  border-left:0;
+}
+.kb .columnToggle {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  /* The column gap is 6px; pull up so only 2px separates it from the last card. */
+  margin-top:-4px;
+  padding:4px 0;
+  border:0;
+  background:transparent;
+  color:var(--muted);
+  cursor:pointer;
+}
+.kb .columnToggle svg {
+  width:14px;
+  height:14px;
+  transition:transform .15s ease;
+}
+/* Expanded: point the chevron up to collapse. */
+.kb .columnToggle[data-expanded="true"] svg {
+  transform:rotate(180deg);
+}
+.kb .columnToggle:hover {
+  color:var(--accent);
+}
+.kb .cellHeading {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  padding:2px 2px 6px;
+  color:var(--dim);
+  font-size:11px;
+  font-weight:600;
+  text-transform:none;
+  letter-spacing:.04em;
+}
+.kb .cellHeading.todo { color:var(--text); }
+.kb .cellHeading.running { color:var(--warning); }
+.kb .cellHeading.done { color:var(--ok); }
+.kb .card {
+  display:flex;
+  align-items:flex-end;
+  gap:12px;
+  width:100%;
+  text-align:left;
+  background:var(--panel-hi);
+  border:1px solid var(--border);
+  border-radius:8px;
+  padding:9px 10px;
+  color:var(--text);
+  font:inherit;
+  cursor:pointer;
+}
+.kb .card:hover {
+  border-color:var(--border-hi);
+}
+/* Two-line clamp for the title; the stamp shares the last line's end.
+   Fixed two-line height keeps every card the same size even for short titles;
+   break-all lets single-word titles wrap too. */
+.kb .card .title {
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+  cursor:pointer;
+  font-size:12px;
+  line-height:16px;
+  min-height:32px;
+  word-break:break-all;
+  font-weight:500;
+  min-width:0;
+  flex:1;
+}
+.kb .card:hover .title {
+  color:var(--accent);
+}
+.kb .card .at {
+  flex:none;
+  color:var(--muted);
+  font-size:11px;
+  white-space:nowrap;
+}
+
+
+
+/* Device rows use the compact stacked-board layout at every pane width. */
+.deviceLane { flex:none; min-width:0; display:block; }
+.deviceLaneHeading { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:8px; }
+.deviceLaneToggle { min-height:28px; display:flex; align-items:center; gap:6px; min-width:0; flex:1; padding:0; border:0; background:transparent; color:var(--text); font:12px var(--sans); text-align:left; cursor:pointer; overflow-wrap:anywhere; }

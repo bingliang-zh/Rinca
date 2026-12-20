@@ -1,0 +1,31 @@
+/* Shared pie chart presentation. */
+.pie {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 20px;
+  min-height: 100%; align-content: center; justify-content: center;
+}
+.svg {
+  width: 200px; height: 200px; flex: 0 0 auto;
+}
+.svg path:hover { filter: brightness(1.15); }
+.legend {
+  list-style: none; margin: 0; padding: 0;
+  flex: 1 1 260px; min-width: 0;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.legendRow {
+  display: flex; align-items: center; gap: 8px;
+  font-family: var(--mono); font-size: var(--font-data); min-width: 0;
+}
+.swatch { width: 10px; height: 10px; flex: 0 0 auto; }
+.model {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1 1 auto; min-width: 0;
+}
+.value { flex: 0 0 auto; }
+.share {
+  flex: 0 0 auto; min-width: 48px; text-align: right; color: var(--muted);
+}
+.empty {
+  color: var(--muted); font-family: var(--mono); font-size: var(--font-meta);
+}
+@media (max-width: 768px) { .svg { width: 160px; height: 160px; } }

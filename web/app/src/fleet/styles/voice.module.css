@@ -1,0 +1,147 @@
+/* Voice input overlay (spec 65): covers the composer while the press is
+   armed, with a pulsing mic, radiating rings, the live transcript and the
+   gesture hint. The cancel state re-tints the whole overlay. */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px;
+  background: var(--panel-hi);
+  border: 1px solid var(--focus);
+  color: var(--text);
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.desktopComposer {
+  --dictation-button-width: 32px;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.desktopComposer textarea {
+  flex: 1;
+}
+button.dictationButton {
+  position: relative;
+  z-index: 4;
+  flex: 0 0 var(--dictation-button-width);
+  align-self: center;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  /* Composer controls sit flush against the field: no border, no background. */
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+button.dictationButton:hover {
+  border-color: transparent;
+}
+.dictationButton svg {
+  width: 16px;
+  height: 16px;
+}
+.desktopOverlay {
+  cursor: default;
+  padding-inline-end: calc(var(--dictation-button-width) + 12px);
+}
+.desktopOverlay .gestureHint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The toggle remains above the recording overlay without putting its tab
+   stop inside the live region; the send button is not rendered while
+   recording, so only the mic needs the accent. */
+.desktopComposer:has(.desktopOverlay) .dictationButton {
+  z-index: 5;
+  color: var(--accent);
+}
+@container (max-width: 240px) {
+  .desktopOverlay .mic { display: none; }
+  .desktopOverlay { padding-inline-start: 6px; gap: 4px; }
+}
+.overlay[data-voice-state='cancelled'] {
+  border-color: var(--error);
+}
+.overlay[data-voice-state='cancelled'] .mic,
+.overlay[data-voice-state='cancelled'] .ring {
+  color: var(--error);
+  animation-duration: 0s;
+}
+.overlay[data-voice-state='cancelled'] .gestureHint {
+  color: var(--error);
+}
+.mic {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+.mic svg {
+  width: 18px;
+  height: 18px;
+  animation: voice-pulse 1.5s ease-in-out infinite;
+}
+.ring {
+  position: absolute;
+  inset: 0;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  color: var(--accent);
+  opacity: 0;
+  animation: voice-ring 1.5s ease-out infinite;
+}
+.ring:nth-of-type(2) {
+  animation-delay: 0.75s;
+}
+@keyframes voice-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.2); }
+}
+@keyframes voice-ring {
+  0% { transform: scale(0.5); opacity: 0.6; }
+  100% { transform: scale(1.15); opacity: 0; }
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.transcript {
+  font: 13px/1.45 var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gestureHint {
+  font: 11px/1.4 var(--mono);
+  color: var(--muted);
+}
+.hintToast {
+  position: absolute;
+  inset-inline: 6px;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  padding: 6px 10px;
+  background: var(--panel-hi);
+  border: 1px solid var(--border-hi);
+  color: var(--text);
+  font: 12px/1.4 var(--mono);
+  pointer-events: none;
+}
+.hintToast[data-tone='error'] {
+  border-color: var(--error);
+  color: var(--error);
+}

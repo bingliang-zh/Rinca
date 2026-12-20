@@ -1,0 +1,11 @@
+.subscriptionPending { margin-top: 10px; font-size: var(--font-meta); }
+.subscriptionPending code { font-size: var(--font-section); }
+.subscriptionActions { margin-top: 12px; display: flex; align-items: center; gap: 10px; }
+.card { background: var(--panel); border: 1px solid var(--border); border-left-width: 3px; padding: 12px 14px; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.head > div:first-child { min-width: 0; }
+.head .badgeSlot { flex: 0 0 auto; }
+.name { font-family: var(--mono); font-size: var(--font-section); font-weight: 700; text-transform: uppercase; letter-spacing: .12em; min-width: 0; overflow-wrap: anywhere; }
+.id { font-family: var(--mono); font-size: var(--font-meta); color: var(--muted); margin-top: 2px; min-width: 0; overflow-wrap: anywhere; }
+.reason { margin-top: 8px; color: var(--warn); }
+.loginPendingRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; }

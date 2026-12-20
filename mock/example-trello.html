@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Example — Trello-style columns</title>
+<style>
+  :root { --bg:#0c0c0c; --panel:#111; --panel-hi:#161616; --border:#242424; --border-hi:#3a3a3a;
+    --text:#e6e6e6; --dim:#b5b5b5; --muted:#6a6a6a; --ok:#5fbf6a; --warning:#c28b23; --error:#ff5a5a;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,"Cascadia Mono","Ubuntu Mono","DejaVu Sans Mono","Liberation Mono",monospace; --sans:"SF Pro Text",-apple-system,"Segoe UI","Ubuntu","Noto Sans","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Roboto,"Helvetica Neue",Arial,sans-serif; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--text); font:12px/1.5 var(--sans); padding:16px; }
+  h1 { font-size:14px; margin-bottom:4px; } p.note { color:var(--muted); margin-bottom:16px; }
+  .board { display:flex; gap:14px; align-items:flex-start; }
+  .col { background:var(--panel); border:1px solid var(--border); border-radius:8px; width:300px; }
+  .colhead { padding:9px 12px; font-weight:600; color:var(--dim); }
+  .cards { padding:0 8px 8px; display:flex; flex-direction:column; gap:6px; min-height:60px; }
+  .card { background:var(--panel-hi); border:1px solid var(--border); border-radius:6px; padding:8px 10px; cursor:grab; }
+  .card .t { font-weight:500; }
+  .card .labels { display:flex; gap:4px; margin-top:6px; }
+  .label { font-size:10px; padding:0 6px; border-radius:3px; line-height:16px; background:rgba(242,242,242,.09); color:var(--text); }
+  .s { font-size:10px; color:var(--muted); margin-left:auto; }
+  .s.running { color:var(--text); } .s.blocked { color:var(--warning); } .s.idle { color:var(--muted); }
+  .s.completed { color:var(--ok); } .s.failed { color:var(--error); }
+  .sortable-drag { opacity:.55; transform:rotate(2deg); }
+  .sortable-ghost { opacity:.25; }
+  a.back { color:var(--dim); text-decoration:none; font-size:11px; }
+</style>
+</head>
+<body>
+<a class="back" href="/index.html">← examples</a>
+<h1>Trello-style columns</h1>
+<p class="note">Classic vertical columns — device becomes a label chip on each card; no lanes, no cross-column alignment. Drag ghost tilts 2°.</p>
+<div class="board" id="board">
+  <div class="col" data-col="todo"><div class="colhead">Todo</div><div class="cards"></div></div>
+  <div class="col" data-col="progress"><div class="colhead">In Progress</div><div class="cards"></div></div>
+  <div class="col" data-col="done"><div class="colhead">Done</div><div class="cards"></div></div>
+</div>
+<script src="/vendor/sortable.min.js"></script>
+<script>
+const DATA = [
+  { id:'k1', col:'progress', t:'Refactor harness gateway auth', device:'riko', s:'running' },
+  { id:'k2', col:'progress', t:'Fix SearXNG proxy route', device:'riko', s:'blocked' },
+  { id:'k3', col:'progress', t:'Migrate sessions store to DB', device:'spark', s:'running' },
+  { id:'k4', col:'todo', t:'Kanban dashboard', device:'spark', s:'idle' },
+  { id:'k5', col:'done', t:'Write spec 63', device:'hub-docker', s:'completed' },
+  { id:'k6', col:'done', t:'One-click setup script', device:'riko', s:'completed' },
+  { id:'k7', col:'done', t:'frp STCP hardening', device:'hub-docker', s:'failed' },
+];
+for (const col of document.querySelectorAll('.col')) {
+  const box = col.querySelector('.cards');
+  for (const c of DATA.filter(d => d.col === col.dataset.col)) {
+    const el = document.createElement('div');
+    el.className = 'card'; el.dataset.id = c.id;
+    el.innerHTML = `<div class="t">${c.t}</div><div class="labels"><span class="label">${c.device}</span><span class="s ${c.s}">${c.s}</span></div>`;
+    box.append(el);
+  }
+  new Sortable(box, { group:'cards', animation:150 });
+}
+</script>
+</body>
+</html>

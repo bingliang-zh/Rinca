@@ -1,0 +1,354 @@
+import * as fs from 'node:fs';
+import { readHardwareConfigSection } from './hardwareRuntimeConfig';
+import { compatHardwareView } from './hardwareMonitor';
+import { isTailnetIpv4 } from './tailnet';
+import * as net from 'node:net';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { hardwareControlClient, validateHardwareContract, type HardwareControlClient } from './hardwareWire';
+import {
+  GetStatusResponseSchema,
+  HardwareMode,
+  ModeClassification,
+  type SetModeRequest,
+  OperationState,
+  ServiceState,
+  SetModeResponseSchema,
+} from '@hub/proto/gen/hub/hardware/control/v1/control_pb';
+
+const REQUEST_TIMEOUT_MS = 5_000;
+const TARGETS = new Map([
+  ['rebecca', {
+    label: 'Rebecca',
+    modes: [
+      { id: 'basalt-comfyui', label: 'Hybrid', compactLabel: 'Hybrid' },
+      { id: 'basalt', label: 'Basalt', compactLabel: 'Basalt' },
+      { id: 'tensorfold', label: 'TensorFold', compactLabel: 'TensorFold' },
+      { id: 'strata', label: 'Strata', compactLabel: 'Strata' },
+    ],
+  }],
+  ['spark2', {
+    label: 'Spark cluster',
+    modes: [
+      { id: 'dsv41', label: 'DS V4.1f', compactLabel: 'DS V4.1f' },
+      { id: 'glm', label: 'GLM 5.3', compactLabel: 'GLM 5.3' },
+    ],
+  }],
+]);
+
+const legacyModes = new Map<string, HardwareMode>([
+  ['strata', HardwareMode.STRATA_EXCLUSIVE],
+  ['strata-comfyui', HardwareMode.STRATA_COMFYUI],
+  ['tensorfold', HardwareMode.TENSORFOLD_EXCLUSIVE],
+  ['glm', HardwareMode.MINER_GLM],
+  ['dsv41', HardwareMode.MINER_DSV41],
+]);
+const legacyModeIds = new Map(Array.from(legacyModes, ([id, value]) => [value, id]));
+const modeIdPattern = /^[a-z0-9-]{1,64}$/;
+
+type HardwareControlModeOptionDefinition = HardwareControlModeOption;
+
+interface HardwareControlTargetDefinition {
+  label: string;
+  modes: readonly HardwareControlModeOptionDefinition[];
+}
+
+type HardwareControlTarget = HardwareControlTargetDefinition;
+
+interface HardwareControlTargetConfig {
+  id: string;
+  baseUrl: string;
+  token: string;
+  managedLabel?: string;
+}
+
+function definitionFor(target: HardwareControlTargetConfig): HardwareControlTarget {
+  return target.managedLabel ? { label: target.managedLabel, modes: [] } : TARGETS.get(target.id)!;
+}
+
+interface HardwareControlConfig {
+  targets: HardwareControlTargetConfig[];
+}
+
+export interface HardwareControlOperation {
+  id?: string;
+  mode?: string;
+  state: 'pending' | 'complete' | 'failed';
+  phase?: string;
+  startedAt?: number;
+  finishedAt?: number | null;
+  errorCode?: string | null;
+}
+
+export interface HardwareControlModeOption {
+  id: string;
+  label: string;
+  compactLabel: string;
+}
+
+export interface HardwareControlStatus {
+  targetId: string;
+  label: string;
+  enabled: boolean;
+  modes: readonly HardwareControlModeOption[];
+  observedMode: string | null;
+  ready: boolean;
+  services: Record<string, string>;
+  operation: HardwareControlOperation | null;
+  errorCode: string | null;
+}
+
+export class HardwareControlError extends Error {
+  readonly statusCode: number;
+
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.name = 'HardwareControlError';
+    this.statusCode = statusCode;
+  }
+}
+
+let cachedConfig: HardwareControlConfig | null | undefined;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isPrivateHost(host: string): boolean {
+  const normalized = host.toLowerCase().replace(/^\[|\]$/g, '');
+  if (normalized === 'localhost' || normalized === 'host.docker.internal') return true;
+  const version = net.isIP(normalized);
+  if (version === 4) {
+    const [a, b] = normalized.split('.').map(Number);
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168) || (a === 169 && b === 254) || isTailnetIpv4(normalized);
+  }
+  return version === 6 && (normalized === '::1' || normalized.startsWith('fc')
+    || normalized.startsWith('fd') || normalized.startsWith('fe8')
+    || normalized.startsWith('fe9') || normalized.startsWith('fea') || normalized.startsWith('feb'));
+}
+
+function parseConfig(raw: Record<string, unknown>): HardwareControlConfig {
+  if (!Array.isArray(raw.targets)) throw new Error('targets must be an array');
+  const seen = new Set<string>();
+  const targets = raw.targets.map((entry): HardwareControlTargetConfig => {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || !TARGETS.has(entry.id)) {
+      throw new Error('target id is invalid');
+    }
+    if (seen.has(entry.id)) throw new Error('target ids must be unique');
+    seen.add(entry.id);
+    if (typeof entry.baseUrl !== 'string' || typeof entry.tokenFile !== 'string') {
+      throw new Error('target origin and token file are required');
+    }
+    const url = new URL(entry.baseUrl);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password
+      || url.pathname !== '/' || url.search || url.hash || !isPrivateHost(url.hostname)) {
+      throw new Error('target origin must be a private HTTP origin');
+    }
+    if (!url.port || !/^\d+$/.test(url.port)) throw new Error('target port is required');
+    const token = fs.readFileSync(entry.tokenFile, 'utf8').trim();
+    if (!/^[A-Za-z0-9_-]{32,256}$/.test(token)) throw new Error('target token is invalid');
+    return { id: entry.id, baseUrl: url.origin, token };
+  });
+  return { targets };
+}
+
+export function resetHardwareControlConfigForTests(): void {
+  cachedConfig = undefined;
+}
+
+function getConfig(): HardwareControlConfig | null {
+  if (cachedConfig !== undefined) return cachedConfig;
+  try {
+    const section = readHardwareConfigSection('control');
+    cachedConfig = section ? parseConfig(section) : null;
+    return cachedConfig;
+  } catch {
+    throw new HardwareControlError(503, 'hardware_control_config_invalid');
+  }
+}
+
+function managedControlView() {
+  const pairings = compatHardwareView();
+  return {
+    overridden: new Set(pairings.filter(row => row.override).map(row => row.cardId)),
+    targets: pairings.flatMap(({ cardId, label, requestBaseUrl, controlToken, override }): HardwareControlTargetConfig[] =>
+      controlToken ? [{ id: cardId, baseUrl: requestBaseUrl, token: controlToken, managedLabel: override?.label ?? label }] : []),
+  };
+}
+
+const SERVICE_STATE_NAMES: Record<number, string> = {
+  [ServiceState.ACTIVE]: 'active',
+  [ServiceState.READY]: 'ready',
+  [ServiceState.INACTIVE]: 'inactive',
+};
+
+const OPERATION_STATE_NAMES: Record<number, HardwareControlOperation['state']> = {
+  [OperationState.PENDING]: 'pending',
+  [OperationState.COMPLETE]: 'complete',
+  [OperationState.FAILED]: 'failed',
+};
+
+const CLASSIFICATION_NAMES: Record<number, string> = {
+  [ModeClassification.SINGLE_PROFILE]: 'single-profile',
+  [ModeClassification.MIXED]: 'mixed',
+  [ModeClassification.UNKNOWN]: 'unknown',
+};
+
+function contractName<T>(mapping: Record<number, T>, value: number): T | undefined {
+  return mapping[value];
+}
+
+/** Maps a failed agent call onto the status code and safe code the Admin API shows. */
+function controlError(error: unknown): HardwareControlError {
+  if (error instanceof ConnectError) {
+    if (error.code === Code.Aborted) {
+      return new HardwareControlError(409, safeErrorCode(error.rawMessage));
+    }
+    if (error.code === Code.InvalidArgument) {
+      return new HardwareControlError(400, safeErrorCode(error.rawMessage));
+    }
+    if (error.code === Code.DeadlineExceeded || error.code === Code.Canceled) {
+      return new HardwareControlError(502, 'hardware_control_timeout');
+    }
+  }
+  return new HardwareControlError(502, 'hardware_control_unavailable');
+}
+
+function safeErrorCode(message: string): string {
+  return /^[a-z0-9_]{1,64}$/.test(message) ? message : 'hardware_control_unavailable';
+}
+
+type StatusResponse = Awaited<ReturnType<HardwareControlClient['getStatus']>>;
+
+async function request(
+  target: HardwareControlTargetConfig,
+  mode?: Pick<SetModeRequest, 'mode'> | Pick<SetModeRequest, 'modeId'>,
+): Promise<{ status?: StatusResponse; operation?: StatusResponse['operation'] }> {
+  const client = hardwareControlClient(target.baseUrl);
+  const headers = { Authorization: `Bearer ${target.token}` };
+  if (mode === undefined) {
+    const response = await client.getStatus({}, { headers, timeoutMs: REQUEST_TIMEOUT_MS });
+    validateHardwareContract(GetStatusResponseSchema, response);
+    return { status: response };
+  }
+  const response = await client.setMode(mode, { headers, timeoutMs: REQUEST_TIMEOUT_MS });
+  validateHardwareContract(SetModeResponseSchema, response);
+  return { operation: response.operation };
+}
+
+function modeOptions(target: HardwareControlTarget, catalog?: StatusResponse['modes']): HardwareControlModeOption[] {
+  // The agent's catalog is the source of truth so a new mode reaches deployed
+  // hubs without a release; the static table only supplies compact labels.
+  const known = new Map(target.modes.map((mode) => [mode.id, mode]));
+  const entries = catalog?.length
+    ? Array.from(new Map(catalog.filter(({ id, label }) => modeIdPattern.test(id) && label.trim())
+      .map(({ id, label }) => [id, { id, label }])).values())
+    : target.modes.filter(({ id }) => legacyModes.has(id));
+  return entries.map(({ id, label }) => ({
+    id, label, compactLabel: known.get(id)?.compactLabel ?? label,
+  }));
+}
+
+function controlStatus(config: HardwareControlTargetConfig, response: StatusResponse): HardwareControlStatus {
+  const target = definitionFor(config);
+  const observed = response.observed;
+  if (!observed) throw new HardwareControlError(502, 'hardware_control_invalid_response');
+  // A single profile is reported as itself; any other classification is
+  // reported as such so an unreadable host is never mistaken for a profile.
+  const observedMode = observed.classification === ModeClassification.SINGLE_PROFILE
+    ? observed.modeId || legacyModeIds.get(observed.mode) || null
+    : contractName(CLASSIFICATION_NAMES, observed.classification) ?? null;
+  const services: Record<string, string> = {};
+  for (const [key, value] of Object.entries(observed.services)) {
+    if (/^[a-z0-9_.-]{1,80}$/.test(key)) {
+      const state = contractName(SERVICE_STATE_NAMES, value);
+      if (state !== undefined) services[key] = state;
+    }
+  }
+  const modes = modeOptions(target, response.modes);
+  return {
+    targetId: config.id,
+    label: target.label,
+    enabled: true,
+    modes,
+    observedMode,
+    ready: observed.ready,
+    services,
+    operation: controlOperation(response.operation, modes),
+    errorCode: null,
+  };
+}
+
+function controlOperation(
+  message: StatusResponse['operation'],
+  modes: readonly HardwareControlModeOptionDefinition[],
+): HardwareControlOperation | null {
+  if (!message) return null;
+  const state = contractName(OPERATION_STATE_NAMES, message.state);
+  if (state === undefined) return null;
+  const name = message.modeId || legacyModeIds.get(message.mode);
+  const offered = name !== undefined && modes.some((mode) => mode.id === name);
+  return {
+    ...(message.id ? { id: message.id.slice(0, 64) } : {}),
+    ...(name !== undefined && offered ? { mode: name } : {}),
+    state,
+    ...(message.phase ? { phase: message.phase.slice(0, 48) } : {}),
+    ...(message.startedAt !== undefined ? { startedAt: message.startedAt } : {}),
+    ...(message.finishedAt !== undefined ? { finishedAt: message.finishedAt } : {}),
+    ...(message.errorCode ? { errorCode: message.errorCode.slice(0, 64) } : {}),
+  };
+}
+
+function unavailable(config: HardwareControlTargetConfig, error: unknown): HardwareControlStatus {
+  const target = definitionFor(config);
+  return {
+    targetId: config.id, label: target.label, enabled: true, modes: modeOptions(target, undefined),
+    observedMode: null, ready: false,
+    services: {}, operation: null,
+    errorCode: error instanceof HardwareControlError ? error.message : 'hardware_control_unavailable',
+  };
+}
+
+export async function getHardwareControlStatus(): Promise<{ enabled: boolean; targets: HardwareControlStatus[] }> {
+  const manual = getConfig();
+  const managed = managedControlView();
+  const configured = [...(manual?.targets ?? []).filter(target => !managed.overridden.has(target.id)), ...managed.targets];
+  const targets = await Promise.all(configured.map(async (target) => {
+    try {
+      const response = await request(target);
+      if (!response.status) throw new HardwareControlError(502, 'hardware_control_invalid_response');
+      return controlStatus(target, response.status);
+    } catch (error) {
+      if (error instanceof HardwareControlError) return unavailable(target, error);
+      return unavailable(target, controlError(error));
+    }
+  }));
+  return { enabled: manual !== null || configured.length > 0, targets };
+}
+
+export async function startHardwareControlOperation(id: string, mode: unknown): Promise<unknown> {
+  const legacy = TARGETS.has(id);
+  const validMode = typeof mode === 'string' && modeIdPattern.test(mode);
+  if (legacy && !validMode) throw new HardwareControlError(400, 'hardware_control_mode_invalid');
+  const view = managedControlView();
+  const managed = view.targets.find((entry) => entry.id === id);
+  if (!managed && !legacy && !view.overridden.has(id)) throw new HardwareControlError(404, 'hardware_control_target_not_found');
+  if (!validMode) throw new HardwareControlError(400, 'hardware_control_mode_invalid');
+  const target = managed ?? (view.overridden.has(id) ? undefined : getConfig()?.targets.find((entry) => entry.id === id));
+  if (!target) throw new HardwareControlError(503, 'hardware_control_not_configured');
+  const definition = definitionFor(target);
+  try {
+    const { status } = await request(target);
+    if (!status) throw new HardwareControlError(502, 'hardware_control_invalid_response');
+    const modes = modeOptions(definition, status.modes);
+    if (!modes.some(({ id }) => id === mode)) throw new HardwareControlError(400, 'hardware_control_mode_invalid');
+    const legacyMode = legacyModes.get(mode);
+    const input = status.modes.length ? { modeId: mode } : { mode: legacyMode! };
+    const { operation } = await request(target, input);
+    const converted = controlOperation(operation, modes);
+    if (!converted) throw new HardwareControlError(502, 'hardware_control_invalid_response');
+    return converted;
+  } catch (error) {
+    throw error instanceof HardwareControlError ? error : controlError(error);
+  }
+}

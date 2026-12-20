@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "outDir": "dist",
+    "rootDir": "src",
+    "strict": true,
+    "allowJs": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "paths": {
+      // tsc uses node10 resolution, which cannot read the @hub/proto exports
+      // map; the emitted specifier still resolves at runtime.
+      "@hub/proto/gen/*": ["../proto/gen/ts/*"]
+    }
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "web", "public", "dist"]
+}

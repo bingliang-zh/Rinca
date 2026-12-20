@@ -1,0 +1,33 @@
+.root { display: contents; }
+
+:global(:root) {
+  --accent:    #ec4b8a;
+  --accent-hi: #f06aa0;
+  --accent-soft:#3a1426;
+  --on-accent: #ffffff;
+  --warn:      #d6a33a;
+  --warning:   #d6a33a;
+}
+:global(:root[data-admin-appearance='light']) { color-scheme: light; }
+:global(:root[data-admin-appearance='dark']) { color-scheme: dark; }
+:global(table) { margin-bottom: 0; }
+:global([data-modal]:has([data-admin-settings-list])) {
+  box-sizing: border-box;
+  width: calc(100vw - 32px);
+  max-width: 608px;
+  padding: 24px;
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+}
+:global([data-modal]:has([data-preflight-coverage])) {
+  box-sizing: border-box;
+  width: calc(100vw - 32px);
+  max-width: 680px;
+}
+:global([data-modal]:has([data-admin-settings-list]) h3) { flex: 0 0 auto; max-height: 4.5em; overflow: auto; overflow-wrap: anywhere; }
+:global([data-modal]:has([data-admin-settings-list]) [data-admin-settings-list]) { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+:global([data-modal]:has([data-admin-settings-list]) [data-modal-actions]) { flex: 0 0 auto; padding-top: 16px; }
+:global([data-modal]:has([data-admin-settings-list]) [role="group"]) { container-type: inline-size; }
+@media (max-width: 479.98px) { :global([data-modal]:has([data-admin-settings-list]) [data-modal-actions] > *) { flex: 1 1 0; } }
+@media (prefers-reduced-motion: reduce) { }

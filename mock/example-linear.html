@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Example — Linear-style</title>
+<style>
+  :root { --bg:#0c0c0c; --panel-hi:#161616; --border:#242424; --border-hi:#3a3a3a;
+    --text:#e6e6e6; --dim:#b5b5b5; --muted:#6a6a6a; --ok:#5fbf6a; --warning:#c28b23; --error:#ff5a5a;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,"Cascadia Mono","Ubuntu Mono","DejaVu Sans Mono","Liberation Mono",monospace; --sans:"SF Pro Text",-apple-system,"Segoe UI","Ubuntu","Noto Sans","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Roboto,"Helvetica Neue",Arial,sans-serif; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--text); font:12px/1.5 var(--sans); padding:16px; }
+  h1 { font-size:14px; margin-bottom:4px; } p.note { color:var(--muted); margin-bottom:16px; }
+  .board { display:grid; grid-template-columns:1fr 1fr 1fr; column-gap:20px; }
+  .colhead { padding:6px 4px; color:var(--dim); font-weight:500; border-bottom:1px solid var(--border); }
+  /* machine = row label rotated into left gutter, linear-style: lane header inline + tiny cards */
+  .lane-head { grid-column:1 / -1; display:flex; align-items:baseline; gap:8px; padding:14px 4px 4px; }
+  .lane-head .dot { width:7px; height:7px; border-radius:50%; background:var(--dim); }
+  .lane-head .name { font-weight:500; }
+  .lane-head .count { color:var(--muted); font-size:11px; }
+  .cells { display:contents; }
+  .cell { min-height:40px; padding:4px 0 10px; display:flex; flex-direction:column; gap:2px; }
+  .card { display:flex; align-items:baseline; gap:8px; padding:5px 8px; border-radius:5px; cursor:grab; }
+  .card:hover { background:var(--panel-hi); }
+  .card .id { font-family:var(--mono); font-size:11px; color:var(--muted); }
+  .card .t { font-weight:400; }
+  .card .s { margin-left:auto; font-size:10px; }
+  .s.running { color:var(--text); } .s.blocked { color:var(--warning); } .s.idle { color:var(--muted); }
+  .s.completed { color:var(--ok); } .s.failed { color:var(--error); }
+  .sortable-drag { opacity:.4; background:var(--panel-hi); }
+  .sortable-ghost { opacity:.2; }
+  a.back { color:var(--dim); text-decoration:none; font-size:11px; }
+</style>
+</head>
+<body>
+<a class="back" href="/index.html">← examples</a>
+<h1>Linear-style swimlanes</h1>
+<p class="note">Minimal: no card borders, hover-only background, status as plain text; drag ghost at 40%. Rows collapse via the lane dot.</p>
+<div class="board" id="board">
+  <div class="colhead">Todo</div><div class="colhead">In Progress</div><div class="colhead">Done</div>
+</div>
+<script src="/vendor/sortable.min.js"></script>
+<script>
+const DATA = [
+  { lane:'riko', cards:[
+    { id:'RIKO-12', col:1, t:'Refactor harness gateway auth', s:'running' },
+    { id:'RIKO-13', col:1, t:'Fix SearXNG proxy route', s:'blocked' },
+    { id:'RIKO-11', col:2, t:'One-click setup script', s:'completed' } ] },
+  { lane:'spark', cards:[
+    { id:'SPARK-4', col:1, t:'Migrate sessions store to DB', s:'running' },
+    { id:'SPARK-5', col:0, t:'Kanban dashboard', s:'idle' } ] },
+  { lane:'hub-docker', cards:[
+    { id:'HUB-9', col:2, t:'Write spec 63', s:'completed' },
+    { id:'HUB-8', col:2, t:'frp STCP hardening', s:'failed' } ] },
+];
+const board = document.getElementById('board');
+for (const lane of DATA) {
+  const head = document.createElement('div');
+  head.className = 'lane-head';
+  head.innerHTML = `<span class="dot"></span><span class="name">${lane.lane}</span><span class="count">${lane.cards.length}</span>`;
+  board.append(head);
+  const cells = document.createElement('div');
+  cells.className = 'cells';
+  for (let i = 0; i < 3; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'cell'; cell.dataset.col = i;
+    for (const c of lane.cards.filter(c => c.col === i)) {
+      const el = document.createElement('div');
+      el.className = 'card'; el.dataset.id = c.id;
+      el.innerHTML = `<span class="id">${c.id}</span><span class="t">${c.t}</span><span class="s ${c.s}">${c.s}</span>`;
+      cell.append(el);
+    }
+    cells.append(cell);
+  }
+  board.append(cells);
+}
+for (const cell of board.querySelectorAll('.cell')) {
+  new Sortable(cell, { group:'cards', animation:150 });
+}
+</script>
+</body>
+</html>

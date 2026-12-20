@@ -1,0 +1,40 @@
+.panel { display:flex; flex-direction:column; gap:16px; min-width:0; }
+.panel > * { flex:0 0 auto; }
+.panel > :global([data-comfyui-model-store]) { margin-top:0; }
+.statusStrip { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+.statusItem { display:grid; gap:4px; min-width:0; padding:16px; border:1px solid var(--border); background:var(--panel); }
+.statusItem > span { color:var(--muted); font-family:var(--mono); font-size:var(--font-label); text-transform:uppercase; letter-spacing:.1em; }
+.statusItem > strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--mono); font-size:var(--font-data); }
+.statusItem > small { color:var(--muted); line-height:1.35; }
+.state { font-family:var(--mono); font-size:var(--font-label); text-transform:uppercase; }
+.statusCompleted { color:var(--ok); }
+.statusFailed, .statusTimedOut { color:var(--error); }
+.statusRunning, .statusSubmitting { color:var(--accent); }
+.statusQueued, .statusCancelling { color:var(--warn); }
+.statusCancelled { color:var(--muted); }
+.pagination { display:flex; align-items:center; justify-content:space-between; gap:10px; color:var(--muted); font-family:var(--mono); font-size:var(--font-label); }
+.jobsSection { display:grid; gap:16px; min-width:0; padding:16px; border:1px solid var(--border); background:var(--panel); }
+.tableWrap { min-width:0; overflow-x:auto; }
+.jobActions { display:flex; gap:8px; align-items:center; white-space:nowrap; }
+.jobDetail { min-width:0; display:grid; gap:16px; }
+.jobDetail p, .jobDetail h4 { margin:0; }
+.jobDetail pre { max-width:100%; margin:8px 0 0; padding:12px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--border); font-size:var(--font-data); }
+.jobDetail summary { cursor:pointer; overflow-wrap:anywhere; }
+.detailMetadata { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:8px 16px; margin:0; }
+.detailMetadata dt { color:var(--muted); text-transform:capitalize; }
+.detailMetadata dd { margin:0; overflow-wrap:anywhere; }
+.detailTime { display:contents; }
+:global([data-modal-overlay]:has([data-comfyui-job-detail]) [data-modal]) { width:720px; max-height:88dvh; overflow:auto; }
+
+@media (max-width: 720px) {
+  .statusStrip { grid-template-columns:1fr; }
+}
+@media (max-width: 768px) {
+  .statusStrip { grid-template-columns:1fr; }
+  .jobsSection { padding:12px; }
+  .detailMetadata { grid-template-columns:minmax(0,1fr); gap:4px; }
+  .detailMetadata dd { margin-bottom:8px; }
+}
+@media (max-width: 520px) {
+  .pagination { align-items:stretch; flex-wrap:wrap; }
+}

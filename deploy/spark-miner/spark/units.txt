@@ -1,0 +1,69 @@
+[Unit]
+Description=GPU and inference watchdog for Spark Pearl miner
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=exec
+WorkingDirectory=/home/bl/Services/miner-watchdog
+Environment=PEARL_CONFIG_FILE=/home/bl/Services/pearl-miner/miner.json
+UMask=0077
+Nice=19
+CPUWeight=1
+IOSchedulingClass=idle
+User=bl
+ExecStart=/usr/bin/python3 /home/bl/Services/miner-watchdog/spark_guard.py
+RuntimeDirectory=pearl-spark-guard
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+RestartSec=10
+CPUQuota=20%
+MemoryMax=96M
+MemorySwapMax=0
+OOMScoreAdjust=1000
+NoNewPrivileges=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
+[Unit]
+Description=Guarded Eco Pearl miner
+Requires=miner-watchdog.service spark-eco-clock.service
+After=miner-watchdog.service spark-eco-clock.service network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+Type=exec
+WorkingDirectory=/home/bl/Services/pearl-miner
+Environment="PEARL_CONFIG_FILE=/home/bl/Services/pearl-miner/miner.json"
+UMask=0077
+Nice=19
+CPUWeight=1
+IOSchedulingClass=idle
+User=bl
+ExecStartPre=/usr/bin/python3 "/home/bl/Services/pearl-miner/spark_runtime.py" check
+ExecStart=/usr/bin/python3 "/home/bl/Services/pearl-miner/spark_runtime.py" launch
+ExecStartPost=/usr/bin/python3 "/home/bl/Services/pearl-miner/spark_runtime.py" arm
+RuntimeDirectory="pearl-spark-miner"
+RuntimeDirectoryMode=0700
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=20
+TimeoutStopSec=5
+KillMode=control-group
+CPUQuota=100%
+MemoryHigh=384M
+MemoryMax=768M
+MemorySwapMax=0
+OOMScoreAdjust=1000
+OOMPolicy=stop
+TasksMax=64
+NoNewPrivileges=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

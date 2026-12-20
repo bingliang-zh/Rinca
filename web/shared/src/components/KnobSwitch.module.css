@@ -1,0 +1,39 @@
+.disabled { cursor: default; }
+.switch:global(.MuiSwitch-root) {
+  width: 48px; height: 30px; padding: 7px;
+  box-sizing: border-box; cursor: pointer;
+}
+.switch:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase) {
+  margin: 0; padding: 0;
+  top: calc((100% - 24px) / 2);
+  transform: translateX(24px);
+  transition: transform 0.15s ease; cursor: pointer;
+}
+.switch:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase.Mui-checked) { transform: translateX(0px); }
+.right:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase) { transform: translateX(0px); }
+.right:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase.Mui-checked) { transform: translateX(24px); }
+.switch:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase.Mui-focusVisible) .icon { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase.Mui-disabled) { cursor: default; }
+/* MUI adds checked and disabled track rules with higher specificity. Match
+   both states here so the neutral track replaces the former inline style. */
+.switch:global(.MuiSwitch-root) :global(.MuiSwitch-track),
+.switch:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase.Mui-checked) + :global(.MuiSwitch-track),
+.switch:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase.Mui-disabled) + :global(.MuiSwitch-track) {
+  height: 100%; width: 100%; border-radius: 8px;
+  box-sizing: border-box; opacity: 1; background-color: var(--border);
+  border: 1px solid var(--border-hi); cursor: pointer;
+}
+.wide:global(.MuiSwitch-root) { width: 56px; height: 34px; }
+.wide:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase) { top: calc((100% - 32px) / 2); }
+.wide:global(.MuiSwitch-root) :global(.MuiSwitch-track),
+.wide:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase.Mui-checked) + :global(.MuiSwitch-track),
+.wide:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase.Mui-disabled) + :global(.MuiSwitch-track) { border-radius: 10px; }
+.icon {
+  width: 24px; height: 24px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--panel); border: 1px solid var(--border-hi);
+  color: var(--text); box-sizing: border-box; flex-shrink: 0;
+}
+.icon svg { display: block; }
+.wide .icon { width: 32px; height: 32px; border-radius: 50%; font-family: var(--mono); font-size: 9px; font-weight: 700; line-height: 1; }
+.wide :global(.MuiSwitch-switchBase.Mui-checked) .icon { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }

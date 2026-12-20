@@ -1,0 +1,9 @@
+version: v2
+# TypeScript side: generated together with imports and well-known types so the
+# Hub and Admin UI resolve @bufbuild/protobuf descriptors without a BSR plugin.
+plugins:
+  - local: ["pnpm", "-F", "@hub/proto", "exec", "protoc-gen-es"]
+    out: gen/ts
+    # CommonJS so the Hub's CommonJS server can load the files with require();
+    # bundlers and Vitest handle either style.
+    opt: ["target=js+dts", "js_import_style=legacy_commonjs"]

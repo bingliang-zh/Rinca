@@ -1,0 +1,19 @@
+.connection-preview { position: relative; width: 932px; max-width: 100%; }
+.connection-preview__body {
+  position: absolute; inset: 58px 16px auto; height: 478px; z-index: 5;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  background: var(--bg); color: var(--muted);
+  font: 12px/1.5 var(--sans);
+}
+.connection-preview--loading .connection-preview__body {
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  color: var(--text);
+}
+.connection-preview--disconnected [data-pane-view-trigger],
+.connection-preview--disconnected [data-pane-history],
+.connection-preview--disconnected [data-pane-mode] { opacity: .4; pointer-events: none; }
+.connection-preview__link { padding: 0; border: 0; background: transparent; color: var(--text); cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.connection-preview__link:hover { color: var(--dim); }
+.connection-preview__spinner { width: 12px; height: 12px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; opacity: .7; animation: connection-spin 1s linear infinite; }
+@keyframes connection-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .connection-preview__spinner { animation: none; } }

@@ -1,0 +1,56 @@
+.deviceGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+@media (max-width: 768px) {
+  .deviceGrid { grid-template-columns: minmax(0, 1fr); }
+}
+.surface {
+  border: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  min-width: 0;
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+}
+.surface .device-inference-area { height: 248px; box-sizing: border-box; flex-shrink: 0; min-height: 0; overflow-y: auto; margin: auto 14px 14px; }
+.surface header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.surface small { color: var(--muted-hi); font-size: var(--font-meta); display: block; }
+.surface .device-head { padding: 14px; border-bottom: 1px solid var(--border); }
+.surface .device-head-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.surface .device-head-id :global(.hardware-state-dot) { flex-shrink: 0; margin: 0 2px; }
+.surface .device-head-status { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.surface .device-name { font-size: var(--font-ui); min-width: 0; }
+.surface .device-sensors { padding: 14px; display: grid; gap: 10px; }
+.surface .device-activity { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.surface .device-meter { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.surface .device-memory-thermal { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.surface .device-thermals { display: flex; gap: 14px; align-items: end; justify-content: center; }
+.surface .device-thermal { display: grid; justify-items: center; gap: 3px; font-size: var(--font-meta); }
+.surface .device-thermometer { width: 22px; height: 44px; color: var(--ok); }
+.surface .device-thermometer.tone-warn { color: var(--warning); }
+.surface .device-thermometer.tone-error { color: var(--error); }
+.surface .device-thermometer.tone-unknown { color: var(--muted); }
+.surface .device-memory { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 8px; font-size: var(--font-meta); }
+.surface .device-memory-track { min-width: 0; }
+.surface .device-memory-caption { text-align: right; font-size: calc(var(--font-meta) - 2px); line-height: 1.4; margin-bottom: 3px; }
+.surface .device-memory :global(.hardware-bar) { width: 100%; }
+.engineSurface {
+  min-height: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--border); background: var(--panel-hi);
+  min-width: 0; display: flex; flex-direction: column; gap: 10px; font-size: var(--font-data);
+}
+.engineSurface .engine-state { color: var(--muted-hi); font-size: var(--font-meta); white-space: nowrap; }
+.engineSurface[data-state="fresh"] .engine-state { color: var(--ok); }
+.engineSurface[data-state="stale"] .engine-state, .engineSurface[data-state="unavailable"] .engine-state { color: var(--warning); }
+.engineSurface .engine-shared { color: var(--accent); font-size: var(--font-meta); }
+.engineSurface .engine-work { color: var(--accent); }
+.engineSurface .engine-rates { margin-top: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.engineSurface .engine-rate { font-size: var(--font-ui); display: block; margin: 4px 0; }
+.engineSurface .engine-rate-live { color: var(--ok); }
+.engineSurface .engine-rate-expired { color: var(--warning); }
+.engineSurface .engine-rate-peak { color: var(--accent); }

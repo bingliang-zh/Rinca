@@ -1,0 +1,205 @@
+{
+  "tables": {
+    "admin_preflight_job": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "admin_preflight_job_nodes": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "api_key_capabilities": [
+      "instance identity",
+      "keep",
+      "snapshot before change"
+    ],
+    "api_key_extra_providers": [
+      "instance identity",
+      "keep",
+      "snapshot before change"
+    ],
+    "api_key_providers": [
+      "instance identity",
+      "keep",
+      "snapshot before change"
+    ],
+    "api_keys": [
+      "instance identity",
+      "keep",
+      "snapshot before change"
+    ],
+    "client_history": [
+      "instance user data",
+      "keep",
+      "recover with instance"
+    ],
+    "client_history_image": [
+      "instance user data",
+      "keep",
+      "recover with instance"
+    ],
+    "comfyui_input_blobs": [
+      "instance user data",
+      "keep",
+      "recover with instance"
+    ],
+    "comfyui_input_files": [
+      "instance user data",
+      "keep",
+      "recover with instance"
+    ],
+    "comfyui_jobs": [
+      "instance user data",
+      "keep",
+      "recover with instance"
+    ],
+    "comfyui_plugin_audit": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "comfyui_submission_ids": [
+      "instance user data",
+      "keep",
+      "recover with instance"
+    ],
+    "comfyui_task_inputs": [
+      "instance user data",
+      "keep",
+      "recover with instance"
+    ],
+    "comfyui_users": [
+      "instance user data",
+      "keep",
+      "recover with instance"
+    ],
+    "device_compat_enrollments": [
+      "instance device capability registration",
+      "keep",
+      "snapshot together with self-host endpoints before change"
+    ],
+    "fleet_device_order": [
+      "instance Fleet",
+      "keep",
+      "snapshot together before change"
+    ],
+    "fleet_devices": [
+      "instance Fleet",
+      "keep",
+      "snapshot together before change"
+    ],
+    "fleet_workspace_clients": [
+      "instance Fleet",
+      "keep",
+      "snapshot together before change"
+    ],
+    "fleet_workspaces": [
+      "instance Fleet",
+      "keep",
+      "snapshot together before change"
+    ],
+    "hardware_accelerator_dim": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "hardware_accelerator_value": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "hardware_boot_dim": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "hardware_collection_error_dim": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "hardware_filesystem_dim": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "hardware_filesystem_value": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "hardware_sample": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "hardware_sample_error": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "hardware_target_dim": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "hardware_temperature_dim": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "hardware_temperature_value": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "harness_devices": [
+      "instance legacy",
+      "keep",
+      "snapshot before retirement"
+    ],
+    "requests": [
+      "instance operations",
+      "keep",
+      "according to retention policy"
+    ],
+    "self_host_endpoints": [
+      "instance configuration",
+      "keep",
+      "snapshot before change"
+    ],
+    "service_config": [
+      "instance configuration and shared catalog",
+      "import listed keys only",
+      "snapshot before change"
+    ],
+    "sessions": [
+      "instance identity",
+      "keep",
+      "snapshot before change"
+    ],
+    "tts_history": [
+      "instance user data",
+      "keep",
+      "recover with instance"
+    ],
+    "workspace_state": [
+      "instance legacy",
+      "keep",
+      "snapshot before retirement"
+    ],
+    "workspace_transaction_clients": [
+      "instance legacy",
+      "keep",
+      "snapshot before retirement"
+    ]
+  },
+  "serviceConfigImportKeys": [
+    "azureLlmModels",
+    "imageModels",
+    "ttsModelFamilies",
+    "ttsModels"
+  ]
+}

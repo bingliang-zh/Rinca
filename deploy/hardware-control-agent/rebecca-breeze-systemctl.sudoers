@@ -1,0 +1,2 @@
+# Install as /etc/sudoers.d/hardware-control-agent-breeze (mode 0440).
+bl ALL=(root) NOPASSWD: /usr/bin/systemctl start breeze-tts.service, /usr/bin/systemctl stop breeze-tts.service

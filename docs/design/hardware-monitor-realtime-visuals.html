@@ -1,0 +1,347 @@
+<!doctype html>
+<!-- Static mockup of the Hardware Monitor Realtime visual encoding
+     (docs/spec/24-hardware-monitor.md, Admin UI / Realtime Visual Encoding).
+     Same design tokens and geometry as web/admin/src/hardwareVisuals.tsx.
+     Open directly in a browser; no external assets. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hardware Monitor — Realtime visuals (mockup)</title>
+<style>
+:root {
+  --bg:        #0c0c0c;
+  --panel:    #111111;
+  --panel-hi: #161616;
+  --border:    #242424;
+  --border-hi: #3a3a3a;
+  --text:     #e6e6e6;
+  --muted:    #6a6a6a;
+  --accent:   #ec4b8a;
+  --ok:       #5fbf6a;
+  --warn:     #d6a33a;
+  --error:    #ff5a5a;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --font-meta: 11px;
+}
+* { box-sizing: border-box; }
+body { margin:0; padding:28px 32px 48px; background:var(--bg); color:var(--text); font-family:var(--mono); font-size:12px; line-height:1.5; }
+h1 { margin:0 0 4px; font-size:16px; letter-spacing:.08em; text-transform:uppercase; }
+.page-note { margin:0 0 22px; color:var(--muted); max-width:860px; }
+h2 { margin:30px 0 10px; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--text); opacity:.85; }
+
+/* summary cards — mirrors .hardware-metric-* */
+.hardware-metric-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; }
+.hardware-metric-card { display:grid; align-content:start; gap:8px; min-height:116px; padding:14px; border:1px solid var(--border); background:var(--panel); }
+.hardware-metric-card-label { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+.hardware-metric-card-label > span:first-child { color:var(--muted); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; }
+.hardware-metric-card > strong { font-size:12px; line-height:1.25; }
+.hardware-metric-card > small { color:var(--muted); font-size:var(--font-meta); line-height:1.45; }
+.hardware-coverage-state { flex:0 0 auto; color:var(--ok); font-size:10px; text-transform:uppercase; letter-spacing:.08em; }
+.hardware-card-title { display:inline-flex; align-items:center; gap:6px; }
+.hardware-metric-card.is-memory { grid-column:span 2; }
+
+/* visuals — mirrors web/admin src hardware visuals block */
+.hardware-pie { flex:0 0 auto; color:var(--muted); }
+.hardware-pie .hardware-pie-track { fill:color-mix(in srgb, var(--text) 12%, transparent); }
+.hardware-pie .hardware-pie-wedge { fill:currentColor; }
+.hardware-pie.is-ok { color:var(--ok); }
+.hardware-pie.is-warn { color:var(--warn); }
+.hardware-pie.is-error { color:var(--error); }
+.hardware-bar { position:relative; display:block; flex:1 1 auto; min-width:72px; height:8px; border-radius:999px; background:color-mix(in srgb, var(--text) 7%, transparent); color:var(--muted); }
+.hardware-bar-scale { position:absolute; inset:0; border-radius:inherit; background:linear-gradient(90deg,
+  color-mix(in srgb, var(--ok) 16%, transparent) 0 var(--hw-break-warn, 70%),
+  color-mix(in srgb, var(--warn) 16%, transparent) var(--hw-break-warn, 70%) var(--hw-break-error, 90%),
+  color-mix(in srgb, var(--error) 16%, transparent) var(--hw-break-error, 90%) 100%); }
+.hardware-bar-fill { position:absolute; top:0; bottom:0; left:0; border-radius:inherit; background:currentColor; }
+.hardware-bar.is-ok { color:var(--ok); }
+.hardware-bar.is-warn { color:var(--warn); }
+.hardware-bar.is-error { color:var(--error); }
+.hardware-pools { display:grid; gap:8px; margin-top:2px; }
+.hardware-pool-row { display:grid; grid-template-columns:112px minmax(72px,1fr) auto; align-items:center; gap:10px; }
+.hardware-pool-label { color:var(--muted); font-size:var(--font-meta); }
+.hardware-pool-value { font-size:var(--font-meta); white-space:nowrap; text-align:right; }
+.hardware-pools.is-compact { gap:5px; }
+.hardware-pools.is-compact .hardware-pool-row { grid-template-columns:68px minmax(64px,1fr) auto; gap:8px; }
+.hardware-pools.is-compact .hardware-bar { height:5px; min-width:64px; }
+.hardware-cell-meter { display:flex; align-items:center; gap:8px; white-space:nowrap; }
+
+/* target table — mirrors .hardware-target-table */
+.hardware-table-wrap { border:1px solid var(--border); overflow-x:auto; background:var(--panel); }
+.hardware-target-table { width:100%; min-width:1180px; border-collapse:collapse; }
+.hardware-target-table th { padding:9px 12px; border-bottom:1px solid var(--border-hi); color:var(--muted); font-size:11px; text-align:left; text-transform:uppercase; letter-spacing:.08em; }
+.hardware-target-table td { padding:12px; border-bottom:1px solid var(--border); vertical-align:top; }
+.hardware-target-table tbody tr:last-child td { border-bottom:0; }
+.hardware-target-table td strong,.hardware-target-table td small { display:block; }
+.hardware-target-table td small { margin-top:4px; color:var(--muted); font-size:var(--font-meta); line-height:1.35; }
+.hardware-target-state { color:var(--ok); font-weight:700; text-transform:uppercase; letter-spacing:.08em; }
+
+/* device detail — mirrors .hardware-device-* */
+.hardware-device-card { border:1px solid var(--border); background:var(--panel); }
+.hardware-device-card > summary { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:12px; cursor:pointer; list-style:none; }
+.hardware-device-card > summary strong { flex:1 1 auto; }
+.hardware-device-card > summary span { color:var(--muted); font-size:var(--font-meta); }
+.hardware-device-row { display:grid; grid-template-columns:minmax(120px,1fr) auto; align-items:center; gap:6px 12px; padding:10px 12px; border-top:1px solid var(--border); font-size:var(--font-meta); }
+.hardware-device-row > div { display:grid; gap:2px; min-width:0; }
+.hardware-device-row > div strong { font-size:12px; }
+.hardware-device-row small { color:var(--muted); }
+.hardware-device-meter { grid-column:2 / -1; display:flex; align-items:center; gap:10px; min-width:0; white-space:nowrap; }
+.hardware-device-meter > span:last-child { font-size:var(--font-meta); }
+
+/* legend */
+.legend { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:8px; }
+.legend-card { padding:14px; border:1px solid var(--border); background:var(--panel); }
+.legend-card h3 { margin:0 0 10px; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+.legend-row { display:grid; grid-template-columns:150px 1fr 120px; gap:12px; align-items:center; margin-top:8px; }
+.legend-row small { color:var(--muted); }
+.legend-swatch { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
+.js-note { color:var(--muted); font-size:var(--font-meta); margin-top:6px; }
+</style>
+</head>
+<body>
+<h1>Hardware Monitor · Realtime visuals</h1>
+<p class="page-note">Static mockup of the display-only visual encoding (spec 24, "Realtime Visual Encoding").
+Same tokens as the Admin UI: ok <span style="color:var(--ok)">■</span> warn <span style="color:var(--warn)">■</span> error <span style="color:var(--error)">■</span>.
+Capacity ramp 70/90, activity ramp 60/85, temperature sensor-limits-first with 70 °C / 90 °C display bands.
+Numbers stay primary; each value renders next to its visual.</p>
+
+<h2>Tone ramps</h2>
+<div class="legend">
+  <div class="legend-card">
+    <h3>Capacity (memory pools, storage, filesystems)</h3>
+    <div class="hardware-bar is-warn" style="--hw-break-warn:70%;--hw-break-error:90%;max-width:340px"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:70%"></span></div>
+    <small class="js-note">ok &lt; 70 % → warn 70–89.9 % → error ≥ 90 %</small>
+  </div>
+  <div class="legend-card">
+    <h3>Activity (CPU / GPU utilization, power vs limit)</h3>
+    <div class="hardware-bar is-warn" style="--hw-break-warn:60%;--hw-break-error:85%;max-width:340px"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:60%"></span></div>
+    <small class="js-note">ok &lt; 60 % → warn 60–84.9 % → error ≥ 85 % (activity readings live mid-scale)</small>
+  </div>
+</div>
+
+<h2>Fleet summary cards (Realtime, scope = All hardware)</h2>
+<div class="hardware-metric-grid">
+
+  <article class="hardware-metric-card">
+    <div class="hardware-metric-card-label">
+      <span class="hardware-card-title">
+        <svg class="hardware-pie is-ok" width="16" height="16" viewBox="-12 -12 24 24" role="img" aria-label="CPU utilization 42%"><circle class="hardware-pie-track" r="10"></circle><path class="hardware-pie-wedge" d="M 0 0 L 0 -10 A 10 10 0 0 1 4.82 8.76 Z"></path></svg>
+        Load / CPU
+      </span>
+      <span class="hardware-coverage-state">complete</span>
+    </div>
+    <strong>8.3 load · 42%</strong>
+    <small>5m 6.1 · 15m 5.4 · normalized 0.30 · 24 cores</small>
+  </article>
+
+  <article class="hardware-metric-card is-memory">
+    <div class="hardware-metric-card-label">
+      <span class="hardware-card-title">Memory</span>
+      <span class="hardware-coverage-state">complete</span>
+    </div>
+    <div class="hardware-pools">
+      <div class="hardware-pool-row">
+        <span class="hardware-pool-label">System memory</span>
+        <span class="hardware-bar is-ok" style="--hw-break-warn:70%;--hw-break-error:90%"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:58%"></span></span>
+        <span class="hardware-pool-value">53.2 / 96.0 GiB · 58%</span>
+      </div>
+      <div class="hardware-pool-row">
+        <span class="hardware-pool-label">GPU memory</span>
+        <span class="hardware-bar is-warn" style="--hw-break-warn:70%;--hw-break-error:90%"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:74%"></span></span>
+        <span class="hardware-pool-value">17.7 / 24.0 GiB · 74%</span>
+      </div>
+    </div>
+    <small>counted once per physical host · dedicated GPU pools shown separately</small>
+  </article>
+
+  <article class="hardware-metric-card">
+    <div class="hardware-metric-card-label">
+      <span class="hardware-card-title">
+        <svg class="hardware-pie is-warn" width="16" height="16" viewBox="-12 -12 24 24" role="img" aria-label="Storage usage 71%"><circle class="hardware-pie-track" r="10"></circle><path class="hardware-pie-wedge" d="M 0 0 L 0 -10 A 10 10 0 1 1 -9.69 2.49 Z"></path></svg>
+        Storage
+      </span>
+      <span class="hardware-coverage-state">complete</span>
+    </div>
+    <strong>598 / 850 GiB · 71%</strong>
+    <small>Selected local block filesystems</small>
+  </article>
+
+  <article class="hardware-metric-card">
+    <div class="hardware-metric-card-label">
+      <span class="hardware-card-title">Hottest temperature</span>
+      <span class="hardware-coverage-state">complete</span>
+    </div>
+    <strong>74 °C</strong>
+    <span class="hardware-bar is-warn" style="--hw-break-warn:70%;--hw-break-error:90%"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:74%"></span></span>
+    <small>Spark · worker · package temp · warn 74 °C · crit 90 °C (display bands — sensor reports no limits)</small>
+  </article>
+
+  <article class="hardware-metric-card">
+    <div class="hardware-metric-card-label">
+      <span class="hardware-card-title">Whole-board power</span>
+      <span class="hardware-coverage-state">complete</span>
+    </div>
+    <strong>142 W</strong>
+    <span class="hardware-bar is-ok" style="--hw-break-warn:60%;--hw-break-error:85%"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:59%"></span></span>
+    <small>240 W aggregate limit · 3 / 3 targets in this aggregate</small>
+  </article>
+
+  <article class="hardware-metric-card">
+    <div class="hardware-metric-card-label">
+      <span class="hardware-card-title">
+        <svg class="hardware-pie is-warn" width="16" height="16" viewBox="-12 -12 24 24" role="img" aria-label="Average GPU utilization 64%"><circle class="hardware-pie-track" r="10"></circle><path class="hardware-pie-wedge" d="M 0 0 L 0 -10 A 10 10 0 1 1 -7.71 6.37 Z"></path></svg>
+        Average GPU utilization
+      </span>
+      <span class="hardware-coverage-state">complete</span>
+    </div>
+    <strong>64%</strong>
+    <small>2 reporting devices · 3 / 3 targets in this aggregate</small>
+  </article>
+
+</div>
+
+<h2>Target breakdown (pie + pools + temperature gauge per row)</h2>
+<div class="hardware-table-wrap" style="margin-top:10px">
+<table class="hardware-target-table">
+  <thead><tr>
+    <th>Target</th><th>Status</th><th>Uptime / reboot</th><th>Load / CPU</th><th>Memory (per physical pool)</th><th>Storage</th><th>Power / GPU</th><th>Hottest temperature</th>
+  </tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>Rebecca</strong><small>Standalone host</small></td>
+      <td><span class="hardware-target-state">fresh</span><small>sample 21:37:02</small></td>
+      <td>12d 4h<small>No reboot marker</small></td>
+      <td>
+        <span class="hardware-cell-meter">
+          <svg class="hardware-pie is-ok" width="16" height="16" viewBox="-12 -12 24 24" role="img" aria-label="Rebecca CPU utilization 23%"><circle class="hardware-pie-track" r="10"></circle><path class="hardware-pie-wedge" d="M 0 0 L 0 -10 A 10 10 0 0 1 9.92 -1.25 Z"></path></svg>
+          3.2 / 23%
+        </span>
+        <small>20 logical cores</small>
+      </td>
+      <td>
+        <div class="hardware-pools is-compact">
+          <div class="hardware-pool-row">
+            <span class="hardware-pool-label">System memory</span>
+            <span class="hardware-bar is-ok" style="--hw-break-warn:70%;--hw-break-error:90%"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:38%"></span></span>
+            <span class="hardware-pool-value">38%</span>
+          </div>
+          <div class="hardware-pool-row">
+            <span class="hardware-pool-label">GPU memory</span>
+            <span class="hardware-bar is-ok" style="--hw-break-warn:70%;--hw-break-error:90%"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:52%"></span></span>
+            <span class="hardware-pool-value">52%</span>
+          </div>
+        </div>
+      </td>
+      <td>
+        <span class="hardware-cell-meter">
+          <svg class="hardware-pie is-ok" width="16" height="16" viewBox="-12 -12 24 24" role="img" aria-label="Rebecca storage usage 46%"><circle class="hardware-pie-track" r="10"></circle><path class="hardware-pie-wedge" d="M 0 0 L 0 -10 A 10 10 0 0 1 2.49 9.69 Z"></path></svg>
+          203 / 440 GiB · 46%
+        </span>
+      </td>
+      <td>94 W<br>/ <span>31%</span><small>power / GPU util</small></td>
+      <td>
+        <span class="hardware-bar is-ok" style="--hw-break-warn:72.7%;--hw-break-error:90.9%;max-width:120px"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:54.5%"></span></span>
+        <small>60 °C · limits 80 / 100 °C</small>
+      </td>
+    </tr>
+    <tr>
+      <td><strong>Spark · worker</strong><small>vLLM rank 1</small></td>
+      <td><span class="hardware-target-state">fresh</span><small>sample 21:37:02</small></td>
+      <td>12d 4h<small>No reboot marker</small></td>
+      <td>
+        <span class="hardware-cell-meter">
+          <svg class="hardware-pie is-warn" width="16" height="16" viewBox="-12 -12 24 24" role="img" aria-label="Spark · worker CPU utilization 62%"><circle class="hardware-pie-track" r="10"></circle><path class="hardware-pie-wedge" d="M 0 0 L 0 -10 A 10 10 0 1 1 -6.85 7.29 Z"></path></svg>
+          8.0 / 62%
+        </span>
+        <small>20 logical cores</small>
+      </td>
+      <td>
+        <div class="hardware-pools is-compact">
+          <div class="hardware-pool-row">
+            <span class="hardware-pool-label">Unified memory</span>
+            <span class="hardware-bar is-ok" style="--hw-break-warn:70%;--hw-break-error:90%"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:66%"></span></span>
+            <span class="hardware-pool-value">66%</span>
+          </div>
+        </div>
+        <small style="margin-top:4px;color:var(--muted)">unified pool — never split</small>
+      </td>
+      <td>
+        <span class="hardware-cell-meter">
+          <svg class="hardware-pie is-warn" width="16" height="16" viewBox="-12 -12 24 24" role="img" aria-label="Spark · worker storage usage 78%"><circle class="hardware-pie-track" r="10"></circle><path class="hardware-pie-wedge" d="M 0 0 L 0 -10 A 10 10 0 1 1 -9.82 -1.87 Z"></path></svg>
+          319 / 410 GiB · 78%
+        </span>
+      </td>
+      <td>186 W<br>/ <span>62%</span><small>power / GPU util</small></td>
+      <td>
+        <span class="hardware-bar is-warn" style="--hw-break-warn:70%;--hw-break-error:90%;max-width:120px"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:74%"></span></span>
+        <small>74 °C · no sensor limits</small>
+      </td>
+    </tr>
+    <tr>
+      <td><strong>Spark 2 · head</strong><small>vLLM rank 0 / HTTP head</small></td>
+      <td><span class="hardware-target-state">fresh</span><small>sample 21:37:03</small></td>
+      <td>12d 4h<small>No reboot marker</small></td>
+      <td>
+        <span class="hardware-cell-meter">
+          <svg class="hardware-pie is-ok" width="16" height="16" viewBox="-12 -12 24 24" role="img" aria-label="Spark 2 · head CPU utilization 31%"><circle class="hardware-pie-track" r="10"></circle><path class="hardware-pie-wedge" d="M 0 0 L 0 -10 A 10 10 0 0 1 9.3 3.68 Z"></path></svg>
+          4.6 / 31%
+        </span>
+        <small>20 logical cores</small>
+      </td>
+      <td>
+        <div class="hardware-pools is-compact">
+          <div class="hardware-pool-row">
+            <span class="hardware-pool-label">Unified memory</span>
+            <span class="hardware-bar is-error" style="--hw-break-warn:70%;--hw-break-error:90%"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:92%"></span></span>
+            <span class="hardware-pool-value">92%</span>
+          </div>
+        </div>
+        <small style="margin-top:4px;color:var(--muted)">unified pool — never split</small>
+      </td>
+      <td>
+        <span class="hardware-cell-meter">
+          <svg class="hardware-pie is-error" width="16" height="16" viewBox="-12 -12 24 24" role="img" aria-label="Spark 2 · head storage usage 91%"><circle class="hardware-pie-track" r="10"></circle><path class="hardware-pie-wedge" d="M 0 0 L 0 -10 A 10 10 0 1 1 -5.36 -8.44 Z"></path></svg>
+          373 / 410 GiB · 91%
+        </span>
+      </td>
+      <td>178 W<br>/ <span>41%</span><small>power / GPU util</small></td>
+      <td>
+        <span class="hardware-bar is-ok" style="--hw-break-warn:72.7%;--hw-break-error:90.9%;max-width:120px"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:60%"></span></span>
+        <small>66 °C · limits 80 / 100 °C</small>
+      </td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<h2>Physical device details (bars in the sensor rows)</h2>
+<div style="margin-top:10px;max-width:560px">
+<details class="hardware-device-card" open>
+  <summary><strong>Rebecca hardware details</strong><span>uptime 12d 4h</span></summary>
+  <div class="hardware-device-row">
+    <div><strong>NVIDIA RTX 4090</strong><small>dedicated</small></div>
+    <span>31% GPU · 220 W</span>
+  </div>
+  <div class="hardware-device-row">
+    <div><strong>/</strong><small>/</small></div>
+    <span class="hardware-device-meter">
+      <span class="hardware-bar is-ok" style="--hw-break-warn:70%;--hw-break-error:90%"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:46%"></span></span>
+      <span>203 / 440 GiB · 46%</span>
+    </span>
+  </div>
+  <div class="hardware-device-row">
+    <div><strong>package temp</strong><small>cpu</small></div>
+    <span class="hardware-device-meter">
+      <span class="hardware-bar is-ok" style="--hw-break-warn:73.3%;--hw-break-error:90.9%"><span class="hardware-bar-scale"></span><span class="hardware-bar-fill" style="width:54.5%"></span></span>
+      <span>60 °C</span>
+    </span>
+  </div>
+</details>
+</div>
+
+<p class="js-note" style="margin-top:26px">
+Missing data everywhere renders only the muted track / empty scale with no invented value and the same "no data" accessible name;
+the accessible names above are the deployed aria-labels (e.g. "CPU utilization 50%", "Rebecca CPU utilization 23%").
+</p>
+</body>
+</html>

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Example — Jira-style swimlanes</title>
+<style>
+  :root { --bg:#0c0c0c; --panel:#111; --panel-hi:#161616; --border:#242424; --border-hi:#3a3a3a;
+    --text:#e6e6e6; --dim:#b5b5b5; --muted:#6a6a6a; --ok:#5fbf6a; --warning:#c28b23; --error:#ff5a5a;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,"Cascadia Mono","Ubuntu Mono","DejaVu Sans Mono","Liberation Mono",monospace; --sans:"SF Pro Text",-apple-system,"Segoe UI","Ubuntu","Noto Sans","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Roboto,"Helvetica Neue",Arial,sans-serif; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--text); font:12px/1.5 var(--sans); padding:16px; }
+  h1 { font-size:14px; margin-bottom:4px; } p.note { color:var(--muted); margin-bottom:16px; }
+  /* lane header spans all columns; cells below per column */
+  .board { display:grid; grid-template-columns:1fr 1fr 1fr; gap:0 16px; }
+  .colhead { padding:6px 8px; color:var(--dim); font-weight:600; border-bottom:1px solid var(--border); }
+  .lane-head { grid-column:1 / -1; display:flex; align-items:center; gap:8px; padding:10px 8px 4px; }
+  .lane-head .chev { cursor:pointer; color:var(--muted); font-family:var(--mono); }
+  .lane-head .name { font-weight:600; }
+  .lane-head .counts { color:var(--muted); font-size:11px; margin-left:auto; }
+  .lane { display:contents; }
+  .lane.closed .cells { display:none; }
+  .cells { display:contents; }
+  .cell { min-height:50px; padding:6px 0 14px; display:flex; flex-direction:column; gap:6px; }
+  .card { background:var(--panel-hi); border:1px solid var(--border); border-left:3px solid var(--border-hi);
+    border-radius:5px; padding:6px 10px; cursor:grab; }
+  .card:hover { border-color:var(--border-hi); }
+  .card .t { font-weight:500; }
+  .card .m { display:flex; gap:6px; margin-top:4px; font-size:11px; color:var(--muted); }
+  .tag { padding:0 6px; border-radius:3px; font-size:10px; line-height:17px; }
+  .tag.running { background:rgba(242,242,242,.09); color:var(--text); }
+  .tag.blocked { background:rgba(194,139,35,.15); color:var(--warning); }
+  .tag.idle { border:1px solid var(--border); color:var(--muted); }
+  .tag.completed { background:rgba(95,191,106,.13); color:var(--ok); }
+  .tag.failed { background:rgba(255,90,90,.13); color:var(--error); }
+  .sortable-drag { opacity:.5; }
+  .sortable-ghost { opacity:.25; }
+  a.back { color:var(--dim); text-decoration:none; font-size:11px; }
+</style>
+</head>
+<body>
+<a class="back" href="/index.html">← examples</a>
+<h1>Jira-style swimlanes</h1>
+<p class="note">Lane header is a full-width bar with per-column counts on the right; cards are compact with a status accent edge. Drag cards — ghost at 50%.</p>
+<div class="board" id="board">
+  <div class="colhead">Todo</div><div class="colhead">In Progress</div><div class="colhead">Done</div>
+</div>
+<script src="/vendor/sortable.min.js"></script>
+<script>
+const DATA = [
+  { lane:'riko', cards:[
+    { id:'j1', col:1, t:'Refactor harness gateway auth', s:'running' },
+    { id:'j2', col:1, t:'Fix SearXNG proxy route', s:'blocked' },
+    { id:'j3', col:2, t:'One-click setup script', s:'completed' } ] },
+  { lane:'spark', cards:[
+    { id:'j4', col:1, t:'Migrate sessions store to DB', s:'running' },
+    { id:'j5', col:0, t:'Kanban dashboard', s:'idle' } ] },
+  { lane:'hub-docker', cards:[
+    { id:'j6', col:2, t:'Write spec 63', s:'completed' },
+    { id:'j7', col:2, t:'frp STCP hardening', s:'failed' } ] },
+];
+const board = document.getElementById('board');
+for (const lane of DATA) {
+  const head = document.createElement('div');
+  head.className = 'lane-head';
+  head.innerHTML = `<span class="chev">▾</span><span class="name">${lane.lane}</span><span class="counts">${lane.cards.map(c => c.s + ': 1').join('  ')}</span>`;
+  head.querySelector('.chev').onclick = () => head.nextElementSibling.classList.toggle('closed');
+  board.append(head);
+  const cells = document.createElement('div');
+  cells.className = 'lane';
+  for (let i = 0; i < 3; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'cell'; cell.dataset.col = i;
+    for (const c of lane.cards.filter(c => c.col === i)) {
+      const el = document.createElement('div');
+      el.className = 'card'; el.dataset.id = c.id;
+      el.innerHTML = `<div class="t">${c.t}</div><div class="m"><span class="tag ${c.s}">${c.s}</span><span style="font-family:var(--mono)">${lane.lane}</span></div>`;
+      cell.append(el);
+    }
+    cells.append(cell);
+  }
+  board.append(cells);
+}
+for (const cell of board.querySelectorAll('.cell')) {
+  new Sortable(cell, { group:'cards', animation:150,
+    onEnd: () => {
+      // snap cards back to their lane after layout refresh (mock: no persistence)
+      board.querySelectorAll('.card').forEach(el => { el.style.opacity = ''; });
+    } });
+}
+</script>
+</body>
+</html>

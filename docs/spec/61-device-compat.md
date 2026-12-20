@@ -1,0 +1,329 @@
+# device-compat: merged device agent
+
+[Complete onboarding and multiple Hubs](#complete-onboarding-and-multiple-hubs)
+defines the target behavior. See [single-Hub implementation](#single-hub-implementation)
+for the first implementation of the managed workflow and its current limits.
+
+## Runtime and deployment
+
+One Linux Go binary per architecture (`amd64` or `arm64`) runs in a systemd
+user unit. One authenticated TCP listener (`8192`) serves inference and
+model discovery, the HardwareControl Connect service, and the pull-based
+HardwareMonitor Connect service. Each surface has its own bearer credential;
+monitoring requires a separately provisioned monitor token. Engine traffic
+stays on loopback (Strata and Basalt on 8080, Rebecca TensorFold on 8889,
+Spark TensorFold on 8080). Compat enrollment does not register a Fleet device,
+install a Pi gateway, or configure Hub hardware-control/monitor targets.
+
+The served installer requires a Tailscale IPv4 address from the default CGNAT
+range, binds only that address, and advertises the same address. There is no
+fallback to a LAN address. Manual service configuration defaults to loopback;
+remote access requires an explicit bind and transport configuration. Use an
+HTTPS Hub or a trusted, encrypted tailnet for bootstrap. The Hub operator
+places the release's binaries in its data directory under `compat/` as
+`device-compat-linux-{amd64,arm64}`. Both Hub images include the script.
+
+```mermaid
+flowchart LR
+  Admin -->|mint or revoke| Hub
+  Installer -->|script, binary, then enrollment| Hub
+  Hub -->|inference, control, monitor over tailnet| Agent[device-compat :8192]
+  Agent -->|loopback| Engine
+  Hub --> DB[(Compat enrollment and endpoint records)]
+```
+
+## Modes and rolling upgrade
+
+The agent's `GetStatus.modes` is the selectable catalog; the agent validates
+`SetMode`. Rebecca offers `strata`, `strata-comfyui`, `tensorfold`, and
+`basalt`; Spark offers `glm` and `dsv41`. The profile table supplies model
+facts, dialects and telemetry. Verified transitions update the profile in
+process; a failed switch rolls back. The process reconciles the profile from
+observed state on startup and retries while no profile is active. The first
+active profile starts the background inference sampler. A profile change
+retargets sampling and clears the old sample and rates; an in-flight sample
+from the old profile must not populate `/metrics` for the new profile.
+Unknown rate or running bases in the shared metrics response are JSON `null`,
+not empty strings. The active Compat profile supplies the inference backend's
+stable wire ID and optional human-readable `backend_label`; the Hub forwards
+that label to the card instead of maintaining an engine-name table. Basalt
+reports `backend: "basalt"` and `backend_label: "Basalt"`.
+
+The v1 `mode` enum fields keep their original field numbers and meanings.
+New agents publish both `mode` (for original modes) and the additive
+`mode_id`; they accept either request form. New Hubs use `mode_id` with a
+catalog-capable agent and the original enum with a legacy agent. A legacy
+Hub cannot select modes that did not exist at its release. An agent from the
+unreleased string-only branch must be upgraded along with its Hub.
+
+## Enrollment lifecycle
+
+Open **Device onboarding** in the Realtime hardware page body, above the
+Cards/List content. The button remains available with no configured targets
+and does not appear in History. The Hub's existing Admin session and CSRF
+checks govern token issuance and revocation in authenticated mode; Trusted LAN
+uses its existing Admin policy. In both modes, the administrator mints a
+24-hour single-use token without selecting an API key or entering a name.
+The generated installation command is profile-neutral. On a managed Headscale
+Hub it also joins the device to that Hub's private Tailnet before starting
+Compat. The installer never disconnects a device already on a Tailnet; start
+with a logged-out Tailscale client for a clean managed installation. Hubs that
+do not manage Headscale still require a device that is already on the Tailnet.
+
+On the device,
+the installer asks the operator to select `rebecca` or `spark` independently of
+the hostname, unless `DEVICE_COMPAT_HOST` is already set. Non-interactive
+installs require that variable; an unsupported profile fails locally without
+consuming the token. The installer also prompts for the display name; Enter
+accepts the short hostname. Without a terminal, the installer uses the short
+hostname unless `DEVICE_COMPAT_DEVICE_NAME` is provided. The enrolled name is
+displayed in Admin and used for the self-host endpoint. The
+installer checks the host configuration and verifies the local service before
+enrolling.
+The device sends its configured profile in `POST /device-compat/enroll`; the
+Hub records the reported ID for display only, not for configuring the device.
+Older enrollment rows may have no reported profile. It generates
+independent inference and control tokens; the Hub receives only the inference
+token and returns a Compat registration credential, persisted in the agent's
+enrollment state file. That credential can only check registration status and
+cannot authenticate to Fleet or inference APIs. Hardware control and monitor
+targets are configured separately.
+Existing installations are not overwritten by the one-line installer.
+
+For managed Headscale, the installer exchanges the install token once at
+`POST /device-compat/tailnet-key` for a single-use, non-ephemeral, tagged key
+valid for at most ten minutes. The configured private Headscale management API
+and credential are never exposed to the installer. The advertised data-plane
+IPv4 must match the node registered with that exact key before the Hub accepts
+registration. Revoke expires the key and removes only nodes admitted by that
+key. A failed managed join must be retried with a new enrollment token after
+revoking the failed one. The two access modes use the same procedure.
+
+Enrollment atomically consumes the token, records the Compat registration and
+creates a self-host endpoint whose ID is derived from the enrollment UUID, not
+the display hostname. The Hardware Control Panel [automatically discovers this
+endpoint](24-hardware-monitor.md#deployment-configuration) when the enrolled
+Tailnet origin matches a configured monitor target. It never creates a Fleet
+device or uses an API key. While
+onboarding is open, the Admin list receives authenticated server-sent snapshots
+on connect and after mutations. A periodic read covers disconnected clients
+and advances the expiry display. Pending and expired tokens
+can be revoked. Unenrolling removes the Compat record and its endpoint and
+invalidates its registration credential without altering Fleet records.
+Removing the Hub records does not uninstall the Linux
+service; stop it on the host if it is no longer used. Re-enrolling an already
+installed host uses the explicit CLI and its existing inference token.
+
+## Single-Hub implementation
+
+The managed installer can bootstrap the system Tailscale package on Ubuntu
+22.04/24.04 and Debian 12/13 through the signed package repository, start its
+daemon and set up reboot recovery. It still requires a logged-out system
+Tailscale client; existing logins are left alone. The initial command needs
+Bash and curl. Unmanaged onboarding continues to use an existing Tailnet.
+
+Managed registration verifies models, hardware and inference telemetry, and
+control status when advertised, before committing the registration and
+creating a pairing-owned card. It provisions independent credentials and
+never publishes controls merely because sudo exists. The Spark profile
+publishes mode controls only if both supported units and non-interactive
+permissions for their configured operations are available. Rebecca also
+checks its user units, writable and valid Strata reserve configuration,
+ComfyUI container access and unattended Breeze permissions when that unit
+is installed. These checks don't start or stop an inference service. When the
+necessary checks fail, Compat uses the discovered fixed inference profile
+without mounting the control service.
+When local model discovery is ambiguous, rerun with `DEVICE_COMPAT_STATIC_PROFILE`
+set to the intended known inference profile. Existing manual targets are not
+migrated. A verified pairing can override the live card as described below.
+
+After local readiness, a failed Hub check retains the prepared service and
+managed node. The same onboarding command can resume on the original Hub and
+Tailnet with the same credentials, without issuing another join key. The
+modern agent checkpoints a device-generated, status-only registration
+receipt before submitting. If the Hub committed but its response was lost,
+Compat can recover the accepted receipt by querying status, including on
+service restart. The install token remains single-use and is not stored in
+local checkpoint files. Failures before the local readiness checkpoint may
+still require revoking the incomplete enrollment and issuing a new command.
+
+## Complete onboarding and multiple Hubs
+
+### One-command onboarding
+
+The starting point is a supported Linux (`amd64` or `arm64`) host running a
+supported inference service. It does not need Tailscale, Compat, a legacy
+agent, or a hardware target in the Hub. The operator runs one command minted
+in Hub Admin and authorizes sudo if needed. The installer installs missing
+bootstrap dependencies and Compat, configures the connection to the Hub's
+self-hosted Headscale, and ensures it and Compat recover after reboot without
+an interactive login. For managed connections with an embedded Tailscale node,
+no system `tailscaled` installation or login is required. The installer does
+not replace the inference service or change its active mode. It must not
+disconnect or reconfigure an unrelated Tailnet.
+
+The installer detects the existing engine and checks which capabilities are
+available. It can ask the operator to disambiguate valid local services. An
+inference-only host can enroll without granting mode-switch permissions.
+Compat reports only modes it can manage with the available local services and
+permissions; the Hub does not advertise unavailable switches.
+
+The Hub creates the paired inference endpoint and hardware card, wires up
+hardware and supported inference telemetry, and enables control only when
+advertised and verified. This requires no manual target or endpoint mapping,
+config file edit, or Hub restart. If a verified pairing uniquely matches an
+existing manual card's Tailnet origin within this Hub, override that card's
+live endpoint, monitor and control configuration for the life of the pairing.
+Keep the card ID and display layout. A pairing without control must not inherit
+the manual controller while the override is active. Revocation restores the
+manual configuration automatically. Do not migrate history or rewrite runtime
+config, and do not guess replacements by hostname, profile, or display name.
+With no unambiguous match, create a pairing-owned card. No Fleet or device-side
+Admin login is involved.
+
+The Hub verifies model discovery, a hardware sample, supported inference
+telemetry, and control status when advertised, over the enrolled Tailnet. The
+installer reports completion only after the Hub confirms readiness. The check
+never triggers a mode switch and accepts missing rate values when the engine
+is idle. An explicitly selected monitor-only worker has no inference endpoint:
+its authenticated, fresh hardware snapshot is required, and model and inference
+metrics probes are omitted. It must not publish a self-host inference endpoint
+or control capability. Persist this choice across retries and additional Hub
+pairings; failed or ambiguous engine discovery must not silently select it.
+Interrupted onboarding can be retried without duplicating records;
+revocation cleans up resources owned by that pairing, including its managed
+node, without affecting the engine or unrelated registrations.
+
+### Enable control on an existing pairing
+
+Admin can issue a short-lived, one-time enable-control command for a
+verified managed pairing without control. The command checks the installed
+engine and permissions without starting or stopping any engine, and reuses
+the local pairing and registration receipt. It may restart Compat itself
+when graduating a fixed engine profile to an observed, controllable profile.
+No package for an inference engine is installed and no sudo policy is changed.
+A missing dependency is reported without changing the pairing.
+
+Before publishing control, the Hub requires both the scoped Admin grant and
+proof of the existing registration, then verifies read-only control status
+over the pairing's dedicated transport using a newly provisioned independent
+control credential. It consumes the grant and publishes control atomically
+without changing the paired endpoint, card identity, install-token state or
+Tailnet node. A lost final response may be acknowledged idempotently by the
+same pairing and credential; it cannot rotate an already published token.
+An expired/replaced grant cannot publish any changes. Existing pairings and
+credentials remain independent when Compat starts sharing a controller.
+
+### One Compat, independent Hub pairings
+
+One Compat runtime can pair with multiple Hubs, each backed by its own
+Headscale. Each pairing has its own Tailnet connection, node identity,
+registration state, and separate inference, monitor, and control credentials
+as applicable. Isolate transport and routing even when two Tailnets assign the
+same address; do not reuse or reconfigure the host's default Tailscale login
+to add a pairing. Pairings must not relay traffic between Tailnets, and
+credentials issued for one pairing must not work on another. Adding or
+revoking a pairing leaves the others and the running engine intact.
+
+The Hub generates and persists a random instance ID independently of its
+public URL; it must not be copied into another instance by a data refresh.
+The protected installer response reached with the Admin-issued token declares
+this ID, the enrollment UUID, and the configured Headscale control origin.
+The device pins the tuple of instance ID, enrollment UUID, authenticated
+bootstrap origin, and Headscale origin before making host changes. A device
+may have at most one active or pending pairing for a given Hub instance; a
+new install command for an already paired Hub must not replace it. A URL, DNS
+name, IP address, or self-reported instance ID alone does not prove identity.
+A bootstrap over HTTPS to an IP
+checks the IP certificate identity; never disable certificate verification.
+Endpoints on the same IP need unambiguous bootstrap origins (for example,
+distinct hostnames or ports). Changing the bootstrap origin or Headscale
+server requires authenticated authorization, not an automatic merge or
+replacement based on an instance ID or address supplied by the new server.
+
+Give each managed pairing a distinct userspace Tailscale node with private,
+persistent state, an explicit Headscale control URL, and its own Tailnet-only
+listener. Bind the HTTP handler to the pairing at listener construction;
+credentials and peer IPs cannot select another handler. Only the local
+inference adapter, hardware collector and device-wide controller are shared.
+A Hub using a dedicated network can route directly over its own Tailnet if
+routing to the Tailnet prefix fails closed when its interface is unavailable.
+Otherwise the Hub must use a per-instance Tailnet connector with no direct
+fallback. Hubs sharing a host network must use a dedicated network context or
+select the matching transport explicitly. Every managed Compat request,
+including the initial readiness probes and later inference, monitoring and
+control, selects the transport by pairing identity before using the verified
+Tailnet address; it must not infer transport from an editable Self-host URL.
+No redirects or fallback transports may carry managed device credentials off
+that network. Never try another pairing or fall back to the LAN, system DNS,
+or the host's default route to reach the Compat endpoint after a failure.
+
+The Hubs share one engine, one observed mode, and one device-side controller.
+Every paired Hub with valid control credentials can request a mode switch;
+there is no primary Hub or exclusive switching owner. A Hub requests the
+switch but does not execute it. Compat authorizes the request for that pairing,
+validates the mode, and serializes transitions device-wide, not per pairing.
+While a transition is running, another switch request returns a distinct
+switch-in-progress result. It is not queued or automatically replayed. Every
+paired Hub with control access can read the same in-progress and final mode
+status from Compat, including the observed mode after a failed transition.
+Losing or revoking the initiating pairing does not abort an operation the
+controller already accepted.
+
+### Durable onboarding and revocation
+
+Serialize changes to the shared installation and each pairing locally so
+concurrent command replays cannot overwrite the running service or pick
+competing credentials. Advance a private, atomically written checkpoint only
+after the phase's durable outputs can be verified. A matching command may
+reuse those outputs or safely redo a phase; it does not reinstall the engine,
+restart a healthy shared Compat instance, or disturb an accepted mode switch.
+Do not persist the installation token: save a non-reversible command
+fingerprint and private device-generated continuation and registration
+credentials, each scoped separately. Do not log any bearer values.
+
+| Phase | Evidence and interruption behavior |
+| --- | --- |
+| Bootstrap validated | Authenticate the Hub response and persist the pairing tuple before side effects. A different command cannot reuse the checkpoint. A new host installing the same token cannot take over a device-owned pending admission. |
+| Host prepared | Validate host compatibility and prepare dependencies, executable files, and the service definition idempotently. If stopped mid-write, discard only owned incomplete files; keep a running shared service and any existing Tailnet untouched. Recheck the actual installed artifacts on resume. |
+| Admission reserved | Require the unused, unexpired install token and the same private continuation proof for each reissue or update. The Hub durably records admission before returning usable key material. If the response is lost, recover the same still-valid admission or safely retire it before issuing a replacement. An issuance interrupted before it is durably recorded must never have returned a usable key; an unrecoverable unreturned key must be short-lived. |
+| Node joined | Use an independent persistent userspace node store. On resume, reconcile the recorded admission with actual local node state and the Hub's Headscale node record; do not treat a Tailnet IP as the node identity. If an interrupted join spent a key but the node cannot be resumed, the Hub may retire the exact owned, uncommitted admission and then issue its replacement under the same live enrollment. An identity mismatch, damaged checkpoint or unrelated node fails closed. |
+| Listener and local capabilities ready | Start or reconcile just this pairing's listener, verify its exact binding and credentials, and recheck the engine without switching modes. Stopping this pairing must not stop another listener. A crash after startup does not require a new node or new credentials. |
+| Hub accepted | Verify managed readiness before atomically publishing endpoint and card and consuming the install token. Retain a durable registration receipt on the device before the final request; after a lost reply, prove acceptance by checking status, not by replaying a consumed install token. |
+
+An expired or revoked install token never permits continuation, admission
+rotation, or resource creation. On revocation the Hub fences further admission
+and enrollment commits, removes only its owned Headscale node, and removes
+only its pairing-owned records. A running Compat stops the paired listener and
+retires its private pairing state upon authoritative registration revocation;
+transient DNS, TLS, network and timeout failures are not proof of revocation.
+A partial failure in cleanup must be safely retryable without reopening an
+already revoked admission.
+
+### Acceptance
+
+- Run a real Admin-issued command on a fresh supported host with only its
+  inference service. Verify model discovery, a device card with fresh
+  telemetry, and control status when available, without preconfiguring the
+  Hub or switching modes. Reboot and verify the pairing recovers.
+- Pair the same Compat with two real Hubs on two real Headscale instances.
+  Deliberately assign the Compat nodes **the exact same** Tailnet IPv4 and use
+  TCP 8192 on both. Confirm both Hubs discover models, read fresh telemetry and
+  query control status. Swap credentials for each surface and expect refusal.
+  Take one Tailnet offline: its Hub must fail closed (no LAN or cross-Tailnet
+  fallback), while the other remains healthy. Restore it, reboot Compat, and
+  verify both persistent pairings recover. Revoke one and verify only its
+  listener, credentials and managed node are removed.
+- On a fresh supported Linux host, stop onboarding immediately before and
+  after each durable phase above, including after the Hub issues admission,
+  after Headscale consumes the join key, and after the Hub commits readiness
+  but before its response arrives. Include a forced process kill and a host
+  reboot. Rerun the same command while authorized and count nodes, cards,
+  endpoints and service instances after recovery. Verify expired/revoked
+  commands and a mismatched pairing cannot mutate the host or Hub.
+- Submit different supported switch requests from the two Hubs while holding
+  one transition open. Exactly one is accepted; the other receives
+  switch-in-progress and never runs later. Drop the initiating Hub connection
+  after acceptance; the device still completes or rolls back the operation.
+  Once both Hubs can read status again, they report the same final observed
+  mode and outcome. Repeat with the other Hub initiating.
