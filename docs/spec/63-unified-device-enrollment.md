@@ -117,6 +117,40 @@ Consequences of the binding:
   the Hub checks the address shape and the data token, and LAN reachability
   carries the trust.
 
+## Mode-matrix e2e verification
+
+Every combination of device kind and network mode ships with one end-to-end
+lab, because a mis-set mode is exactly the drift a unit test cannot see (an
+authenticated Hub without Headscale that still forced tailnet data planes
+passed every test in the pre-binding codebase):
+
+| Lab | Mode | Proves |
+| --- | --- | --- |
+| engine auth-on | authenticated Hub + Headscale | mint → admission → redeem (dial address returned) → dial over the tailnet address → data plane on `100.64/10` → device-surface request over the plain network refused `tailnet_required` → unenroll retires node and token |
+| engine auth-off | trusted-LAN Hub, zero tailnet | enroll with no admission step → LAN data plane declared and forwarded → inference round-trip → an agent-side check proves no tailnet node was created |
+| fleet auth-on | authenticated Hub + Headscale | same enrollment chain on the fleet surface → `transports`/`connect` over the dial address → one Pi session operation round-trip → 401 retirement path |
+| fleet auth-off | trusted-LAN Hub, zero tailnet | zero-token join → connect over the LAN URL → one Pi session operation round-trip |
+
+Harness contract:
+
+- The wall-clock budget is a first-class assertion: each lab records its own
+  duration and fails when it exceeds five minutes, so a lab cannot silently
+  drift from "fast e2e" to "slow e2e". Slow is a failure, not a warning.
+- Determinism over realism: binaries are built before the clock starts, the
+  fixture CA is generated locally, and nothing inside the timed window may
+  reach the public internet — the whole scenario runs on one Docker network,
+  with the "LAN" being that network and the tailnet provided by a
+  Headscale container.
+- Labs assert the mode boundaries themselves, not just the happy path:
+  starting an authenticated Hub without `HUB_HEADSCALE_*` must fail as a
+  configuration error, and an auth-on lab must observe at least one refused
+  plain-network device-surface request (or an injected equivalent) so the
+  403 gate cannot rot into dead code.
+- Labs follow the existing `deploy/tests/*-lab.sh` conventions (self-built
+  fixture images, `LAB_KEEP=1` post-mortem, nonzero exit on any unproven
+  step) and run in the standard verification set; a lab excluded from the
+  set does not count as shipped.
+
 ## Connection direction (control, monitor, events)
 
 Engine devices adopt the Fleet Gateway model: the agent dials the Hub and
@@ -538,3 +572,7 @@ Resolved decisions (previously open):
 - The fleet gateway is rewritten as one Go binary plus the existing Node Pi
   worker sidecar, whose files and in-process Pi API usage stay unchanged
   (decided).
+- Each device-kind × network-mode combination gets a mode-matrix e2e lab
+  under the existing `deploy/tests/*-lab.sh` conventions with a hard
+  five-minute wall-clock budget treated as a test failure when exceeded
+  (decided; see Mode-matrix e2e verification).
