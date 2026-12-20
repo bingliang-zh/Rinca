@@ -77,9 +77,11 @@ async function run() {
     // it downloads the manifest and archive, verifies them, swaps the whole tree
     // and restarts the service through the hook generated here. The installer
     // script is no longer re-downloaded and run, so an interrupted update leaves
-    // the previous Gateway installed and running. Hub connections are not part of
-    // the upgrade result: an update that leaves the service running but not yet
-    // connected keeps retrying and still counts as applied.
+    // the previous Gateway installed and running. The upgrade waits for the new
+    // service to re-pair the Hub it is upgrading from: an update that leaves the
+    // service running but never connected has applied a layout the device
+    // cannot use, so require the connection before declaring success (the
+    // updater's final {"connected": [...]} line then always carries that Hub).
     const candidates = raw ? [origin(raw)] : data.hubs.map(h => origin(typeof h === 'string' ? h : h.url));
     if (!existsSync(updater) || !existsSync(serviceTool)) throw Error('This Gateway predates the packaged updater; reinstall it with the Hub connect script.');
     for (const candidate of candidates) {
@@ -102,7 +104,7 @@ async function run() {
         if (downloaded.error) throw downloaded.error;
         if (downloaded.status !== 0) throw Error(`Gateway download from ${candidate} failed.`);
         const result = spawnSync(process.execPath, [updater, 'update', '--hub', candidate,
-          '--service-hook', hook, '--prepare', prepare, dir], { stdio: 'inherit' });
+          '--service-hook', hook, '--prepare', prepare, '--expect-connected', dir], { stdio: 'inherit' });
         if (result.error) throw result.error;
         if (result.status !== 0) throw Error(`Gateway update from ${candidate} failed.`);
         return;

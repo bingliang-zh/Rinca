@@ -15,6 +15,11 @@ const seed = (lanes: { id: string; name: string; sessions: unknown[] }[]) => {
 const numbered = (count: number, offset = 0) => Array.from({ length: count }, (_, index) => ({
   id: `s${offset + index}`, title: `Session ${offset + index}`, status: 'idle', updatedAt: Date.now() - (offset + index) * 60000,
 }));
+/* Ids as Pi reports them: long, and unrelated to the title. */
+const uuidy = (count: number, offset = 0) => Array.from({ length: count }, (_, index) => ({
+  id: `01a27de1-3dbe-7550-b59d-061a2c4c58${String(offset + index).padStart(2, '0')}`,
+  title: `Session ${offset + index}`, status: 'idle', updatedAt: Date.now() - (offset + index) * 60000,
+}));
 afterEach(() => {
   cleanup(); remove.mockReset(); openDeviceSession.mockClear();
   seed([{ id: 'a', name: 'Laptop', sessions: numbered(1) }, { id: 'b', name: 'Server', sessions: numbered(1, 1) }]);
@@ -44,6 +49,24 @@ it('keeps device groups, metadata, filtering and opening independent from deleti
   expect(ui.container.textContent).not.toContain('Session 0');
   fireEvent.click(card);
   expect(openDeviceSession).toHaveBeenCalledWith('b', expect.objectContaining({ id: 's1' }), 'pane');
+});
+/* The id is the only handle a user has when they copied it from a log or a
+   pane, so the filter matches it and the row carries it. */
+it('finds a session by its id and carries the id on the row', () => {
+  seed([{ id: 'a', name: 'Laptop', sessions: uuidy(3) }]);
+  const ui = render(<Sessions paneId="pane" query="061a2c4c5801" />);
+  expect(rows(ui, 'Laptop')).toEqual(['Session 1']);
+  const hint = ui.container.querySelector('[data-session-id]');
+  expect(hint?.textContent).toBe('01a27de1-3dbe-7550-b59d-061a2c4c5801');
+  // The hint is decorative: it must not leak into the open button's name.
+  expect(hint?.getAttribute('aria-hidden')).toBe('true');
+  expect(ui.getByRole('button', { name: /^Session 1 idle/ })).toBeTruthy();
+});
+it('filters ids case-insensitively and drops devices without a match', () => {
+  seed([{ id: 'a', name: 'Laptop', sessions: uuidy(2) }, { id: 'b', name: 'Server', sessions: uuidy(2, 10) }]);
+  const ui = render(<Sessions paneId="pane" query="4C5801" />);
+  expect(rows(ui, 'Laptop')).toEqual(['Session 1']);
+  expect(group(ui, 'Server')).toBeNull();
 });
 it('keeps the empty hint inside the full-height list region', () => {
   const setView = vi.fn();

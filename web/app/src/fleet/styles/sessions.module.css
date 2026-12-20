@@ -60,6 +60,20 @@
   text-underline-offset:2px;
   cursor:pointer;
 }
+/* Session id hint: after the title, small and dimmed, shown only while the row
+   is hovered or keyboard-focused. It is display:none otherwise — a permanently
+   reserved slot would re-truncate every title, so instead the title yields its
+   own room on hover. Narrow (stacked) panes hide it altogether because it would
+   steal a line from the title; there the filter is the only route to an id. */
+.ss .sid {
+  display:none;
+  min-width:0;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  color:var(--muted);
+  line-height:1.4;
+}
 .ss .sessionMeta {
   display:flex;
   flex-wrap:wrap;
@@ -90,6 +104,15 @@
 @container (min-width: 480px) {
   .ss .srow { flex-direction:row; align-items:center; gap:16px; }
   .ss .srow .t { flex:1; -webkit-line-clamp:1; line-clamp:1; }
+  .ss .srow .sid {
+    flex:none;
+    min-width:0;
+    max-width:26ch;
+    font-size:10px;
+  }
+  /* Revealing the id squeezes the (flex:1) title, which is what keeps the
+     row's own geometry and every non-hovered baseline unchanged. */
+  .ss .srow:hover .sid, .ss .srow:focus-visible .sid { display:block; opacity:.45; }
   .ss .sessionMeta { flex:none; margin-left:auto; font-size:11px; }
 }
 

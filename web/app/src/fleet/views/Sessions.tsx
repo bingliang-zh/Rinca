@@ -48,10 +48,14 @@ export default function SessionsView({ paneId, query = '', setView }: SessionsVi
 
   const groups = useMemo(() => {
     const needle = query.trim().toLowerCase();
+    // A filter matches the title or the session id, so an id copied from a log
+    // or a pane tooltip finds the row without knowing its name.
     return lanes.map(device => ({
       ...device,
       sessions: device.sessions
-        .filter(session => !needle || (session.title ?? '').toLowerCase().includes(needle))
+        .filter(session => !needle
+          || (session.title ?? '').toLowerCase().includes(needle)
+          || session.id.toLowerCase().includes(needle))
         .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
     })).filter(device => device.sessions.length);
   }, [lanes, query]);
@@ -105,6 +109,9 @@ function SessionGroup({ device, collapsed, toggle, openDeviceSession, onTarget, 
         <div data-session-row className={sessionStyles.sessionRow} key={session.id}>
           <button data-session-open className={[controlStyles.controlButton, (sessionStyles.srow)].filter(Boolean).join(' ')} onClick={() => openDeviceSession(device.id, session, paneId)}>
             <span className={sessionStyles.t}>{session.title || t('fleet.new_session')}</span>
+            {/* Decorative affordance: the id is searchable and copyable from the
+                row, but must not leak into the open button's accessible name. */}
+            <span data-session-id aria-hidden="true" className={sessionStyles.sid}>{session.id}</span>
             <span className={sessionStyles.sessionMeta}>
               <span data-session-status={session.status} className={`${sessionStyles.st} ${sessionStyles[session.status] ?? ''}`}>{t('fleet.status.' + session.status)}</span>
               <span className={sessionStyles.at}>{ago(session.updatedAt)}</span>
