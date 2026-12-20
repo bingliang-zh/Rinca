@@ -2,6 +2,8 @@ packages:
   - 'proto'
   - 'server'
   - 'hub-fleet-gateway'
+  # Frozen e2e test double of the retired Node gateway (not product code).
+  - 'e2e/vendor/hub-fleet-gateway-legacy'
   - 'shared/*'
   - 'web/*'
   - 'mock/workspace'
