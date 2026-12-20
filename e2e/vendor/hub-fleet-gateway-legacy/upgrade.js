@@ -1,7 +1,7 @@
 'use strict';
 
 // Gateway program update executor, driven by the macOS/Linux connector, the
-// Windows installer and `hub-gateway upgrade`. A Hub publishes one manifest and
+// Windows installer and `hub-fleet-gateway upgrade`. A Hub publishes one manifest and
 // one gzip tar archive describing the whole Gateway layout; an installer
 // downloads them into `<gateway dir>/pending` and this tool verifies and applies
 // that layout, so one implementation brings up a fresh installation and updates
@@ -48,8 +48,8 @@ const { spawnSync } = require('node:child_process');
 // interprets the published layout loads the layout module lazily, by which point
 // the steps are already running from the tool copies that shipped with it.
 let layout;
-function gatewayLayout() {
-  if (!layout) layout = require('./gateway-manifest');
+function fleetFleetGatewayLayout() {
+  if (!layout) layout = require('./fleet-gateway-manifest');
   return layout;
 }
 
@@ -81,9 +81,9 @@ function gatewayDirectory(argument) {
     if (process.platform === 'win32') {
       const local = process.env.LOCALAPPDATA;
       if (!local || !path.isAbsolute(local)) throw Error('LOCALAPPDATA is required to locate Windows Gateway state.');
-      return path.join(local, 'HubGateway');
+      return path.join(local, 'HubFleetGateway');
     }
-    return path.join(os.homedir(), '.hub-gateway');
+    return path.join(os.homedir(), '.hub-fleet-gateway');
   }
   const dir = path.resolve(argument);
   if (!path.isAbsolute(dir)) throw Error(`Gateway directory must be an absolute path: ${argument}`);
@@ -164,7 +164,7 @@ function hubOrigin(hubUrl) {
 
 /** The one fixed Gateway download URL: everything else is named by the manifest. */
 function gatewayManifestUrl(origin) {
-  return `${origin}/downloads/gateway/manifest.json`;
+  return `${origin}/downloads/fleet-gateway/manifest.json`;
 }
 
 function curlDownload(url, target) {
@@ -267,7 +267,7 @@ function copyInto(source, target, mode) {
 
 /** Archive members the Gateway keeps outside `app/`: its programs and installers. */
 function programMembers() {
-  return gatewayLayout().GATEWAY_ARCHIVE_MEMBERS.filter(member => member.installedDirectory !== 'app');
+  return fleetFleetGatewayLayout().FLEET_GATEWAY_ARCHIVE_MEMBERS.filter(member => member.installedDirectory !== 'app');
 }
 
 function apply(dir, argv) {
@@ -291,9 +291,9 @@ function apply(dir, argv) {
       const saved = path.join(savedPrograms, member.installedDirectory, member.name);
       fs.mkdirSync(path.dirname(saved), { recursive: true });
       fs.copyFileSync(target, saved);
-      fs.chmodSync(saved, gatewayLayout().gatewayFileMode(member.name));
+      fs.chmodSync(saved, fleetFleetGatewayLayout().fleetGatewayFileMode(member.name));
     }
-    copyInto(source, target, gatewayLayout().gatewayFileMode(member.name));
+    copyInto(source, target, fleetFleetGatewayLayout().fleetGatewayFileMode(member.name));
   }
   fs.rmSync(staged, { recursive: true, force: true });
 }
@@ -338,7 +338,7 @@ function rollback(dir, argv) {
         if (!fs.existsSync(saved)) continue;
         fs.mkdirSync(path.join(dir, member.installedDirectory), { recursive: true });
         fs.copyFileSync(saved, path.join(dir, member.installedDirectory, member.name));
-        fs.chmodSync(path.join(dir, member.installedDirectory, member.name), gatewayLayout().gatewayFileMode(member.name));
+        fs.chmodSync(path.join(dir, member.installedDirectory, member.name), fleetFleetGatewayLayout().fleetGatewayFileMode(member.name));
       }
       fs.rmSync(savedPrograms, { recursive: true, force: true });
     }

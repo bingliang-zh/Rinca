@@ -1,8 +1,8 @@
 'use strict';
 
 // Gateway user-service registration for macOS, Linux and Windows. The installer,
-// `hub-gateway upgrade` (through the service hook it generates) and the
-// `hub-gateway` launcher all need the same service definition and the same
+// `hub-fleet-gateway upgrade` (through the service hook it generates) and the
+// `hub-fleet-gateway` launcher all need the same service definition and the same
 // start/stop semantics, so the platform details live here once instead of in each
 // caller — and instead of being re-implemented in each installer language.
 //
@@ -25,7 +25,7 @@ const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { gatewayDirectory } = require('./upgrade');
 
-const SERVICE_LABEL = 'com.ai-proxy-hub.gateway';
+const SERVICE_LABEL = 'com.ai-proxy-hub.fleet-gateway';
 
 function platform() {
   if (process.platform === 'darwin') return 'darwin';
@@ -48,7 +48,7 @@ function powershell(script) {
   return result.stdout;
 }
 
-const windowsTaskNameScript = `$task = 'HubGateway-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value`;
+const windowsTaskNameScript = `$task = 'HubFleetGateway-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value`;
 
 function windowsTaskAction(verb) {
   const run = { start: 'Start-ScheduledTask', stop: 'Stop-ScheduledTask' }[verb];

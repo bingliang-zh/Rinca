@@ -15,7 +15,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { cpSync, mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync, statSync, symlinkSync, realpathSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const manifest = require('../gateway-manifest');
+const manifest = require('../fleet-gateway-manifest');
 const archive = require('../archive');
 
 const source = __dirname.replace(/[/\\]test$/, '');
@@ -33,7 +33,7 @@ const { join } = require('node:path');
 const assets = process.argv[1];
 const server = createServer((req, res) => {
   const name = new URL(req.url, 'http://127.0.0.1').pathname.split('/').pop();
-  const file = name === 'manifest.json' || name === 'gateway.tar.gz' ? join(assets, name) : join(assets, 'tools', name || '');
+  const file = name === 'manifest.json' || name === 'fleet-gateway.tar.gz' ? join(assets, name) : join(assets, 'tools', name || '');
   if (!existsSync(file)) { res.writeHead(404).end(); return; }
   const body = readFileSync(file);
   res.writeHead(200, { 'content-length': body.length }).end(body);
@@ -60,7 +60,7 @@ server.listen(0, '127.0.0.1', () => process.stdout.write(server.address().port +
 function sourceTree(t, mutate) {
   const dir = mkdtempSync(join(tmpdir(), 'gateway-source-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  for (const member of manifest.GATEWAY_ARCHIVE_MEMBERS) cpSync(join(source, member.name), join(dir, member.name));
+  for (const member of manifest.FLEET_GATEWAY_ARCHIVE_MEMBERS) cpSync(join(source, member.name), join(dir, member.name));
   if (mutate) mutate(dir);
   return dir;
 }
@@ -69,9 +69,9 @@ function sourceTree(t, mutate) {
 function publishTo(assetsDir, mutate) {
   const built = archive.buildDownload({ sourceDir: assetsDir });
   writeFileSync(join(assetsDir, 'manifest.json'), JSON.stringify(built.manifest));
-  writeFileSync(join(assetsDir, manifest.GATEWAY_ARCHIVE_NAME), built.archive);
+  writeFileSync(join(assetsDir, manifest.FLEET_GATEWAY_ARCHIVE_NAME), built.archive);
   mkdirSync(join(assetsDir, 'tools'), { recursive: true });
-  for (const name of manifest.GATEWAY_TOOL_FILES) cpSync(join(assetsDir, name), join(assetsDir, 'tools', name));
+  for (const name of manifest.FLEET_GATEWAY_TOOL_FILES) cpSync(join(assetsDir, name), join(assetsDir, 'tools', name));
   const manifestFile = join(assetsDir, 'manifest.json');
   if (mutate) mutate(assetsDir, manifestFile);
   return JSON.parse(readFileSync(manifestFile, 'utf8'));
@@ -111,7 +111,7 @@ if [ "$1" = start ] && grep -q 'crashes on startup' '${failStartFile}' 2>/dev/nu
 if [ "$1" = start ] && [ '${reportStatus}' = true ]; then
   # The fixture "service" reports the test process as its live pid: the status
   # file is the updater's only liveness signal, and the test outlives the hook.
-  node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ pid: Number(process.env.HUB_GATEWAY_TEST_PID), time: Date.now(), connected: [process.env.HUB_GATEWAY_TEST_HUB] }))' '${join(dir, 'service-status.json')}'
+  node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ pid: Number(process.env.HUB_FLEET_GATEWAY_TEST_PID), time: Date.now(), connected: [process.env.HUB_FLEET_GATEWAY_TEST_HUB] }))' '${join(dir, 'service-status.json')}'
 fi
 exit 0
 `, { mode: 0o755 });
@@ -134,7 +134,7 @@ ${failPrepare ? 'echo "dependency installation failed" >&2; exit 1' : 'exit 0'}
  */
 function update(t, from, dir, origin, { attempts = 10, extra = {} } = {}) {
   const fix = extra.hooks || hooks(t, dir);
-  const environment = { ...process.env, HUB_GATEWAY_TEST_HUB: origin, HUB_GATEWAY_TEST_PID: String(process.pid) };
+  const environment = { ...process.env, HUB_FLEET_GATEWAY_TEST_HUB: origin, HUB_FLEET_GATEWAY_TEST_PID: String(process.pid) };
   const fetchRun = spawnSync(process.execPath, [join(from, 'upgrade.js'), 'fetch', '--hub', origin, dir],
     { encoding: 'utf8', env: environment });
   if (fetchRun.status !== 0) return { result: fetchRun, fix };
@@ -151,9 +151,9 @@ test('a fresh install applies the published layout and starts the service', asyn
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(readFileSync(fix.log, 'utf8').trim().split('\n'), ['stop', `prepare ${join(dir, 'staged')}`, 'start'],
     'the service is stopped before the swap and started after it');
-  assert.equal(manifest.gatewayRevision(dir), hub.manifest.revision);
+  assert.equal(manifest.fleetGatewayRevision(dir), hub.manifest.revision);
   assert.ok(existsSync(join(dir, 'app', 'node_modules')), 'the prepared dependencies survive the swap');
-  assert.equal(statSync(join(dir, 'hub-gateway')).mode & 0o111, 0o111, 'the launcher is executable');
+  assert.equal(statSync(join(dir, 'hub-fleet-gateway')).mode & 0o111, 0o111, 'the launcher is executable');
   for (const leftover of ['pending', 'staged', 'app.previous']) {
     assert.ok(!existsSync(join(dir, leftover)), `${leftover} is cleaned up after success`);
   }
@@ -166,7 +166,7 @@ test('the update re-run recognizes its own tools through a symlinked path', asyn
   // believes it is a different copy and re-spawns itself forever until the
   // machine runs out of processes. The symlink here reproduces that class
   // of path on any OS.
-  const root = mkdtempSync(join(realpathSync(tmpdir()), 'gateway-symlink-'));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), 'fleet-gateway-symlink-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const link = join(root, 'link');
   mkdirSync(join(root, 'real'));
@@ -175,7 +175,7 @@ test('the update re-run recognizes its own tools through a symlinked path', asyn
   const hub = await publishedRelease(t);
   const { result } = await update(t, hub.assets, dir, hub.origin);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(manifest.gatewayRevision(dir), hub.manifest.revision);
+  assert.equal(manifest.fleetGatewayRevision(dir), hub.manifest.revision);
 });
 
 test('an update replaces the whole layout, including files an older layout left behind', async t => {
@@ -188,11 +188,11 @@ test('an update replaces the whole layout, including files an older layout left 
   const next = await publishedRelease(t, assets => {
     writeFileSync(join(assets, 'pi-state.js'), readFileSync(join(assets, 'pi-state.js'), 'utf8') + '\n// next Hub release\n');
   });
-  assert.notEqual(next.manifest.revision, manifest.gatewayRevision(dir), 'the Hub publishes a different revision');
+  assert.notEqual(next.manifest.revision, manifest.fleetGatewayRevision(dir), 'the Hub publishes a different revision');
 
   const { result } = await update(t, next.assets, dir, next.origin);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(manifest.gatewayRevision(dir), next.manifest.revision);
+  assert.equal(manifest.fleetGatewayRevision(dir), next.manifest.revision);
   assert.match(readFileSync(join(dir, 'app', 'pi-state.js'), 'utf8'), /next Hub release/);
   assert.ok(!existsSync(join(dir, 'app', 'legacy-tool.js')), 'a leftover file from the older layout cannot survive');
   assert.ok(!existsSync(join(dir, 'app.previous')), 'the rollback copy is dropped after success');
@@ -207,7 +207,7 @@ test('a failed prepare restores the previous Gateway', async t => {
   const { result, fix } = await update(t, next.assets, dir, next.origin, { extra: { hooks: hooks(t, dir, { failPrepare: true }) } });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /previous Gateway was restored/);
-  assert.equal(manifest.gatewayRevision(dir), first.manifest.revision, 'the previous release is back');
+  assert.equal(manifest.fleetGatewayRevision(dir), first.manifest.revision, 'the previous release is back');
   assert.equal(readFileSync(join(dir, 'app', 'pi-state.js'), 'utf8'), readFileSync(join(first.assets, 'pi-state.js'), 'utf8'));
   assert.ok(!existsSync(join(dir, 'app', 'new-step.js')), 'the rejected layout never became live');
   assert.ok(readFileSync(fix.log, 'utf8').includes('start'), 'the service is started again');
@@ -217,7 +217,7 @@ test('a service that never reports running rolls the update back', async t => {
   const dir = workspace(t);
   const first = await publishedRelease(t);
   assert.equal((await update(t, first.assets, dir, first.origin)).result.status, 0);
-  const revisionBefore = manifest.gatewayRevision(dir);
+  const revisionBefore = manifest.fleetGatewayRevision(dir);
 
   const next = await publishedRelease(t, assets => {
     writeFileSync(join(assets, 'pi-state.js'), readFileSync(join(assets, 'pi-state.js'), 'utf8') + '\n// broken release\n');
@@ -226,7 +226,7 @@ test('a service that never reports running rolls the update back', async t => {
     { attempts: 2, extra: { hooks: hooks(t, dir, { reportStatus: false }) } });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /did not report a running state/);
-  assert.equal(manifest.gatewayRevision(dir), revisionBefore, 'the previous Gateway runs again');
+  assert.equal(manifest.fleetGatewayRevision(dir), revisionBefore, 'the previous Gateway runs again');
 });
 
 test('a release whose service cannot start rolls back and restarts the previous one', async t => {
@@ -239,7 +239,7 @@ test('a release whose service cannot start rolls back and restarts the previous 
     { extra: { hooks: hooks(t, dir, { failStartFile: join(dir, 'app', 'pi-reply.js') }) } });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /previous Gateway was restored/);
-  assert.equal(manifest.gatewayRevision(dir), first.manifest.revision, 'the broken swap was undone');
+  assert.equal(manifest.fleetGatewayRevision(dir), first.manifest.revision, 'the broken swap was undone');
   const log = readFileSync(fix.log, 'utf8');
   assert.ok(log.lastIndexOf('start') > log.lastIndexOf('stop'), 'the previous service is started again');
 });
@@ -259,7 +259,7 @@ test('a tampered download is refused before anything is installed', async t => {
   const hub = await publishedRelease(t);
   const assets = sourceTree(t);
   const published = publishTo(assets, assetsDir => {
-    const file = join(assetsDir, manifest.GATEWAY_ARCHIVE_NAME);
+    const file = join(assetsDir, manifest.FLEET_GATEWAY_ARCHIVE_NAME);
     writeFileSync(file, Buffer.concat([readFileSync(file), Buffer.from('tampered')]));
   });
   assert.ok(published.revision);
@@ -288,7 +288,7 @@ test('an outdated installed updater is replaced before it applies the new layout
   assert.notEqual(installedOldCopy, readFileSync(join(dir, 'app', 'upgrade.js'), 'utf8'), 'the installed updater was replaced');
   assert.equal(readFileSync(join(dir, 'app', 'upgrade.js'), 'utf8'), readFileSync(join(source, 'upgrade.js'), 'utf8'),
     'the installed updater is the published copy');
-  assert.equal(manifest.gatewayRevision(dir), next.manifest.revision);
+  assert.equal(manifest.fleetGatewayRevision(dir), next.manifest.revision);
 });
 
 test('a Hub that publishes nothing leaves the installation untouched', async t => {
@@ -303,14 +303,14 @@ test('a Hub that publishes nothing leaves the installation untouched', async t =
 
 test('the launcher drives service status through the packaged tool', async t => {
   const home = workspace(t);
-  mkdirSync(join(home, '.hub-gateway', 'app'), { recursive: true });
-  cpSync(join(source, 'service-install.js'), join(home, '.hub-gateway', 'app', 'service-install.js'));
-  writeFileSync(join(home, '.hub-gateway', 'app', 'package.json'), JSON.stringify({ version: '0.0.0-test' }));
-  const status = spawnSync('/bin/bash', [join(source, 'hub-gateway'), 'status'], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+  mkdirSync(join(home, '.hub-fleet-gateway', 'app'), { recursive: true });
+  cpSync(join(source, 'service-install.js'), join(home, '.hub-fleet-gateway', 'app', 'service-install.js'));
+  writeFileSync(join(home, '.hub-fleet-gateway', 'app', 'package.json'), JSON.stringify({ version: '0.0.0-test' }));
+  const status = spawnSync('/bin/bash', [join(source, 'hub-fleet-gateway'), 'status'], { encoding: 'utf8', env: { ...process.env, HOME: home } });
   assert.equal(status.status, 0, status.stderr);
   assert.match(status.stdout, /Version: 0\.0\.0-test/);
   assert.match(status.stdout, /Status: .*(running|stopped)/);
   assert.match(status.stdout, /Connected Hubs: /);
-  const help = spawnSync('/bin/bash', [join(source, 'hub-gateway'), '--help'], { encoding: 'utf8' });
+  const help = spawnSync('/bin/bash', [join(source, 'hub-fleet-gateway'), '--help'], { encoding: 'utf8' });
   assert.match(help.stdout, /upgrade\s+Update Gateway from a Hub/);
 });

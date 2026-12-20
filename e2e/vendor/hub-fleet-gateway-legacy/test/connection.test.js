@@ -12,8 +12,13 @@ test('onboard, authenticate discovery, connect and reconnect', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-gateway-'));
   const token = 'a'.repeat(43); let connections = 0;
   const server = http.createServer((req, res) => {
-    if (req.url === '/api/fleet/onboard') {
-      assert.equal(req.headers.authorization, 'Bearer initial-key');
+    if (req.url === '/api/fleet/enroll/tailnet-key') {
+      // No managed Headscale: admission answers 404 and enrollment goes plain.
+      assert.equal(req.headers.authorization, 'Bearer enrollment-token');
+      return res.writeHead(404).end();
+    }
+    if (req.url === '/api/fleet/enroll') {
+      assert.equal(req.headers.authorization, 'Bearer enrollment-token');
       res.end(JSON.stringify({ device_token: token }));
     } else {
       assert.equal(req.url, '/api/fleet/device/transports');
@@ -26,9 +31,9 @@ test('onboard, authenticate discovery, connect and reconnect', async t => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => { wss.clients.forEach(c => c.terminate()); wss.close(); server.close(); await fs.rm(dir, { recursive: true, force: true }); });
-  await ensureDeviceCredential(dir, url, 'initial-key');
+  await ensureDeviceCredential(dir, url, 'enrollment-token');
   assert.equal((await fs.stat(path.join(dir, 'credentials.yaml'))).mode & 0o777, 0o600);
-  assert.ok(!(await fs.readFile(path.join(dir, 'credentials.yaml'), 'utf8')).includes('initial-key'));
+  assert.ok(!(await fs.readFile(path.join(dir, 'credentials.yaml'), 'utf8')).includes('enrollment-token'));
   await fs.writeFile(path.join(dir, 'config.yaml'), `hubs:\n  - ${url}\n`);
   const gateway = new Gateway(dir, { retryDelay: () => 10, log: () => {} });
   t.after(() => gateway.stop());
@@ -64,11 +69,12 @@ test('reload keeps a valid configuration and rejects unadvertised QUIC without f
 
 test('installer re-pairs on an explicit key and keeps the old token if pairing fails', async t => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-pairing-'));
-  const dir = path.join(home, '.hub-gateway');
+  const dir = path.join(home, '.hub-fleet-gateway');
   const old = 'a'.repeat(43), next = 'b'.repeat(43);
   const file = path.join(dir, 'credentials.yaml');
   let discoveryStatus = 200, pairings = 0;
   const server = http.createServer((req, res) => {
+    if (req.url === '/api/fleet/enroll/tailnet-key') return res.writeHead(404).end();
     if (req.url === '/api/fleet/device/transports') return res.writeHead(discoveryStatus).end('{}');
     pairings++;
     if (req.headers.authorization === 'Bearer bad-key') return res.writeHead(401).end();
@@ -99,7 +105,15 @@ test('installer re-pairs on an explicit key and keeps the old token if pairing f
   assert.equal(pairings, 2);
   await fs.writeFile(file, original);
   discoveryStatus = 401;
-  await ensureDeviceCredential(dir, url, '');
-  assert.equal(await fs.readFile(file, 'utf8'), replaced);
+  // An authoritative 401 retires the local credential instead of silently
+  // re-pairing (spec 63): the entry is cleared and enrolling again requires a
+  // fresh enrollment token.
+  await assert.rejects(ensureDeviceCredential(dir, url, ''), /enroll again/);
+  const retired = await fs.readFile(file, 'utf8');
+  assert.ok(!retired.includes(url));
+  assert.ok(retired.includes('https://other.example'));
+  assert.equal(pairings, 2);
+  await ensureDeviceCredential(dir, url, 'fresh-enrollment-token');
+  assert.match(await fs.readFile(file, 'utf8'), new RegExp(url));
   assert.equal(pairings, 3);
 });

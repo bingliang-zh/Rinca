@@ -17,9 +17,9 @@ export async function installedPi(platform = process.platform) {
     catch (error) { if (!['ENOENT', 'EACCES', 'ENOTDIR'].includes(error.code)) throw error; }
   }
   if (!executable) throw Error('Pi is not on the service PATH');
-  const gatewayHome = path.resolve(process.env.HUB_GATEWAY_HOME || (windows
-    ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'HubGateway')
-    : path.join(os.homedir(), '.hub-gateway')));
+  const gatewayHome = path.resolve(process.env.HUB_FLEET_GATEWAY_HOME || (windows
+    ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'HubFleetGateway')
+    : path.join(os.homedir(), '.hub-fleet-gateway')));
   const relative = path.relative(gatewayHome, executable);
   if (!relative || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative))) throw Error('Pi must be installed outside the Gateway directory');
   let directory = path.dirname(executable);

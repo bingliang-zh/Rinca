@@ -186,7 +186,8 @@ async function configurePi(raw, key) {
   console.log(`Configured ${result.models} model entries across ${result.providers} Pi providers. Run pi --list-models to verify.`);
 }
 
-async function readKey(url) {
+/** Prompt once on the terminal without echoing; a piped stdin is read raw. */
+async function readSecret(prompt) {
   const input = process.stdin;
   if (!input.isTTY) {
     let text = ''; for await (const chunk of input) text += chunk;
@@ -195,19 +196,19 @@ async function readKey(url) {
   const original = input.isRaw;
   try {
     input.setRawMode(true);
-    if (!input.isRaw) throw Error('Cannot disable terminal echo; no key was read.');
+    if (!input.isRaw) throw Error('Cannot disable terminal echo; no secret was read.');
     readline.emitKeypressEvents(input);
     return await new Promise((resolve, reject) => {
       let value = '';
       const handle = (text, key) => {
         if (key.ctrl && ['c', 'd'].includes(key.name)) {
-          input.off('keypress', handle); reject(Error('Pi provider setup cancelled.'));
+          input.off('keypress', handle); reject(Error(`${prompt.trimEnd()} cancelled.`));
         } else if (key.name === 'return' || key.name === 'enter') {
           input.off('keypress', handle); resolve(value);
         } else if (key.name === 'backspace') value = value.slice(0, -1);
         else if (!key.ctrl && !key.meta && text && /^[!-~]+$/.test(text)) value += text;
       };
-      process.stderr.write(`Hub API key for ${url}: `);
+      process.stderr.write(prompt);
       input.on('keypress', handle);
       input.resume();
     });
@@ -218,7 +219,11 @@ async function readKey(url) {
   }
 }
 
-module.exports = { configurePi, importPiProviders, readKey };
+async function readKey(url) {
+  return readSecret(`Hub API key for ${url}: `);
+}
+
+module.exports = { configurePi, importPiProviders, readKey, readSecret };
 if (require.main === module) {
   (async () => {
     const [raw] = process.argv.slice(2);

@@ -5,7 +5,7 @@ const { execFileSync } = require('node:child_process');
 function windowsGatewayHome() {
   const local = process.env.LOCALAPPDATA;
   if (!local || !path.isAbsolute(local)) throw Error('LOCALAPPDATA is required to locate Windows Gateway state.');
-  return path.join(local, 'HubGateway');
+  return path.join(local, 'HubFleetGateway');
 }
 
 function verifyWindowsState(dir) {

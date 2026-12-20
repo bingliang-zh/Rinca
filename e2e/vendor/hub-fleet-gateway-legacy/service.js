@@ -4,7 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { Gateway } = require('./app/index');
 const windows = process.platform === 'win32';
-const dir = windows ? __dirname : path.join(os.homedir(), '.hub-gateway');
+const dir = windows ? __dirname : path.join(os.homedir(), '.hub-fleet-gateway');
 if (windows && process.argv[2]) process.env.PATH = `${process.argv[2]}${path.delimiter}${process.env.PATH || ''}`;
 const status = path.join(dir, 'service-status.json');
 let writing = false, stopped = false;
