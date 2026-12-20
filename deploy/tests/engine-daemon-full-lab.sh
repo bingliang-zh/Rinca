@@ -199,7 +199,9 @@ for side in a b; do
   # dialed frame connection to be up and announcing control (spec 63). Retry
   # until the daemon's dialer has connected and reported the control surface.
   enroll_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/$side-enrollment.json")
-  if ! retry 25 hub_request "$side" "/admin/api/engine/enrollments/$enroll_id/control-scope" \
+  # The dialer retries with backoff up to 30 s, so the frame plane can take
+  # over half a minute after a failed-then-retried install to appear.
+  if ! retry 90 hub_request "$side" "/admin/api/engine/enrollments/$enroll_id/control-scope" \
     -X PUT -H 'Content-Type: application/json' -d '{"enabled":true}' >/dev/null 2>&1; then
     echo "Control scope grant never became grantable on $side for enrollment $enroll_id" >&2
     hub_request "$side" /admin/api/engine/enrollments | python3 -m json.tool >&2 || true
