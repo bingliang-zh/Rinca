@@ -1,5 +1,6 @@
 import WorkspacePreview, { type WorkspacePreviewArgs } from './WorkspacePreview.tsx';
-import { captureInRunner, settle } from './acceptance';
+import { expect, waitFor } from 'storybook/test';
+import { browser, captureInRunner, settle } from './acceptance';
 
 /* The session list labels every row with t('fleet.status.' + status). One
    online device (the fixture keeps only the first device online when asked
@@ -32,5 +33,26 @@ export const ChineseStatuses = {
   play: async () => {
     await settle();
     await captureInRunner('[data-session-group]', 'session-status-zh');
+  },
+};
+
+/* The id hint is display:none until the row is hovered, so no status golden
+   above ever shows it. This story parks the pointer (via CDP, so :hover is
+   real) on the long-title row and captures the revealed UUID-shaped id at
+   its true length: the hint, its dimming, the 26ch ellipsis, and the title
+   yielding room to it are all pinned here. keepPointer stops the capture
+   helper from parking the mouse away first. */
+export const HoverShowsSessionId = {
+  args: { ...args, lang: 'en' as const },
+  tags: ['test'],
+  play: async () => {
+    if (!(globalThis as Record<string, unknown>).__vitest_worker__) return;
+    await settle();
+    await waitFor(() => expect(document.querySelectorAll('[data-session-open]')).toHaveLength(3));
+    const row = document.querySelectorAll<HTMLElement>('[data-session-open]')[1];
+    const { page } = await browser();
+    await page.elementLocator(row).hover({ position: { x: 40, y: 8 } });
+    await settle();
+    await captureInRunner('[data-session-group]', 'session-hover-id', true);
   },
 };
