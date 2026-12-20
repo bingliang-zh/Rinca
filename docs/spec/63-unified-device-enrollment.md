@@ -106,7 +106,12 @@ Consequences of the binding:
 - The Hub resolves its own tailnet dial address from its `tag:hub` node
   through its Headscale (an optional `HUB_TAILNET_DIAL_URL` overrides); an
   auth-on Hub that cannot determine it is misconfigured and must say so at
-  enrollment rather than hand out an unusable enrollment.
+  enrollment rather than hand out an unusable enrollment. The device surface
+  is served at that address over TLS with a certificate valid for it (a
+  hostname certificate needs an IP SAN for the dial address, or the operator
+  overrides with a matching dial URL); a plain-HTTP reverse proxy never
+  terminates device traffic, and forwarded headers do not make a request
+  count as TLS for the mode gate.
 - One daemon or gateway holds one embedded tailnet node per auth-on Hub
   pairing under that pairing's private state directory — its own identity,
   joined with the Hub-issued tagged PreAuthKey, logged out at unenroll.
@@ -323,6 +328,10 @@ by re-enrolling is a hard cut:
 - The system Tailscale client dependency is retired: agents embed one
   tailnet node per Hub pairing (tsnet); every existing install re-enrolls,
   and installers neither install nor query Tailscale.
+- Existing deployments that combined trusted-LAN mode with a configured
+  Headscale must remove the `HUB_HEADSCALE_*` settings before restart; the
+  combination becomes a startup configuration error under the mode binding,
+  with no migration and no auto-disable.
 - The fleet gateway becomes a single Go program with an unchanged Node Pi
   worker sidecar; Node remains a prerequisite for Pi itself, not for the
   gateway.
@@ -368,17 +377,17 @@ collapses the gates:
 | Mode | Decided by | Consequences |
 | --- | --- | --- |
 | auth-on | authenticated Hub (the default): `HUB_HEADSCALE_*` required, enforced at startup | enrollment runs admission; from redeem onward the device dials the Hub's published tailnet address only, and the Hub refuses device-surface requests arriving over the plain network |
-| auth-off | trusted-LAN mode: zero tailnet | no admission, no tailnet node anywhere; the enrollment token is optional (the zero-token join stays as the special case); everything stays on the LAN, where LAN reachability is the trust boundary |
+| auth-off | trusted-LAN mode: zero tailnet | no admission, no tailnet node anywhere; only the trusted-LAN zero-token join may skip the enrollment token, every other redeem still presents one; everything stays on the LAN, where LAN reachability is the trust boundary; leftover `HUB_HEADSCALE_*` settings alongside trusted-LAN mode are a configuration error |
 
 ```mermaid
 flowchart TB
-    A["redeem (fleet or engine surface)"] --> B{"enrollment token presented?"}
-    B -- "yes" --> C{"Hub manages a Headscale?"}
-    C -- "yes" --> D["admission required: tagged single-use PreAuthKey, device joined, redeem carries the tailnet address a node of that tag owns; mismatch is refused without consuming the token"]
-    C -- "no" --> E["plain redeem: token consumed, no admission, no address check; application-layer scoping only, no network-layer isolation"]
-    B -- "no (zero token)" --> F{"trusted-LAN mode on?"}
-    F -- "yes" --> G["zero-token direct join as the trusted-LAN shared identity; exempt from admission even with Headscale configured"]
-    F -- "no" --> H["401 invalid_enrollment_token"]
+    A["Hub deployment configuration"] --> B{"authentication mode"}
+    B -- "auth-on (default)" --> C["Headscale mandatory: HUB_HEADSCALE_* required at startup"]
+    C --> D["enrollment: admission with tagged single-use PreAuthKey, redeem carries the tailnet address a node of that tag owns, redeem response carries the Hub tailnet dial address"]
+    D --> E["steady state: every device request goes to the tailnet dial address, plain-network device-surface requests get 403 tailnet_required, tailnet outage means backoff, never public fallback"]
+    B -- "auth-off (trusted-LAN)" --> F["zero tailnet: agents never run or require a tailnet node"]
+    F --> G["enrollment on the LAN with an enrollment token or the trusted-LAN zero-token join, engine declares a LAN data-plane address or monitorOnly without one"]
+    G --> H["steady state: dial the configured LAN URL, LAN reachability is the trust boundary"]
 ```
 
 ### Fleet device enrollment
@@ -397,7 +406,7 @@ sequenceDiagram
     UI->>UI: render one command embedding Hub URL plus token
 
     GW->>Hub: POST /api/fleet/enroll/tailnet-key (Bearer enrollment token)
-    alt Headscale configured
+    alt auth-on Hub
         Hub->>HS: mint single-use PreAuthKey, TTL at most 10 min, aclTags = the row's tag
         Hub-->>GW: login_url + key, sealed to the enrollment-token holder, a lost reply replays, a joined-but-unredeemed or expired key is retired with its node and reissued
         GW->>GW: the embedded per-Hub node joins with the issued key, the host Tailscale client is never touched
@@ -431,7 +440,7 @@ sequenceDiagram
     AD->>AD: render one command embedding Hub URL plus token
 
     DA->>Hub: POST /engine/tailnet-key (Bearer enrollment token)
-    alt Headscale configured
+    alt auth-on Hub
         Hub->>HS: mint single-use PreAuthKey with the deployment engine tag
         Hub-->>DA: the key, managed pairings seal it to a continuation proof so an interrupted join recovers
     else auth-off Hub
@@ -447,7 +456,7 @@ sequenceDiagram
         opt not monitorOnly
             Hub->>Hub: register self_host_endpoints keyed engine:enrollment-id with a plaintext provider API key, an independent trust domain
         end
-        Hub-->>DA: device_token, managed installs seal it so a finalize lost on the wire replays to the continuation holder
+        Hub-->>DA: device_token plus the Hub tailnet dial address on auth-on Hubs, managed installs seal it so a finalize lost on the wire replays to the continuation holder
     end
 ```
 
@@ -530,7 +539,7 @@ stateDiagram-v2
     Joined --> Registered: redeem verified tag and address, token consumed, device row created
     Registered --> Online: device dials transports and connect with its device token
     Online --> Online: transient failure, backoff and retry, credential untouched
-    Online --> RetiredLocally: authoritative 401 clears only this Hub pairing (gateway credential entry or daemon state file), tailscale identity and other Hubs stay
+    Online --> RetiredLocally: authoritative 401 clears only this Hub pairing (gateway credential entry or daemon state file), the pairing's embedded tailnet node is retained for the next re-enroll, other Hubs stay
     RetiredLocally --> Pending: operator mints a fresh token and re-enrolls
     Online --> Unenrolled: unenroll or revoke pipeline above
     Unenrolled --> [*]

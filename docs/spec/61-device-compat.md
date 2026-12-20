@@ -115,7 +115,7 @@ admission is verified at completion as below.
 Existing installations are not overwritten by the one-line installer; they are
 replaced (63 hard cut).
 
-For managed Headscale, the installer exchanges the enrollment token once at
+For an auth-on Hub, the installer exchanges the enrollment token once at
 `POST /engine/tailnet-key` for a single-use, non-ephemeral, tagged key
 valid for at most ten minutes and carrying the Hub-assigned `tag:engine`.
 The configured private Headscale management API
@@ -129,7 +129,8 @@ Enrollment atomically consumes the token, records the engine device and its
 device token hash, and creates a self-host endpoint whose ID is derived from
 the enrollment UUID, not the display hostname. The Hardware Control Panel [automatically discovers this
 endpoint](24-hardware-monitor.md#deployment-configuration) when the enrolled
-Tailnet origin matches a configured monitor target. It never creates a Fleet
+data-plane origin (tailnet or LAN per the Hub's mode) matches a configured
+monitor target. It never creates a Fleet
 device or uses an API key. While enrollment is open, the Admin list receives
 authenticated server-sent snapshots on connect and after mutations. A periodic
 read covers disconnected clients and advances the expiry display. Pending and
@@ -181,10 +182,11 @@ The starting point is a supported Linux (`amd64` or `arm64`) host running a
 supported inference service. It does not need Tailscale, the daemon, a legacy
 agent, or a hardware target in the Hub. The operator runs one command minted
 in Hub Admin and authorizes sudo if needed. The installer installs missing
-bootstrap dependencies and the daemon, configures the connection to the Hub's
-self-hosted Headscale, and ensures it and the daemon recover after reboot without
-an interactive login. For managed connections with an embedded Tailscale node,
-no system `tailscaled` installation or login is required. The installer does
+bootstrap dependencies and the daemon, joins the daemon's embedded per-Hub
+tailnet node on an auth-on Hub (an auth-off trusted-LAN Hub runs zero tailnet
+and skips this step entirely), and ensures the daemon service recovers after
+reboot without an interactive login. No system `tailscaled` installation or
+login is required on any mode. The installer does
 not replace the inference service or change its active mode. It must not
 disconnect or reconfigure an unrelated Tailnet.
 
@@ -198,7 +200,7 @@ The Hub creates the paired inference endpoint and hardware card, wires up
 hardware and supported inference telemetry, and enables control only when
 advertised and verified. This requires no manual target or endpoint mapping,
 config file edit, or Hub restart. If a verified pairing uniquely matches an
-existing manual card's Tailnet origin within this Hub, override that card's
+existing manual card's data-plane origin within this Hub, override that card's
 live endpoint, monitor and control configuration for the life of the pairing.
 Keep the card ID and display layout. A pairing without control must not inherit
 the manual controller while the override is active. Revocation restores the
@@ -251,8 +253,10 @@ One daemon runtime can pair with multiple Hubs, each backed by its own
 Headscale. Each pairing has its own Tailnet connection, node identity, device
 token, and persistent connection. Isolate transport and routing even when two
 Tailnets assign the
-same address; do not reuse or reconfigure the host's default Tailscale login
-to add a pairing. Pairings must not relay traffic between Tailnets, and
+same address; isolate transport and routing per embedded pairing node. Do not
+route a pairing over the host's default
+Tailscale login to add a pairing. Pairings must not relay traffic between
+Tailnets, and
 device tokens issued for one pairing must not work on another. Adding or
 revoking a pairing leaves the others and the running engine intact.
 
@@ -272,7 +276,7 @@ distinct hostnames or ports). Changing the bootstrap origin or Headscale
 server requires authenticated authorization, not an automatic merge or
 replacement based on an instance ID or address supplied by the new server.
 
-Give each managed pairing a distinct userspace Tailscale node with private,
+Give each managed pairing a distinct embedded tailnet node with private,
 persistent state, an explicit Headscale control URL, and its own Tailnet-only
 listener. Bind the HTTP handler to the pairing at listener construction;
 credentials and peer IPs cannot select another handler. Only the local
@@ -281,14 +285,17 @@ A Hub using a dedicated network can route directly over its own Tailnet if
 routing to the Tailnet prefix fails closed when its interface is unavailable.
 Otherwise the Hub must use a per-instance Tailnet connector with no direct
 fallback. Hubs sharing a host network must use a dedicated network context or
-select the matching transport explicitly. Every managed request,
-including the initial readiness probes, later inference HTTP, and the
+select the matching transport explicitly. Every managed request on an auth-on
+Hub, including the initial readiness probes, later inference HTTP, and the
 daemon's outbound connection, selects the transport by pairing identity
 before using the verified
 Tailnet address; it must not infer transport from an editable Self-host URL.
-No redirects or fallback transports may carry managed device credentials off
+On an auth-off Hub the same requests select the configured LAN URL and no
+tailnet exists to select (63). No redirects or fallback transports may carry
+managed device credentials off
 that network. Never try another pairing or fall back to the LAN, system DNS,
-or the host's default route to reach the daemon after a failure.
+or the host's default route to reach the daemon after a failure on an auth-on
+Hub.
 
 The Hubs share one engine, one observed mode, and one device-side controller.
 Every paired Hub with the control capability bit set can request a mode switch;

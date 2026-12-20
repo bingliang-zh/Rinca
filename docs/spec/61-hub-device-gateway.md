@@ -178,9 +178,13 @@ against the Charmbracelet ConPTY library):
   injected), so neither Gateway nor browser may byte-match terminal output
   against a raw child stream; recovery relies on the protocol's own
   sequencing.
-- Non-interactive worker operations (`pi -p`, `pi --mode rpc/json`, version
-  and help probes) run through plain `os/exec` pipes with no PTY at all —
-  verified reachable without any console, including a full RPC round-trip.
+- Non-interactive auxiliary Pi operations (`pi -p`, version and help probes,
+  and an RPC-mode pipe if an operation chooses to use it) run through plain
+  `os/exec` pipes with no PTY at all — verified reachable without any
+  console, including a full RPC round-trip. This is the launch boundary, not
+  a second session channel: managed Pi sessions still run as worker processes
+  per the protocol above, and the Hub–Gateway protocol remains the only
+  session plane.
 - Windows never spawns the `pi` `.cmd` wrapper and never wraps the child in
   `cmd.exe /c` (`CreateProcess` cannot execute `.cmd`, and the wrapper
   invites path-quoting damage and the `Terminate batch job (Y/N)?` prompt).

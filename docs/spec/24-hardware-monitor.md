@@ -331,8 +331,10 @@ A completed [engine-device enrollment](61-device-compat.md#enrollment-lifecycle)
 creates a Hub-owned monitored target for the enrolled device itself: its
 telemetry and control ride the daemon's authenticated connection, and its
 paired inference endpoint (stable id `engine:<enrollment UUID>`, origin
-`http://<tailnet address>:8192`, provider API key) binds to that target
-automatically. No hardware runtime file edit is needed for enrolled devices;
+`http://<data-plane address>:8192` — the tailnet address on an auth-on Hub,
+a LAN address on an auth-off Hub, spec 63 — provider API key) binds to that
+target automatically; a monitor-only device enrolls without an inference
+endpoint at all. No hardware runtime file edit is needed for enrolled devices;
 the runtime `monitor`/`control` sections configure only legacy standalone
 agents. Do not infer a binding from device names, profiles, an unverified
 endpoint ID, or a nonmatching origin. Explicit bindings still work for legacy
@@ -460,7 +462,7 @@ flowchart TB
   realtime -- "same cadence as status,<br/>plus once after a switch request" --> route_control
   route_control -->|"status + allowlisted mode commands"| control_agent
 
-  daemon["Enrolled hub-engine-daemon (61/63)<br/>persistent device-token connection<br/>monitor snapshots + control frames<br/>inference endpoint engine:&lt;uuid&gt; over tailnet :8192"]
+  daemon["Enrolled hub-engine-daemon (61/63)<br/>persistent device-token connection<br/>monitor snapshots + control frames<br/>inference endpoint engine:&lt;uuid&gt; over the mode network :8192"]
   poller -- "GetSnapshot frames" --> daemon
   route_control -- "mode catalog + commands as frames" --> daemon
   daemon -- "auto-bound inference endpoint" --> endpoint_db
