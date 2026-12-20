@@ -1,6 +1,6 @@
-// Package compattailnet owns the userspace transport of one Compat pairing.
+// Package enginetailnet owns the userspace transport of one Compat pairing.
 // It never dials through the host TCP stack to reach a Tailnet address.
-package compattailnet
+package enginetailnet
 
 import (
 	"context"

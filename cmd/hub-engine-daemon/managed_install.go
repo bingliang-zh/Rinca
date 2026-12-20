@@ -30,7 +30,7 @@ type managedBootstrap struct {
 }
 
 func managedBootstrapFromEnv() (managedBootstrap, string, string, error) {
-	identity := compattailnet.Identity{
+	identity := enginetailnet.Identity{
 		HubID: os.Getenv("HUB_ENGINE_HUB_INSTANCE_ID"), EnrollmentID: os.Getenv("HUB_ENGINE_ENROLLMENT_ID"),
 		BootstrapURL: os.Getenv("HUB_ENGINE_HUB_URL"), HeadscaleURL: os.Getenv("HUB_HEADSCALE_LOGIN_URL"),
 	}
@@ -147,7 +147,7 @@ func stageManagedPairing(bootstrap managedBootstrap, dir, token string) error {
 	}
 }
 
-func forgetRetiredPairing(dir string, replacement compattailnet.Identity) error {
+func forgetRetiredPairing(dir string, replacement enginetailnet.Identity) error {
 	if _, err := os.Lstat(filepath.Join(dir, pairingRevokedName)); os.IsNotExist(err) {
 		return nil
 	}
@@ -174,7 +174,7 @@ func stageManagedNode(dir, manifestPath string, manifest pairingManifest, token,
 	if _, err := os.Lstat(filepath.Join(dir, pairingRevokedName)); !os.IsNotExist(err) {
 		return errors.New("the existing enrollment was revoked")
 	}
-	saved, err := compattailnet.HasPersistentLogin(filepath.Join(dir, "tailscale"), manifest.Identity)
+	saved, err := enginetailnet.HasPersistentLogin(filepath.Join(dir, "tailscale"), manifest.Identity)
 	if err != nil {
 		return err
 	}
@@ -191,7 +191,7 @@ func stageManagedNode(dir, manifestPath string, manifest pairingManifest, token,
 			return err
 		}
 	} else {
-		if err := compattailnet.ResetPartialLogin(filepath.Join(dir, "tailscale"), manifest.Identity); err != nil {
+		if err := enginetailnet.ResetPartialLogin(filepath.Join(dir, "tailscale"), manifest.Identity); err != nil {
 			return err
 		}
 		if err := writePrivate(keyFile, []byte(grant.Key+"\n")); err != nil {
@@ -211,7 +211,7 @@ type managedGrant struct {
 	Addresses []string `json:"addresses"`
 }
 
-func requestManagedAdmission(identity compattailnet.Identity, installToken, proof string, saved bool) (managedGrant, error) {
+func requestManagedAdmission(identity enginetailnet.Identity, installToken, proof string, saved bool) (managedGrant, error) {
 	var grant managedGrant
 	client := &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	localNode := "unregistered"
@@ -227,7 +227,7 @@ func requestManagedAdmission(identity compattailnet.Identity, installToken, proo
 		return grant, err
 	}
 	req.Header.Set("Authorization", "Bearer "+installToken)
-	req.Header.Set("X-Compat-Continuation", proof)
+	req.Header.Set("X-Engine-Continuation", proof)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := client.Do(req)
 	if err != nil {

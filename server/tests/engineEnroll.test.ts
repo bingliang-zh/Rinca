@@ -263,13 +263,13 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
       const managed = createEngineEnrollment('isolated pairing');
       const proof = 'p'.repeat(43);
       const admission = await fetch(`${origin}/engine/tailnet-key`, { method: 'POST',
-        headers: { Authorization: `Bearer ${managed.token}`, 'Content-Type': 'application/json', 'X-Compat-Continuation': proof },
+        headers: { Authorization: `Bearer ${managed.token}`, 'Content-Type': 'application/json', 'X-Engine-Continuation': proof },
         body: JSON.stringify({ hubInstanceId: link.hubId, localNode: 'unregistered' }),
       });
       expect(admission.status).toBe(200);
       expect(await admission.json()).toEqual({ state: 'join', key: joinKey });
       const finish = (hubInstanceId?: string) => fetch(`${origin}/engine/enroll`, {
-        method: 'POST', headers: { 'content-type': 'application/json', 'X-Compat-Continuation': proof },
+        method: 'POST', headers: { 'content-type': 'application/json', 'X-Engine-Continuation': proof },
         body: JSON.stringify({ token: managed.token, hostname: 'Managed Spark', platform: 'Linux', profile: 'spark',
           dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) }, hardware: { monitorToken }, hubInstanceId }),
       });

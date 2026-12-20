@@ -19,25 +19,25 @@ import (
 const linkPrefix = "/__engine_link/"
 
 func runHubLinkCLI() {
-	id := os.Getenv("COMPAT_LINK_HUB_ID")
-	if file := os.Getenv("COMPAT_LINK_HUB_ID_FILE"); file != "" {
+	id := os.Getenv("HUB_ENGINE_LINK_HUB_ID")
+	if file := os.Getenv("HUB_ENGINE_LINK_HUB_ID_FILE"); file != "" {
 		contents, err := readPrivate(file, 100)
 		if err != nil {
 			log.Fatal("Compat Hub link could not read the private instance ID")
 		}
 		id = strings.TrimSpace(string(contents))
 	}
-	identity := compattailnet.Identity{
+	identity := enginetailnet.Identity{
 		HubID: id, EnrollmentID: id,
-		BootstrapURL: os.Getenv("COMPAT_LINK_BOOTSTRAP_ORIGIN"),
-		HeadscaleURL: os.Getenv("COMPAT_LINK_HEADSCALE_ORIGIN"),
+		BootstrapURL: os.Getenv("HUB_ENGINE_LINK_BOOTSTRAP_ORIGIN"),
+		HeadscaleURL: os.Getenv("HUB_ENGINE_LINK_HEADSCALE_ORIGIN"),
 	}
-	addr, err := netip.ParseAddrPort(env("COMPAT_LINK_BIND", "127.0.0.1:9193"))
+	addr, err := netip.ParseAddrPort(env("HUB_ENGINE_LINK_BIND", "127.0.0.1:9193"))
 	if err != nil || !addr.Addr().IsLoopback() || !identity.Valid() {
 		log.Fatal("Compat Hub link requires a pairing identity, HTTPS Hub and Headscale origins, and a loopback listener")
 	}
 	var key string
-	if file := os.Getenv("COMPAT_LINK_JOIN_KEY_FILE"); file != "" {
+	if file := os.Getenv("HUB_ENGINE_LINK_JOIN_KEY_FILE"); file != "" {
 		contents, err := readPrivate(file, 512)
 		if err != nil {
 			log.Fatal("Compat Hub link could not read its private join key")
@@ -45,7 +45,7 @@ func runHubLinkCLI() {
 		key = strings.TrimSpace(string(contents))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	node, err := compattailnet.Open(ctx, os.Getenv("COMPAT_LINK_STATE_DIR"), identity, key)
+	node, err := enginetailnet.Open(ctx, os.Getenv("HUB_ENGINE_LINK_STATE_DIR"), identity, key)
 	cancel()
 	if err != nil {
 		log.Fatal(err)

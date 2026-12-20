@@ -1,4 +1,4 @@
-package compattailnet
+package enginetailnet
 
 import (
 	"context"

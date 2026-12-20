@@ -37,7 +37,7 @@ func controlUpgradePairing() (string, pairingManifest, enrollState, error) {
 		return "", manifest, state, errors.New("the pairing was revoked")
 	}
 	body, err := readPrivate(filepath.Join(dir, "enrollment.json"), 4096)
-	if err != nil || json.Unmarshal(body, &state) != nil || !upgradeToken.MatchString(state.RegistrationToken) {
+	if err != nil || json.Unmarshal(body, &state) != nil || !upgradeToken.MatchString(state.DeviceToken) {
 		return "", manifest, state, errors.New("the pairing has no valid enrollment receipt")
 	}
 	return dir, manifest, state, nil
@@ -99,7 +99,7 @@ func runControlUpgradeCLI(action string) {
 		if err != nil {
 			log.Fatal(err)
 		}
-		req.Header.Set("Authorization", "Bearer "+state.RegistrationToken)
+		req.Header.Set("Authorization", "Bearer "+state.DeviceToken)
 		req.Header.Set("Content-Type", "application/json")
 		response, err := client.Do(req)
 		if err == nil {

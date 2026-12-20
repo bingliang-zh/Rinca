@@ -138,7 +138,7 @@ export async function engineTailnetKeyHandler(req: Request, res: Response) {
 
 async function managedAdmission(req: Request, res: Response, token: string, pending: PendingEnrollment,
   config: EngineHeadscaleConfig, hubId: string): Promise<void> {
-  const proof = req.get('x-compat-continuation') ?? '';
+  const proof = req.get('x-engine-continuation') ?? '';
   const localNode = req.body?.localNode;
   if (!TOKEN.test(proof) || proof === token || req.body?.hubInstanceId !== hubId
     || (localNode !== 'unregistered' && localNode !== 'persisted')) {
@@ -306,7 +306,7 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   if (link ? req.body.hubInstanceId !== link.hubId || !monitorToken : req.body.hubInstanceId !== undefined || pending.continuation_token_hash !== null) {
     res.status(400).json({ error: 'invalid_pairing_hub' }); return;
   }
-  const continuation = req.get('x-compat-continuation') ?? '';
+  const continuation = req.get('x-engine-continuation') ?? '';
   if (link && (!TOKEN.test(continuation) || !pending.continuation_token_hash
     || !verifiesContinuation(continuation, pending.continuation_token_hash))) {
     res.status(403).json({ error: 'invalid_tailnet_continuation' }); return;

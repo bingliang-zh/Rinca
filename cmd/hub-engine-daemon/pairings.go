@@ -47,7 +47,7 @@ const (
 )
 
 type pairingManifest struct {
-	Identity compattailnet.Identity `json:"identity"`
+	Identity enginetailnet.Identity `json:"identity"`
 	Control  bool                   `json:"control"`
 }
 
@@ -150,7 +150,7 @@ func servePairingDirectory(ctx context.Context, root string, shared compatSurfac
 	if !filepath.IsAbs(root) || !privateDir(root) {
 		return errors.New("managed pairing root must be a private absolute directory")
 	}
-	registry := compattailnet.NewRegistry()
+	registry := enginetailnet.NewRegistry()
 	type worker struct {
 		cancel   func()
 		manifest pairingManifest
@@ -245,7 +245,7 @@ func servePairingDirectory(ctx context.Context, root string, shared compatSurfac
 			delete(workers, result.id)
 			retryAt[result.id] = time.Now().Add(3 * time.Second)
 			if result.err != nil && !errors.Is(result.err, context.Canceled) {
-				if errors.Is(result.err, compattailnet.ErrJoin) || errors.Is(result.err, compattailnet.ErrIdentity) {
+				if errors.Is(result.err, enginetailnet.ErrJoin) || errors.Is(result.err, enginetailnet.ErrIdentity) {
 					log.Printf("managed Compat pairing %s: %v; retry scheduled", result.id, result.err)
 				} else {
 					log.Printf("managed Compat pairing %s unavailable; retry scheduled", result.id)
@@ -273,7 +273,7 @@ func tryPairingLock(dir string) (func(), error) {
 	return func() { _ = file.Close() }, nil
 }
 
-func servePairing(ctx context.Context, dir string, manifest pairingManifest, shared compatSurfaces, registry *compattailnet.Registry) error {
+func servePairing(ctx context.Context, dir string, manifest pairingManifest, shared compatSurfaces, registry *enginetailnet.Registry) error {
 	unlock, err := tryPairingLock(dir)
 	if err != nil {
 		return err
@@ -289,7 +289,7 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 		return err
 	}
 	nodeDir := filepath.Join(dir, "tailscale")
-	saved, err := compattailnet.HasPersistentLogin(nodeDir, manifest.Identity)
+	saved, err := enginetailnet.HasPersistentLogin(nodeDir, manifest.Identity)
 	if err != nil {
 		return err
 	}
@@ -372,15 +372,10 @@ func watchPairingRegistration(ctx context.Context, target enrollTarget, revoked 
 			return
 		}
 		state, err := loadEnrollState(target.StateFile)
-		if os.IsNotExist(err) || (err == nil && state.RegistrationToken == "") {
-			if recoverAcceptedEnrollment(target) {
-				state, err = loadEnrollState(target.StateFile)
-			}
-		}
-		if err == nil && state.RegistrationToken != "" {
+		if err == nil && state.DeviceToken != "" {
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.HubURL+"/engine/status", nil)
 			if err == nil {
-				req.Header.Set("Authorization", "Bearer "+state.RegistrationToken)
+				req.Header.Set("Authorization", "Bearer "+state.DeviceToken)
 				response, err := client.Do(req)
 				if err == nil {
 					response.Body.Close()

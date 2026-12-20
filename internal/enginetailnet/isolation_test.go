@@ -1,4 +1,4 @@
-package compattailnet
+package enginetailnet
 
 // Tailnet policy semantics for the Hub-rendered document (spec 63). Unlike
 // TestIndependentHeadscaleTransport (which proves the transport works on an

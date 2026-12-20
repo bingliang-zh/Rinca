@@ -403,9 +403,14 @@ func main() {
 				StateFile: env("HUB_ENGINE_ENROLL_STATE_FILE",
 					"/home/bl/Services/hub-engine-daemon/enrollment.json"),
 			}
-			// A crash after Hub acceptance may leave only the private receipt.
-			// Status verification can recover it without spending another token.
-			if _, err := os.Stat(target.StateFile); os.IsNotExist(err) && !recoverAcceptedEnrollment(target) {
+			// An authoritative 401 from the Hub retires the stored device token
+			// locally (spec 63): the agent stops presenting it and waits for a
+			// fresh enrollment instead of dialing forever with a dead secret.
+			if enrolled, authoritative := verifyEnrollmentStatus(target); !enrolled && authoritative {
+				if _, statErr := os.Stat(target.StateFile); statErr == nil {
+					_ = os.Remove(target.StateFile)
+					log.Printf("enrollment with %s was revoked at the Hub — run: hub-engine-daemon enroll", hubURL)
+				}
 				return
 			}
 			enrolled, err := VerifyEnrollment(target)

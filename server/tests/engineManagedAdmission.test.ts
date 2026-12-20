@@ -53,7 +53,7 @@ it('replays a saved grant, repairs only an orphaned node, fences a raced commit 
     const { id, token } = createEngineEnrollment('interrupted device');
     nodes.set('777', '100.64.0.77'); // unrelated node even though it carries the same tag
     const claim = (localNode = 'unregistered', continuation = proof, bearer = token) => fetch(`${origin}/engine/tailnet-key`, {
-      method: 'POST', headers: { Authorization: `Bearer ${bearer}`, 'X-Compat-Continuation': continuation, 'Content-Type': 'application/json' },
+      method: 'POST', headers: { Authorization: `Bearer ${bearer}`, 'X-Engine-Continuation': continuation, 'Content-Type': 'application/json' },
       body: JSON.stringify({ hubInstanceId: hubId, localNode }),
     });
     expect(await (await claim()).json()).toEqual({ state: 'join', key: key(41) });
@@ -69,7 +69,7 @@ it('replays a saved grant, repairs only an orphaned node, fences a raced commit 
 
     let receipt = '';
     const enroll = (ip: string) => fetch(`${origin}/engine/enroll`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Compat-Continuation': proof },
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Engine-Continuation': proof },
       body: JSON.stringify({ token, hostname: 'Spark', platform: 'Linux', profile: 'spark', hubInstanceId: hubId,
         hardware: { monitorToken: 'm'.repeat(43) }, dataPlane: { baseUrl: `http://${ip}:8192`, token: 'd'.repeat(43) } }),
     }).then(async (response) => {

@@ -8,15 +8,13 @@
 //	HUB_ENGINE_PUBLIC_URL=http://<device>:8192 \
 //	hub-engine-daemon enroll
 //
-// POST /engine/enroll consumes the one-time token and returns a scoped
-// registration credential, independent of the data-plane token.
+// POST /engine/enroll consumes the one-time enrollment token and returns the
+// Hub-generated device token (43-char base64url), independent of the
+// data-plane token.
 package main
 
 import (
 	"bytes"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +23,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -58,10 +57,11 @@ type enrollTarget struct {
 		BaseURL string `json:"baseUrl"`
 		Token   string `json:"token"`
 	} `json:"dataPlane"`
-	Hardware            *enrollHardware `json:"hardware,omitempty"`
-	RegistrationReceipt string          `json:"registrationReceipt,omitempty"`
-	HubInstanceID       string          `json:"hubInstanceId,omitempty"`
-	ContinuationProof   string          `json:"-"`
+	Hardware      *enrollHardware `json:"hardware,omitempty"`
+	HubInstanceID string          `json:"hubInstanceId,omitempty"`
+	// ContinuationProof authenticates a retried Tailnet admission on the
+	// managed flow; it is a header, never a body field (spec 63).
+	ContinuationProof string `json:"-"`
 }
 
 type enrollHardware struct {
@@ -70,13 +70,10 @@ type enrollHardware struct {
 }
 
 type enrollState struct {
-	RegistrationToken string `json:"registration_token"`
-}
-
-type enrollmentCheckpoint struct {
-	Fingerprint [32]byte
-	Receipt     string
-	HubURL      string
+	// DeviceToken is the Hub-generated credential, returned exactly once at
+	// enrollment (spec 63); the agent persists it and re-presents it on every
+	// dialed connection and status check.
+	DeviceToken string `json:"device_token"`
 }
 
 func loadEnrollState(path string) (enrollState, error) {
@@ -94,19 +91,12 @@ func loadEnrollState(path string) (enrollState, error) {
 	return state, nil
 }
 
-// Enroll consumes the one-time token and persists the registration credential.
+// Enroll consumes the one-time enrollment token and persists the Hub-issued
+// device token. The enroll retry ceremony is retired (spec 63): a lost reply
+// means a re-enroll from the Hub, not a resumed transaction.
 func Enroll(target enrollTarget) (string, error) {
 	if _, err := devicecompat.ResolveHost(devicecompat.HostID(target.Profile)); err != nil {
 		return "", fmt.Errorf("set HUB_ENGINE_HOST to a supported local profile: %w", err)
-	}
-	var pendingPath string
-	resumed := false
-	if target.Hardware != nil {
-		var err error
-		target.RegistrationReceipt, pendingPath, resumed, err = prepareManagedReceipt(target)
-		if err != nil {
-			return "", err
-		}
 	}
 	payload, err := json.Marshal(target)
 	if err != nil {
@@ -124,35 +114,22 @@ func Enroll(target enrollTarget) (string, error) {
 	}}
 	var accepted enrollState
 	for attempt := 0; ; attempt++ {
-		if resumed && registrationValid(target.HubURL, target.RegistrationReceipt) {
-			accepted.RegistrationToken = target.RegistrationReceipt
-			break
-		}
-		resumed = false
 		accepted, err = exchangeEnrollment(client, target.HubURL, target.ContinuationProof, payload)
-		if err == nil {
+		if err == nil || !errors.Is(err, errReadiness) || attempt >= 11 {
 			break
-		}
-		if target.RegistrationReceipt != "" && !errors.Is(err, errReadiness) && registrationValid(target.HubURL, target.RegistrationReceipt) {
-			// The transaction succeeded but the reply was lost. The scoped
-			// receipt proves the result without reusing the installation token.
-			accepted.RegistrationToken = target.RegistrationReceipt
-			break
-		}
-		if target.RegistrationReceipt == "" || attempt >= 11 || !errors.Is(err, errReadiness) {
-			return "", err
 		}
 		// A structured readiness failure is sent only before the token is
-		// consumed. Retry while this installation still owns its Tailnet node.
+		// consumed, so the enrollment stays re-usable while this installation
+		// still owns its Tailnet node.
 		time.Sleep(time.Second)
+	}
+	if err != nil {
+		return "", err
 	}
 	if err := finalizeEnrollment(temporary, target.StateFile, accepted); err != nil {
 		return "", err
 	}
-	if pendingPath != "" {
-		_ = os.Remove(pendingPath)
-	}
-	return accepted.RegistrationToken, nil
+	return accepted.DeviceToken, nil
 }
 
 func finalizeEnrollment(temp *os.File, path string, state enrollState) error {
@@ -168,90 +145,6 @@ func finalizeEnrollment(temp *os.File, path string, state enrollState) error {
 	return os.Rename(temp.Name(), path)
 }
 
-func recoverAcceptedEnrollment(target enrollTarget) bool {
-	pending := target.StateFile + ".pending"
-	contents, err := os.ReadFile(pending)
-	if err != nil {
-		return false
-	}
-	var checkpoint enrollmentCheckpoint
-	if json.Unmarshal(contents, &checkpoint) != nil || checkpoint.HubURL != target.HubURL {
-		return false
-	}
-	decoded, err := base64.RawURLEncoding.DecodeString(checkpoint.Receipt)
-	if err != nil || len(decoded) != 32 || !registrationValid(target.HubURL, checkpoint.Receipt) {
-		return false
-	}
-	temporary, err := os.CreateTemp(filepath.Dir(target.StateFile), ".compat-recovery-*")
-	if err != nil {
-		return false
-	}
-	defer os.Remove(temporary.Name())
-	defer temporary.Close()
-	if finalizeEnrollment(temporary, target.StateFile, enrollState{RegistrationToken: checkpoint.Receipt}) != nil {
-		return false
-	}
-	_ = os.Remove(pending)
-	return true
-}
-
-// Persist the device-generated receipt before the request. A second process
-// may resume only the exact request; the install token itself is not saved.
-func prepareManagedReceipt(target enrollTarget) (receipt, path string, resumed bool, err error) {
-	path = target.StateFile + ".pending"
-	payload, err := json.Marshal(target)
-	if err != nil {
-		return "", path, false, err
-	}
-	fingerprint := sha256.Sum256(append([]byte(target.HubURL+"\x00"), payload...))
-	readCheckpoint := func() (string, error) {
-		contents, err := os.ReadFile(path)
-		if err != nil {
-			return "", err
-		}
-		var existing enrollmentCheckpoint
-		if err := json.Unmarshal(contents, &existing); err != nil || existing.Fingerprint != fingerprint || existing.HubURL != target.HubURL {
-			return "", errors.New("existing onboarding checkpoint does not match this installation")
-		}
-		secret, err := base64.RawURLEncoding.DecodeString(existing.Receipt)
-		if err != nil || len(secret) != 32 {
-			return "", errors.New("invalid onboarding checkpoint")
-		}
-		return existing.Receipt, nil
-	}
-	if receipt, err := readCheckpoint(); !os.IsNotExist(err) {
-		return receipt, path, true, err
-	}
-	var key [32]byte
-	if _, err := rand.Read(key[:]); err != nil {
-		return "", path, false, err
-	}
-	receipt = base64.RawURLEncoding.EncodeToString(key[:])
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".compat-checkpoint-*")
-	if err != nil {
-		return "", path, false, err
-	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
-	if err := json.NewEncoder(tmp).Encode(enrollmentCheckpoint{Fingerprint: fingerprint, Receipt: receipt, HubURL: target.HubURL}); err != nil {
-		return "", path, false, err
-	}
-	if err := tmp.Sync(); err != nil {
-		return "", path, false, err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", path, false, err
-	}
-	if err := os.Link(tmp.Name(), path); err != nil {
-		if os.IsExist(err) {
-			receipt, err := readCheckpoint()
-			return receipt, path, true, err
-		}
-		return "", path, false, err
-	}
-	return receipt, path, false, nil
-}
-
 var errReadiness = errors.New("Hub could not verify device readiness")
 
 func exchangeEnrollment(client *http.Client, hubURL, continuation string, payload []byte) (enrollState, error) {
@@ -262,7 +155,7 @@ func exchangeEnrollment(client *http.Client, hubURL, continuation string, payloa
 	}
 	request.Header.Set("Content-Type", "application/json")
 	if continuation != "" {
-		request.Header.Set("X-Compat-Continuation", continuation)
+		request.Header.Set("X-Engine-Continuation", continuation)
 	}
 	response, err := client.Do(request)
 	if err != nil {
@@ -284,13 +177,15 @@ func exchangeEnrollment(client *http.Client, hubURL, continuation string, payloa
 	if err := json.NewDecoder(body).Decode(&state); err != nil {
 		return state, err
 	}
-	if state.RegistrationToken == "" {
-		return state, fmt.Errorf("enroll returned no registration credential")
+	if !deviceTokenPattern.MatchString(state.DeviceToken) {
+		return enrollState{}, fmt.Errorf("enroll returned no device token")
 	}
 	return state, nil
 }
 
-// registrationValid checks the Hub registration, not Fleet device access.
+var deviceTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+
+// registrationValid checks the Hub device credential, not Fleet device access.
 func registrationValid(hubURL, token string) bool {
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
@@ -306,6 +201,38 @@ func registrationValid(hubURL, token string) bool {
 	}
 	defer response.Body.Close()
 	return response.StatusCode == http.StatusNoContent
+}
+
+// verifyEnrollmentStatus reports whether the stored device credential is
+// accepted, plus whether the Hub answered authoritatively (an HTTP 401/204
+// reply). A transport failure is never authoritative: transient failures keep
+// the credential and the retry behaviour unchanged (spec 63).
+func verifyEnrollmentStatus(target enrollTarget) (enrolled, authoritative bool) {
+	state, err := loadEnrollState(target.StateFile)
+	if err != nil || state.DeviceToken == "" {
+		return false, false
+	}
+	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	request, err := http.NewRequest(http.MethodGet, target.HubURL+"/engine/status", nil)
+	if err != nil {
+		return false, false
+	}
+	request.Header.Set("Authorization", "Bearer "+state.DeviceToken)
+	response, err := client.Do(request)
+	if err != nil {
+		return false, false
+	}
+	defer response.Body.Close()
+	switch response.StatusCode {
+	case http.StatusNoContent:
+		return true, true
+	case http.StatusUnauthorized:
+		return false, true
+	default:
+		return false, false
+	}
 }
 
 // runEnrollCLI is the `hub-engine-daemon enroll` subcommand: read the env, enroll
@@ -369,8 +296,8 @@ func VerifyEnrollment(target enrollTarget) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if state.RegistrationToken == "" {
+	if state.DeviceToken == "" {
 		return false, nil
 	}
-	return registrationValid(target.HubURL, state.RegistrationToken), nil
+	return registrationValid(target.HubURL, state.DeviceToken), nil
 }
