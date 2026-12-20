@@ -62,17 +62,21 @@ with tempfile.TemporaryDirectory() as directory:
         assert db.execute('SELECT monitor_token, control_token, hardware_origin, hardware_hub_id FROM device_compat_enrollments').fetchall() == [(None, None, None, None)] * 3
         db.execute("UPDATE device_compat_enrollments SET monitor_token = 'monitor', control_token = 'control', hardware_origin = 'http://100.64.0.9:8192', hardware_hub_id = 'hub-instance' WHERE id = 'direct'")
     migrate(preview, '20260702.5', '20260702.6')
-    subprocess.run(['python3', PREVIEW_DATA, 'refresh', local, live], check=True)
     with sqlite3.connect(local) as db:
         assert db.execute("SELECT monitor_token, control_token, hardware_origin, hardware_hub_id FROM device_compat_enrollments WHERE id = 'direct'").fetchone() == ('monitor', 'control', 'http://100.64.0.9:8192', 'hub-instance')
+    migrate(preview, '20260702.6', '20260702.7')
+    # Spec 63 hard cut: 20260702.8 drops every legacy enrollment row and the
+    # identity-keyed endpoints; devices re-enroll, so only Fleet-side rows
+    # survive. The final shape must satisfy the storage policy audit.
+    migrate(preview, '20260702.7', '20260702.8')
+    subprocess.run(['python3', PREVIEW_DATA, 'refresh', local, live], check=True)
     with sqlite3.connect(local) as db:
-        assert db.execute('SELECT id, token_hash, device_profile, device_name, registration_token_hash FROM device_compat_enrollments ORDER BY used_at').fetchall() == [
-            ('older', 'hash1', None, 'rebecca', None), ('latest', 'hash2', 'spark', 'rebecca', None),
-            ('direct', 'install-hash', 'rebecca', 'Direct Hub device', 'registration-hash'),
-        ]
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'device_compat_enrollments'").fetchone()
+        assert db.execute('SELECT COUNT(*) FROM engine_enrollments').fetchone() == (0,)
+        assert db.execute('SELECT COUNT(*) FROM fleet_enrollments').fetchone() == (0,)
         assert db.execute('SELECT id FROM fleet_devices ORDER BY id').fetchall() == [('dev-new',), ('dev-old',)]
-        assert db.execute('SELECT * FROM self_host_endpoints').fetchall() == [('device-compat:latest', 'preview-secret')]
+        assert db.execute('SELECT * FROM self_host_endpoints').fetchall() == []
     with sqlite3.connect(live) as db:
         assert not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'device_compat_enrollments'").fetchone()
 
-print('device-compat storage migration and Preview refresh passed')
+print('engine-daemon storage migration and Preview refresh passed')

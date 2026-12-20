@@ -248,9 +248,11 @@ func (n *Node) Listen(port uint16) (net.Listener, error) {
 
 // Dial is suitable for a Hub-side connector that receives a verified
 // pairing address. It does not resolve names, accept LAN destinations or
-// attempt a second network after a failure.
+// attempt a second network after a failure. It accepts the CGNAT family and
+// the ULA family Headscale assigns for IPv6 (fc00::/7), port 8192 only.
 func (n *Node) Dial(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
-	if !cgnat.Contains(dst.Addr()) || dst.Port() != 8192 {
+	tailnet := cgnat.Contains(dst.Addr()) || (dst.Addr().Is6() && dst.Addr().IsPrivate())
+	if !tailnet || dst.Port() != 8192 {
 		return nil, errors.New("invalid Compat Tailnet destination")
 	}
 	return n.server.Dial(ctx, "tcp", dst.String())

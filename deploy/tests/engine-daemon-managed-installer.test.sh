@@ -21,7 +21,7 @@ case "${0##*/}" in
   systemctl)
     printf '%s\n' "$*" >> "$HOME/systemctl.log"
     if [[ ${2:-} == show ]]; then echo not-found; fi
-    if [[ ${CUT:-} == service-start && "$*" == '--user enable --now device-compat-managed.service' && ! -f "$HOME/dropped" ]]; then
+    if [[ ${CUT:-} == service-start && "$*" == '--user enable --now hub-engine-daemon-managed.service' && ! -f "$HOME/dropped" ]]; then
       touch "$HOME/dropped"; kill -KILL "$PPID"
     fi ;;
   curl)
@@ -42,8 +42,8 @@ set -euo pipefail
 cut() {
   if [[ ${CUT:-} == "$1" && ! -f "$HOME/dropped" ]]; then touch "$HOME/dropped"; kill -KILL "$PPID"; exit 1; fi
 }
-[[ $DEVICE_COMPAT_HOST == spark && $DEVICE_COMPAT_DEVICE_NAME == managed-spark && $DEVICE_COMPAT_CONTROL_AVAILABLE == 0 ]]
-pairing="$DEVICE_COMPAT_PAIRINGS_DIR/$DEVICE_COMPAT_HUB_INSTANCE_ID"
+[[ $HUB_ENGINE_HOST == spark && $HUB_ENGINE_DEVICE_NAME == managed-spark && $HUB_ENGINE_CONTROL_AVAILABLE == 0 ]]
+pairing="$HUB_ENGINE_PAIRINGS_DIR/$HUB_ENGINE_HUB_INSTANCE_ID"
 case "$1" in
   managed-stage)
     mkdir -p "$pairing"
@@ -67,25 +67,25 @@ case "$1" in
 esac
 SH
 chmod +x "$FAKE_AGENT"
-export DEVICE_COMPAT_HOST=spark DEVICE_COMPAT_STATIC_PROFILE=tensorfold-glm
-export DEVICE_COMPAT_HUB_URL=https://hub.example.test DEVICE_COMPAT_HEADSCALE_LOGIN_URL=https://headscale.example.test
-export DEVICE_COMPAT_HUB_INSTANCE_ID=acf948b8-595e-42bb-b18e-0be35646ec45
-export DEVICE_COMPAT_ENROLLMENT_ID=0899c63e-eded-4016-9b04-48e3752d72bb
-export DEVICE_COMPAT_ENROLL_TOKEN=fixture-install-token
+export HUB_ENGINE_HOST=spark HUB_ENGINE_STATIC_PROFILE=tensorfold-glm
+export HUB_ENGINE_HUB_URL=https://hub.example.test HUB_HEADSCALE_LOGIN_URL=https://headscale.example.test
+export HUB_ENGINE_HUB_INSTANCE_ID=acf948b8-595e-42bb-b18e-0be35646ec45
+export HUB_ENGINE_ENROLLMENT_ID=0899c63e-eded-4016-9b04-48e3752d72bb
+export HUB_ENGINE_ENROLL_TOKEN=fixture-install-token
 for phase in binary host-config grant service-start join readiness; do
   export HOME="$TMP/$phase"
   mkdir "$HOME"
-  if CUT="$phase" bash "$ROOT/server/compat/managed-enroll.sh"; then exit 1; fi
+  if CUT="$phase" bash "$ROOT/server/engine/managed-enroll.sh"; then exit 1; fi
   [[ -f "$HOME/dropped" ]]
-  bash "$ROOT/server/compat/managed-enroll.sh"
-  root="$HOME/.device-compat-managed"
-  [[ -f "$root/pairings/$DEVICE_COMPAT_HUB_INSTANCE_ID/enrolled" ]]
+  bash "$ROOT/server/engine/managed-enroll.sh"
+  root="$HOME/.hub-engine-daemon-managed"
+  [[ -f "$root/pairings/$HUB_ENGINE_HUB_INSTANCE_ID/enrolled" ]]
   [[ $(wc -l < "$HOME/admissions") == 1 && $(wc -l < "$HOME/joins") == 1 ]]
-  [[ -f "$HOME/.config/systemd/user/device-compat-managed.service" ]]
+  [[ -f "$HOME/.config/systemd/user/hub-engine-daemon-managed.service" ]]
   ! grep -q tailscale "$HOME/systemctl.log"
 done
 export HOME="$TMP/expired"
 mkdir "$HOME"
-if CUT=expired bash "$ROOT/server/compat/managed-enroll.sh"; then exit 1; fi
-[[ ! -e "$HOME/.device-compat-managed" ]]
+if CUT=expired bash "$ROOT/server/engine/managed-enroll.sh"; then exit 1; fi
+[[ ! -e "$HOME/.hub-engine-daemon-managed" ]]
 printf 'Managed Compat installer interruption orchestration passed\n'

@@ -10,6 +10,7 @@ import { engineEndpointId } from './engineEndpointId';
 import { engineInstanceConfig, engineLinkOrigin } from './engineInstance';
 import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } from './engineAdmission';
 import { verifyEngineReadiness } from './engineReadiness';
+import { syncTailnetPolicy } from './tailnetPolicySync';
 import { engineHeadscaleConfig, engineKeyNodeAddresses, engineKeyOwnsAddress, expireCompatKey, issueCompatKey, revokeCompatKey, type EngineHeadscaleConfig } from './engineHeadscale';
 
 const hash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
@@ -236,6 +237,7 @@ export async function revokeEngineEnrollment(id: string): Promise<boolean> {
   }
   getDb().prepare('DELETE FROM engine_enrollments WHERE id = ? AND revoked_at IS NOT NULL').run(id);
   publishEnrollments();
+  await syncTailnetPolicy().catch(() => undefined);
   return true;
 }
 
@@ -343,6 +345,7 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   if (!id) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
   clearSelfHostEndpointCatalog(engineEndpointId(id));
   publishEnrollments();
+  await syncTailnetPolicy().catch(() => undefined);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ device_token: deviceToken });
 }
@@ -372,7 +375,7 @@ export function engineEnrollScriptHandler(req: Request, res: Response) {
   res.type('text/x-shellscript').send(
     `#!/usr/bin/env bash\nHUB_ENGINE_HUB_URL='${origin}'\nHUB_ENGINE_ENROLL_TOKEN='${token}'\n`
     + (loginUrl ? `HUB_HEADSCALE_LOGIN_URL='${loginUrl}'\n` : '')
-    + (link ? `HUB_ENGINE_INSTANCE_ID='${link.hubId}'\nHUB_ENGINE_ENROLLMENT_ID='${pending.id}'\n` : '')
+    + (link ? `HUB_ENGINE_HUB_INSTANCE_ID='${link.hubId}'\nHUB_ENGINE_ENROLLMENT_ID='${pending.id}'\n` : '')
     + fs.readFileSync(link ? managedScriptPath : scriptPath, 'utf8'));
 }
 

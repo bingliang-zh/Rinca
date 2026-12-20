@@ -9,6 +9,7 @@ import { isTrustedLanMode } from './trustedLanMode';
 import { fleetTransportDiscovery } from './fleetTransports';
 import { latestGatewayRevision } from './gatewayDownload';
 import { notifyFleetNotice, watchFleetNotice } from './fleetBrowserEvents';
+import { syncTailnetPolicy } from './tailnetPolicySync';
 
 export const fleetDeviceRouter = Router();
 export const fleetPublicDeviceRouter = Router();
@@ -312,10 +313,11 @@ fleetDeviceRouter.patch(paths.fleet.devicesById, (req, res) => {
   res.json(db.prepare('SELECT id, name, platform FROM fleet_devices WHERE id = ? AND api_key_id = ?').get(id, owner));
 });
 
-fleetDeviceRouter.delete(paths.fleet.devicesById, (req, res) => {
+fleetDeviceRouter.delete(paths.fleet.devicesById, async (req, res) => {
   const id = String(req.params.id), result = getDb().prepare('DELETE FROM fleet_devices WHERE id = ? AND api_key_id = ?').run(id, req.apiKey!.id);
   if (!result.changes) { res.status(404).json({ error: 'Device not found' }); return; }
   if (!fleetConnections.closeDevice(id)) notifyFleetNotice(req.apiKey!.id, { kind: 'devices' });
+  await syncTailnetPolicy().catch(() => undefined);
   res.sendStatus(204);
 });
 
@@ -370,6 +372,7 @@ fleetPublicDeviceRouter.post(paths.fleet.device.unenroll, async (req, res) => {
   if (kind === 'fleet') {
     getDb().prepare('DELETE FROM fleet_devices WHERE id = ?').run(deviceId);
     if (!fleetConnections.closeDevice(deviceId)) notifyFleetNotice(ownerId, { kind: 'devices' });
+    await syncTailnetPolicy().catch(() => undefined);
     res.sendStatus(204); return;
   }
   // Engine unenroll follows the same lifecycle as an Admin enrollment revoke:

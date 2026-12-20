@@ -35,7 +35,7 @@ export function engineControlUpgradeScript(req: Request, res: Response) {
   if (!uuid.test(String(row.id)) || !uuid.test(String(row.hardware_hub_id))) { res.sendStatus(500); return; }
   res.setHeader('Cache-Control', 'no-store');
   res.type('text/x-shellscript').send('#!/usr/bin/env bash\n'
-    + `export HUB_ENGINE_HUB_URL='${origin}' HUB_ENGINE_INSTANCE_ID='${row.hardware_hub_id}'\n`
+    + `export HUB_ENGINE_HUB_URL='${origin}' HUB_ENGINE_HUB_INSTANCE_ID='${row.hardware_hub_id}'\n`
     + `export HUB_ENGINE_ENROLLMENT_ID='${row.id}' HUB_ENGINE_CONTROL_GRANT='${token}'\n`
     + readFileSync(script, 'utf8'));
 }

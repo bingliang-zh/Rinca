@@ -3,14 +3,14 @@ set -euo pipefail
 umask 077
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 : "${HUB_ENGINE_HUB_URL:?Use the command issued by Hub Admin}"
-: "${HUB_ENGINE_INSTANCE_ID:?Missing Hub identity}"
+: "${HUB_ENGINE_HUB_INSTANCE_ID:?Missing Hub identity}"
 : "${HUB_ENGINE_ENROLLMENT_ID:?Missing enrollment identity}"
-: "${HUB_HEADSCALE_RENAMED:?Missing Headscale origin}"
+: "${HUB_HEADSCALE_LOGIN_URL:?Missing Headscale origin}"
 : "${HUB_ENGINE_ENROLL_TOKEN:?Missing installation token}"
 [[ $(uname -s) == Linux ]] || fail 'Linux is required.'
 for tool in curl systemctl loginctl flock; do command -v "$tool" >/dev/null || fail "$tool is required."; done
 case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) fail 'Unsupported architecture.' ;; esac
-[[ $HUB_ENGINE_INSTANCE_ID =~ ^[a-f0-9-]{36}$ && $HUB_ENGINE_ENROLLMENT_ID =~ ^[a-f0-9-]{36}$ ]] || fail 'Invalid managed pairing identity.'
+[[ $HUB_ENGINE_HUB_INSTANCE_ID =~ ^[a-f0-9-]{36}$ && $HUB_ENGINE_ENROLLMENT_ID =~ ^[a-f0-9-]{36}$ ]] || fail 'Invalid managed pairing identity.'
 binary_url="$HUB_ENGINE_HUB_URL/engine/binary?arch=$arch&token=$HUB_ENGINE_ENROLL_TOKEN"
 # A saved installer could outlive its token. Recheck with the original Hub
 # before modifying even local files or enabling the service.
@@ -151,7 +151,7 @@ if [[ $(loginctl show-user "$login_user" --property=Linger --value) != yes ]]; t
     sudo loginctl enable-linger "$login_user" </dev/tty || fail 'Authorize sudo to restore Compat after reboot.'
   fi
 fi
-export HUB_ENGINE_HUB_URL HUB_ENGINE_INSTANCE_ID HUB_ENGINE_ENROLLMENT_ID HUB_HEADSCALE_RENAMED HUB_ENGINE_ENROLL_TOKEN
+export HUB_ENGINE_HUB_URL HUB_ENGINE_HUB_INSTANCE_ID HUB_ENGINE_ENROLLMENT_ID HUB_HEADSCALE_LOGIN_URL HUB_ENGINE_ENROLL_TOKEN
 export HUB_ENGINE_HOST="$profile" HUB_ENGINE_CONTROL_AVAILABLE="$control" HUB_ENGINE_PAIRINGS_DIR="$pairings"
 export HUB_ENGINE_DEVICE_NAME="${HUB_ENGINE_DEVICE_NAME:-$(hostname -s)}"
 "$binary" managed-stage

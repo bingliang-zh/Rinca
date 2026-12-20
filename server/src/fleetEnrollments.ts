@@ -11,6 +11,7 @@ import { getDb } from './db';
 import { TRUSTED_LAN_API_KEY_ID } from './auth';
 import { isTrustedLanMode } from './trustedLanMode';
 import { notifyFleetNotice } from './fleetBrowserEvents';
+import { syncTailnetPolicy } from './tailnetPolicySync';
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -73,7 +74,7 @@ const cleanName = (value: unknown): string | null => {
  * the enrollment token itself, and an absent credential only enrolls on an
  * auth-off (trusted-LAN) Hub — an invalid token is never treated as auth-off.
  */
-export function fleetEnrollHandler(req: Request, res: Response) {
+export async function fleetEnrollHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
   let enrollmentId: string | null = null;
@@ -113,6 +114,10 @@ export function fleetEnrollHandler(req: Request, res: Response) {
     throw error;
   }
   notifyFleetNotice(ownerKeyId, { kind: 'devices' });
+  // The policy document gained this owner's tag (or it was already there);
+  // a failed upload does not invalidate the device token, and the next
+  // enrollment or removal retries.
+  await syncTailnetPolicy().catch(() => undefined);
   res.json({ device_token: deviceToken });
 }
 

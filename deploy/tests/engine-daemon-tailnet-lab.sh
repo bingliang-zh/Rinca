@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Isolated transport smoke test. Does not use a Hub deployment, host Tailscale,
-# or published ports. The full onboarding acceptance suite is separate.
+# Isolated tailnet lab. Proves the transport on an open policy and the
+# Hub-rendered policy's cross-tag denial (spec 63) against real Headscale
+# instances. Does not use a Hub deployment, host Tailscale, or published
+# ports. The full onboarding acceptance suite is separate.
 set -euo pipefail
 umask 077
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 # Colima only shares selected host paths; HOME is shared by the project profile.
-work=$(mktemp -d "$HOME/.compat-tailnet-lab.XXXXXXXX")
-name="compat-tailnet-${work##*.}"
+work=$(mktemp -d "$HOME/.engine-daemon-tailnet-lab.XXXXXXXX")
+name="engine-tailnet-${work##*.}"
 a="$name-a" b="$name-b"
 cleanup() {
   docker rm -f "$a" "$b" >/dev/null 2>&1 || true
@@ -24,7 +26,7 @@ headscale_image=headscale/headscale:0.29.7
 runner_image=node:22-bookworm
 mkdir "$work/input"
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go test -c -o "$work/input/tailnet.test" ./internal/compattailnet)
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Compat Tailnet Lab CA' \
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Engine Tailnet Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/input/ca.pem" >/dev/null 2>&1
 docker network create --internal "$name" >/dev/null
@@ -48,7 +50,10 @@ noise:
   private_key_path: /tmp/noise.key
 prefixes:
   v4: 100.64.0.0/24
+  v6: fd7a:115c:a1e0::/64
   allocation: sequential
+policy:
+  mode: database
 database:
   type: sqlite
   sqlite:
@@ -93,5 +98,26 @@ if ! docker run --rm --network "$name" -v "$work/input:/lab:ro" \
   "$runner_image" /lab/tailnet.test -test.run '^TestIndependentHeadscaleTransport$' -test.v; then
   docker logs "$a"
   docker logs "$b"
+  exit 1
+fi
+# --- Rendered-policy cross-tag isolation (spec 63), on side a.
+# The Hub renderer owns the document; the tags below are exactly what the
+# renderer derived for these fixture owner keys, mirroring server-side
+# aclTags on admission keys.
+fleet_tag_a=$(node -e "console.log('tag:fleet-'+require('crypto').createHash('sha256').update('lab-owner-a').digest('hex').slice(0,16))")
+(cd "$ROOT/server" && pnpm exec tsx scripts/render-tailnet-policy.ts tag:hub tag:engine lab-owner-a) > "$work/input/policy-a.json" 2>/dev/null
+grep -q "$fleet_tag_a" "$work/input/policy-a.json" || { echo 'rendered policy lost the owner tag' >&2; exit 1; }
+# Headscale stores the document in its database (policy.mode: db).
+docker cp "$work/input/policy-a.json" "$a:/root/policy.json"
+docker exec "$a" /ko-app/headscale -c /lab/config.yaml policy set --file /root/policy.json
+for spec in "policy-engine-a tag:engine" "policy-engine-b tag:engine" "policy-fleet-a $fleet_tag_a" "policy-hub tag:hub"; do
+  set -- $spec
+  docker exec "$a" /ko-app/headscale -c /lab/config.yaml preauthkeys create --user 1 --expiration 10m \
+    --tags "$2" > "$work/input/$1.key"
+done
+if ! docker run --rm --network "$name" -v "$work/input:/lab:ro" \
+  -e SSL_CERT_FILE=/lab/ca.pem -e POLICY_FIXTURE=/lab -e POLICY_HEADSCALE_DNS="compat-headscale-a.test:8443" \
+  "$runner_image" /lab/tailnet.test -test.run '^TestRenderedPolicyIsolation$' -test.v; then
+  docker logs "$a"
   exit 1
 fi

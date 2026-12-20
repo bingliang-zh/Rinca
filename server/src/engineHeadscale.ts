@@ -97,6 +97,11 @@ export async function expireCompatKey(config: EngineHeadscaleConfig, keyId: stri
   await request(config, '/api/v1/preauthkey/expire', 'POST', { id: keyId }, true);
 }
 
+/** SetPolicy: replaces the whole ACL document with Hub-rendered policy (spec 63). */
+export async function uploadAclPolicy(config: EngineHeadscaleConfig, policyJson: string): Promise<void> {
+  await request(config, '/api/v1/policy', 'PUT', { policy: policyJson });
+}
+
 export async function revokeCompatKey(config: EngineHeadscaleConfig, keyId: string): Promise<void> {
   if (!id(keyId)) throw new Error('headscale_invalid_key_id');
   await expireCompatKey(config, keyId);

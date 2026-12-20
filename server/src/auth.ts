@@ -392,6 +392,8 @@ export function deleteKey(id: string): void {
   // No FK on client_history (trusted-LAN sentinel key has no api_keys row),
   // so the key's chat/image history is removed explicitly here.
   deleteClientHistoryForKey(id);
+  // Their fleet tag leaves the rendered tailnet policy with the last row.
+  void import('./tailnetPolicySync').then(sync => sync.syncTailnetPolicy().catch(() => undefined)).catch(() => undefined);
 }
 
 export function updateKey(
