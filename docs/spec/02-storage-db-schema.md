@@ -64,8 +64,11 @@ token rows are migrated — old enrollments and device tokens become invalid
 and every device re-enrolls with the new one-line command, so dropping the
 legacy rows is the contract, not data loss. `engine_enrollments` carries only
 the enrollment token hash, the Hub-generated device-token hash, the
-`control_enabled` scope bit, and the tailnet-admission state; no plaintext or
-hashed inbound monitor/control credential is stored anywhere. Preview never imports
+`control_enabled` scope bit, the tailnet-admission state, and the finalize
+token box — the issued device token sealed to the continuation holder until
+the managed install completes, so a lost finalize reply can be replayed and
+no plaintext or hashed inbound monitor/control credential is stored
+anywhere. Preview never imports
 production enrollments or endpoints; both tables stay local per instance. The
 Hub identity file (`hub-engine-daemon/hub-instance-id` by default) is instance
 state and is not refreshed from production.
