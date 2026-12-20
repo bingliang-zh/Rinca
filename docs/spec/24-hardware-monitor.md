@@ -28,7 +28,11 @@ an extension of the ComfyUI Ops agent.
 
 - A small hardware agent runs on every monitored physical host.
 - The Hub polls all configured agents in parallel and stores one independently
-  timestamped sample per target.
+  timestamped sample per target. For enrolled engine devices
+  ([hub-engine-daemon](61-device-compat.md)), the same GetSnapshot request and
+  response run as frames over the daemon's persistent Hub-authenticated
+  connection instead of a Hub-dialed Bearer endpoint; attempt classification,
+  cadence, and availability semantics are identical.
 - Static Hub configuration defines the fleet, groups, target display names,
   ordering, agent URLs, and per-target credentials. An agent cannot rename or
   regroup itself.
@@ -90,7 +94,7 @@ monitoring views remain available.
 TARGET: Realtime hardware cards expose agent-reported operating profiles
 in their title bars, immediately to the left of the existing hardware status
 light. A card or list row displays the control catalog returned for its exact
-target ID, including onboarding-generated IDs; devices without a matching
+target ID, including enrollment-generated IDs; devices without a matching
 control status do not display a mode switch. Rebecca's catalog includes
 **Hybrid** (Basalt + ComfyUI + BreezeTTS), **Basalt**,
 **TensorFold**, and **Strata**. The Hybrid
@@ -112,10 +116,12 @@ telemetry and the switch's observed profile together, so the page runs a
 single clock instead of two. A pending transition is therefore followed on the
 Realtime cadence until it leaves pending.
 
-Mode control uses a token-authenticated Connect endpoint, either on the legacy
-standalone agent or on [device-compat](61-device-compat.md). The Hub proxies
+Mode control uses a token-authenticated Connect endpoint on the legacy
+standalone agents, or control frames over the persistent connection of an
+enrolled [hub-engine-daemon](61-device-compat.md) (63). The Hub proxies
 selections from the device's catalog, with a legacy enum fallback, to fixed
-per-host origins. The browser never receives agent origins or tokens. Control
+per-host origins or the daemon's connection. The browser never receives agent
+origins or tokens. Control
 routes expose status and mode transitions only; no shell, arbitrary path,
 unit name, container name, or command input is accepted. A per-host lock
 serializes transitions, and operation state survives agent restarts.
@@ -313,21 +319,27 @@ live endpoint registry happens on every read (see Self-Host Endpoint Views),
 so a binding whose id no longer exists in the registry is tolerated and
 simply produces no view, while the bound target keeps working. An
 `endpoints` entry outside the stable-id format or the canonical
-`device-compat:<lowercase UUID>` format is malformed configuration and fails
+`engine:<lowercase UUID>` format (enrolled engine-device endpoints, renamed
+from the retired `device-compat:` prefix with the enrollment rework, 63) is
+malformed configuration and fails
 parsing like any other configuration error. The legacy
 environment endpoint (`legacy:self-host`) has no stable id and can
 therefore never be bound; deployments that rely on it keep a fleet scope
 with no endpoint options.
 
-A completed [Compat enrollment](61-device-compat.md#enrollment-lifecycle)
-adds its paired inference endpoint to the monitored device with the exact same
-Tailnet IPv4 `http://<address>:8192` origin, when that origin identifies a single
-configured target. No hardware runtime file edit is needed. Do not infer a
-binding from device names, profiles, an unverified endpoint ID, or a nonmatching
-origin. Explicit bindings still work, including for an endpoint reached through
-separate transport. Cards, topology, inference sampling and endpoint scopes
-share the resolved targets; removing the enrollment or endpoint removes the
-automatic binding on the next read without restarting the Hub.
+A completed [engine-device enrollment](61-device-compat.md#enrollment-lifecycle)
+creates a Hub-owned monitored target for the enrolled device itself: its
+telemetry and control ride the daemon's authenticated connection, and its
+paired inference endpoint (stable id `engine:<enrollment UUID>`, origin
+`http://<tailnet address>:8192`, provider API key) binds to that target
+automatically. No hardware runtime file edit is needed for enrolled devices;
+the runtime `monitor`/`control` sections configure only legacy standalone
+agents. Do not infer a binding from device names, profiles, an unverified
+endpoint ID, or a nonmatching origin. Explicit bindings still work for legacy
+targets, including for an endpoint reached through separate transport. Cards,
+topology, inference sampling and endpoint scopes share the resolved targets;
+removing the enrollment or endpoint removes the automatic binding on the next
+read without restarting the Hub.
 
 TARGET: Every deployment path verifies hardware capability parity against the
 running Hub container rather than against host files:
@@ -354,7 +366,10 @@ TARGET: Docker deployments mount that one instance-owned runtime directory at
 it is neither copied into the image nor committed to Git. Every `tokenFile` in
 the JSON is an absolute path below the same mount. Monitor and control tokens
 stay separate secrets even though they share a directory, because they
-authenticate different agents with different permissions.
+authenticate different agents with different permissions. Enrolled
+engine devices are not configured here at all: their single device token is a
+Hub database credential (63), and their inference provider API key lives in
+`self_host_endpoints`.
 
 For the reviewed Sailor deployment, agents bind only to
 `127.0.0.1:8191` on Rebecca, Spark, and Spark 2. Existing FRP STCP transport
@@ -427,7 +442,7 @@ flowchart TB
 
     subgraph domain["Server-side domain"]
       fleet_config["Fleet config<br/>static groups, target ids/labels,<br/>agent URLs, ordering, per-target tokens,<br/>per-target endpoint id bindings<br/>parsing fails closed: duplicate ids,<br/>malformed endpoint id, target in unknown<br/>group, missing credential, non-private<br/>endpoint in private mode<br/>dangling endpoint binding tolerated (no view)"]
-      poller["Hardware poller<br/>every 15 s, concurrent per target<br/>5 s timeout, response-size limit<br/>strict shape validation, sanitized errors<br/>Hub collection time authoritative for ordering<br/>agent sampledAt kept for skew diagnostics"]
+      poller["Hardware collection<br/>legacy targets: poll every 15 s, concurrent<br/>enrolled daemon: GetSnapshot frames on its connection<br/>5 s timeout, response-size limit<br/>strict shape validation, sanitized errors<br/>Hub collection time authoritative for ordering<br/>agent sampledAt kept for skew diagnostics"]
       attempts["Attempt classification<br/>ok, partial, unavailable per poll attempt<br/>unavailable stores no synthetic metric values<br/>historical gaps remain gaps"]
       availability["Availability state<br/>fresh: latest valid snapshot is 45 s old or less<br/>stale: older valid snapshot exists<br/>unavailable: no valid stored snapshot<br/>stale/unavailable excluded from Realtime arithmetic;<br/>summaries labeled e.g. Partial: 2 of 3 targets"]
       summary["Summary engine (server-computed)<br/>never client-side sums<br/>scope: fleet, group by id, target by id<br/>logical-core-weighted CPU, sum load1 + normalized load<br/>memory/storage summed once per physical pool,<br/>deduped filesystem ids<br/>Average GPU utilization; hottest temperature<br/>with source label; sum of NVML board power draw<br/>coverage per metric: reported, temporarily failed,<br/>unsupported, not applicable; missing data never<br/>silently reweighted to full-fleet"]
@@ -444,6 +459,11 @@ flowchart TB
   hw_config --> control_agent
   realtime -- "same cadence as status,<br/>plus once after a switch request" --> route_control
   route_control -->|"status + allowlisted mode commands"| control_agent
+
+  daemon["Enrolled hub-engine-daemon (61/63)<br/>persistent device-token connection<br/>monitor snapshots + control frames<br/>inference endpoint engine:&lt;uuid&gt; over tailnet :8192"]
+  poller -- "GetSnapshot frames" --> daemon
+  route_control -- "mode catalog + commands as frames" --> daemon
+  daemon -- "auto-bound inference endpoint" --> endpoint_db
 
   subgraph net["Private-network boundary<br/>transport is deployment-specific"]
     tunnels["Per-host tunnels (Sailor reference deployment)<br/>one independent FRP STCP tunnel per host<br/>one stcp visitor port per target on the hub host<br/>a failed tunnel degrades exactly one target"]
@@ -490,6 +510,8 @@ flowchart TB
   poller -- "authenticated Connect polling<br/>HardwareMonitorService/GetSnapshot, Bearer per target;<br/>one slow/failed target never delays others" --> agent
   poller -.-> tunnels
   tunnels -. "per-host STCP stream" .-> agent
+  daemon_connection["device-connection registry<br/>shared with Fleet transports<br/>device token authenticated at connect"]
+  daemon --> daemon_connection
 
   %% Agent internals.
   agent --> proc_coll
@@ -734,9 +756,12 @@ from `ok` to `partial`. Both language implementations pass the same argv.
 
 ### Hub Poller
 
-TARGET: The Hub polls every configured target concurrently every 15 seconds.
-One slow or unavailable target must not delay or erase samples from another
-target. Each request has a five-second timeout, response-size limit, strict
+TARGET: The Hub polls every configured legacy target concurrently every 15
+seconds. For an enrolled engine device, the identical GetSnapshot request runs
+as a frame on the daemon's persistent connection with the same timeout;
+whether polled or framed, one slow or unavailable target must not delay or
+erase samples from another target. Each request has a five-second timeout,
+response-size limit, strict
 shape validation, and sanitized errors.
 
 The Hub collection time is authoritative for history ordering. Agent

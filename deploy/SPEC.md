@@ -225,7 +225,7 @@ Rules:
 
 ### Fleet and the Retired Hosted Overlay
 
-Fleet connects to Pi on registered devices via `hub-gateway`, as specified in
+Fleet connects to Pi on registered devices via `hub-fleet-gateway`, as specified in
 [spec 61](../docs/spec/61-hub-device-gateway.md). Current deployments do not
 provision an Agent container, Docker network or volume per API key. The
 instance-local `.agent-workspaces/` directory held the old Compose overlay,
