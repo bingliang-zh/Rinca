@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import express from 'express';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { closeDbForTests, getDb } from '../src/db';
@@ -195,6 +196,25 @@ it('serves the installer and binary only while the enrollment is usable', async 
     expect((await enroll(token)).status).toBe(200);
     expect((await fetch(script)).status).toBe(403);
     expect((await fetch(binary)).status).toBe(403);
+  });
+});
+
+it('serves the compressed daemon artifact and supports resumable byte ranges', async () => {
+  const artifact = Buffer.from('managed daemon binary fixture');
+  const binaryPath = join(dir, 'hub-engine-daemon', 'hub-engine-daemon-linux-amd64');
+  mkdirSync(join(dir, 'hub-engine-daemon'));
+  writeFileSync(binaryPath, artifact);
+  writeFileSync(`${binaryPath}.gz`, gzipSync(artifact));
+  await withEnroll(async (_enroll, origin) => {
+    const { token } = createEngineEnrollment('device');
+    const url = `${origin}/engine/binary?arch=amd64&token=${token}`;
+    const response = await fetch(url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('application/gzip');
+    expect(gunzipSync(Buffer.from(await response.arrayBuffer()))).toEqual(artifact);
+    const partial = await fetch(url, { headers: { Range: 'bytes=0-9' } });
+    expect(partial.status).toBe(206);
+    expect((await partial.arrayBuffer()).byteLength).toBe(10);
   });
 });
 

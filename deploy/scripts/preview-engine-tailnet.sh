@@ -98,6 +98,11 @@ prepare() {
     if [[ -f "$data/$file" ]]; then cp -a -- "$data/$file" "$backup/"; fi
     install -m 0755 "$src/$file" "$data/.$file.next"
     mv -f -- "$data/.$file.next" "$data/$file"
+    gzip -n -9 -c "$data/$file" > "$data/.$file.gz.next"
+    chmod 0644 "$data/.$file.gz.next"
+    mv -f -- "$data/.$file.gz.next" "$data/$file.gz"
+    printf 'Preview installer %s: %s raw -> %s gzip\n' "$file" \
+      "$(wc -c < "$data/$file" | tr -d ' ')" "$(wc -c < "$data/$file.gz" | tr -d ' ')"
   done
   if [[ ! -s "$data/hub-link-state/tailscaled.state" && ! -s $key ]]; then
     local user tag staged_key

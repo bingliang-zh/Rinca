@@ -749,7 +749,7 @@ if [[ $SKIP_DOCKER -eq 0 ]]; then
     [[ "$(git -C "$REPO_DIR" rev-parse HEAD)" == "$CANDIDATE_SHA" && -z $(git -C "$REPO_DIR" status --porcelain) ]] \
       || die 'the engine-daemon installer build requires the exact clean candidate checkout'
     for arch in amd64 arm64; do
-      (cd "$REPO_DIR" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$ARTIFACTS/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
+      (cd "$REPO_DIR" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags='-s -w' -o "$ARTIFACTS/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
     done
     printf '%s\n' "$CANDIDATE_SHA" > "$ARTIFACTS/revision"
     (cd "$ARTIFACTS" && shasum -a 256 hub-engine-daemon-linux-* revision > SHA256SUMS)
