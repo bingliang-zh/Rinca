@@ -1,7 +1,7 @@
 #!/bin/sh
 # Backup and rollback are handled by deployment workflows. Avoid creating a
 # second full database copy on every container start.
-if [ -n "${HUB_ENGINE_LINK_PORT:-}" ]; then
+if [ -n "${HUB_ENGINE_LINK_PORT:-}" ] && [ -z "${HUB_DEVICE_LISTEN_PORT:-}" ]; then
   # Same network namespace as the Hub; never publish this loopback listener.
   # The instance-owned hub-engine-daemon artifact is also what the installer
   # serves and what this supervisor keeps connected on the tailnet.
@@ -54,6 +54,10 @@ if [ -n "${HUB_DEVICE_LISTEN_PORT:-}" ]; then
   fi
   export HUB_ENGINE_INSTANCE_ID_FILE=${HUB_ENGINE_INSTANCE_ID_FILE:-"$ingress_data/hub-engine-daemon/hub-instance-id"}
   export HUB_INGRESS_STATE_DIR=${HUB_INGRESS_STATE_DIR:-"$ingress_data/hub-engine-daemon/hub-ingress-state"}
+  # The Hub keeps exactly one tailnet node: when a local bridge is
+  # configured, the ingress also carries the Hub→engine link on the same
+  # node, and no separate hub-link process starts above.
+  [ -n "${HUB_ENGINE_LINK_PORT:-}" ] && export HUB_ENGINE_LINK_BIND="127.0.0.1:$HUB_ENGINE_LINK_PORT"
   [ -n "${HUB_INGRESS_CA_FILE:-}" ] && export SSL_CERT_FILE="$HUB_INGRESS_CA_FILE"
   (
     while :; do

@@ -23,6 +23,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -41,9 +42,10 @@ type ingressConfig struct {
 	controlURL  string // https Headscale origin
 	authKeyFile string
 	listen      string // tailnet port to serve, e.g. 443
-	upstream    string // the Hub's plain HTTP listener, host:port
+	upstream    string // the Hub's device-surface listener, host:port
 	certFile    string
 	keyFile     string
+	linkBind    string // optional loopback engine-link listener, host:port
 }
 
 var ingressUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -58,6 +60,7 @@ func ingressConfigFromEnv() (ingressConfig, error) {
 		upstream:    os.Getenv("HUB_INGRESS_UPSTREAM"),
 		certFile:    os.Getenv("HUB_INGRESS_CERT_FILE"),
 		keyFile:     os.Getenv("HUB_INGRESS_KEY_FILE"),
+		linkBind:    os.Getenv("HUB_ENGINE_LINK_BIND"),
 	}
 	if !filepath.IsAbs(config.stateDir) || config.controlURL == "" || config.upstream == "" ||
 		config.certFile == "" || config.keyFile == "" || !ingressUUID.MatchString(config.instanceID) {
@@ -115,11 +118,34 @@ func runHubIngress() {
 type ingressNode interface {
 	Address() netip.Addr
 	Listen(port uint16) (net.Listener, error)
+	DialCompat(context.Context, netip.AddrPort) (net.Conn, error)
 	Close() error
 }
 
 var openHubIngressNode = func(ctx context.Context, config ingressConfig, authKey string) (ingressNode, error) {
-	return enginetailnet.Open(ctx, config.stateDir, hubIngressIdentity(config), authKey)
+	return hubIngressNode(ctx, config, authKey)
+}
+
+type hubIngressHandle struct{ node *enginetailnet.Node }
+
+func (h hubIngressHandle) Address() netip.Addr { return h.node.Address() }
+func (h hubIngressHandle) Listen(port uint16) (net.Listener, error) {
+	return h.node.Listen(port)
+}
+
+// DialCompat is the Hub→engine data-plane bridge path: CGNAT family, port
+// 8192 only, exactly like the standalone link's pinned destinations.
+func (h hubIngressHandle) DialCompat(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
+	return h.node.Dial(ctx, dst)
+}
+func (h hubIngressHandle) Close() error { return h.node.Close() }
+
+func hubIngressNode(ctx context.Context, config ingressConfig, authKey string) (ingressNode, error) {
+	node, err := enginetailnet.Open(ctx, config.stateDir, hubIngressIdentity(config), authKey)
+	if err != nil {
+		return nil, err
+	}
+	return hubIngressHandle{node}, nil
 }
 
 func serveHubIngress(ctx context.Context, config ingressConfig, certificate tls.Certificate) error {
@@ -154,6 +180,21 @@ func serveHubIngress(ctx context.Context, config ingressConfig, certificate tls.
 		// The admission is spent; a later restart rejoins with the
 		// persisted node identity alone.
 		_ = os.Remove(config.authKeyFile)
+	}
+	if config.linkBind != "" {
+		// The same node also carries the Hub→engine data-plane bridge: the
+		// Hub holds exactly one tailnet node, and both device directions
+		// ride it (spec 63). The bridge accepts a numbered Tailnet :8192
+		// destination only and listens only on loopback.
+		linkListener, err := net.Listen("tcp", config.linkBind)
+		if err != nil {
+			return err
+		}
+		defer linkListener.Close()
+		linkServer := &http.Server{Handler: hubLinkHandler(config.instanceID, node.DialCompat), ReadHeaderTimeout: 10 * time.Second}
+		defer linkServer.Close()
+		go func() { _ = linkServer.Serve(linkListener) }()
+		log.Printf("hub-ingress: engine link on %s", config.linkBind)
 	}
 	log.Printf("hub-ingress: device surface on %s:%s for %s", node.Address(), config.listen, config.upstream)
 	return forwardTLS(listener, config.upstream, certificate)
