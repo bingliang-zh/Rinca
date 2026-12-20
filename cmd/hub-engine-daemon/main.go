@@ -308,6 +308,9 @@ func main() {
 		case "hub-link":
 			runHubLinkCLI()
 			return
+		case "hub-ingress":
+			runHubIngress()
+			return
 		case "managed-stage", "managed-enroll":
 			runManagedInstallCLI(os.Args[1] == "managed-stage")
 			return

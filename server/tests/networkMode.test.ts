@@ -162,7 +162,7 @@ describe('device-surface arrival network gate', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  type FakeReq = { socket: { localAddress?: string; remoteAddress?: string }; headers: Record<string, string> };
+  type FakeReq = { socket: { localAddress?: string; remoteAddress?: string; server?: object }; headers: Record<string, string> };
   async function gate(req: FakeReq): Promise<{ status: number | null; body: unknown; passed: boolean }> {
     const { deviceNetworkGate } = await import('../src/networkMode');
     let status: number | null = null;
@@ -189,6 +189,19 @@ describe('device-surface arrival network gate', () => {
       headers: { 'x-forwarded-for': '100.64.0.5', 'x-real-ip': '100.64.0.5' },
     });
     expect(outcome.status).toBe(403);
+  });
+
+  it('accepts arrival spliced in through the dedicated device-surface ingress server', async () => {
+    // The ingress is a second structural proof: its loopback listener's only
+    // acceptable peer is the tailnet ingress process, so arrival there IS a
+    // tailnet arrival — decided by wiring, not by any address or header.
+    const { hubDeviceIngressServer } = await import('../src/networkMode');
+    const ingressServer = { [hubDeviceIngressServer]: true };
+    const outcome = await gate({ socket: { localAddress: '127.0.0.1', remoteAddress: '127.0.0.1', server: ingressServer }, headers: {} });
+    expect(outcome.passed).toBe(true);
+    // A plain-listener socket without the mark stays refused.
+    await expect(gate({ socket: { localAddress: '127.0.0.1', remoteAddress: '203.0.113.5' }, headers: {} }))
+      .resolves.toMatchObject({ passed: false });
   });
 
   it('accepts arrival on a listener bound to a tailnet address', async () => {

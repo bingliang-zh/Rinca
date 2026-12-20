@@ -19,7 +19,7 @@ import { fleetDeviceRouter, fleetPublicDeviceRouter, fleetDeviceAuth } from './f
 import { fleetEnrollHandler, fleetEnrollTailnetKeyHandler, fleetEnrollmentsRouter } from './fleetEnrollments';
 import { engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineBinaryHandler, engineTailnetKeyHandler } from './engineEnroll';
 import { closeFleetWebSockets, registerFleetWebSocketUpgrade } from './fleetWebsocket';
-import { assertNetworkModeConfig, deviceNetworkGate } from './networkMode';
+import { assertNetworkModeConfig, deviceNetworkGate, hubDeviceIngressServer, hubNetworkMode } from './networkMode';
 import { closeFleetBrowserSockets, issueFleetBrowserTicket, registerFleetBrowserUpgrade } from './fleetBrowserWebsocket';
 import { startFleetHttp3, stopFleetHttp3 } from './fleetHttp3';
 import { closeUpgradedSockets } from './upgradedConnections';
@@ -1020,6 +1020,32 @@ app.post(paths.agent.chat,                 messagesLimiter, apiKeyAuth, ...agent
 
 const PORT = 4000;
 
+/**
+ * The Hub's dedicated device-surface HTTP server (spec 63 mode binding).
+ * An auth-on deployment with HUB_DEVICE_LISTEN_PORT set serves device
+ * requests on this loopback listener exclusively for the tailnet ingress
+ * process (hub-ingress) to splice into; the server mark makes arrival here a
+ * structural tailnet proof. The public listener keeps the same routes under
+ * the arrival-network gate (403 tailnet_required on plain arrivals), so
+ * misrouting a device to the public URL fails closed instead of downgrading.
+ */
+export function createDeviceSurfaceServer(): HttpServer | null {
+  const raw = process.env.HUB_DEVICE_LISTEN_PORT;
+  if (!raw || hubNetworkMode() === 'auth-off') return null;
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid HUB_DEVICE_LISTEN_PORT');
+  const server = createHttpServer(app);
+  Object.defineProperty(server, hubDeviceIngressServer, { value: true });
+  registerFleetWebSocketUpgrade(server);
+  registerFleetBrowserUpgrade(server);
+  server.on('upgrade', (req, socket) => {
+    // Device and browser upgrades answered; everything else on the device
+    // listener is a misroute and must not linger.
+    if (process.env.DEV_PROXY !== '1') socket.destroy();
+  });
+  return server;
+}
+
 export function createRuntimeServer(): HttpServer {
   const server = createHttpServer(app);
   registerFleetWebSocketUpgrade(server);
@@ -1050,6 +1076,7 @@ export function startServer(): void {
   startComfyUIJobMonitor();
   startHardwareMonitorSampler();
   const runtimeServer = createRuntimeServer();
+  const deviceServer = createDeviceSurfaceServer();
   void startFleetHttp3().then(started => {
     if (started) console.log(`[hub] Fleet HTTP/3 WebSocket on UDP port ${process.env.FLEET_HTTP3_PORT || 4433}`);
   }).catch(error => console.error('[hub] Fleet HTTP/3 startup failed:', error instanceof Error ? error.message : error));
@@ -1060,19 +1087,30 @@ export function startServer(): void {
       console.log(`[hub] Admin: http://localhost:${PORT}/admin/`);
     }
   });
+  deviceServer?.listen(Number(process.env.HUB_DEVICE_LISTEN_PORT), '127.0.0.1', () => {
+    console.log(`[hub] Device surface on 127.0.0.1:${process.env.HUB_DEVICE_LISTEN_PORT} (tailnet ingress only)`);
+  });
   let shuttingDown = false;
   const shutdown = (): void => {
     if (shuttingDown) return;
     shuttingDown = true;
     void (async () => {
       const forceExit = setTimeout(() => process.exit(0), 10_000).unref();
-      const forceClose = setTimeout(() => runtimeServer.closeAllConnections(), 9_000).unref();
+      const forceClose = setTimeout(() => {
+        runtimeServer.closeAllConnections();
+        deviceServer?.closeAllConnections();
+      }, 9_000).unref();
       try {
         closeFleetBrowserSockets();
         closeFleetWebSockets();
         closeUpgradedSockets();
         runtimeServer.closeIdleConnections();
-        await Promise.all([stopFleetHttp3(), new Promise<void>(resolve => runtimeServer.close(() => resolve()))]);
+        deviceServer?.closeIdleConnections();
+        await Promise.all([
+          stopFleetHttp3(),
+          new Promise<void>(resolve => runtimeServer.close(() => resolve())),
+          new Promise<void>(resolve => (deviceServer ?? runtimeServer).close(() => resolve())),
+        ]);
         clearTimeout(forceClose);
         clearTimeout(forceExit);
       } catch (error) {

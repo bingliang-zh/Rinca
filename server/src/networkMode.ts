@@ -94,6 +94,23 @@ export async function resolveHubDialUrl(): Promise<string | null> {
   return null;
 }
 
+/**
+ * Marks the Hub's dedicated device-surface HTTP server: the loopback
+ * listener the tailnet ingress (hub-ingress) splices into. Its only
+ * acceptable peer is the ingress process, and the ingress listener itself
+ * only exists inside the tailnet — so arrival on this server structurally IS
+ * a tailnet arrival, decided by wiring rather than by any header a client
+ * could forge. Exported for server wiring; read through
+ * arrivesThroughDeviceIngress.
+ */
+export const hubDeviceIngressServer = Symbol.for('hub.deviceIngressServer');
+
+/** True when the request reached the Hub through the device-surface ingress. */
+export function arrivesThroughDeviceIngress(req: Pick<IncomingMessage, 'socket'>): boolean {
+  const socket = req.socket as typeof req.socket & { server?: { [hubDeviceIngressServer]?: true } };
+  return socket.server?.[hubDeviceIngressServer] === true;
+}
+
 function mappedIpv4(address: string | undefined): string | undefined {
   if (!address) return undefined;
   return address.startsWith('::ffff:') ? address.slice('::ffff:'.length) : address;
@@ -109,6 +126,9 @@ function mappedIpv4(address: string | undefined): string | undefined {
  */
 export function deviceArrivalAllowed(req: Pick<IncomingMessage, 'socket'>): boolean {
   if (hubNetworkMode() === 'auth-off') return true;
+  // The device ingress listener is a second structural proof beside the
+  // tailnet socket addresses (see arrivesThroughDeviceIngress).
+  if (arrivesThroughDeviceIngress(req)) return true;
   let config: ReturnType<typeof engineHeadscaleConfig>;
   try { config = engineHeadscaleConfig(); } catch { config = null; }
   if (!config) return true;
