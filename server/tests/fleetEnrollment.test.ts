@@ -31,7 +31,9 @@ function appWith(owner: string | null) {
   // The redeem route runs before fleet API-key auth: the credential it
   // carries is the enrollment token itself (or nothing on an auth-off Hub).
   app.post(paths.fleet.enroll, fleetEnrollHandler);
-  app.use(paths.fleet.enrollments, (req, _res, next) => { (req as unknown as { apiKey?: { id: string } }).apiKey = owner === null ? undefined : { id: owner }; next(); }, fleetEnrollmentsRouter);
+  // Production mounts the enrollments router at the app root with the full
+  // paths declared on each route; mirror that here.
+  app.use((req, _res, next) => { if (req.path.startsWith(paths.fleet.enrollments)) (req as unknown as { apiKey?: { id: string } }).apiKey = owner === null ? undefined : { id: owner }; next(); }, fleetEnrollmentsRouter);
   const server = app.listen(0, '127.0.0.1');
   return server;
 }

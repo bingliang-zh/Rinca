@@ -7,6 +7,7 @@
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
+import { paths } from './paths';
 import { getDb } from './db';
 import { TRUSTED_LAN_API_KEY_ID } from './auth';
 import { isTrustedLanMode } from './trustedLanMode';
@@ -121,7 +122,7 @@ export async function fleetEnrollHandler(req: Request, res: Response) {
   res.json({ device_token: deviceToken });
 }
 
-fleetEnrollmentsRouter.post('/', (req: Request, res: Response) => {
+fleetEnrollmentsRouter.post(paths.fleet.enrollments, (req: Request, res: Response) => {
   const owner = req.apiKey!.id;
   const pending = getDb().prepare(`SELECT COUNT(*) AS c FROM fleet_enrollments
     WHERE api_key_id = ? AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`).get(owner, Date.now() - ENROLLMENT_TTL) as { c: number };
@@ -130,12 +131,12 @@ fleetEnrollmentsRouter.post('/', (req: Request, res: Response) => {
   res.json(createFleetEnrollment(owner));
 });
 
-fleetEnrollmentsRouter.get('/', (req: Request, res: Response) => {
+fleetEnrollmentsRouter.get(paths.fleet.enrollments, (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ enrollments: listFleetEnrollments(req.apiKey!.id) });
 });
 
-fleetEnrollmentsRouter.delete('/:id', (req: Request, res: Response) => {
+fleetEnrollmentsRouter.delete(paths.fleet.enrollmentsById, (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!revokeFleetEnrollment(req.apiKey!.id, String(req.params.id))) { res.sendStatus(404); return; }
   res.json({ ok: true });

@@ -975,7 +975,7 @@ app.use(pathBase.fleetDevice, fleetDeviceAuth);
 app.use(fleetPublicDeviceRouter);
 app.use(pathBase.fleetDevice, (_req, res) => { res.sendStatus(404); });
 app.use(pathBase.fleet, apiKeyAuth);
-app.use(paths.fleet.enrollments, fleetEnrollmentsRouter);
+app.use(fleetEnrollmentsRouter);
 app.post(paths.fleet.browser.ticket, issueFleetBrowserTicket);
 app.use(fleetDeviceRouter);
 app.use(workspaceRouter);
