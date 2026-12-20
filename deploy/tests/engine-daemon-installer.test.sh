@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Spec 63 mode binding: enroll.sh is the auth-off (trusted-LAN) installer.
+# It must never install, start, or query system Tailscale — the fake bin dir
+# links a tailscale that fails on ANY invocation to prove the absence.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 TMP=$(mktemp -d)
@@ -14,35 +17,23 @@ case "${0##*/}" in
   hostname) echo actual-hostname ;;
   systemctl)
     printf '%s\n' "$*" >> "$HOME/systemctl.log"
-    if [[ ($1 == show || $1 == --user && $2 == show) && ${FAKE_CONTROL_READY:-0} != 0 ]]; then echo loaded; fi ;;
-  docker) [[ $* == 'inspect --type container --format {{.State.Status}} comfyui' ]] ;;
-  timeout) shift; "$@" ;;
+    ;;
+  ip)
+    # ip route get <hub>: the LAN source address the Hub will reach back on.
+    [[ $1 == route && $2 == get ]] || exit 1
+    printf 'default via 192.168.7.1 dev eth0 src %s \n' "${FAKE_LAN:-192.168.7.30}" ;;
   loginctl) echo no ;;
   journalctl|sleep) : ;;
   sudo)
-    if [[ ${2:-} == tailscale && ${3:-} == up ]]; then
-      [[ "$*" == *'--login-server=https://headscale.example.test'* ]]
-      for arg; do
-        if [[ $arg == --auth-key=file:* ]]; then [[ $(<"${arg#--auth-key=file:}") == fixture-short-tailnet-key ]]; fi
-      done
-      touch "$HOME/joined-tailnet"
-    elif [[ ${2:-} == tailscale && ${3:-} == logout ]]; then
-      rm -f "$HOME/joined-tailnet"
-    elif [[ ${2:-} == loginctl ]]; then
+    if [[ ${2:-} == loginctl ]]; then
       printf '%s\n' "$*" >> "$HOME/linger.log"
     elif [[ ${2:-} == -k && ${3:-} == -ll ]]; then
       printf 'Sudoers entry: fixture\n    RunAsUsers: root\n    Options: %s\n' "${FAKE_SUDO_OPTION:-!authenticate}"
     fi ;;
   tailscale)
-    if [[ $1 == status ]]; then
-      if [[ -f "$HOME/joined-tailnet" ]]; then echo '{"BackendState":"Running"}'
-      else echo '{"BackendState":"NeedsLogin"}'; fi
-    elif [[ $1 == debug && $2 == prefs ]]; then
-      printf '{\n  "ControlURL": "%s",\n  "Other": false\n}\n' "${FAKE_CONTROL_URL:-https://headscale.example.test}"
-    else
-      [[ -z ${HUB_HEADSCALE_LOGIN_URL:-} || -f "$HOME/joined-tailnet" ]] || exit 1
-      printf '%s\n' "${FAKE_TAILNET:-192.168.0.1}"
-    fi ;;
+    # Spec 63: the auth-off installer must never touch system Tailscale.
+    printf 'FAIL: installer invoked: tailscale %s\n' "$*" >> "$HOME/tailscale.log"
+    exit 1 ;;
   openssl)
     if [[ $1 == dgst ]]; then shasum -a 256; exit; fi
     sequence=0
@@ -53,13 +44,13 @@ case "${0##*/}" in
     if [[ "$*" == *'/engine/binary?arch=arm64&token='* ]]; then
       cp "$FAKE_AGENT" "${@: -1}"
     elif [[ "$*" == *'/engine/tailnet-key'* ]]; then
-      IFS= read -r auth
-      [[ "$auth" == 'header = "Authorization: Bearer fixture-enrollment"' ]]
-      printf '%s\n' 'fixture-short-tailnet-key' > "${@: -1}"
+      # An auth-off Hub has no admission to mint (404).
+      printf 'FAIL: auth-off installer requested a tailnet key\n' >> "$HOME/tailnet-key.log"
+      exit 22
     elif [[ "$*" == *'/models'* ]]; then
       [[ ${FAKE_READY:-0} == 1 ]] || exit 22
       token=$(<"$HOME/.hub-engine-daemon/data-token")
-      [[ "$*" == *"Authorization: Bearer $token"*"http://$FAKE_TAILNET:8192/models" ]]
+      [[ "$*" == *"Authorization: Bearer $token"*"http://$FAKE_LAN:8192/models" ]]
       grep -q -- '--user enable --now hub-engine-daemon.service' "$HOME/systemctl.log"
       touch "$HOME/profile.ready"
     elif [[ "$*" == *'/metrics'* ]]; then
@@ -71,7 +62,7 @@ case "${0##*/}" in
 esac
 SH
 chmod +x "$TMP/bin/fake"
-for cmd in uname hostname systemctl loginctl journalctl sleep sudo tailscale openssl curl docker timeout; do ln -s fake "$TMP/bin/$cmd"; done
+for cmd in uname hostname systemctl loginctl journalctl sleep sudo tailscale openssl curl ip; do ln -s fake "$TMP/bin/$cmd"; done
 export FAKE_AGENT="$TMP/agent"
 cat >"$FAKE_AGENT" <<'SH'
 #!/usr/bin/env bash
@@ -86,14 +77,18 @@ if [[ $1 == probe-rebecca-control ]]; then
   echo 1
   exit 0
 fi
-[[ $1 == enroll && -f "$HOME/profile.ready" ]]
-[[ $HUB_ENGINE_PUBLIC_URL == "http://$FAKE_TAILNET:8192" ]]
-[[ -n "$HUB_ENGINE_ENROLL_TOKEN" && "$HUB_ENGINE_HOST" == "${HOME##*/}" ]]
+[[ $1 == enroll ]]
 [[ "$HUB_ENGINE_DEVICE_NAME" == "$EXPECTED_DEVICE_NAME" ]]
-# The device token is the only credential the state file carries (spec 63).
-if [[ -n ${HUB_HEADSCALE_LOGIN_URL:-} ]]; then
-  [[ -f "$HOME/metrics.ready" ]]
+# The plain flow is the auth-off flow: no pairing identity is in play.
+[[ -z ${HUB_ENGINE_HUB_INSTANCE_ID:-} ]]
+if [[ ${HUB_ENGINE_MONITOR_ONLY:-0} == 1 ]]; then
+  # Spec 63: monitorOnly omits the data plane entirely — no URL, no key.
+  [[ -z ${HUB_ENGINE_PUBLIC_URL:-} ]]
+else
+  [[ -f "$HOME/profile.ready" ]]
+  [[ $HUB_ENGINE_PUBLIC_URL == "http://$FAKE_LAN:8192" ]]
 fi
+# The device token is the only credential the state file carries (spec 63).
 if [[ ${FAKE_ENROLL_FAIL:-0} == 1 ]]; then exit 1; fi
 printf '{"device_token":"0123456789012345678901234567890123456789abc"}\n' > "$HUB_ENGINE_ENROLL_STATE_FILE"
 touch "$HOME/registered"
@@ -101,7 +96,7 @@ SH
 chmod +x "$FAKE_AGENT"
 export HUB_ENGINE_HUB_URL=https://hub.example.test
 export HUB_ENGINE_ENROLL_TOKEN=fixture-enrollment
-export FAKE_TAILNET=100.64.0.9 FAKE_READY=1
+export FAKE_LAN=192.168.7.30 FAKE_READY=1
 run_without_terminal() {
   python3 -c 'import os, sys; os.setsid(); os.execvp("bash", ["bash", sys.argv[1]])' "$ROOT/server/engine/enroll.sh"
 }
@@ -115,7 +110,7 @@ for profile in rebecca spark; do
     HUB_ENGINE_DEVICE_NAME='Rack Spark' EXPECTED_DEVICE_NAME='Rack Spark' bash "$ROOT/server/engine/enroll.sh"
   fi
   grep -qx "HUB_ENGINE_HOST=$profile" "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
-  grep -qx 'HUB_ENGINE_BIND=100.64.0.9' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
+  grep -qx 'HUB_ENGINE_BIND=192.168.7.30' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
   if [[ $profile == spark ]]; then
     grep -qx 'HARDWARE_CONTROL_ROLE=spark-head' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
   fi
@@ -136,49 +131,23 @@ for entered in '' 'Lab rack'; do
   [[ "$log" == *'Device profile (rebecca or spark):'*'Device name [actual-hostname]:'* && -f "$HOME/registered" ]]
 done
 
-export HOME="$TMP/managed/spark"
+# A monitor-only device omits the data plane entirely (spec 63): no LAN
+# address is needed, nothing is probed, and the CLI carries the flag.
+export HOME="$TMP/monitor-only/spark"
 mkdir -p "$HOME"
-FAKE_CONTROL_READY=1 HUB_ENGINE_HOST=spark HUB_ENGINE_DEVICE_NAME='Managed Spark' EXPECTED_DEVICE_NAME='Managed Spark' \
-  HUB_HEADSCALE_LOGIN_URL=https://headscale.example.test bash "$ROOT/server/engine/enroll.sh"
-test -f "$HOME/joined-tailnet" && test -f "$HOME/registered"
-grep -q -- 'loginctl enable-linger' "$HOME/linger.log"
-[[ -z $(find "$HOME/.hub-engine-daemon" -name '.tailnet-key.*' -print) ]]
-
-export HOME="$TMP/managed-monitor-only/spark"
-mkdir -p "$HOME"
-FAKE_CONTROL_READY=password FAKE_SUDO_OPTION=authenticate HUB_ENGINE_HOST=spark \
-  HUB_ENGINE_DEVICE_NAME='Monitor Spark' EXPECTED_DEVICE_NAME='Monitor Spark' \
-  HUB_HEADSCALE_LOGIN_URL=https://headscale.example.test bash "$ROOT/server/engine/enroll.sh"
+HUB_ENGINE_MONITOR_ONLY=1 HUB_ENGINE_HOST=spark HUB_ENGINE_DEVICE_NAME='Worker Spark' EXPECTED_DEVICE_NAME='Worker Spark' \
+  bash "$ROOT/server/engine/enroll.sh"
 test -f "$HOME/registered"
-grep -qx 'HUB_ENGINE_STATIC_PROFILE=tensorfold-glm' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
+grep -qx 'HUB_ENGINE_MONITOR_ONLY=1' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
+grep -qx 'HUB_ENGINE_BIND=127.0.0.1' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
+[[ ! -e "$HOME/profile.ready" ]]
 
-export HOME="$TMP/managed/rebecca"
-mkdir -p "$HOME/Services/strata"
-touch "$HOME/Services/strata/strata-nvfp4-coexist.json"
-FAKE_CONTROL_READY=1 HUB_ENGINE_HOST=rebecca HUB_ENGINE_DEVICE_NAME='Managed Rebecca' EXPECTED_DEVICE_NAME='Managed Rebecca' \
-  HUB_HEADSCALE_LOGIN_URL=https://headscale.example.test bash "$ROOT/server/engine/enroll.sh"
-grep -qx 'HUB_ENGINE_STATIC_PROFILE=' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
-grep -qx 'HUB_ENGINE_SKIP_BREEZE_RECONCILE=1' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
-
-export HOME="$TMP/resume/spark"
+# A pinned LAN address wins over route discovery.
+export HOME="$TMP/pinned/spark"
 mkdir -p "$HOME"
-export HUB_ENGINE_HOST=spark HUB_ENGINE_DEVICE_NAME='Retained Spark' EXPECTED_DEVICE_NAME='Retained Spark'
-export HUB_HEADSCALE_LOGIN_URL=https://headscale.example.test
-if FAKE_ENROLL_FAIL=1 bash "$ROOT/server/engine/enroll.sh"; then exit 1; fi
-[[ -f "$HOME/.hub-engine-daemon/.onboarding-pending" && -f "$HOME/joined-tailnet" && ! -f "$HOME/registered" ]]
-if HUB_ENGINE_ENROLL_TOKEN=wrong bash "$ROOT/server/engine/enroll.sh"; then exit 1; fi
-if FAKE_CONTROL_URL=https://other-headscale.example.test bash "$ROOT/server/engine/enroll.sh"; then exit 1; fi
-bash "$ROOT/server/engine/enroll.sh"
-[[ ! -f "$HOME/.hub-engine-daemon/.onboarding-pending" && -f "$HOME/registered" ]]
-[[ $(grep -c -- '--user enable --now hub-engine-daemon.service' "$HOME/systemctl.log") == 1 ]]
-unset HUB_HEADSCALE_LOGIN_URL
-
-export HOME="$TMP/already-joined/spark"
-mkdir -p "$HOME"
-touch "$HOME/joined-tailnet"
-if HUB_ENGINE_HOST=spark HUB_HEADSCALE_LOGIN_URL=https://headscale.example.test \
-  bash "$ROOT/server/engine/enroll.sh" >/dev/null 2>&1; then exit 1; fi
-[[ -f "$HOME/joined-tailnet" && ! -e "$HOME/.hub-engine-daemon" ]]
+HUB_ENGINE_LAN_ADDRESS=10.1.2.3 FAKE_LAN_UNUSED=1 HUB_ENGINE_HOST=spark HUB_ENGINE_DEVICE_NAME='Pinned Spark' EXPECTED_DEVICE_NAME='Pinned Spark' \
+  bash "$ROOT/server/engine/enroll.sh"
+grep -qx 'HUB_ENGINE_BIND=10.1.2.3' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
 
 export HOME="$TMP/no-profile"
 mkdir "$HOME"
@@ -192,8 +161,22 @@ if bash "$ROOT/server/engine/enroll.sh" >/dev/null 2>&1; then exit 1; fi
 [[ ! -e "$HOME/registered" && ! -e "$HOME/.hub-engine-daemon" ]]
 grep -q -- '--user disable --now hub-engine-daemon.service' "$HOME/systemctl.log"
 
-export HOME="$TMP/no-tailnet" FAKE_TAILNET=192.168.0.2
+# A non-RFC1918 route source is not a LAN address: the auth-off trust
+# boundary is the LAN, and a public or CGNAT source is a hard stop.
+export HOME="$TMP/no-lan" FAKE_LAN=8.8.8.8 HUB_ENGINE_HOST=spark
 mkdir "$HOME"
 if bash "$ROOT/server/engine/enroll.sh" >/dev/null 2>&1; then exit 1; fi
 [[ ! -e "$HOME/registered" && ! -e "$HOME/.hub-engine-daemon" && ! -e "$HOME/systemctl.log" ]]
-printf 'engine-daemon installer regressions passed\n'
+
+export HOME="$TMP/cgnat" FAKE_LAN=100.64.0.9 HUB_ENGINE_HOST=spark
+mkdir "$HOME"
+if bash "$ROOT/server/engine/enroll.sh" >/dev/null 2>&1; then exit 1; fi
+[[ ! -e "$HOME/registered" && ! -e "$HOME/.hub-engine-daemon" ]]
+
+# Spec 63: the whole run never touched system Tailscale or requested an
+# admission key.
+[[ ! -e "$HOME/tailscale.log" && ! -e "$HOME/tailnet-key.log" ]]
+for dir in "$TMP"/*/ "$TMP"/*/*/; do
+  if [[ -e "$dir/tailscale.log" || -e "$dir/tailnet-key.log" ]]; then exit 1; fi
+done
+printf 'engine-daemon trusted-LAN installer regressions passed\n'

@@ -31,6 +31,12 @@ function instanceId(): string {
   return read();
 }
 
+/** The Hub's stable instance identity, independent of the local link: every
+ * auth-on admission is bound to it whether or not a Hub bridge exists. */
+export function hubInstanceIdentity(): string {
+  return instanceId();
+}
+
 /** The local bridge and Hub must share an isolated network namespace. */
 export function engineInstanceConfig(): { hubId: string; port: number } | null {
   const raw = process.env.HUB_ENGINE_LINK_PORT;

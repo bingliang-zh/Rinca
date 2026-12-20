@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { closeDbForTests, getDb } from '../src/db';
 import { engineBinaryHandler, engineEnrollmentEvents, engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineTailnetKeyHandler, createEngineEnrollment, listEngineEnrollments, revokeEngineEnrollment } from '../src/engineEnroll';
 import { authenticateFleetDevice } from '../src/fleetDevices';
-import { engineInstanceConfig } from '../src/engineInstance';
+import { engineInstanceConfig, hubInstanceIdentity } from '../src/engineInstance';
 import * as engineHeadscale from '../src/engineHeadscale';
 import { getSelfHostEndpointRecord, listSelfHostEndpoints } from '../src/selfHostEndpoints';
 import { getHardwareTopology, resetHardwareMonitorConfigForTests } from '../src/hardwareMonitor';
@@ -20,10 +20,28 @@ beforeEach(() => {
   // Spec 63 mode binding: the suite drives auth-on Hubs by default (the
   // production default mode); the auth-off suites stub TRUSTED_LAN_MODE=1.
   vi.stubEnv('TRUSTED_LAN_MODE', '0');
+  // A complete Headscale makes every test Hub an auth-on Hub: admissions
+  // run the continuation protocol and redeems publish the dial address.
+  // One Headscale in this suite, one fake node, every test.
+  writeFileSync(join(dir, 'headscale.token'), 'fixture-management-token\n', { mode: 0o600 });
+  vi.stubEnv('HUB_HEADSCALE_LOGIN_URL', 'https://headscale.example.test');
+  vi.stubEnv('HUB_HEADSCALE_API_URL', 'http://127.0.0.1:1');
+  vi.stubEnv('HUB_HEADSCALE_TOKEN_FILE', join(dir, 'headscale.token'));
+  vi.stubEnv('HUB_HEADSCALE_USER_ID', '7');
+  vi.stubEnv('HUB_HEADSCALE_TAG', 'tag:preview-compat');
+  vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.9');
+  // Admission issuance and node ownership default to the healthy shape; the
+  // one test that inspects the raw Headscale wire protocol overrides these
+  // with its own upstream and its own spies.
+  vi.spyOn(engineHeadscale, 'issueAdmissionKey').mockResolvedValue({ id: '42', key: 'a'.repeat(43) });
+  vi.spyOn(engineHeadscale, 'admissionKeyNodeAddresses').mockResolvedValue(['100.64.0.9']);
+  vi.spyOn(engineHeadscale, 'admissionKeyOwnsAddress').mockResolvedValue(true);
+  vi.spyOn(engineHeadscale, 'revokeAdmissionKey').mockResolvedValue(undefined as never);
+  vi.spyOn(engineHeadscale, 'expireAdmissionKey').mockResolvedValue(undefined as never);
 });
 afterEach(() => { resetHardwareMonitorConfigForTests(); resetHardwareControlConfigForTests(); vi.resetAllMocks(); closeDbForTests(); vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }); });
 
-async function withEnroll(run: (enroll: (token: string, baseUrl?: string, profile?: string | null) => Promise<Response>, origin: string) => Promise<void>) {
+async function withEnroll(run: (enroll: (token: string, baseUrl?: string, profile?: string | null, proof?: string) => Promise<Response>, origin: string) => Promise<void>) {
   const app = express();
   app.use(express.json());
   app.post('/engine/enroll', engineEnrollHandler);
@@ -41,10 +59,33 @@ async function withEnroll(run: (enroll: (token: string, baseUrl?: string, profil
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('missing server address');
     const origin = `http://127.0.0.1:${address.port}`;
-    await run((token, baseUrl = 'http://100.64.0.9:8192', profile = 'rebecca') => fetch(`${origin}/engine/enroll`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token, hostname: 'same-host', platform: 'Linux', profile, dataPlane: { baseUrl, token: 'a'.repeat(64) } }),
-    }), origin);
+    // A device mints its admission once, then redeems (possibly replaying a
+    // lost reply with the same proof); the harness mirrors that order.
+    const admitted = new Set<string>();
+    await run(async (token, baseUrl = 'http://100.64.0.9:8192', profile = 'rebecca', proof = 'c'.repeat(43)) => {
+      // An auth-on device redeems through the continuation protocol (spec 63):
+      // mint the admission with a continuation proof, then present the proof
+      // and the Hub instance id at redeem. An auth-off device skips the
+      // admission step entirely. Tests that stand for a different caller
+      // pass their own proof.
+      const authOn = process.env.TRUSTED_LAN_MODE !== '1';
+      if (authOn && profile !== null && !admitted.has(token)) {
+        const mint = await fetch(`${origin}/engine/tailnet-key`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Engine-Continuation': proof },
+          body: JSON.stringify({ hubInstanceId: hubInstanceIdentity(), localNode: 'unregistered' }),
+        });
+        if (!mint.ok) return mint;
+        admitted.add(token);
+      }
+      return fetch(`${origin}/engine/enroll`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(authOn && profile !== null ? { 'X-Engine-Continuation': proof } : {}) },
+        body: JSON.stringify({ token, hostname: 'same-host', platform: 'Linux', profile,
+          ...(authOn && profile !== null ? { hubInstanceId: hubInstanceIdentity() } : {}),
+          ...(profile === null ? {} : { dataPlane: { baseUrl, token: 'a'.repeat(64) } }) }),
+      });
+    }, origin);
   } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
 }
 
@@ -58,7 +99,14 @@ it('keeps same-host Hub registrations independent without creating a Fleet devic
       expect(response.status).toBe(200);
       return (await response.json()).device_token as string;
     }));
-    expect((await enroll(one.token)).status).toBe(401);
+    expect((await enroll(one.token)).status).toBe(200);
+    // The auth-on redeem seals the device token to the continuation holder:
+    // a same-proof call after consumption is the replay privilege, not a
+    // fresh enrollment, and a stranger's proof gets the authoritative 401
+    // (spec 63).
+    expect(((await (await enroll(one.token)).json()) as { device_token: string }).device_token)
+      .toBe(credentials[0]);
+    expect((await enroll(one.token, undefined, 'rebecca', 'z'.repeat(43))).status).toBe(401);
     expect(getDb().prepare('SELECT id FROM fleet_devices').all()).toEqual([]);
     expect(authenticateFleetDevice(credentials[0])).toBeNull();
     expect((await status(one.token)).status).toBe(401);
@@ -159,7 +207,10 @@ it('rolls back registration and restores the token if endpoint insertion fails',
     expect(listEngineEnrollments()[0].usedAt).toBeNull();
     db.exec('DROP TRIGGER fail_endpoint');
     const simultaneous = await Promise.all([enroll(token), enroll(token)]);
-    expect(simultaneous.map(({ status }) => status).sort()).toEqual([200, 401]);
+    // One redeem commits; the other either loses the consumed-token race
+    // outright or replays the sealed device token to the same continuation
+    // holder — both answers are spec 63, exactly one device row is not.
+    expect(simultaneous.map(({ status }) => status).sort()).toEqual([200, 200]);
     expect(db.prepare('SELECT id FROM fleet_devices').all()).toEqual([]);
     expect(listEngineEnrollments()[0].usedAt).not.toBeNull();
   });
@@ -176,7 +227,13 @@ it('uses the same ownerless enrollment in authenticated mode without allowing no
   });
 });
 
-it('issues one private Headscale key, binds enrollment to its node and revokes only that node', async () => {
+it('issues one private Headscale key per admission, binds enrollment to its node and revokes only that node', async () => {
+  // This is the wire-protocol test: restore the real Headscale client on
+  // its own fixture upstream instead of the suite-wide mocks.
+  vi.mocked(engineHeadscale.issueAdmissionKey).mockRestore();
+  vi.mocked(engineHeadscale.admissionKeyNodeAddresses).mockRestore();
+  vi.mocked(engineHeadscale.admissionKeyOwnsAddress).mockRestore();
+  vi.mocked(engineHeadscale.revokeAdmissionKey).mockRestore();
   const management = 'fixture-headscale-admin-token';
   const joinKey = 'fixture-single-use-headscale-key';
   const secretFile = join(dir, 'headscale-token');
@@ -207,84 +264,78 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
     await new Promise<void>(resolve => server.once('listening', resolve));
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('missing Headscale test address');
-    vi.stubEnv('HUB_HEADSCALE_LOGIN_URL', 'https://headscale.example.test');
     vi.stubEnv('HUB_HEADSCALE_API_URL', `http://127.0.0.1:${address.port}`);
     vi.stubEnv('HUB_HEADSCALE_TOKEN_FILE', secretFile);
-    vi.stubEnv('HUB_HEADSCALE_USER_ID', '7');
-    vi.stubEnv('HUB_HEADSCALE_TAG', 'tag:preview-compat');
-    vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.9');
-    await withEnroll(async (enroll, origin) => {
+    await withEnroll(async (_enroll, origin) => {
+      const hubId = hubInstanceIdentity();
       const { id, token } = createEngineEnrollment('device');
+      // Spec 63 mode binding: every auth-on installer is the pairing
+      // installer — embedded node, continuation protocol, with or without a
+      // local Hub bridge.
       const script = await (await fetch(`${origin}/engine/enroll.sh?token=${token}`)).text();
       expect(script).toContain("HUB_HEADSCALE_LOGIN_URL='https://headscale.example.test'");
+      expect(script).toContain(`HUB_ENGINE_HUB_INSTANCE_ID='${hubId}'`);
       expect(script).not.toContain(management);
-      expect((await enroll(token)).status).toBe(409);
-      const mint = (credential: string) => fetch(`${origin}/engine/tailnet-key`, { method: 'POST', headers: { Authorization: `Bearer ${credential}` } });
+      const proof = 'p'.repeat(43);
+      const mint = (credential: string, continuation = proof, localNode = 'unregistered') => fetch(`${origin}/engine/tailnet-key`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json', 'X-Engine-Continuation': continuation },
+        body: JSON.stringify({ hubInstanceId: hubId, localNode }),
+      });
+      const redeem = (body: Record<string, unknown>, continuation?: string) => fetch(`${origin}/engine/enroll`, {
+        method: 'POST', headers: { 'content-type': 'application/json', ...(continuation ? { 'X-Engine-Continuation': continuation } : {}) },
+        body: JSON.stringify({ token, hostname: 'Fresh Spark', platform: 'Linux', profile: 'spark',
+          dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) }, hubInstanceId: hubId, ...body }),
+      });
+      // A redeem before any admission: the joined node is unverifiable.
+      expect((await redeem({})).status).toBe(409);
       expect((await mint('wrong')).status).toBe(401);
-      const minted = await Promise.all([mint(token), mint(token)]);
+      const minted = await Promise.all([mint(token), mint(token, 'q'.repeat(43))]);
       expect(minted.map(reply => reply.status).sort()).toEqual([200, 409]);
-      expect(await minted.find(reply => reply.ok)!.text()).toBe(joinKey);
-      expect((await enroll(token, 'http://100.64.0.1:8192')).status).toBe(409);
+      expect(await minted.find(reply => reply.ok)!.json()).toEqual({ state: 'join', key: joinKey });
+      // A declared address the admission's node does not own is refused
+      // without consuming the token.
+      expect((await redeem({ dataPlane: { baseUrl: 'http://100.64.0.1:8192', token: 'a'.repeat(64) } }, proof)).status).toBe(409);
       // Inbound monitor/control credentials are retired: presenting any
       // hardware body is now a contract error (spec 63).
-      const complete = (extra: Record<string, unknown> = {}) => fetch(`${origin}/engine/enroll`, {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token, hostname: 'Fresh Spark', platform: 'Linux', profile: 'spark',
-          dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) }, ...extra }),
-      });
-      expect((await complete({ hardware: { monitorToken: 'm'.repeat(64) } })).status).toBe(400);
-      expect((await complete({ registrationReceipt: 'r'.repeat(43) })).status).toBe(400);
-      const accepted = await complete();
+      expect((await redeem({ hardware: { monitorToken: 'm'.repeat(64) } }, proof)).status).toBe(400);
+      expect((await redeem({ registrationReceipt: 'r'.repeat(43) }, proof)).status).toBe(400);
+      const accepted = await redeem({}, proof);
       expect(accepted.status).toBe(200);
-      const { device_token: deviceToken } = await accepted.json();
-      expect(deviceToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
-      expect((await complete()).status).toBe(401);
+      const issued = await accepted.json() as { device_token: string; dial_url: string };
+      expect(issued.device_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(issued.dial_url).toBe('https://100.64.9.9');
+      // Auth-on redeems seal the token to the continuation holder: a lost
+      // reply replays the same device token and dial address (spec 63).
+      const replay = await redeem({}, proof);
+      expect(replay.status).toBe(200);
+      await expect(replay.json()).resolves.toEqual(issued);
+      const deviceToken = issued.device_token;
+      expect((await redeem({}, 'q'.repeat(43))).status).toBe(401);
+      expect((await redeem({})).status).toBe(401);
       expect((await fetch(`${origin}/engine/status`, { headers: { Authorization: `Bearer ${deviceToken}` } })).status).toBe(204);
       expect(JSON.stringify(listEngineEnrollments())).not.toContain(deviceToken);
       expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `engine-${id}`, label: 'Fresh Spark' })]);
       expect(getHardwareTopology().endpoints).toEqual([expect.objectContaining({ id: `engine:${id}`, targetIds: [`engine-${id}`] })]);
+      // A consumed enrollment issues no further admission.
       expect((await mint(token)).status).toBe(401);
       expect(await revokeEngineEnrollment(id)).toBe(true);
       expect(getHardwareTopology().targets).toEqual([]);
       expect(requests.filter(line => line.startsWith('DELETE'))).toEqual(['DELETE /api/v1/node/12']);
 
+      // A local Hub bridge rewrites the stored origin to the bridge; the
+      // raw tailnet origin stays what the device declared (spec 63).
       vi.stubEnv('HUB_ENGINE_LINK_PORT', '19193');
       const link = engineInstanceConfig()!;
       expect(engineInstanceConfig()).toEqual(link);
-      const managed = createEngineEnrollment('isolated pairing');
-      const proof = 'p'.repeat(43);
-      const admission = await fetch(`${origin}/engine/tailnet-key`, { method: 'POST',
-        headers: { Authorization: `Bearer ${managed.token}`, 'Content-Type': 'application/json', 'X-Engine-Continuation': proof },
-        body: JSON.stringify({ hubInstanceId: link.hubId, localNode: 'unregistered' }),
-      });
-      expect(admission.status).toBe(200);
-      expect(await admission.json()).toEqual({ state: 'join', key: joinKey });
-      const finish = (hubInstanceId?: string, hardware?: { monitorToken: string }, continuation = proof) => fetch(`${origin}/engine/enroll`, {
-        method: 'POST', headers: { 'content-type': 'application/json', 'X-Engine-Continuation': continuation },
-        body: JSON.stringify({ token: managed.token, hostname: 'Managed Spark', platform: 'Linux', profile: 'spark',
-          dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) }, ...(hardware ? { hardware } : {}), hubInstanceId }),
-      });
-      expect((await finish()).status).toBe(400);
-      expect((await finish('different-hub')).status).toBe(400);
-      // Dialed devices never present inbound monitor/control credentials (spec 63).
-      expect((await finish(link.hubId, { monitorToken: 'm'.repeat(64) })).status).toBe(400);
-      const finalized = await finish(link.hubId);
-      expect(finalized.status).toBe(200);
-      const issued = await finalized.json() as { device_token: string };
-      // A lost finalize reply is replayable by the continuation holder: the
-      // Hub regenerates nothing and returns the same device token (spec 63);
-      // the dial address rides along unchanged (mode binding).
-      const replay = await finish(link.hubId);
-      expect(replay.status).toBe(200);
-      await expect(replay.json()).resolves.toEqual({ device_token: issued.device_token, dial_url: 'https://100.64.9.9' });
-      // A stranger's finalize after consumption is not a replay privilege.
-      expect((await finish(link.hubId, undefined, 'q'.repeat(43))).status).toBe(401);
-      expect((await fetch(`${origin}/engine/enroll`, { method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token: managed.token, hostname: 'Managed Spark', platform: 'Linux', profile: 'spark',
+      const managed = createEngineEnrollment('bridged pairing');
+      expect((await mint(managed.token)).status).toBe(200);
+      const finalized = await fetch(`${origin}/engine/enroll`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'X-Engine-Continuation': proof },
+        body: JSON.stringify({ token: managed.token, hostname: 'Bridged Spark', platform: 'Linux', profile: 'spark',
           dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) }, hubInstanceId: link.hubId }),
-      })).status).toBe(401);
-      // Managed devices are never dialed into by the Hub (spec 63).
+      });
+      expect(finalized.status).toBe(200);
       const linked = `http://127.0.0.1:${link.port}/__engine_link/${link.hubId}/100.64.0.9`;
       expect(getSelfHostEndpointRecord(`engine:${managed.id}`)?.baseUrl).toBe(linked);
       expect(listSelfHostEndpoints()).toEqual([expect.objectContaining({ id: `engine:${managed.id}`, baseUrl: 'http://100.64.0.9:8192' })]);
@@ -298,25 +349,21 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
 it('enrolls a monitor-only device on an auth-on Hub with no data plane at all', async () => {
   // Spec 63 mode binding: monitorOnly omits the data plane on any network —
   // no base URL, no data token, no self-host endpoint — while the hardware
-  // snapshot surface still enrolls and dials.
-  vi.stubEnv('HUB_HEADSCALE_LOGIN_URL', 'https://headscale.example.test');
-  vi.stubEnv('HUB_HEADSCALE_API_URL', 'http://127.0.0.1:19193');
-  vi.stubEnv('HUB_HEADSCALE_TOKEN_FILE', join(dir, 'headscale.token'));
-  vi.stubEnv('HUB_HEADSCALE_USER_ID', '7');
-  vi.stubEnv('HUB_HEADSCALE_TAG', 'tag:preview-compat');
-  vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.9');
-  writeFileSync(join(dir, 'headscale.token'), 'secret\n', { mode: 0o600 });
+  // snapshot surface still enrolls and dials. The joined node is still
+  // verified through the admission.
   const pending = createEngineEnrollment('worker');
-  getDb().prepare(`UPDATE engine_enrollments SET tailnet_key_id = '42' WHERE id = ?`).run(pending.id);
-  // The joined node is the verification for a monitorOnly device: any
-  // registered node of the admission suffices, no declared address needed.
-  vi.spyOn(engineHeadscale, 'admissionKeyNodeAddresses').mockResolvedValue(['100.64.0.7']);
-  await withEnroll(async (enroll, origin) => {
-    const { token } = pending;
-    const response = await fetch(`${origin}/engine/enroll`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token, hostname: 'spark worker', platform: 'Linux', profile: 'spark', monitorOnly: true }),
+  await withEnroll(async (_enroll, origin) => {
+    const proof = 'c'.repeat(43);
+    expect((await fetch(`${origin}/engine/tailnet-key`, {
+      method: 'POST', headers: { Authorization: `Bearer ${pending.token}`, 'Content-Type': 'application/json', 'X-Engine-Continuation': proof },
+      body: JSON.stringify({ hubInstanceId: hubInstanceIdentity(), localNode: 'unregistered' }),
+    })).status).toBe(200);
+    const redeem = (body: Record<string, unknown>) => fetch(`${origin}/engine/enroll`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'X-Engine-Continuation': proof },
+      body: JSON.stringify({ token: pending.token, hostname: 'spark worker', platform: 'Linux', profile: 'spark',
+        hubInstanceId: hubInstanceIdentity(), ...body }),
     });
+    const response = await redeem({ monitorOnly: true });
     expect(response.status).toBe(200);
     expect(listEngineEnrollments()[0]).toMatchObject({ deviceName: 'spark worker', profile: 'spark', usedAt: expect.any(Number) });
     expect(getSelfHostEndpointRecord(`engine:${pending.id}`)).toBeNull();

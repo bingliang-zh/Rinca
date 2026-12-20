@@ -7,7 +7,7 @@ import { getDb } from './db';
 import { clearSelfHostEndpointCatalog } from './providerCatalog';
 import { fleetConnections } from './fleetConnections';
 import { engineEndpointId } from './engineEndpointId';
-import { engineInstanceConfig } from './engineInstance';
+import { engineInstanceConfig, hubInstanceIdentity } from './engineInstance';
 import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } from './engineAdmission';
 import { engineHardwareControlReady } from './engineHardwareFrames';
 import { hubNetworkMode, resolveHubDialUrl } from './networkMode';
@@ -146,25 +146,16 @@ export async function engineTailnetKeyHandler(req: Request, res: Response) {
   }
   issuingTailnetKeys.add(pending.id);
   try {
-    const config = engineHeadscaleConfig();
+    // Spec 63: an auth-off Hub runs zero tailnet, so no admission exists to
+    // mint — the mode is authoritative even over leftover configuration.
+    const config = hubNetworkMode() === 'auth-on' ? engineHeadscaleConfig() : null;
     if (!config) { res.sendStatus(404); return; }
-    const link = engineInstanceConfig();
-    if (link) {
-      await managedAdmission(req, res, token, pending, config, link.hubId);
-      return;
-    }
-    if (pending.tailnet_key_id || pending.continuation_token_hash) {
-      res.status(409).json({ error: 'tailnet_key_already_issued' }); return;
-    }
-    const issued = await issueAdmissionKey(config, Math.min(Date.now() + TAILNET_KEY_TTL, pending.created_at + TTL), config.tag);
-    const saved = transaction(db => db.prepare(`UPDATE engine_enrollments SET tailnet_key_id = ?
-      WHERE id = ? AND tailnet_key_id IS NULL AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`)
-      .run(issued.id, pending.id, Date.now() - TTL));
-    if (saved.changes !== 1) {
-      await expireAdmissionKey(config, issued.id);
-      res.status(401).json({ error: 'invalid_enrollment_token' }); return;
-    }
-    res.type('text/plain').send(issued.key);
+    // Spec 63 mode binding: every auth-on admission runs the continuation
+    // protocol, whether or not this Hub also runs a local bridge. One
+    // protocol, one recovery story; the legacy plaintext one-shot mint is
+    // retired.
+    await managedAdmission(req, res, token, pending, config, hubInstanceIdentity());
+    return;
   } catch {
     res.status(503).json({ error: 'headscale_unavailable' });
   } finally {
@@ -367,7 +358,10 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   }
 
   try {
-    const config = engineHeadscaleConfig();
+    // The mode is authoritative: startup rejects an auth-off Hub that still
+    // carries HUB_HEADSCALE_* (assertNetworkModeConfig), so under auth-off
+    // the device surface treats the deployment as running zero tailnet.
+    const config = hubNetworkMode() === 'auth-on' ? engineHeadscaleConfig() : null;
     if (config || pending.tailnet_key_id) {
       if (!config) throw new Error('headscale_unavailable');
       if (!pending.tailnet_key_id) {
@@ -405,14 +399,28 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     res.status(503).json({ error: 'headscale_unavailable' }); return;
   }
   let link: ReturnType<typeof engineInstanceConfig>;
-  try { link = engineInstanceConfig(); }
+  let headscale: ReturnType<typeof engineHeadscaleConfig>;
+  try {
+    link = engineInstanceConfig();
+    // The mode is authoritative (see above): an auth-off Hub pairs devices
+    // with zero tailnet involvement even in test environments that keep
+    // leftover Headscale settings.
+    headscale = hubNetworkMode() === 'auth-on' ? engineHeadscaleConfig() : null;
+  }
   catch { res.status(503).json({ error: 'engine_link_unavailable' }); return; }
-  if (link ? req.body.hubInstanceId !== link.hubId || pending.continuation_token_hash === null
-    : req.body.hubInstanceId !== undefined || pending.continuation_token_hash !== null) {
+  // Spec 63: an auth-on redeem is bound to the continuation-verified
+  // admission and the Hub instance identity, with or without a local bridge.
+  // auth-off reds carry neither (there is nothing to join).
+  const authBound = headscale !== null;
+  if (authBound || link) {
+    if (req.body.hubInstanceId !== hubInstanceIdentity() || pending.continuation_token_hash === null) {
+      res.status(400).json({ error: 'invalid_pairing_hub' }); return;
+    }
+  } else if (req.body.hubInstanceId !== undefined || pending.continuation_token_hash !== null) {
     res.status(400).json({ error: 'invalid_pairing_hub' }); return;
   }
   const continuation = req.get('x-engine-continuation') ?? '';
-  if (link && (!TOKEN.test(continuation) || !pending.continuation_token_hash
+  if ((authBound || link) && (!TOKEN.test(continuation) || !pending.continuation_token_hash
     || !verifiesContinuation(continuation, pending.continuation_token_hash))) {
     res.status(403).json({ error: 'invalid_tailnet_continuation' }); return;
   }
@@ -430,10 +438,10 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   // (spec 63); the same credential authenticates the dialed connection.
   const deviceToken = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
-  // Managed installs keep the fresh token sealed to the continuation holder
+  // Auth-on installs keep the fresh token sealed to the continuation holder
   // until the device proves it received the reply by dialing with it; a lost
   // reply then replays instead of stranding a consumed enrollment (spec 63).
-  const finalizeTokenBox = link ? sealAdmission(deviceToken, continuation, pending.id) : null;
+  const finalizeTokenBox = authBound || link ? sealAdmission(deviceToken, continuation, pending.id) : null;
   const id = transaction((db) => {
     const enrollment = db.prepare(`UPDATE engine_enrollments
       SET used_at = ?, device_id = ?, continuation_token_hash = NULL, tailnet_key_box = NULL,
@@ -478,17 +486,28 @@ export function engineEnrollScriptHandler(req: Request, res: Response) {
   if (!origin) { res.status(400).json({ error: 'invalid_origin' }); return; }
   let loginUrl: string | undefined;
   let link: ReturnType<typeof engineInstanceConfig>;
-  try { loginUrl = engineHeadscaleConfig()?.loginUrl; link = engineInstanceConfig(); }
+  let headscale: ReturnType<typeof engineHeadscaleConfig>;
+  try {
+    // The mode is authoritative: an auth-off Hub ships the zero-tailnet
+    // installer even in environments that keep leftover Headscale settings.
+    headscale = hubNetworkMode() === 'auth-on' ? engineHeadscaleConfig() : null;
+    loginUrl = headscale?.loginUrl; link = engineInstanceConfig();
+  }
   catch { res.status(503).json({ error: 'headscale_unavailable' }); return; }
   if (link && (!loginUrl || !origin.startsWith('https://'))) {
     res.status(503).json({ error: 'managed_pairing_requires_https_headscale' }); return;
   }
+  // Spec 63 mode binding: an auth-on Hub ships the pairing installer — the
+  // device joins through its embedded node and the continuation protocol,
+  // with or without a local bridge. An auth-off Hub ships the LAN installer:
+  // zero tailnet, LAN data plane, no admission step.
+  const pairingFlow = headscale !== null;
   res.setHeader('Cache-Control', 'no-store');
   res.type('text/x-shellscript').send(
     `#!/usr/bin/env bash\nHUB_ENGINE_HUB_URL='${origin}'\nHUB_ENGINE_ENROLL_TOKEN='${token}'\n`
     + (loginUrl ? `HUB_HEADSCALE_LOGIN_URL='${loginUrl}'\n` : '')
-    + (link ? `HUB_ENGINE_HUB_INSTANCE_ID='${link.hubId}'\nHUB_ENGINE_ENROLLMENT_ID='${pending.id}'\n` : '')
-    + fs.readFileSync(link ? managedScriptPath : scriptPath, 'utf8'));
+    + (pairingFlow || link ? `HUB_ENGINE_HUB_INSTANCE_ID='${hubInstanceIdentity()}'\nHUB_ENGINE_ENROLLMENT_ID='${pending.id}'\n` : '')
+    + fs.readFileSync(pairingFlow ? managedScriptPath : scriptPath, 'utf8'));
 }
 
 export function engineBinaryHandler(req: Request, res: Response) {
