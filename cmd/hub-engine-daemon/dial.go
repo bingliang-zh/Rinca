@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -41,12 +42,26 @@ type hardwareSurfaces struct {
 	control http.Handler // nil without the control role
 }
 
+// devicePlaneDial routes one TCP connection to the Hub device surface. On a
+// managed pairing it is the pairing's own tailnet node: after redeem the
+// device-plane address is the published dial address, and reaching it
+// requires the node (spec 63). It is nil only on the plain auth-off flow,
+// where the LAN carries the device plane directly.
+type devicePlaneDial func(ctx context.Context, network, address string) (net.Conn, error)
+
+func (d devicePlaneDial) transport() *http.Transport {
+	if d == nil {
+		return nil
+	}
+	return &http.Transport{DialContext: d}
+}
+
 // dialHub keeps one device-initiated connection to hubURL alive and answers
 // Hub requests from surfaces. It returns only when ctx is cancelled or the
 // Hub authoritatively retired the credential (spec 63).
-func dialHub(ctx context.Context, hubURL, stateFile string, surfaces hardwareSurfaces, validator protovalidate.Validator) error {
+func dialHub(ctx context.Context, hubURL, stateFile string, surfaces hardwareSurfaces, validator protovalidate.Validator, route devicePlaneDial) error {
 	for attempt := 0; ; attempt++ {
-		err := runDialSession(ctx, hubURL, stateFile, surfaces, validator)
+		err := runDialSession(ctx, hubURL, stateFile, surfaces, validator, route)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -72,7 +87,7 @@ func dialHub(ctx context.Context, hubURL, stateFile string, surfaces hardwareSur
 
 var errCredentialRetired = errors.New("the Hub retired this device credential; enroll again from the Hub")
 
-func runDialSession(ctx context.Context, hubURL, stateFile string, surfaces hardwareSurfaces, validator protovalidate.Validator) error {
+func runDialSession(ctx context.Context, hubURL, stateFile string, surfaces hardwareSurfaces, validator protovalidate.Validator, route devicePlaneDial) error {
 	contents, err := os.ReadFile(stateFile)
 	if err != nil {
 		return fmt.Errorf("no enrollment state at %s: %w", stateFile, err)
@@ -89,6 +104,11 @@ func runDialSession(ctx context.Context, hubURL, stateFile string, surfaces hard
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
+	if transport := route.transport(); transport != nil {
+		// A managed pairing reaches the dial address only through its own
+		// node; the plain LAN flow keeps the default transport.
+		client.Transport = transport
+	}
 	discovery, err := discoverTransports(ctx, client, hubURL, state.DeviceToken)
 	if err != nil {
 		return err
@@ -112,6 +132,9 @@ func runDialSession(ctx context.Context, hubURL, stateFile string, surfaces hard
 	options := &websocket.DialOptions{
 		HTTPHeader:      http.Header{"Authorization": []string{"Bearer " + state.DeviceToken}},
 		CompressionMode: websocket.CompressionDisabled,
+		// The connect handshake reaches the dial address through the same
+		// transport as discovery: the pairing node, when one exists.
+		HTTPClient: client,
 	}
 	conn, response, err := websocket.Dial(ctx, wsURL, options)
 	if response != nil && response.Body != nil {

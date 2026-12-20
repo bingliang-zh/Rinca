@@ -60,6 +60,9 @@ type enrollTarget struct {
 	// ContinuationProof authenticates a retried Tailnet admission on the
 	// managed flow; it is a header, never a body field (spec 63).
 	ContinuationProof string `json:"-"`
+	// route reaches the Hub device surface through this pairing's tailnet
+	// node on a managed pairing; nil only on the plain auth-off flow.
+	route devicePlaneDial `json:"-"`
 }
 
 type enrollState struct {
@@ -207,10 +210,13 @@ var deviceTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 // registrationValid checks the Hub device credential at the address the
 // enrollment published for device traffic (spec 63 mode binding).
-func registrationValid(hubURL, token string) bool {
+func registrationValid(hubURL, token string, route devicePlaneDial) bool {
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
+	if transport := route.transport(); transport != nil {
+		client.Transport = transport
+	}
 	request, err := http.NewRequest(http.MethodGet, hubURL+"/engine/status", nil)
 	if err != nil {
 		return false
@@ -236,6 +242,9 @@ func verifyEnrollmentStatus(target enrollTarget) (enrolled, authoritative bool) 
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
+	if transport := target.route.transport(); transport != nil {
+		client.Transport = transport
+	}
 	request, err := http.NewRequest(http.MethodGet, state.effectiveHubURL(target.HubURL)+"/engine/status", nil)
 	if err != nil {
 		return false, false
@@ -322,7 +331,7 @@ func VerifyEnrollment(target enrollTarget) (bool, error) {
 	if state.DeviceToken == "" {
 		return false, nil
 	}
-	return registrationValid(target.HubURL, state.DeviceToken), nil
+	return registrationValid(target.HubURL, state.DeviceToken, target.route), nil
 }
 
 // enrollDataPlane is the declared inference forwarding address plus the

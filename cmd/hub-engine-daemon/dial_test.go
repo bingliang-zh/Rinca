@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -156,7 +158,7 @@ func TestDialAnswersHubHardwareRequestsOnTheDeviceConnection(t *testing.T) {
 	go func() {
 		// One session suffices: the Hub ends it by closing, after which the
 		// loop would back off; the test cancels instead of looping forever.
-		done <- runDialSession(ctx, hub.URL, stateFile, surfaces, validator)
+		done <- runDialSession(ctx, hub.URL, stateFile, surfaces, validator, nil)
 	}()
 	select {
 	case err := <-done:
@@ -182,7 +184,7 @@ func TestDialStopsOnAuthoritativeUnauthorization(t *testing.T) {
 	}
 	hub := hub(t, "other-token", nil, true)
 	defer hub.Close()
-	err = runDialSession(context.Background(), hub.URL, stateFile, hardwareSurfaces{}, validator)
+	err = runDialSession(context.Background(), hub.URL, stateFile, hardwareSurfaces{}, validator, nil)
 	if err == nil || !strings.Contains(err.Error(), "enroll again") {
 		t.Fatalf("runDialSession = %v, want credential retirement", err)
 	}
@@ -191,7 +193,7 @@ func TestDialStopsOnAuthoritativeUnauthorization(t *testing.T) {
 	}
 	// The supervised loop retires the stored credential on the authoritative
 	// 401 and stops dialing (spec 63).
-	err = dialHub(context.Background(), hub.URL, stateFile, hardwareSurfaces{}, validator)
+	err = dialHub(context.Background(), hub.URL, stateFile, hardwareSurfaces{}, validator, nil)
 	if err == nil || !strings.Contains(err.Error(), "enroll again") {
 		t.Fatalf("dialHub = %v", err)
 	}
@@ -205,7 +207,7 @@ func TestDialRequiresAStoredDeviceToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = runDialSession(context.Background(), "http://127.0.0.1:1", filepath.Join(t.TempDir(), "missing.json"), hardwareSurfaces{}, validator)
+	err = runDialSession(context.Background(), "http://127.0.0.1:1", filepath.Join(t.TempDir(), "missing.json"), hardwareSurfaces{}, validator, nil)
 	if err == nil || !strings.Contains(err.Error(), "no enrollment state") {
 		t.Fatalf("runDialSession = %v", err)
 	}
@@ -240,5 +242,62 @@ func TestFrameErrorCarriesConnectDetail(t *testing.T) {
 	body, _ = json.Marshal(leak)
 	if strings.Contains(string(body), "hunter2") || !strings.Contains(string(body), `"code":"aborted"`) {
 		t.Fatalf("leaky error frame = %s", body)
+	}
+}
+
+// TestDialRoutesDialAddressTrafficThroughThePairingNode pins the steady-state
+// rule of spec 63: once the enrollment state carries a dial address, every
+// device-surface request (transports discovery and the connect handshake)
+// goes through the pairing's own node transport, and a node that has not
+// joined yet makes the session fail retryably — never a downgrade to the
+// plain network.
+func TestDialRoutesDialAddressTrafficThroughThePairingNode(t *testing.T) {
+	const token = "0123456789012345678901234567890123456789abc"
+	dir := t.TempDir()
+	stateFile := filepath.Join(dir, "enrollment.json")
+	if err := os.WriteFile(stateFile, []byte(`{"device_token":"`+token+`","dial_url":"http://100.64.9.9:443"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	validator, err := protovalidate.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The route stands for the pairing node: only the dial address is
+	// reachable through it; the bootstrap URL would be a downgrade.
+	tunnel := hub(t, token, []string{"hardware.get_snapshot"}, false)
+	defer tunnel.Close()
+	routed := 0
+	route := func(ctx context.Context, network, address string) (net.Conn, error) {
+		routed++
+		if want := "100.64.9.9:443"; address != want {
+			t.Errorf("node routed %s, want %s", address, want)
+		}
+		return (&net.Dialer{}).DialContext(ctx, "tcp", tunnel.Listener.Addr().String())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- runDialSession(ctx, "https://hub.example.test", stateFile, hardwareSurfaces{monitor: fixedMonitorHandler(t)}, validator, route)
+	}()
+	select {
+	case err := <-done:
+		if err != nil && !strings.Contains(err.Error(), "read from") {
+			t.Fatalf("routed dial session = %v", err)
+		}
+	case <-time.After(6 * time.Second):
+		t.Fatal("routed dial session never reached the hub through the node")
+	}
+	if routed == 0 {
+		t.Fatal("device-surface requests never used the pairing node")
+	}
+	// A node that has not joined yet: the session fails with the node error
+	// instead of silently trying the plain network.
+	unjoined := func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("the pairing has no joined node yet")
+	}
+	err = runDialSession(context.Background(), "https://hub.example.test", stateFile, hardwareSurfaces{}, validator, unjoined)
+	if err == nil || !strings.Contains(err.Error(), "no joined node") {
+		t.Fatalf("unjoined route must fail retryably, got %v", err)
 	}
 }

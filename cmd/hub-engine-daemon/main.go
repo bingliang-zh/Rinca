@@ -381,12 +381,17 @@ func main() {
 
 	// The Hub-dialer (spec 63): monitor, control, and events ride the
 	// device-initiated connection; the inbound listener stays data-plane only.
+	// This branch is the plain (auth-off) runtime: a Hub that published a
+	// tailnet dial address always pairs through HUB_ENGINE_PAIRINGS_DIR, whose
+	// dialer routes through the pairing's own node. A plain-runtime state
+	// that nonetheless carries a dial address reaches an address it cannot
+	// route — timeouts and backoff, never a downgrade to the bootstrap URL.
 	if hubURL := strings.TrimRight(os.Getenv("HUB_ENGINE_HUB_URL"), "/"); hubURL != "" {
 		stateFile := env("HUB_ENGINE_ENROLL_STATE_FILE",
 			"/home/bl/Services/hub-engine-daemon/enrollment.json")
 		dialSurfaces := hardwareSurfaces{monitor: surfaces.monitor, control: surfaces.control}
 		go func() {
-			if err := dialHub(context.Background(), hubURL, stateFile, dialSurfaces, validator); err != nil && !errors.Is(err, context.Canceled) {
+			if err := dialHub(context.Background(), hubURL, stateFile, dialSurfaces, validator, nil); err != nil && !errors.Is(err, context.Canceled) {
 				log.Printf("hub dial loop with %s stopped: %v", hubURL, err)
 			}
 		}()

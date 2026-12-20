@@ -258,6 +258,18 @@ func (n *Node) Dial(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
 	return n.server.Dial(ctx, "tcp", dst.String())
 }
 
+// DialDevicePlane connects to the Hub's tailnet device surface at the dial
+// address the Hub published at redeem (spec 63 mode binding). The tailnet
+// family is enforced; the port rides the published address, because the
+// Hub's ingress listener port belongs to the deployment, not to the device.
+func (n *Node) DialDevicePlane(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
+	tailnet := cgnat.Contains(dst.Addr()) || (dst.Addr().Is6() && dst.Addr().IsPrivate())
+	if !tailnet {
+		return nil, errors.New("invalid device-plane Tailnet destination")
+	}
+	return n.server.Dial(ctx, "tcp", dst.String())
+}
+
 func (n *Node) Close() error { return n.server.Close() }
 
 func pin(dir string, identity Identity) error {

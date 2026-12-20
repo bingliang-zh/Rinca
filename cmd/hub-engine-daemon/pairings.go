@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -322,9 +323,20 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 	}
 	// The managed pairing dials its Hub for monitor/control/events (spec 63).
 	// The inbound listener inside this pairing serves the data plane only.
+	route := func(ctx context.Context, network, address string) (net.Conn, error) {
+		if network != "tcp" {
+			return nil, errors.New("managed pairings route TCP only")
+		}
+		dst, err := netip.ParseAddrPort(address)
+		if err != nil {
+			return nil, err
+		}
+		return registry.Dial(ctx, manifest.Identity.HubID, dst)
+	}
+	target.route = route
 	go func() {
 		err := dialHub(nodeCtx, manifest.Identity.BootstrapURL, target.StateFile,
-			hardwareSurfaces{monitor: shared.monitor, control: shared.control}, validator)
+			hardwareSurfaces{monitor: shared.monitor, control: shared.control}, validator, route)
 		if errors.Is(err, errCredentialRetired) && nodeCtx.Err() == nil {
 			markRevoked()
 			return
@@ -375,6 +387,9 @@ func watchPairingRegistration(ctx context.Context, target enrollTarget, revoked 
 	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
+	if transport := target.route.transport(); transport != nil {
+		client.Transport = transport
+	}
 	for {
 		if ctx.Err() != nil {
 			return
