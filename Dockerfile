@@ -114,7 +114,7 @@ COPY --from=build /app/public               /app/public
 COPY --from=build /app/gateway              /app/gateway
 COPY --from=build --chmod=644 /app/app-metadata.json /app/app-metadata.json
 
-COPY --from=build /app/server/compat/ ./compat/
+COPY --from=build /app/server/engine/ ./engine/
 
 # Hub command entrypoint + SearXNG config + bundle supervisor.
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
@@ -134,7 +134,7 @@ RUN chmod 755 /usr/local/bin/docker-entrypoint.sh /usr/local/bin/docker-entrypoi
 # SearXNG has no `node` user, so the check switches uid explicitly.
 COPY --from=build --chmod=644 /app/check-payload.cjs /app/check-payload.cjs
 RUN node /app/check-payload.cjs --root /app/server --uid 1000 \
-      --dir node_modules --file dist/server.js --file package.json --file compat/enroll.sh \
+      --dir node_modules --file dist/server.js --file package.json --file engine/enroll.sh \
       --file /app/app-metadata.json --module @hub/agent-contract \
       --module @hub/proto/gen/hub/hardware/monitor/v1/snapshot_pb \
       --module @hub/proto/gen/hub/hardware/control/v1/control_pb
@@ -166,7 +166,7 @@ COPY --from=build /app/gateway              /app/gateway
 COPY --from=build --chmod=644 /app/app-metadata.json /app/app-metadata.json
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-COPY --from=build /app/server/compat/ ./compat/
+COPY --from=build /app/server/engine/ ./engine/
 RUN chmod 755 /usr/local/bin/docker-entrypoint.sh \
     # The Hub runs as uid 1000 and reads its whole payload; keep it readable
     # even if the build context carried restrictive modes.
@@ -182,7 +182,7 @@ RUN mkdir -p /app/server/data && chown node:node /app/server/data
 COPY --from=build --chmod=644 /app/check-payload.cjs /app/check-payload.cjs
 USER node
 RUN node /app/check-payload.cjs --no-drop \
-      --root /app/server --dir node_modules --file dist/server.js --file compat/enroll.sh \
+      --root /app/server --dir node_modules --file dist/server.js --file engine/enroll.sh \
       --file package.json --file /app/app-metadata.json --module @hub/agent-contract \
       --module @hub/proto/gen/hub/hardware/monitor/v1/snapshot_pb \
       --module @hub/proto/gen/hub/hardware/control/v1/control_pb
