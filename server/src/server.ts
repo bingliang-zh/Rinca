@@ -29,7 +29,7 @@ import {
   saveImageHistoryEntry,
 } from './historyStore';
 import { ImageMaterializationError, proxyImageRequest } from './images';
-import { fleetGatewayArchiveBytes, fleetGatewayDownload, fleetGatewayToolFile } from './fleetGatewayDownload';
+import { fleetGatewayArchiveBytes, fleetGatewayDownload } from './fleetGatewayDownload';
 import { proxySpeechRequest } from './speech';
 import type { SpeechSynthesisResult } from './ttsTypes';
 import { proxyBreezeTtsRequest, BREEZE_SPEECH_PATH } from './breezeTts';
@@ -525,10 +525,9 @@ const connectInstaller = (file: string, type: string, prefix: (origin: string, t
 };
 app.get(paths.connectSh, connectInstaller('connect.sh', 'text/x-shellscript', (encoded, token) => `#!/usr/bin/env bash\nHUB_FLEET_GATEWAY_ORIGIN_B64='${encoded}'\n${token ? `HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
 app.get(paths.connectPs1, connectInstaller('connect.ps1', 'text/plain', (encoded, token) => `$HubFleetGatewayOriginBase64='${encoded}'\n${token ? `$HubFleetGatewayEnrollmentTokenBase64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
-// One Gateway download set: the manifest that describes the published layout, one
-// gzip tar archive of the whole program, and the update tools an installer must
-// run before any Gateway file exists. Everything else stays unlisted and
-// unreachable; see hub-fleet-gateway/fleet-gateway-manifest.js for the inventory.
+// One Gateway download set: the manifest that describes the published layout and
+// one gzip tar archive of the whole program. Everything else stays unlisted and
+// unreachable; see internal/fleetgateway/release.go for the inventory.
 app.get(paths.downloads.fleetGateway.manifest, (_req, res) => {
   const { manifest } = fleetGatewayDownload();
   res.setHeader('Cache-Control', 'no-store');
@@ -539,12 +538,6 @@ app.get(paths.downloads.fleetGateway.archive, (_req, res) => {
   if (!archive) { res.sendStatus(404); return; }
   res.setHeader('Cache-Control', 'no-store');
   res.type('application/gzip').send(archive);
-});
-app.get(paths.downloads.fleetGateway.tool, (req, res) => {
-  const tool = fleetGatewayToolFile(String(req.params.tool));
-  if (!tool) { res.sendStatus(404); return; }
-  res.setHeader('Cache-Control', 'no-store');
-  res.type('text/javascript').send(tool);
 });
 
 app.get(paths.downloads.codex.installSh, (_req: Request, res: Response) => {

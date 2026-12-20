@@ -1,4 +1,5 @@
-import { expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { createGatewayReleaseDir, removeGatewayReleaseDir } from './helpers/fleetGatewayRelease';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), all: vi.fn(), online: new Set<string>(), revisions: {} as Record<string, string | null | undefined> }));
 vi.mock('../src/db', () => ({ getDb: () => ({ prepare: () => ({ get: mocks.get, all: mocks.all }) }) }));
@@ -7,7 +8,24 @@ vi.mock('../src/fleetConnections', () => ({
 }));
 import { fleetDeviceRouter } from '../src/fleetDevices';
 import { paths } from '../src/paths';
-import { latestFleetGatewayRevision } from '../src/fleetGatewayDownload';
+import { latestFleetGatewayRevision, resetFleetGatewayDownloadCache } from '../src/fleetGatewayDownload';
+
+// The Hub only publishes a Gateway revision when the whole release layout is
+// present, so this test runs against a data dir holding one Gateway program per
+// supported platform.
+let dataDir: string;
+
+beforeAll(() => {
+  dataDir = createGatewayReleaseDir();
+  process.env.AI_PROXY_HUB_DATA_DIR = dataDir;
+  resetFleetGatewayDownloadCache();
+});
+
+afterAll(() => {
+  delete process.env.AI_PROXY_HUB_DATA_DIR;
+  resetFleetGatewayDownloadCache();
+  removeGatewayReleaseDir(dataDir);
+});
 
 it('flags only online devices whose revision differs from the served one', async () => {
   const route = fleetDeviceRouter.stack.find((layer: any) => layer.route?.path === paths.fleet.devices) as any;
@@ -18,7 +36,8 @@ it('flags only online devices whose revision differs from the served one', async
     return res.json.mock.lastCall[0].devices as Array<{ id: string; gatewayUpgradable: boolean }>;
   };
 
-  const latest = latestFleetGatewayRevision()!;
+  const latest = latestFleetGatewayRevision();
+  expect(latest).toMatch(/^[0-9a-f]{64}$/);
   mocks.all.mockReturnValue([{ id: 'current' }, { id: 'stale' }, { id: 'legacy' }]);
   mocks.online = new Set(['current', 'stale', 'legacy']);
   mocks.revisions = { current: latest, stale: 'f'.repeat(64) };

@@ -547,17 +547,23 @@ installations that do not yet support the command.
 
 The Hub does not ship Gateway program files one download per file. It publishes
 one manifest (`GET /downloads/fleet-gateway/manifest.json`) and one gzip tar archive
-(`GET /downloads/fleet-gateway/fleet-gateway.tar.gz`) that carry the whole Gateway layout,
-plus the small update tools an installer needs before any Gateway file exists on
-disk. The Gateway inventory (`hub-fleet-gateway/manifest.json` in the build,
-served as that manifest) is the single inventory: the per-platform Go binary,
-the Node Pi worker sidecar files, and the installer/launcher scripts
-(`connect.sh`, `connect.ps1`). The Hub
-builds the archive and the gateway revision digest from it, and the Gateway
-installs, digests and rolls back the same layout, so a shipped source file
-that is not in the inventory neither downloads nor digests and nothing outside
-it is reachable as a download. Installers never carry a second file list; they
-run the packaged updater, which reads the manifest at runtime.
+(`GET /downloads/fleet-gateway/hub-fleet-gateway.tar.gz`) that carry the whole Gateway
+layout. There are no standalone update-tool downloads: the Go
+`hub-fleet-gateway` binary carries the updater, so an installer needs nothing but
+the manifest and the archive. `internal/fleetgateway/release.go` is the single
+authoritative inventory — the cross-compiled `hub-fleet-gateway` program per
+supported platform (`bin/hub-fleet-gateway-<goos>-<goarch>[.exe]`), the unchanged
+Node Pi worker sidecar files (`app/`), and the installer/launcher scripts
+(`connect.sh`, `connect.ps1`) — and `server/src/fleetGatewayDownload.ts` mirrors
+those lists. The Hub builds the archive and the gateway revision digest from that
+inventory, and the Gateway installs, digests and rolls back the same layout, so a
+source file that is not in the inventory neither downloads nor digests and nothing
+outside it is reachable as a download. The per-platform programs arrive in the
+Hub's release source tree under `<dataDir>/hub-fleet-gateway/`, the same delivery
+shape `hub-engine-daemon` uses; a Hub missing any member publishes nothing rather
+than half a layout. Installers never carry a second file list; they select this
+platform's member from the manifest, and `hub-fleet-gateway upgrade` re-reads the
+manifest at runtime for every later update.
 
 An update is transactional: fetch and verify the download,
 expand it to a
