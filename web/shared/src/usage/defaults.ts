@@ -64,6 +64,8 @@ export const USAGE_STRINGS: UsageStrings = {
       title: 'Decode throughput (estimated)',
       caption: 'Output tokens per second while generating. Streaming rows only.',
       empty: 'No decode data in range',
+      /** Decode panel only: label for the burst-sample visibility switch. */
+      showBurst: 'Show burst samples',
       estimatedHelp: 'Estimated value: the hub only sees the proxied stream — it has no engine-side telemetry — so decode throughput is inferred from proxy stream timing (output tokens ÷ first→last output-token window), which buffering or missing frames can skew.',
     },
     e2e: { title: 'End-to-end time', caption: 'Request start to finish, streaming and non-streaming rows.', empty: 'No end-to-end data in range' },

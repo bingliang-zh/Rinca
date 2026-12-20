@@ -221,6 +221,7 @@ describe('app i18n dictionary', () => {
       'perf.decode.title': 'usage.perf.decode.title',
       'perf.decode.caption': 'usage.perf.decode.caption',
       'perf.decode.empty': 'usage.perf.decode.empty',
+      'perf.decode.showBurst': 'usage.perf.decode.showBurst',
       'perf.decode.estimatedHelp': 'usage.perf.decode.estimatedHelp',
       'perf.e2e.title': 'usage.perf.e2e.title',
       'perf.e2e.caption': 'usage.perf.e2e.caption',

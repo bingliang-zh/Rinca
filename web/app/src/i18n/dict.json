@@ -1895,6 +1895,10 @@
     "en": "No decode data in range",
     "zh": "该范围内无 decode 数据"
   },
+  "usage.perf.decode.showBurst": {
+    "en": "Show burst samples",
+    "zh": "显示突发样本"
+  },
   "usage.perf.e2e.title": {
     "en": "End-to-end time",
     "zh": "端到端耗时"

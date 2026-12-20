@@ -7,6 +7,7 @@ import { PerfScatter } from '../components/PerfScatter';
 import { Pager } from '../components/Pager';
 import { compare, nextSort, SortableTh, type ModelUsageRow, type SortState } from '../components/SortableTable';
 import { SquareSelect } from '../components/SquareControls';
+import { KnobSwitch } from '../components/KnobSwitch';
 import { PIE_PALETTE, UsagePie } from '../components/UsagePie';
 import { fmtCompact, fmtTps } from '../usageFormat';
 import styles from './UsageView.module.css';
@@ -128,6 +129,9 @@ export function UsageView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [recentSort, setRecentSort] = useState<SortState>({ column: null, direction: null });
+  // Decode panel burst-sample visibility (spec 30): off by default, so the
+  // hollow no-decode-window dots stay out of the plot until asked for.
+  const [showDecodeBurst, setShowDecodeBurst] = useState(false);
   // Any number of detail rows may be open at once (row-independent).
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const toggleExpanded = (id: string) => {
@@ -518,6 +522,20 @@ export function UsageView({
                         <span className="usage-card-help-tooltip" role="tooltip">{meta.estimatedHelp}</span>
                       </span>
                     )}
+                    {metric === 'decode' && meta.showBurst && (
+                      // Far right of the title row: toggling re-derives the
+                      // scatter's y scale from the shown points.
+                      <KnobSwitch
+                        className="usage-panel-burst-switch"
+                        label={meta.showBurst}
+                        title={meta.showBurst}
+                        checked={showDecodeBurst}
+                        onToggle={setShowDecodeBurst}
+                        checkedSide="right"
+                        icon={<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>}
+                        checkedIcon={<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>}
+                      />
+                    )}
                   </h3>
                   <p className="usage-section-caption">{meta.caption}</p>
                 </header>
@@ -537,6 +555,7 @@ export function UsageView({
                   loading={perfLoading}
                   loadingLabel={str.perf.loading}
                   burstLabel={str.perf.burstLabel}
+                  showBurst={metric !== 'decode' || showDecodeBurst}
                   ariaLabel={`${meta.title} per request and model`}
                 />
               </section>
