@@ -109,12 +109,19 @@ func Enroll(target enrollTarget) (string, error) {
 	var accepted enrollState
 	for attempt := 0; ; attempt++ {
 		accepted, err = exchangeEnrollment(client, target.HubURL, target.ContinuationProof, payload)
-		if err == nil || !errors.Is(err, errReadiness) || attempt >= 11 {
+		if err == nil {
 			break
 		}
-		// A structured readiness failure is sent only before the token is
-		// consumed, so the enrollment stays re-usable while this installation
-		// still owns its Tailnet node.
+		// A managed finalize lost on the wire is replayable: the Hub keeps
+		// the token sealed to this continuation holder until the install
+		// completes (spec 63), so retrying either completes or replays the
+		// committed finalize. A structured readiness failure is sent only
+		// before the token is consumed, so the enrollment stays re-usable
+		// while this installation still owns its Tailnet node.
+		retryable := errors.Is(err, errReadiness) || (target.ContinuationProof != "" && !errors.Is(err, errEnrollRejected))
+		if !retryable || attempt >= 11 {
+			break
+		}
 		time.Sleep(time.Second)
 	}
 	if err != nil {
@@ -141,6 +148,10 @@ func finalizeEnrollment(temp *os.File, path string, state enrollState) error {
 
 var errReadiness = errors.New("Hub could not verify device readiness")
 
+// errEnrollRejected marks an authoritative HTTP reply that refused the
+// enrollment; only transport-level failures may hide a committed finalize.
+var errEnrollRejected = errors.New("the Hub refused the enrollment")
+
 func exchangeEnrollment(client *http.Client, hubURL, continuation string, payload []byte) (enrollState, error) {
 	var state enrollState
 	request, err := http.NewRequest(http.MethodPost, hubURL+"/engine/enroll", bytes.NewReader(payload))
@@ -166,7 +177,7 @@ func exchangeEnrollment(client *http.Client, hubURL, continuation string, payloa
 				return state, errReadiness
 			}
 		}
-		return state, fmt.Errorf("enroll returned %d", response.StatusCode)
+		return state, fmt.Errorf("%w: enroll returned %d", errEnrollRejected, response.StatusCode)
 	}
 	if err := json.NewDecoder(body).Decode(&state); err != nil {
 		return state, err

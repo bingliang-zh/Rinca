@@ -281,6 +281,7 @@ function createStructuredTables(): void {
       tailnet_key_box TEXT,
       tailnet_key_expires_at INTEGER,
       tailnet_recovering INTEGER,
+      finalize_token_box TEXT,
       revoked_at INTEGER
     );
 
@@ -823,6 +824,12 @@ export function getDb(): DatabaseSync {
   }
   if (!columnNames('engine_enrollments').has('device_token_hash')) {
     db!.exec('ALTER TABLE engine_enrollments ADD COLUMN device_token_hash TEXT');
+  }
+  if (!columnNames('engine_enrollments').has('finalize_token_box')) {
+    // The device token stays replayable to its continuation holder until the
+    // install completes, so a lost finalize reply never strands a consumed
+    // enrollment (spec 63).
+    db!.exec('ALTER TABLE engine_enrollments ADD COLUMN finalize_token_box TEXT');
   }
   if (!columnNames('engine_enrollments').has('control_enabled')) {
     // Per-device capability bit (spec 63): a dialed engine device serves

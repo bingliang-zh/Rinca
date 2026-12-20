@@ -103,18 +103,32 @@ export function engineEnrollmentEvents(_req: Request, res: Response) {
 interface PendingEnrollment {
   id: string;
   created_at: number;
+  used_at: number | null;
   tailnet_key_id: string | null;
   continuation_token_hash: string | null;
   tailnet_key_box: string | null;
   tailnet_key_expires_at: number | null;
   tailnet_recovering: number | null;
+  finalize_token_box: string | null;
 }
 
 function pendingEnrollment(token: string): PendingEnrollment | undefined {
   if (!TOKEN.test(token)) return undefined;
-  return getDb().prepare(`SELECT id, created_at, tailnet_key_id, continuation_token_hash,
-    tailnet_key_box, tailnet_key_expires_at, tailnet_recovering FROM engine_enrollments
+  return getDb().prepare(`SELECT id, created_at, used_at, tailnet_key_id, continuation_token_hash,
+    tailnet_key_box, tailnet_key_expires_at, tailnet_recovering, finalize_token_box FROM engine_enrollments
     WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`)
+    .get(hash(token), Date.now() - TTL) as unknown as PendingEnrollment | undefined;
+}
+
+// finalizeEnrollment also returns a used row: a device whose finalize reply
+// was lost on the wire must be able to replay it inside the enrollment TTL
+// (spec 63). Every consumer other than the finalize handler keeps using the
+// pending-only lookup.
+function finalizeEnrollment(token: string): PendingEnrollment | undefined {
+  if (!TOKEN.test(token)) return undefined;
+  return getDb().prepare(`SELECT id, created_at, used_at, tailnet_key_id, continuation_token_hash,
+    tailnet_key_box, tailnet_key_expires_at, tailnet_recovering, finalize_token_box FROM engine_enrollments
+    WHERE token_hash = ? AND revoked_at IS NULL AND created_at > ?`)
     .get(hash(token), Date.now() - TTL) as unknown as PendingEnrollment | undefined;
 }
 
@@ -122,7 +136,7 @@ export async function engineTailnetKeyHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
   const pending = token && pendingEnrollment(token);
-  if (!pending) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+  if (!pending || pending.used_at !== null) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
   if (issuingTailnetKeys.has(pending.id)) {
     res.status(409).json({ error: 'tailnet_admission_busy' }); return;
   }
@@ -277,8 +291,24 @@ export function engineHubOrigin(req: Request): string | null {
 
 export async function engineEnrollHandler(req: Request, res: Response) {
   const token = typeof req.body?.token === 'string' ? req.body.token : '';
-  const pending = pendingEnrollment(token);
+  const pending = finalizeEnrollment(token);
   if (!pending) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+  if (pending.used_at !== null) {
+    // The Hub committed this finalize but the device never saw the reply.
+    // The continuation holder can replay the call and receive the same
+    // Hub-generated device token again; nobody else can prove holdership.
+    let replayed: string | null = null;
+    const proof = req.get('x-engine-continuation') ?? '';
+    try {
+      if (pending.finalize_token_box && TOKEN.test(proof)) {
+        replayed = openAdmission(pending.finalize_token_box, proof, pending.id);
+      }
+    } catch { replayed = null; }
+    if (!replayed) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ device_token: replayed });
+    return;
+  }
   const name = typeof req.body?.hostname === 'string' ? req.body.hostname.trim().slice(0, 120) : '';
   if (!name || req.body.platform !== 'Linux') { res.status(400).json({ error: 'invalid_device' }); return; }
   const profile = req.body.profile;
@@ -341,13 +371,17 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   // (spec 63); the same credential authenticates the dialed connection.
   const deviceToken = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
+  // Managed installs keep the fresh token sealed to the continuation holder
+  // until the device proves it received the reply by dialing with it; a lost
+  // reply then replays instead of stranding a consumed enrollment (spec 63).
+  const finalizeTokenBox = link ? sealAdmission(deviceToken, continuation, pending.id) : null;
   const id = transaction((db) => {
     const enrollment = db.prepare(`UPDATE engine_enrollments
       SET used_at = ?, device_name = ?, device_profile = ?, device_token_hash = ?, hardware_origin = ?, hardware_hub_id = ?,
-        continuation_token_hash = NULL, tailnet_key_box = NULL, tailnet_key_expires_at = NULL
+        continuation_token_hash = NULL, tailnet_key_box = NULL, tailnet_key_expires_at = NULL, finalize_token_box = ?
       WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND tailnet_key_id IS ?
         AND tailnet_recovering IS NULL AND created_at > ? RETURNING id`)
-      .get(now, name, profile, hash(deviceToken), baseUrl, link?.hubId ?? null,
+      .get(now, name, profile, hash(deviceToken), baseUrl, link?.hubId ?? null, finalizeTokenBox,
         hash(token), pending.tailnet_key_id, now - TTL);
     if (typeof enrollment?.id !== 'string') return null;
     if (!monitorOnly) db.prepare(`INSERT INTO self_host_endpoints (id, name, base_url, api_key, enabled, created_at, updated_at)

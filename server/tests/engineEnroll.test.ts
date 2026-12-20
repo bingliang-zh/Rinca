@@ -256,8 +256,8 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
       });
       expect(admission.status).toBe(200);
       expect(await admission.json()).toEqual({ state: 'join', key: joinKey });
-      const finish = (hubInstanceId?: string, hardware?: { monitorToken: string }) => fetch(`${origin}/engine/enroll`, {
-        method: 'POST', headers: { 'content-type': 'application/json', 'X-Engine-Continuation': proof },
+      const finish = (hubInstanceId?: string, hardware?: { monitorToken: string }, continuation = proof) => fetch(`${origin}/engine/enroll`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'X-Engine-Continuation': continuation },
         body: JSON.stringify({ token: managed.token, hostname: 'Managed Spark', platform: 'Linux', profile: 'spark',
           dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) }, ...(hardware ? { hardware } : {}), hubInstanceId }),
       });
@@ -265,7 +265,21 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
       expect((await finish('different-hub')).status).toBe(400);
       // Dialed devices never present inbound monitor/control credentials (spec 63).
       expect((await finish(link.hubId, { monitorToken: 'm'.repeat(64) })).status).toBe(400);
-      expect((await finish(link.hubId)).status).toBe(200);
+      const finalized = await finish(link.hubId);
+      expect(finalized.status).toBe(200);
+      const issued = await finalized.json() as { device_token: string };
+      // A lost finalize reply is replayable by the continuation holder: the
+      // Hub regenerates nothing and returns the same device token (spec 63).
+      const replay = await finish(link.hubId);
+      expect(replay.status).toBe(200);
+      await expect(replay.json()).resolves.toEqual({ device_token: issued.device_token });
+      // A stranger's finalize after consumption is not a replay privilege.
+      expect((await finish(link.hubId, undefined, 'q'.repeat(43))).status).toBe(401);
+      expect((await fetch(`${origin}/engine/enroll`, { method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: managed.token, hostname: 'Managed Spark', platform: 'Linux', profile: 'spark',
+          dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) }, hubInstanceId: link.hubId }),
+      })).status).toBe(401);
       // Managed devices are never dialed into by the Hub (spec 63).
       const linked = `http://127.0.0.1:${link.port}/__engine_link/${link.hubId}/100.64.0.9`;
       expect(getSelfHostEndpointRecord(`engine:${managed.id}`)?.baseUrl).toBe(linked);
