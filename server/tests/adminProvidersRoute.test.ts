@@ -610,7 +610,7 @@ describe('admin session boundary', () => {
     expect(result.status).toBe(200);
     expect(result.headers.get('cache-control')).toBe('no-store');
     const { command } = await result.json();
-    const installer = command.match(/^set -euo pipefail; curl -fsSL '([^'\n]+)' \| bash$/)?.[1];
+    const installer = command.match(/^curl -fsSL '([^'\n]+)' \| bash$/)?.[1];
     expect(installer).toBeTruthy();
     expect((await realFetch(installer)).status).toBe(200);
   });
