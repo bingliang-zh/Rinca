@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"buf.build/go/protovalidate"
+
 	"github.com/bingliangWithBots/ai-proxy-hub/internal/enginetailnet"
 	"github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1/controlv1connect"
 	"github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
@@ -146,7 +148,7 @@ func bindPairing(dir string, control bool, shared compatSurfaces) (http.Handler,
 	return shared.bind(func() []string { return []string{data} }, func() string { return monitor }, controlToken), nil
 }
 
-func servePairingDirectory(ctx context.Context, root string, shared compatSurfaces) error {
+func servePairingDirectory(ctx context.Context, root string, shared compatSurfaces, validator protovalidate.Validator) error {
 	if !filepath.IsAbs(root) || !privateDir(root) {
 		return errors.New("managed pairing root must be a private absolute directory")
 	}
@@ -204,7 +206,7 @@ func servePairingDirectory(ctx context.Context, root string, shared compatSurfac
 			workerCtx, cancel := context.WithCancel(ctx)
 			workers[id] = worker{cancel, manifest}
 			go func() {
-				err := servePairing(workerCtx, dir, manifest, shared, registry)
+				err := servePairing(workerCtx, dir, manifest, shared, registry, validator)
 				select {
 				case completed <- finished{id, err}:
 				case <-ctx.Done():
@@ -273,7 +275,7 @@ func tryPairingLock(dir string) (func(), error) {
 	return func() { _ = file.Close() }, nil
 }
 
-func servePairing(ctx context.Context, dir string, manifest pairingManifest, shared compatSurfaces, registry *enginetailnet.Registry) error {
+func servePairing(ctx context.Context, dir string, manifest pairingManifest, shared compatSurfaces, registry *enginetailnet.Registry, validator protovalidate.Validator) error {
 	unlock, err := tryPairingLock(dir)
 	if err != nil {
 		return err
@@ -315,6 +317,15 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 	nodeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	target := enrollTarget{HubURL: manifest.Identity.BootstrapURL, StateFile: filepath.Join(dir, "enrollment.json")}
+	// The managed pairing dials its Hub for monitor/control/events (spec 63).
+	// The inbound listener inside this pairing serves the data plane only.
+	go func() {
+		err := dialHub(nodeCtx, manifest.Identity.BootstrapURL, target.StateFile,
+			hardwareSurfaces{monitor: shared.monitor, control: shared.control}, validator)
+		if err != nil && !errors.Is(err, context.Canceled) && nodeCtx.Err() == nil {
+			log.Printf("managed pairing %s: hub dial stopped: %v", manifest.Identity.HubID, err)
+		}
+	}()
 	// Retire only on an authenticated call to the pinned origin that returns
 	// an authoritative 401 for the already accepted registration credential.
 	revoked := make(chan struct{}, 1)

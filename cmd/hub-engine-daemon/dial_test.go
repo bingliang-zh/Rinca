@@ -1,0 +1,200 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"buf.build/go/protovalidate"
+	monitorpb "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1"
+	monitorv1connect "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
+	"github.com/coder/websocket"
+)
+
+func ptrDial(value float64) *float64 { return &value }
+
+type fixedSource struct{ message *monitorpb.Snapshot }
+
+func (f fixedSource) Message() *monitorpb.Snapshot { return f.message }
+
+func fixedMonitorHandler(t *testing.T) http.Handler {
+	t.Helper()
+	validator, err := protovalidate.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &monitorService{
+		collector: fixedSource{&monitorpb.Snapshot{
+			Version: 1, SampledAt: float64(time.Now().UnixMilli()),
+			Host: &monitorpb.HostMetrics{BootId: "boot-dial"},
+			Cpu:  &monitorpb.CpuMetrics{LogicalCores: 4},
+			Memory: &monitorpb.MemoryMetrics{
+				Architecture: monitorpb.MemoryArchitecture_MEMORY_ARCHITECTURE_HOST_ONLY,
+				UsedBytes:    ptrDial(1000.0), TotalBytes: ptrDial(2000.0),
+			},
+		}},
+		validator: validator,
+	}
+	_, handler := monitorv1connect.NewHardwareMonitorServiceHandler(service)
+	return handler
+}
+
+// hub simulates the Hub device surface: transport discovery plus a
+// WebSocket connection that issues hardware frames at the daemon.
+func hub(t *testing.T, token string, requests []string, retired bool) *httptest.Server {
+	t.Helper()
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authorized := r.Header.Get("Authorization") == "Bearer "+token
+		switch r.URL.Path {
+		case "/api/fleet/device/transports":
+			if !authorized {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"protocol_version": 1, "transports": []string{"websocket"}})
+		case "/api/fleet/device/connect":
+			if retired || !authorized {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+			if err != nil {
+				return
+			}
+			defer conn.Close(websocket.StatusNormalClosure, "hub bye")
+			ctx := r.Context()
+			readUntil := func(want func(raw []byte) bool) ([]byte, error) {
+				for {
+					_, raw, err := conn.Read(ctx)
+					if err != nil {
+						return nil, err
+					}
+					if want(raw) {
+						return raw, nil
+					}
+				}
+			}
+			if raw, err := readUntil(func(raw []byte) bool { return strings.Contains(string(raw), "engine.capabilities") }); err != nil {
+				t.Errorf("daemon announcement frame missing: %v", err)
+				return
+			} else if !strings.Contains(string(raw), `"monitor":true`) || !strings.Contains(string(raw), `"control":false`) {
+				t.Errorf("daemon capabilities = %s", raw)
+			}
+			for i, op := range requests {
+				id := fmt.Sprintf("req-%d", i)
+				body, _ := json.Marshal(map[string]any{"v": 1, "type": "request", "id": id, "op": op, "params": map[string]any{}})
+				if err := conn.Write(ctx, websocket.MessageText, body); err != nil {
+					return
+				}
+				raw, err := readUntil(func(raw []byte) bool { return strings.Contains(string(raw), `"id":"`+id+`"`) })
+				if err != nil {
+					return
+				}
+				var frame struct {
+					ID     string `json:"id"`
+					OK     bool   `json:"ok"`
+					Result struct {
+						Snapshot struct {
+							Version float64 `json:"version"`
+						} `json:"snapshot"`
+					} `json:"result"`
+					Error struct {
+						Code string `json:"code"`
+					} `json:"error"`
+				}
+				if json.Unmarshal(raw, &frame) != nil || frame.ID != id {
+					t.Errorf("daemon response frame = %s", raw)
+					return
+				}
+				switch op {
+				case "hardware.get_snapshot":
+					if !frame.OK || frame.Result.Snapshot.Version != 1 {
+						t.Errorf("snapshot frame = %s", raw)
+					}
+				case "hardware.get_status":
+					if frame.OK || frame.Error.Code != "surface_unavailable" {
+						t.Errorf("control frame = %s, want surface_unavailable", raw)
+					}
+				default:
+					if frame.OK || frame.Error.Code != "unsupported_op" {
+						t.Errorf("bogus frame = %s, want unsupported_op", raw)
+					}
+				}
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	return server
+}
+
+func TestDialAnswersHubHardwareRequestsOnTheDeviceConnection(t *testing.T) {
+	const token = "0123456789012345678901234567890123456789abc"
+	dir := t.TempDir()
+	stateFile := filepath.Join(dir, "enrollment.json")
+	if err := os.WriteFile(stateFile, []byte(`{"device_token":"`+token+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	validator, err := protovalidate.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := hub(t, token, []string{"hardware.get_snapshot", "hardware.get_status", "hardware.bogus_op"}, false)
+	defer hub.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	surfaces := hardwareSurfaces{monitor: fixedMonitorHandler(t)}
+	done := make(chan error, 1)
+	go func() {
+		// One session suffices: the Hub ends it by closing, after which the
+		// loop would back off; the test cancels instead of looping forever.
+		done <- runDialSession(ctx, hub.URL, stateFile, surfaces, validator)
+	}()
+	select {
+	case err := <-done:
+		// The hub closed the connection after serving every request; that is
+		// the expected end of a session. t.Errorf failures above report gaps.
+		if err != nil && !strings.Contains(err.Error(), "read from") {
+			t.Fatalf("dial session = %v", err)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("dial session never served the hub requests")
+	}
+}
+
+func TestDialStopsOnAuthoritativeUnauthorization(t *testing.T) {
+	dir := t.TempDir()
+	stateFile := filepath.Join(dir, "enrollment.json")
+	if err := os.WriteFile(stateFile, []byte(`{"device_token":"0123456789012345678901234567890123456789abc"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	validator, err := protovalidate.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := hub(t, "other-token", nil, true)
+	defer hub.Close()
+	err = runDialSession(context.Background(), hub.URL, stateFile, hardwareSurfaces{}, validator)
+	if err == nil || !strings.Contains(err.Error(), "enroll again") {
+		t.Fatalf("runDialSession = %v, want credential retirement", err)
+	}
+}
+
+func TestDialRequiresAStoredDeviceToken(t *testing.T) {
+	validator, err := protovalidate.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = runDialSession(context.Background(), "http://127.0.0.1:1", filepath.Join(t.TempDir(), "missing.json"), hardwareSurfaces{}, validator)
+	if err == nil || !strings.Contains(err.Error(), "no enrollment state") {
+		t.Fatalf("runDialSession = %v", err)
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -370,7 +371,7 @@ func main() {
 	if pairingsDir != "" {
 		// The shared runtime never binds a host TCP listener in managed mode.
 		// Every pairing has its own authenticated userspace listener.
-		log.Fatal(servePairingDirectory(context.Background(), pairingsDir, surfaces))
+		log.Fatal(servePairingDirectory(context.Background(), pairingsDir, surfaces, validator))
 	}
 
 	// The monitor token file belongs to the previous monitor agent's user; a
@@ -393,6 +394,19 @@ func main() {
 	}
 	dataTokens := multiTokenFileReader(os.Getenv("HUB_ENGINE_TOKEN_FILE"))
 	mux := surfaces.bind(dataTokens, monitorToken, controlToken)
+
+	// The Hub-dialer (spec 63): monitor, control, and events ride the
+	// device-initiated connection; the inbound listener stays data-plane only.
+	if hubURL := strings.TrimRight(os.Getenv("HUB_ENGINE_HUB_URL"), "/"); hubURL != "" {
+		stateFile := env("HUB_ENGINE_ENROLL_STATE_FILE",
+			"/home/bl/Services/hub-engine-daemon/enrollment.json")
+		dialSurfaces := hardwareSurfaces{monitor: surfaces.monitor, control: surfaces.control}
+		go func() {
+			if err := dialHub(context.Background(), hubURL, stateFile, dialSurfaces, validator); err != nil && !errors.Is(err, context.Canceled) {
+				log.Printf("hub dial loop with %s stopped: %v", hubURL, err)
+			}
+		}()
+	}
 
 	// Enrollment state: the one-line `hub-engine-daemon enroll` subcommand writes
 	// it; the service only verifies and reports, never auto-onboards.

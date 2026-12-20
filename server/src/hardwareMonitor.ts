@@ -21,6 +21,7 @@ import { emitLogEvent } from './logger';
 import { getSelfHostEndpointRecord, listSelfHostEndpointRecords } from './selfHostEndpoints';
 import { engineEnrollmentId } from './engineEndpointId';
 import { engineHardwareTargets } from './engineHardwareTargets';
+import { engineHardwareConnection } from './engineHardwareFrames';
 import { InferenceMonitor, type InferenceEndpoint } from './inferenceMonitor';
 import {
   deleteHardwareTelemetryBefore,
@@ -87,6 +88,8 @@ interface ConfiguredHardwareTarget extends HardwareTarget {
   requestBaseUrl?: string;
   endpoints?: string[];
   pairingEndpointId?: string;
+  /** Set for pairing-owned targets: the Hub reaches them via the dialed frame plane. */
+  hardwareDeviceId?: string;
 }
 
 interface HardwareMonitorConfig {
@@ -420,9 +423,9 @@ function config(): HardwareMonitorConfig {
   const manual = configCache ??= loadConfig();
   const managed = compatHardwareView();
   if (!managed.length) return manual;
-  const targets = managed.map(({ cardId, label, baseUrl, requestBaseUrl, monitorToken, endpointId, override }): ConfiguredHardwareTarget => ({
+  const targets = managed.map(({ cardId, label, baseUrl, requestBaseUrl, monitorToken, endpointId, id, override }): ConfiguredHardwareTarget => ({
     ...(override ?? { id: cardId, label, groupId: cardId, filesystems: [] }),
-    baseUrl, requestBaseUrl, token: monitorToken, endpoints: [endpointId], pairingEndpointId: endpointId,
+    baseUrl, requestBaseUrl, token: monitorToken ?? '', endpoints: [endpointId], pairingEndpointId: endpointId, hardwareDeviceId: id,
   }));
   return {
     enabled: true,
@@ -761,17 +764,29 @@ async function pollTarget(
   collectedAt: number,
 ): Promise<void> {
   try {
-    const client = hardwareMonitorClient(target.requestBaseUrl ?? target.baseUrl);
-    const response = await client.getSnapshot({}, {
-      headers: { Authorization: `Bearer ${target.token}` },
-      timeoutMs: REQUEST_TIMEOUT_MS,
-    });
-    const message = response.snapshot;
-    if (!message) throw new HardwareContractError('snapshot is required by the contract');
+    // Engine devices are reached over the device-initiated connection when it
+    // is up (spec 63); the direct URL stays for transitional LAN targets.
+    const frames = target.hardwareDeviceId ? engineHardwareConnection(target.hardwareDeviceId) : null;
+    let message: object;
+    if (frames?.monitorCapable) {
+      message = await frames.getSnapshot() as object;
+    } else if (target.hardwareDeviceId && !target.token) {
+      // A dialed device without a live connection is simply offline: the Hub
+      // never dials into it (spec 63).
+      throw new Error('device_offline');
+    } else {
+      const client = hardwareMonitorClient(target.requestBaseUrl ?? target.baseUrl);
+      const response = await client.getSnapshot({}, {
+        headers: { Authorization: `Bearer ${target.token}` },
+        timeoutMs: REQUEST_TIMEOUT_MS,
+      });
+      if (!response.snapshot) throw new HardwareContractError('snapshot is required by the contract');
+      message = response.snapshot;
+    }
     // The agent validated the message before serving it; re-running the shared
     // rules here keeps a broken agent from storing a wrong value silently.
-    validateHardwareContract(SnapshotSchema, message);
-    const snapshot = snapshotFromProto(message, target);
+    validateHardwareContract(SnapshotSchema, message as never);
+    const snapshot = snapshotFromProto(message as never, target);
     storeAttempt({
       targetId: target.id,
       collectedAt,

@@ -5,6 +5,7 @@ import { isTailnetIpv4 } from './tailnet';
 import * as net from 'node:net';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { hardwareControlClient, validateHardwareContract, type HardwareControlClient } from './hardwareWire';
+import { engineHardwareConnection } from './engineHardwareFrames';
 import {
   GetStatusResponseSchema,
   HardwareMode,
@@ -60,6 +61,8 @@ interface HardwareControlTargetConfig {
   baseUrl: string;
   token: string;
   managedLabel?: string;
+  /** Pairing-owned targets ride the dialed frame plane when it is up. */
+  hardwareDeviceId?: string;
 }
 
 function definitionFor(target: HardwareControlTargetConfig): HardwareControlTarget {
@@ -172,8 +175,14 @@ function managedControlView() {
   const pairings = compatHardwareView();
   return {
     overridden: new Set(pairings.filter(row => row.override).map(row => row.cardId)),
-    targets: pairings.flatMap(({ cardId, label, requestBaseUrl, controlToken, override }): HardwareControlTargetConfig[] =>
-      controlToken ? [{ id: cardId, baseUrl: requestBaseUrl, token: controlToken, managedLabel: override?.label ?? label }] : []),
+    targets: pairings.flatMap(({ cardId, id, label, requestBaseUrl, controlToken, controlEnabled, override }): HardwareControlTargetConfig[] =>
+      // A pairing serves control either through a legacy control token or as a
+      // dialed device whose connection announced the control surface; the
+      // scope bit on the row gates it independently of the credential.
+      (controlToken || controlEnabled)
+        ? [{ id: cardId, baseUrl: requestBaseUrl, token: controlToken ?? '', hardwareDeviceId: id,
+            managedLabel: override?.label ?? label }]
+        : []),
   };
 }
 
@@ -225,6 +234,22 @@ async function request(
   target: HardwareControlTargetConfig,
   mode?: Pick<SetModeRequest, 'mode'> | Pick<SetModeRequest, 'modeId'>,
 ): Promise<{ status?: StatusResponse; operation?: StatusResponse['operation'] }> {
+  // Engine devices answer control requests on their device-initiated
+  // connection when it is up (spec 63); the direct URL is transitional.
+  const frames = target.hardwareDeviceId ? engineHardwareConnection(target.hardwareDeviceId) : null;
+  if (frames?.controlCapable) {
+    if (mode === undefined) {
+      const status = await frames.getStatus() as StatusResponse;
+      return { status };
+    }
+    const response = await frames.setMode(mode) as { operation?: StatusResponse['operation'] };
+    return { operation: response.operation };
+  }
+  if (target.hardwareDeviceId && !target.token) {
+    // Dialed device with no live connection: there is no inbound port to dial
+    // (spec 63); the target is offline, not misrouted.
+    throw new HardwareControlError(502, 'hardware_control_unavailable');
+  }
   const client = hardwareControlClient(target.baseUrl);
   const headers = { Authorization: `Bearer ${target.token}` };
   if (mode === undefined) {

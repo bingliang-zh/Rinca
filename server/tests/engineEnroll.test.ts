@@ -249,7 +249,7 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
       expect((await complete()).status).toBe(401);
       expect((await fetch(`${origin}/engine/status`, { headers: { Authorization: `Bearer ${deviceToken}` } })).status).toBe(204);
       expect(JSON.stringify(listEngineEnrollments())).not.toContain(deviceToken);
-      expect(verifyEngineReadiness).toHaveBeenLastCalledWith("http://100.64.0.9:8192", monitorToken, controlToken, false);
+      expect(verifyEngineReadiness).toHaveBeenLastCalledWith("http://100.64.0.9:8192", monitorToken, controlToken, false, id);
       expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `compat-${id}`, label: 'Fresh Spark' })]);
       expect(getHardwareTopology().endpoints).toEqual([expect.objectContaining({ id: `engine:${id}`, targetIds: [`compat-${id}`] })]);
       expect((await mint(token)).status).toBe(401);
@@ -268,16 +268,21 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
       });
       expect(admission.status).toBe(200);
       expect(await admission.json()).toEqual({ state: 'join', key: joinKey });
-      const finish = (hubInstanceId?: string) => fetch(`${origin}/engine/enroll`, {
+      const finish = (hubInstanceId?: string, hardware?: { monitorToken: string }) => fetch(`${origin}/engine/enroll`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'X-Engine-Continuation': proof },
         body: JSON.stringify({ token: managed.token, hostname: 'Managed Spark', platform: 'Linux', profile: 'spark',
-          dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) }, hardware: { monitorToken }, hubInstanceId }),
+          dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) }, ...(hardware ? { hardware } : {}), hubInstanceId }),
       });
       expect((await finish()).status).toBe(400);
       expect((await finish('different-hub')).status).toBe(400);
+      // Dialed devices never present inbound monitor/control credentials (spec 63).
+      expect((await finish(link.hubId, { monitorToken })).status).toBe(400);
       expect((await finish(link.hubId)).status).toBe(200);
+      // Managed devices are never dialed into by the Hub: no readiness probe
+      // runs for the managed enrollment (spec 63).
+      expect(vi.mocked(verifyEngineReadiness).mock.calls
+        .some(([origin]) => String(origin).includes('100.64.0.9') && String(origin).includes('__engine_link'))).toBe(false);
       const linked = `http://127.0.0.1:${link.port}/__engine_link/${link.hubId}/100.64.0.9`;
-      expect(verifyEngineReadiness).toHaveBeenLastCalledWith(linked, monitorToken, null, false);
       expect(getSelfHostEndpointRecord(`engine:${managed.id}`)?.baseUrl).toBe(linked);
       expect(listSelfHostEndpoints()).toEqual([expect.objectContaining({ id: `engine:${managed.id}`, baseUrl: 'http://100.64.0.9:8192' })]);
       vi.stubEnv('HUB_ENGINE_LINK_PORT', '');
@@ -307,7 +312,7 @@ it('enrolls a monitor-only device without probing models or metrics', async () =
         dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) }, hardware: { monitorToken: 'm'.repeat(64) } }),
     });
     expect(response.status).toBe(200);
-    expect(verifyEngineReadiness).toHaveBeenCalledWith("http://100.64.0.9:8192", "m".repeat(64), null, true);
+    expect(verifyEngineReadiness).toHaveBeenCalledWith("http://100.64.0.9:8192", "m".repeat(64), null, true, pending.id);
     expect(listEngineEnrollments()[0]).toMatchObject({ deviceName: 'spark worker', profile: 'spark', usedAt: expect.any(Number) });
     expect(getSelfHostEndpointRecord(`engine:${pending.id}`)).toBeNull();
     expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `compat-${pending.id}` })]);

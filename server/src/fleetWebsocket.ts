@@ -2,7 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { paths } from './paths';
 import { authenticateDeviceConnection, fleetTokenFromAuthorization } from './fleetDevices';
-import { attachFleetDevice, FLEET_MAX_MESSAGE_BYTES } from './fleetDeviceConnection';
+import { attachDeviceConnection, FLEET_MAX_MESSAGE_BYTES } from './fleetDeviceConnection';
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const activeClients = new Set<WebSocket>();
 
@@ -32,12 +32,12 @@ export function registerFleetWebSocketUpgrade(server: HttpServer): void {
       socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       return;
     }
-    websocketServer.handleUpgrade(req, socket, head, client => accept(client, auth.deviceId, auth.ownerId, token));
+    websocketServer.handleUpgrade(req, socket, head, client => accept(client, auth, token));
   });
 
-  function accept(client: WebSocket, deviceId: string, ownerId: string, token: string): void {
+  function accept(client: WebSocket, auth: { kind: 'fleet' | 'engine'; deviceId: string; ownerId: string }, token: string): void {
     let alive = true;
-    const device = attachFleetDevice({ deviceId, ownerId }, token, message => {
+    const device = attachDeviceConnection(auth, token, message => {
       if (client.readyState !== client.OPEN) throw Error('Device disconnected');
       client.send(message);
     }, () => client.close(1008, 'Unauthorized'));

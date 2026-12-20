@@ -1,10 +1,27 @@
 import { onApiKeyChange } from './auth';
 import { authenticateDeviceConnection } from './fleetDevices';
+import { attachEngineHardware } from './engineHardwareFrames';
 import { fleetConnections, type FleetConnection } from './fleetConnections';
 import { createFleetPiRpc } from './fleetPiRpc';
 import { notifyFleetNotice } from './fleetBrowserEvents';
 
 export const FLEET_MAX_MESSAGE_BYTES = 1024 * 1024;
+
+/**
+ * Attaches one authenticated device socket on any transport. Engine devices
+ * speak the hardware frame protocol; fleet devices speak the Pi wire
+ * protocol. Both share the connection lifecycle and transports (spec 63).
+ */
+export function attachDeviceConnection(
+  auth: { kind: 'fleet' | 'engine'; deviceId: string; ownerId: string },
+  token: string,
+  send: (message: string) => void,
+  closeTransport: () => void,
+) {
+  return auth.kind === 'engine'
+    ? attachEngineHardware(auth, token, send, closeTransport)
+    : attachFleetDevice(auth, token, send, closeTransport);
+}
 
 /** Both device transports share the connection lifecycle and Pi wire protocol. */
 export function attachFleetDevice(

@@ -26,6 +26,7 @@ with sqlite3.connect(Path(sys.argv[1]).resolve().as_uri()+'?mode=rw',uri=True) a
       device_profile TEXT,
       device_name TEXT,
       device_token_hash TEXT,
+      control_enabled INTEGER NOT NULL DEFAULT 0,
       tailnet_key_id TEXT,
       hardware_origin TEXT,
       hardware_hub_id TEXT,

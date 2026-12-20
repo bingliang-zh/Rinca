@@ -1,6 +1,6 @@
 import { paths } from './paths';
 import { authenticateDeviceConnection, fleetTokenFromAuthorization } from './fleetDevices';
-import { attachFleetDevice, FLEET_MAX_MESSAGE_BYTES } from './fleetDeviceConnection';
+import { attachDeviceConnection, FLEET_MAX_MESSAGE_BYTES } from './fleetDeviceConnection';
 import { setFleetHttp3Ready } from './fleetTransports';
 
 const MAX_QUEUED_BYTES = 4 * FLEET_MAX_MESSAGE_BYTES;
@@ -23,7 +23,7 @@ let activeServer: { server: Http3Server; disconnect: () => void } | undefined;
 
 /** Standard RFC 9220 transport for the same Fleet protocol as TCP WebSocket. */
 export function createFleetHttp3Handlers() {
-  const connections = new Map<Http3Socket, ReturnType<typeof attachFleetDevice>>();
+  const connections = new Map<Http3Socket, ReturnType<typeof attachDeviceConnection>>();
   function disconnect() {
     for (const connection of connections.values()) connection.close();
     connections.clear();
@@ -35,7 +35,7 @@ export function createFleetHttp3Handlers() {
       const auth = token ? authenticateDeviceConnection(token) : null;
       if (!auth || !token) return false;
       let queuedBytes = 0;
-      const connection = attachFleetDevice(auth, token, message => {
+      const connection = attachDeviceConnection(auth, token, message => {
         const bytes = Buffer.byteLength(message);
         if (bytes > FLEET_MAX_MESSAGE_BYTES || queuedBytes + bytes > MAX_QUEUED_BYTES) {
           queueMicrotask(connection.close);

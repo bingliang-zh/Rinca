@@ -273,6 +273,7 @@ function createStructuredTables(): void {
       device_profile TEXT,
       device_name TEXT,
       device_token_hash TEXT,
+      control_enabled INTEGER NOT NULL DEFAULT 0,
       tailnet_key_id TEXT,
       monitor_token TEXT,
       control_token TEXT,
@@ -826,6 +827,12 @@ export function getDb(): DatabaseSync {
   }
   if (!columnNames('engine_enrollments').has('device_token_hash')) {
     db!.exec('ALTER TABLE engine_enrollments ADD COLUMN device_token_hash TEXT');
+  }
+  if (!columnNames('engine_enrollments').has('control_enabled')) {
+    // Per-device capability bit (spec 63): a dialed engine device serves
+    // control only when the admin enabled it, independent of its token.
+    db!.exec(`ALTER TABLE engine_enrollments ADD COLUMN control_enabled INTEGER NOT NULL DEFAULT 0;
+      UPDATE engine_enrollments SET control_enabled = 1 WHERE control_token IS NOT NULL;`);
   }
   if (!columnNames('hardware_sample').has('cpu_power_milli')) {
     db!.exec('ALTER TABLE hardware_sample ADD COLUMN cpu_power_milli INTEGER');

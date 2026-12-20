@@ -1,0 +1,286 @@
+// The Hub-dialer: engine devices reach the Hub's monitor, control, and event
+// surfaces over a device-initiated connection (spec 63). Request and response
+// frames carry the existing hub.hardware proto messages as JSON bodies — the
+// same bodies the Connect handlers serve on the local :8192 listener — so the
+// Hub never opens an inbound port for these surfaces.
+
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"time"
+
+	"buf.build/go/protovalidate"
+	controlpb "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
+	monitorpb "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1"
+	"github.com/coder/websocket"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	dialMaxFrameBytes  = 1024 * 1024
+	dialRequestTimeout = 5 * time.Second
+)
+
+// hardwareSurfaces are the local Connect handlers the dialer proxies into —
+// the same handlers the :8192 listener serves, minus the bearer guard (the
+// dialer authenticates with the device token at the Hub instead).
+type hardwareSurfaces struct {
+	monitor http.Handler // nil on a host whose collector is unavailable
+	control http.Handler // nil without the control role
+}
+
+// dialHub keeps one device-initiated connection to hubURL alive and answers
+// Hub requests from surfaces. It returns only when ctx is cancelled or the
+// Hub authoritatively retired the credential (spec 63).
+func dialHub(ctx context.Context, hubURL, stateFile string, surfaces hardwareSurfaces, validator protovalidate.Validator) error {
+	for attempt := 0; ; attempt++ {
+		err := runDialSession(ctx, hubURL, stateFile, surfaces, validator)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, errCredentialRetired) {
+			log.Printf("hub %s: %v", hubURL, err)
+			return err
+		}
+		if attempt%3 == 0 {
+			log.Printf("hub %s dial unavailable: %v (retry scheduled)", hubURL, err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(1+attempt%30) * time.Second):
+		}
+	}
+}
+
+var errCredentialRetired = errors.New("the Hub retired this device credential; enroll again from the Hub")
+
+func runDialSession(ctx context.Context, hubURL, stateFile string, surfaces hardwareSurfaces, validator protovalidate.Validator) error {
+	contents, err := os.ReadFile(stateFile)
+	if err != nil {
+		return fmt.Errorf("no enrollment state at %s: %w", stateFile, err)
+	}
+	var state enrollState
+	if json.Unmarshal(contents, &state) != nil || !deviceTokenPattern.MatchString(state.DeviceToken) {
+		return errors.New("enrollment state carries no device token")
+	}
+	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	discovery, err := discoverTransports(ctx, client, hubURL, state.DeviceToken)
+	if err != nil {
+		return err
+	}
+	if discovery.ProtocolVersion != 1 {
+		return fmt.Errorf("hub protocol version %d unsupported; upgrade the agent and re-enroll", discovery.ProtocolVersion)
+	}
+	websocketTransport := false
+	for _, transport := range discovery.Transports {
+		if transport == "websocket" {
+			websocketTransport = true
+		}
+	}
+	if !websocketTransport {
+		return errors.New("hub advertises no WebSocket device transport")
+	}
+	wsURL, err := connectURL(hubURL)
+	if err != nil {
+		return err
+	}
+	options := &websocket.DialOptions{
+		HTTPHeader:      http.Header{"Authorization": []string{"Bearer " + state.DeviceToken}},
+		CompressionMode: websocket.CompressionDisabled,
+	}
+	conn, response, err := websocket.Dial(ctx, wsURL, options)
+	if response != nil && response.Body != nil {
+		response.Body.Close()
+	}
+	if err != nil {
+		if response != nil && response.StatusCode == http.StatusUnauthorized {
+			return fmt.Errorf("%w: %s", errCredentialRetired, hubURL)
+		}
+		return fmt.Errorf("connect %s: %w", wsURL, err)
+	}
+	defer conn.Close(websocket.StatusNormalClosure, "daemon shutting down")
+	conn.SetReadLimit(dialMaxFrameBytes)
+	sessionCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if err := sendFrame(sessionCtx, conn, map[string]any{
+		"v": 1, "type": "event", "op": "engine.capabilities",
+		"monitor": surfaces.monitor != nil, "control": surfaces.control != nil,
+	}); err != nil {
+		return err
+	}
+	if err := sendFrame(sessionCtx, conn, map[string]any{
+		"v": 1, "type": "event", "op": "gateway.revision", "revision": gatewayRevision(),
+	}); err != nil {
+		return err
+	}
+	for {
+		_, raw, err := conn.Read(sessionCtx)
+		if err != nil {
+			return fmt.Errorf("read from %s: %w", hubURL, err)
+		}
+		var frame struct {
+			V      int             `json:"v"`
+			Type   string          `json:"type"`
+			ID     string          `json:"id"`
+			Op     string          `json:"op"`
+			Params json.RawMessage `json:"params"`
+		}
+		if json.Unmarshal(raw, &frame) != nil || frame.V != 1 || frame.Type != "request" {
+			continue // Push and unknown frames need no answer from the daemon.
+		}
+		if err := sendFrame(sessionCtx, conn, answerHardwareRequest(sessionCtx, surfaces, validator, frame.ID, frame.Op, frame.Params)); err != nil {
+			return err
+		}
+	}
+}
+
+func sendFrame(ctx context.Context, conn *websocket.Conn, frame any) error {
+	body, err := json.Marshal(frame)
+	if err != nil {
+		return err
+	}
+	call, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return conn.Write(call, websocket.MessageText, body)
+}
+
+// answerHardwareRequest proxies one Hub frame into the local Connect handler.
+// The frame body is the Connect unary JSON body, forwarded byte-for-byte; the
+// reply is validated against the shared contract before it is relayed.
+func answerHardwareRequest(ctx context.Context, surfaces hardwareSurfaces, validator protovalidate.Validator,
+	id, op string, params json.RawMessage) map[string]any {
+	fail := func(code string) map[string]any {
+		return map[string]any{"v": 1, "type": "response", "id": id, "ok": false, "error": map[string]any{"code": code}}
+	}
+	var handler http.Handler
+	var response proto.Message
+	var procedure string
+	switch op {
+	case "hardware.get_snapshot":
+		handler, response, procedure = surfaces.monitor, &monitorpb.GetSnapshotResponse{},
+			"/hub.hardware.monitor.v1.HardwareMonitorService/GetSnapshot"
+	case "hardware.get_status":
+		handler, response, procedure = surfaces.control, &controlpb.GetStatusResponse{},
+			"/hub.hardware.control.v1.HardwareControlService/GetStatus"
+	case "hardware.set_mode":
+		handler, response, procedure = surfaces.control, &controlpb.SetModeResponse{},
+			"/hub.hardware.control.v1.HardwareControlService/SetMode"
+	default:
+		return fail("unsupported_op")
+	}
+	if handler == nil {
+		return fail("surface_unavailable")
+	}
+	if len(params) == 0 || json.Unmarshal(params, new(any)) != nil {
+		params = []byte("{}")
+	}
+	callCtx, cancel := context.WithTimeout(ctx, dialRequestTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(callCtx, http.MethodPost, "http://device.local"+procedure, strings.NewReader(string(params)))
+	if err != nil {
+		return fail("proxy_error")
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Connect-Protocol-Version", "1")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	body := recorder.Body.Bytes()
+	if recorder.Code != http.StatusOK {
+		code := "device_error"
+		var connectError struct {
+			Code string `json:"code"`
+		}
+		if json.Unmarshal(body, &connectError) == nil && safeFrameCode(connectError.Code) {
+			code = connectError.Code
+		}
+		return fail(code)
+	}
+	if protojson.Unmarshal(body, response) != nil {
+		return fail("contract_violation")
+	}
+	if err := validator.Validate(response); err != nil {
+		return fail("contract_violation")
+	}
+	var payload any
+	if json.Unmarshal(body, &payload) != nil {
+		return fail("proxy_error")
+	}
+	return map[string]any{"v": 1, "type": "response", "id": id, "ok": true, "result": payload}
+}
+
+func safeFrameCode(code string) bool {
+	if code == "" || len(code) > 64 {
+		return false
+	}
+	for _, r := range code {
+		if !(r == '_' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+type transportDiscovery struct {
+	ProtocolVersion int      `json:"protocol_version"`
+	Transports      []string `json:"transports"`
+}
+
+func discoverTransports(ctx context.Context, client *http.Client, hubURL, deviceToken string) (transportDiscovery, error) {
+	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(callCtx, http.MethodGet, hubURL+"/api/fleet/device/transports", nil)
+	if err != nil {
+		return transportDiscovery{}, err
+	}
+	request.Header.Set("Authorization", "Bearer "+deviceToken)
+	response, err := client.Do(request)
+	if err != nil {
+		return transportDiscovery{}, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusUnauthorized {
+		return transportDiscovery{}, fmt.Errorf("%w: %s", errCredentialRetired, hubURL)
+	}
+	if response.StatusCode != http.StatusOK {
+		return transportDiscovery{}, fmt.Errorf("transport discovery returned %d", response.StatusCode)
+	}
+	var discovery transportDiscovery
+	if json.NewDecoder(io.LimitReader(response.Body, 8192)).Decode(&discovery) != nil {
+		return transportDiscovery{}, errors.New("invalid transport discovery")
+	}
+	return discovery, nil
+}
+
+func connectURL(hubURL string) (string, error) {
+	switch {
+	case strings.HasPrefix(hubURL, "https://"):
+		return "wss://" + strings.TrimPrefix(hubURL, "https://") + "/api/fleet/device/connect", nil
+	case strings.HasPrefix(hubURL, "http://"):
+		return "ws://" + strings.TrimPrefix(hubURL, "http://") + "/api/fleet/device/connect", nil
+	default:
+		return "", fmt.Errorf("unsupported Hub URL %q", hubURL)
+	}
+}
+
+// gatewayRevision publishes a stable device revision on the shared event
+// plane, derived from immutable local identity, never from per-session data.
+func gatewayRevision() string {
+	seed := os.Getenv("HUB_ENGINE_HOST") + "\x00" + os.Getenv("HUB_ENGINE_STATIC_PROFILE") + "\x00" + os.Getenv("HUB_ENGINE_PAIRINGS_DIR")
+	digest := sha256.Sum256([]byte(seed))
+	return fmt.Sprintf("%x", digest)
+}

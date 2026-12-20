@@ -43,6 +43,7 @@ export const paths = {
       status:                      `${pathBase.admin}/comfyui/status`,
     },
     engine: {
+      controlScope:     `/admin/api/engine/enrollments/:id/control-scope`,
       enableControl:    `/admin/api/engine/enrollments/:id/control`,
       enrollmentById:   `/admin/api/engine/enrollments/:id`,
       enrollmentEvents: `/admin/api/engine/enrollment-events`,

@@ -47,15 +47,34 @@ export function listEngineEnrollments(): (Enrollment & { expiresAt: number })[] 
     SELECT id, name_hint AS nameHint, device_name AS deviceName, created_at AS createdAt,
       used_at AS usedAt, device_profile AS profile,
       CASE WHEN device_profile = 'rebecca' AND used_at IS NOT NULL AND revoked_at IS NULL
-        AND hardware_hub_id IS NOT NULL AND device_token_hash IS NOT NULL
-        AND hardware_origin IS NOT NULL AND monitor_token IS NOT NULL AND control_token IS NULL THEN 1 ELSE 0 END AS canEnableControl
+        AND hardware_hub_id IS NULL AND device_token_hash IS NOT NULL
+        AND hardware_origin IS NOT NULL AND monitor_token IS NOT NULL AND control_token IS NULL THEN 1 ELSE 0 END AS canEnableControl,
+      CASE WHEN used_at IS NOT NULL AND revoked_at IS NULL AND device_token_hash IS NOT NULL
+        AND control_enabled = 1 THEN 1 ELSE 0 END AS controlEnabled
     FROM engine_enrollments ORDER BY created_at DESC
-  `).all() as unknown as Enrollment[];
-  return rows.map(({ canEnableControl, ...row }) => ({ ...row, ...(canEnableControl ? { canEnableControl: true } : {}), expiresAt: row.createdAt + TTL }));
+  `).all() as unknown as (Enrollment & { controlEnabled: number })[];
+  return rows.map(({ canEnableControl, controlEnabled, ...row }) => ({
+    ...row,
+    ...(canEnableControl ? { canEnableControl: true } : {}),
+    ...(controlEnabled ? { controlEnabled: true } : {}),
+    expiresAt: row.createdAt + TTL,
+  }));
 }
 
 export function engineEnrollmentSnapshot() {
   return { enabled: true, enrollments: listEngineEnrollments() };
+}
+
+/**
+ * Toggles the per-device control scope bit (spec 63). Capability lives on the
+ * device row only, so a leaked device token never silently grants control.
+ */
+export function setEngineControlScope(id: string, enabled: boolean): boolean {
+  const changed = getDb().prepare(`UPDATE engine_enrollments SET control_enabled = ?
+    WHERE id = ? AND used_at IS NOT NULL AND revoked_at IS NULL AND device_token_hash IS NOT NULL`)
+    .run(enabled ? 1 : 0, id);
+  if (changed.changes === 1) publishEnrollments();
+  return changed.changes === 1;
 }
 
 const snapshotEvent = () => `data: ${JSON.stringify(engineEnrollmentSnapshot())}\n\n`;
@@ -291,7 +310,7 @@ export async function engineEnrollHandler(req: Request, res: Response) {
 
   try {
     const config = engineHeadscaleConfig();
-    if (config || pending.tailnet_key_id || monitorToken) {
+    if (config || pending.tailnet_key_id) {
       if (!config) throw new Error('headscale_unavailable');
       if (!pending.tailnet_key_id || !await engineKeyOwnsAddress(config, pending.tailnet_key_id, new URL(baseUrl).hostname)) {
         res.status(409).json({ error: 'tailnet_registration_unverified' }); return;
@@ -303,8 +322,14 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   let link: ReturnType<typeof engineInstanceConfig>;
   try { link = engineInstanceConfig(); }
   catch { res.status(503).json({ error: 'engine_link_unavailable' }); return; }
-  if (link ? req.body.hubInstanceId !== link.hubId || !monitorToken : req.body.hubInstanceId !== undefined || pending.continuation_token_hash !== null) {
+  if (link ? req.body.hubInstanceId !== link.hubId || pending.continuation_token_hash === null
+    : req.body.hubInstanceId !== undefined || pending.continuation_token_hash !== null) {
     res.status(400).json({ error: 'invalid_pairing_hub' }); return;
+  }
+  if (link && req.body.hardware !== undefined && req.body.hardware !== null) {
+    // Managed (dialed) devices carry no inbound monitor/control credentials:
+    // both surfaces ride the device-initiated connection (spec 63).
+    res.status(400).json({ error: 'invalid_hardware_credentials' }); return;
   }
   const continuation = req.get('x-engine-continuation') ?? '';
   if (link && (!TOKEN.test(continuation) || !pending.continuation_token_hash
@@ -318,11 +343,17 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     res.status(400).json({ error: 'invalid_registration_receipt' }); return;
   }
   const monitorOnly = req.body?.monitorOnly === true;
-  if ((req.body?.monitorOnly !== undefined && typeof req.body.monitorOnly !== 'boolean') || (monitorOnly && (!monitorToken || controlToken))) {
+  if ((req.body?.monitorOnly !== undefined && typeof req.body.monitorOnly !== 'boolean')
+    || (monitorOnly && controlToken) || (monitorOnly && !link && !monitorToken)) {
     res.status(400).json({ error: 'invalid_monitor_only' }); return;
   }
-  if (monitorToken) {
-    try { await verifyEngineReadiness(link ? engineLinkOrigin(link.hubId, baseUrl) : baseUrl, monitorToken, controlToken, monitorOnly); }
+  // Readiness. Transitional LAN enrollments are probed at the Hub-owned URL
+  // with the credentials the device presented. Managed enrollments skip the
+  // probe: the device-initiated connection cannot exist before finalize
+  // returns the device token, and its first frame-plane connection is the
+  // liveness proof; the tailnet address binding above covers address drift.
+  if (!link && monitorToken) {
+    try { await verifyEngineReadiness(baseUrl, monitorToken, controlToken, monitorOnly, pending.id); }
     catch { res.status(502).json({ error: 'device_readiness_failed' }); return; }
   }
   // The device token is Hub-generated, returned once, and stored hashed only
@@ -335,7 +366,7 @@ export async function engineEnrollHandler(req: Request, res: Response) {
         continuation_token_hash = NULL, tailnet_key_box = NULL, tailnet_key_expires_at = NULL
       WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND tailnet_key_id IS ?
         AND tailnet_recovering IS NULL AND created_at > ? RETURNING id`)
-      .get(now, name, profile, hash(deviceToken), monitorToken, controlToken, monitorToken ? baseUrl : null, link?.hubId ?? null,
+      .get(now, name, profile, hash(deviceToken), monitorToken, controlToken, baseUrl, link?.hubId ?? null,
         hash(token), pending.tailnet_key_id, now - TTL);
     if (typeof enrollment?.id !== 'string') return null;
     if (!monitorOnly) db.prepare(`INSERT INTO self_host_endpoints (id, name, base_url, api_key, enabled, created_at, updated_at)

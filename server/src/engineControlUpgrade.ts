@@ -15,8 +15,10 @@ const script = path.join(__dirname, '..', 'engine', 'enable-control.sh');
 
 export function mintControlUpgrade(id: string): string | null {
   const token = randomBytes(32).toString('base64url');
+  // Transitional LAN enrollments only: dialed devices (hardware_hub_id set)
+  // gate control with the scope bit, never with a handed-out credential.
   const changed = getDb().prepare(`UPDATE engine_enrollments SET control_grant_hash = ?, control_grant_created_at = ?
-    WHERE id = ? AND used_at IS NOT NULL AND revoked_at IS NULL AND hardware_hub_id IS NOT NULL
+    WHERE id = ? AND used_at IS NOT NULL AND revoked_at IS NULL AND hardware_hub_id IS NULL
       AND device_token_hash IS NOT NULL AND hardware_origin IS NOT NULL AND monitor_token IS NOT NULL
       AND device_profile = 'rebecca' AND control_token IS NULL`).run(hash(token), Date.now(), id);
   return changed.changes === 1 ? token : null;
