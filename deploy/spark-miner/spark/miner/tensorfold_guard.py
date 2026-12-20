@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Serve miner safety metrics from memory gates and GPU occupancy only.
+"""Serve miner safety metrics and the GPU occupancy gate.
 
-Inference coexistence is decided exclusively by the GPU occupancy monitor
+The memory / PSI / swap gates were removed (December 2026): the native
+miner binary owns memory safety through its built-in MemAvailable guard.
+This service still samples memory and PSI for telemetry only. Inference
+coexistence is decided exclusively by the GPU occupancy monitor
 (spark_guard.GpuMonitor): foreign GPU processes make the guard busy and the
 miner yields. No inference health URL is probed anymore.
 """
@@ -71,16 +74,13 @@ class SwapPressure:
 
 
 def decision(available, psi, *, held=False, recent_swap=False):
-    """Rank the resource reasons to stay off. The GPU occupancy gate is
-    applied separately by the watchdog monitor snapshot."""
+    """Rank the reasons to stay off. The memory / PSI / swap gates were
+    removed (December 2026): the native miner binary owns memory safety
+    through its own MemAvailable guard. available and psi are still sampled
+    below and reported as telemetry only. The GPU occupancy gate is applied
+    separately by the watchdog monitor snapshot."""
     if held:
         return "manual_hold"
-    if recent_swap:
-        return "swap_activity"
-    if available < 11 * GIB / 4:
-        return "memory_low"
-    if psi > 1.0:
-        return "memory_pressure"
     return "idle"
 
 
