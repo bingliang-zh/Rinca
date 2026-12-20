@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 
@@ -50,6 +51,11 @@ func (s *tailnetService) Join(ctx context.Context, pairing *Pairing, key string)
 	stampIdentity(pairing)
 	identity, err := pairing.tailnetIdentity()
 	if err != nil {
+		return netip.Addr{}, err
+	}
+	// enginetailnet.pin creates the node-state directory itself but not its
+	// parents; the pairing directory needs to exist first.
+	if err := os.MkdirAll(s.state.PairingDir(pairing.HubID), 0o700); err != nil {
 		return netip.Addr{}, err
 	}
 	node, err := enginetailnet.Open(ctx, s.state.TailnetDir(pairing.HubID), identity, key)
@@ -104,6 +110,9 @@ func (s *tailnetService) Route(ctx context.Context, pairing *Pairing) (fleetgate
 	node := s.get(pairing.HubID)
 	if node == nil {
 		key := strings.TrimSpace(pairing.JoinKey)
+		if err := os.MkdirAll(s.state.PairingDir(pairing.HubID), 0o700); err != nil {
+			return nil, err
+		}
 		resumed, err := enginetailnet.HasPersistentLogin(s.state.TailnetDir(pairing.HubID), identity)
 		if err != nil {
 			return nil, err
