@@ -85,7 +85,10 @@ export async function resolveHubDialUrl(): Promise<string | null> {
   const { hubTailnetTag } = await import('./tailnetPolicySync');
   const hubTag = hubTailnetTag();
   for (const node of body.nodes as Array<Record<string, unknown>>) {
-    if (node.loggedOut === true || node.registered !== true) continue;
+    // Headscale only assigns a tailnet address to a registered node, and
+    // 0.29's REST payload carries no explicit registration flag — the
+    // address IS the proof. An explicitly logged-out node never qualifies.
+    if (node.loggedOut === true) continue;
     if (!Array.isArray(node.tags) || !node.tags.includes(hubTag)) continue;
     const address = (Array.isArray(node.ipAddresses) ? node.ipAddresses : [])
       .find((candidate): candidate is string => typeof candidate === 'string' && isTailnetIpv4(candidate));

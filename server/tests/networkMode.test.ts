@@ -122,6 +122,14 @@ describe('hub tailnet dial address publication', () => {
     await expect(resolveHubDialUrl()).resolves.toBe('https://100.64.9.9');
   });
 
+  it('resolves a 0.29-shaped node that carries no registration flags', async () => {
+    // Headscale 0.29's REST payload has no registered/loggedOut fields at
+    // all: the assigned tailnet address is the registration proof.
+    hubNodes.push({ id: '9', tags: ['tag:hub'], ipAddresses: ['100.64.9.9'] });
+    const { resolveHubDialUrl } = await import('../src/networkMode');
+    await expect(resolveHubDialUrl()).resolves.toBe('https://100.64.9.9');
+  });
+
   it('prefers the operator override over node resolution', async () => {
     vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://hub.tail.example.test:8443');
     hubNodes.push({ id: '9', tags: ['tag:hub'], ipAddresses: ['100.64.9.9'], registered: true, loggedOut: false });

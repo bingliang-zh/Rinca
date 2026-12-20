@@ -1042,8 +1042,12 @@ export function createDeviceSurfaceServer(): HttpServer | null {
   registerFleetWebSocketUpgrade(server);
   registerFleetBrowserUpgrade(server);
   server.on('upgrade', (req, socket) => {
-    // Device and browser upgrades answered; everything else on the device
-    // listener is a misroute and must not linger.
+    // The registered device/browser handlers above own those routes; every
+    // other upgrade on the device listener is a misroute and must not
+    // linger. The owned upgrades must be skipped here: the listeners all
+    // run for one event, and destroying a socket handleUpgrade just
+    // accepted would kill the fresh session.
+    if (req.url?.startsWith(paths.fleet.device.connect) || req.url?.split('?')[0] === paths.fleet.browser.connect) return;
     if (process.env.DEV_PROXY !== '1') socket.destroy();
   });
   return server;
