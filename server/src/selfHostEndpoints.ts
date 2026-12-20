@@ -20,9 +20,10 @@ export interface SelfHostEndpointRecord extends SelfHostEndpoint {
   pairedTailnetOrigin?: string;
 }
 
-const SELECT_ENDPOINT = `SELECT p.*, e.hardware_hub_id, e.hardware_origin
+const SELECT_ENDPOINT = `SELECT p.*, d.hardware_hub_id, d.hardware_origin
   FROM self_host_endpoints p
-  LEFT JOIN engine_enrollments e ON p.id = 'engine:' || e.id AND e.used_at IS NOT NULL`;
+  LEFT JOIN engine_devices d ON p.id = 'engine:' || d.enrollment_id`;
+
 
 function cleanBaseUrl(raw: unknown): string {
   if (typeof raw !== 'string' || !raw.trim()) throw new Error('baseUrl is required');

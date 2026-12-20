@@ -338,7 +338,8 @@ export function authenticateDeviceConnection(token: string): DeviceConnectionAut
       : Boolean(db.prepare('SELECT 1 FROM api_keys WHERE id = ? AND enabled = 1').get(device.api_key_id));
     return valid ? { kind: 'fleet', deviceId: device.id, ownerId: device.api_key_id } : null;
   }
-  const engine = db.prepare('SELECT id FROM engine_enrollments WHERE device_token_hash = ? AND used_at IS NOT NULL AND revoked_at IS NULL')
+  const engine = db.prepare(`SELECT d.id FROM engine_devices d JOIN engine_enrollments e ON e.id = d.enrollment_id
+    WHERE d.token_hash = ? AND e.used_at IS NOT NULL AND e.revoked_at IS NULL`)
     .get(hash(token)) as { id: string } | undefined;
   return engine ? { kind: 'engine', deviceId: engine.id, ownerId: engine.id } : null;
 }
@@ -362,7 +363,7 @@ export function fleetDeviceAuth(req: Request, res: Response, next: NextFunction)
 fleetPublicDeviceRouter.post(paths.fleet.device.revoke, (_req, res) => {
   const { kind, deviceId } = res.locals.deviceConnection as DeviceConnectionAuth;
   if (kind === 'fleet') getDb().prepare('UPDATE fleet_devices SET token_hash = NULL WHERE id = ?').run(deviceId);
-  else getDb().prepare('UPDATE engine_enrollments SET device_token_hash = NULL WHERE id = ?').run(deviceId);
+  else getDb().prepare('UPDATE engine_devices SET token_hash = NULL WHERE id = ?').run(deviceId);
   fleetConnections.closeDevice(deviceId);
   res.sendStatus(204);
 });

@@ -48,27 +48,37 @@ Fleet-device enrollments: a UUID id, the owning Hub API key (`api_key_id`,
 taken from the authenticated mint request — never from a device body), a
 SHA-256 `token_hash` of the 24 h single-use enrollment token, the immutable
 per-owner tailnet tag derived from the key id, creation/used/revoked times,
-and the `device_id` the enrollment minted at redeem. `engine_enrollments`
-mirrors the same shape for engine devices (`name_hint` instead of an owner
-key, since engine devices are Hub-global). Both enrollment tables store only
-hashed enrollment tokens and the Hub-generated device-token hash lives on the
-device row (`fleet_devices.token_hash` / the engine device's token hash);
-plaintext tokens are returned once and never persisted. Live enrollment
-tokens, tailscale keys, and receipts are instance secrets, never part of
-enrollment metadata responses.
+and the `device_id` the enrollment minted at redeem, plus the
+`tailnet_key_id` of the admission PreAuthKey while a join is in flight.
+`engine_enrollments` mirrors the same shape for engine devices (`name_hint`
+instead of an owner key, since engine devices are Hub-global). Enrolled
+devices are rows of their own tables — `fleet_devices` and `engine_devices`,
+structurally parallel per spec 63 — and the engine device shares its
+enrollment id, so endpoint ids, monitor card ids and frame-connection keys
+stay one stable identity. Both enrollment tables store only hashed enrollment
+tokens and the Hub-generated device-token hash lives on the device row
+(`fleet_devices.token_hash` / `engine_devices.token_hash`); plaintext tokens
+are returned once and never persisted. Live enrollment tokens, tailscale
+keys, and receipts are instance secrets, never part of enrollment metadata
+responses.
 
 Data version `20260702.8` performs the hard cut: it drops the legacy
 `device_compat_enrollments` table and creates `engine_enrollments` and
 `fleet_enrollments` fresh. Per the compatibility policy no enrollment or
 token rows are migrated — old enrollments and device tokens become invalid
 and every device re-enrolls with the new one-line command, so dropping the
-legacy rows is the contract, not data loss. `engine_enrollments` carries only
-the enrollment token hash, the Hub-generated device-token hash, the
-`control_enabled` scope bit, the tailnet-admission state, and the finalize
-token box — the issued device token sealed to the continuation holder until
-the managed install completes, so a lost finalize reply can be replayed and
-no plaintext or hashed inbound monitor/control credential is stored
-anywhere. Preview never imports
+legacy rows is the contract, not data loss. Data version `20260702.9`
+aligns the structure with spec 63: it creates `engine_devices`, moves the
+device name, profile, device-token hash, `control_enabled` scope bit and
+hardware pairing columns out of `engine_enrollments` into the device row, and
+adds `fleet_enrollments.tailnet_key_id` for fleet tailnet admission; existing
+enrolled engine devices carry over unchanged, so this step alone requires no
+re-enrollment. After this version `engine_enrollments` carries only the
+enrollment token hash, the tailnet-admission state, and the finalize token
+box — the issued device token sealed to the continuation holder until the
+managed install completes, so a lost finalize reply can be replayed — and no
+plaintext or hashed inbound monitor/control credential is stored anywhere.
+Preview never imports
 production enrollments or endpoints; both tables stay local per instance. The
 Hub identity file (`hub-engine-daemon/hub-instance-id` by default) is instance
 state and is not refreshed from production.

@@ -44,11 +44,12 @@ export function createEngineEnrollment(nameHint: string): { id: string; token: s
 
 export function listEngineEnrollments(): (Omit<EnrollmentRow, 'controlFlag'> & { controlEnabled?: boolean; expiresAt: number })[] {
   const rows = getDb().prepare(`
-    SELECT id, name_hint AS nameHint, device_name AS deviceName, created_at AS createdAt,
-      used_at AS usedAt, device_profile AS profile,
-      CASE WHEN used_at IS NOT NULL AND revoked_at IS NULL AND device_token_hash IS NOT NULL
-        AND control_enabled = 1 THEN 1 ELSE 0 END AS controlFlag
-    FROM engine_enrollments ORDER BY created_at DESC
+    SELECT e.id, e.name_hint AS nameHint, d.name AS deviceName, e.created_at AS createdAt,
+      e.used_at AS usedAt, d.device_profile AS profile,
+      CASE WHEN e.used_at IS NOT NULL AND e.revoked_at IS NULL AND d.token_hash IS NOT NULL
+        AND d.control_enabled = 1 THEN 1 ELSE 0 END AS controlFlag
+    FROM engine_enrollments e LEFT JOIN engine_devices d ON d.enrollment_id = e.id
+    ORDER BY e.created_at DESC
   `).all() as unknown as EnrollmentRow[];
   return rows.map(({ controlFlag, ...row }) => ({
     ...row,
@@ -69,8 +70,10 @@ export function engineEnrollmentSnapshot() {
  */
 export function setEngineControlScope(id: string, enabled: boolean): boolean {
   if (enabled && !engineHardwareControlReady(id)) return false;
-  const changed = getDb().prepare(`UPDATE engine_enrollments SET control_enabled = ?
-    WHERE id = ? AND used_at IS NOT NULL AND revoked_at IS NULL AND device_token_hash IS NOT NULL`)
+  const changed = getDb().prepare(`UPDATE engine_devices SET control_enabled = ?
+    WHERE enrollment_id = ? AND token_hash IS NOT NULL
+      AND EXISTS (SELECT 1 FROM engine_enrollments e WHERE e.id = engine_devices.enrollment_id
+        AND e.used_at IS NOT NULL AND e.revoked_at IS NULL)`)
     .run(enabled ? 1 : 0, id);
   if (changed.changes === 1) publishEnrollments();
   return changed.changes === 1;
@@ -377,13 +380,20 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   const finalizeTokenBox = link ? sealAdmission(deviceToken, continuation, pending.id) : null;
   const id = transaction((db) => {
     const enrollment = db.prepare(`UPDATE engine_enrollments
-      SET used_at = ?, device_name = ?, device_profile = ?, device_token_hash = ?, hardware_origin = ?, hardware_hub_id = ?,
-        continuation_token_hash = NULL, tailnet_key_box = NULL, tailnet_key_expires_at = NULL, finalize_token_box = ?
+      SET used_at = ?, device_id = ?, continuation_token_hash = NULL, tailnet_key_box = NULL,
+        tailnet_key_expires_at = NULL, finalize_token_box = ?
       WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND tailnet_key_id IS ?
         AND tailnet_recovering IS NULL AND created_at > ? RETURNING id`)
-      .get(now, name, profile, hash(deviceToken), baseUrl, link?.hubId ?? null, finalizeTokenBox,
-        hash(token), pending.tailnet_key_id, now - TTL);
+      .get(now, pending.id, finalizeTokenBox, hash(token), pending.tailnet_key_id, now - TTL);
     if (typeof enrollment?.id !== 'string') return null;
+    // The device row is the long-term credential and capability holder, the
+    // structural twin of fleet_devices (spec 63); the enrollment row keeps
+    // only enrollment-protocol state. An engine device shares the enrollment
+    // id so endpoint ids, card ids and frame keys stay one stable identity.
+    db.prepare(`INSERT INTO engine_devices
+      (id, enrollment_id, name, platform, device_profile, token_hash, hardware_origin, hardware_hub_id)
+      VALUES (?, ?, ?, 'Linux', ?, ?, ?, ?)`)
+      .run(enrollment.id, enrollment.id, name, profile, hash(deviceToken), baseUrl, link?.hubId ?? null);
     if (!monitorOnly) db.prepare(`INSERT INTO self_host_endpoints (id, name, base_url, api_key, enabled, created_at, updated_at)
       VALUES (?, ?, ?, ?, 1, ?, ?)`).run(engineEndpointId(enrollment.id), name, baseUrl, dataToken, now, now);
     return enrollment.id;
@@ -399,8 +409,8 @@ export async function engineEnrollHandler(req: Request, res: Response) {
 export function engineEnrollmentStatusHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
-  const registered = token && getDb().prepare(`SELECT 1 FROM engine_enrollments
-    WHERE device_token_hash = ? AND used_at IS NOT NULL AND revoked_at IS NULL`).get(hash(token));
+  const registered = token && getDb().prepare(`SELECT 1 FROM engine_devices d JOIN engine_enrollments e ON e.id = d.enrollment_id
+    WHERE d.token_hash = ? AND e.used_at IS NOT NULL AND e.revoked_at IS NULL`).get(hash(token));
   res.sendStatus(registered ? 204 : 401);
 }
 

@@ -215,9 +215,12 @@ async function makePairedEndpoint(): Promise<string> {
   const { getDb } = await import('../src/db');
   const enrollmentId = 'test-paired-enrollment';
   getDb().prepare(`INSERT INTO engine_enrollments
-    (id, token_hash, name_hint, created_at, used_at, hardware_origin, hardware_hub_id)
-    VALUES (?, ?, '', ?, ?, 'http://100.64.0.9:8192', ?)`)
-    .run(enrollmentId, `token-hash-${enrollmentId}`, Date.now(), Date.now(), link.hubId);
+    (id, token_hash, name_hint, created_at, used_at, device_id)
+    VALUES (?, ?, '', ?, ?, ?)`)
+    .run(enrollmentId, `token-hash-${enrollmentId}`, Date.now(), Date.now(), enrollmentId);
+  getDb().prepare(`INSERT INTO engine_devices (id, enrollment_id, name, platform, hardware_origin, hardware_hub_id)
+    VALUES (?, ?, 'Paired Spark', 'Linux', 'http://100.64.0.9:8192', ?)`)
+    .run(enrollmentId, enrollmentId, link.hubId);
   getDb().prepare('INSERT INTO self_host_endpoints (id, name, base_url, api_key, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)')
     .run(`engine:${enrollmentId}`, 'Paired Spark', 'http://100.64.0.9:8192', 'a'.repeat(64), Date.now(), Date.now());
   return `engine:${enrollmentId}`;

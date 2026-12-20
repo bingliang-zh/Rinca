@@ -1284,8 +1284,8 @@ describe('self-host endpoint views', () => {
     db.prepare('INSERT INTO self_host_endpoints (id,name,base_url,api_key,created_at,updated_at) VALUES (?,?,?,?,?,?)')
       .run(endpointId, 'Rebecca Compat', origin, 'private-engine-token', 100, 100);
     expect(hardware.getHardwareTopology().endpoints).toEqual([]);
-    db.prepare('INSERT INTO engine_enrollments (id,token_hash,created_at,used_at) VALUES (?,?,?,?)')
-      .run(id, 'test-install-hash', 100, 200);
+    db.prepare('INSERT INTO engine_enrollments (id,token_hash,created_at,used_at,device_id) VALUES (?,?,?,?,?)')
+      .run(id, 'test-install-hash', 100, 200, id);
     expect(hardware.getHardwareTopology().endpoints).toEqual([
       { id: endpointId, name: 'Rebecca Compat', enabled: true, targetIds: ['rebecca'] },
     ]);

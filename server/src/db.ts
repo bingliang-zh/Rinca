@@ -101,6 +101,35 @@ function ensureAdminPreflightJobSchema(): void {
 }
 
 /** Store tab order as integer positions; convert and remove the previous text keys. */
+/**
+ * Spec 63 structure alignment: an engine device is a row of its own table,
+ * structurally parallel to fleet_devices, and the enrollment row keeps only
+ * enrollment-protocol state. Databases shaped before the split get their
+ * device columns moved and dropped; fresh databases are created slim.
+ */
+function ensureDeviceRowSchema(): void {
+  if (!columnNames('engine_enrollments').has('device_name')) return;
+  db!.exec(`CREATE TABLE IF NOT EXISTS engine_devices (
+    id TEXT PRIMARY KEY,
+    enrollment_id TEXT NOT NULL UNIQUE REFERENCES engine_enrollments(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    platform TEXT NOT NULL DEFAULT 'Linux',
+    device_profile TEXT,
+    token_hash TEXT UNIQUE,
+    control_enabled INTEGER NOT NULL DEFAULT 0,
+    hardware_origin TEXT,
+    hardware_hub_id TEXT
+  )`);
+  db!.exec(`INSERT OR IGNORE INTO engine_devices
+    (id, enrollment_id, name, device_profile, token_hash, control_enabled, hardware_origin, hardware_hub_id)
+    SELECT id, id, device_name, device_profile, device_token_hash, control_enabled, hardware_origin, hardware_hub_id
+    FROM engine_enrollments WHERE used_at IS NOT NULL AND device_name IS NOT NULL`);
+  db!.exec('DROP INDEX IF EXISTS idx_engine_device_token');
+  for (const column of ['device_profile', 'device_name', 'device_token_hash', 'control_enabled', 'hardware_origin', 'hardware_hub_id']) {
+    if (columnNames('engine_enrollments').has(column)) db!.exec(`ALTER TABLE engine_enrollments DROP COLUMN ${column}`);
+  }
+}
+
 function ensureFleetWorkspacePositionSchema(): void {
   if (!tableExists('fleet_workspaces')) return;
   const columns = columnNames('fleet_workspaces');
@@ -270,19 +299,25 @@ function createStructuredTables(): void {
       created_at INTEGER NOT NULL,
       used_at    INTEGER,
       device_id  TEXT,
-      device_profile TEXT,
-      device_name TEXT,
-      device_token_hash TEXT,
-      control_enabled INTEGER NOT NULL DEFAULT 0,
       tailnet_key_id TEXT,
-      hardware_origin TEXT,
-      hardware_hub_id TEXT,
       continuation_token_hash TEXT,
       tailnet_key_box TEXT,
       tailnet_key_expires_at INTEGER,
       tailnet_recovering INTEGER,
       finalize_token_box TEXT,
       revoked_at INTEGER
+    );
+
+    CREATE TABLE IF NOT EXISTS engine_devices (
+      id TEXT PRIMARY KEY,
+      enrollment_id TEXT NOT NULL UNIQUE REFERENCES engine_enrollments(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      platform TEXT NOT NULL DEFAULT 'Linux',
+      device_profile TEXT,
+      token_hash TEXT UNIQUE,
+      control_enabled INTEGER NOT NULL DEFAULT 0,
+      hardware_origin TEXT,
+      hardware_hub_id TEXT
     );
 
     CREATE TABLE IF NOT EXISTS self_host_endpoints (
@@ -462,7 +497,8 @@ function createStructuredTables(): void {
       created_at INTEGER NOT NULL,
       used_at INTEGER,
       revoked_at INTEGER,
-      device_id TEXT
+      device_id TEXT,
+      tailnet_key_id TEXT
     );
     CREATE INDEX IF NOT EXISTS fleet_enrollments_owner ON fleet_enrollments(api_key_id);
 
@@ -813,45 +849,17 @@ export function getDb(): DatabaseSync {
   dropRetiredComfyUITelemetry();
   ensureAdminPreflightJobSchema();
   createStructuredTables();
-  if (!columnNames('engine_enrollments').has('device_profile')) {
-    db!.exec('ALTER TABLE engine_enrollments ADD COLUMN device_profile TEXT');
-  }
-  if (!columnNames('engine_enrollments').has('device_name')) {
-    db!.exec(`ALTER TABLE engine_enrollments ADD COLUMN device_name TEXT;
-      UPDATE engine_enrollments SET device_name = (
-        SELECT name FROM fleet_devices WHERE fleet_devices.id = engine_enrollments.device_id
-      ) WHERE device_id IS NOT NULL;`);
-  }
-  if (!columnNames('engine_enrollments').has('device_token_hash')) {
-    db!.exec('ALTER TABLE engine_enrollments ADD COLUMN device_token_hash TEXT');
-  }
-  if (!columnNames('engine_enrollments').has('finalize_token_box')) {
-    // The device token stays replayable to its continuation holder until the
-    // install completes, so a lost finalize reply never strands a consumed
-    // enrollment (spec 63).
-    db!.exec('ALTER TABLE engine_enrollments ADD COLUMN finalize_token_box TEXT');
-  }
-  if (!columnNames('engine_enrollments').has('control_enabled')) {
-    // Per-device capability bit (spec 63): a dialed engine device serves
-    // control only when the admin enabled it, independent of its token.
-    db!.exec('ALTER TABLE engine_enrollments ADD COLUMN control_enabled INTEGER NOT NULL DEFAULT 0');
-  }
   if (!columnNames('hardware_sample').has('cpu_power_milli')) {
     db!.exec('ALTER TABLE hardware_sample ADD COLUMN cpu_power_milli INTEGER');
   }
-  const compatColumns = columnNames('engine_enrollments');
-  for (const [column, type] of [
-    ['hardware_origin', 'TEXT'], ['hardware_hub_id', 'TEXT'],
-    ['continuation_token_hash', 'TEXT'], ['tailnet_key_box', 'TEXT'], ['tailnet_key_expires_at', 'INTEGER'],
-    ['tailnet_recovering', 'INTEGER'], ['revoked_at', 'INTEGER'],
-  ]) {
-    if (!compatColumns.has(column)) db!.exec(`ALTER TABLE engine_enrollments ADD COLUMN ${column} ${type}`);
-  }
-  if (!columnNames('engine_enrollments').has('tailnet_key_id')) {
-    db!.exec('ALTER TABLE engine_enrollments ADD COLUMN tailnet_key_id TEXT');
+  ensureDeviceRowSchema();
+  if (!columnNames('fleet_enrollments').has('tailnet_key_id')) {
+    // Fleet tailnet admission (spec 63): the enrollment row holds the minted
+    // PreAuthKey id until the join is verified or the token expires.
+    db!.exec('ALTER TABLE fleet_enrollments ADD COLUMN tailnet_key_id TEXT');
   }
   db!.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_engine_device_token
-    ON engine_enrollments(device_token_hash) WHERE device_token_hash IS NOT NULL`);
+    ON engine_devices(token_hash) WHERE token_hash IS NOT NULL`);
   ensureFleetWorkspacePositionSchema();
   ensureFleetStorage(db);
   db.exec(`

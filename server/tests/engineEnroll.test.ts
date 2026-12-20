@@ -95,8 +95,9 @@ it('overrides a unique matching manual card without editing its configuration or
   vi.stubEnv('HARDWARE_CONTROL_CONFIG_FILE', path);
   const { id } = createEngineEnrollment('override');
   const db = getDb();
-  db.prepare(`UPDATE engine_enrollments SET used_at = 1, device_name = 'New name',
-    hardware_origin = 'http://100.64.0.9:8192' WHERE id = ?`).run(id);
+  db.prepare(`UPDATE engine_enrollments SET used_at = 1, device_id = id WHERE id = ?`).run(id);
+  db.prepare(`INSERT INTO engine_devices (id, enrollment_id, name, platform, token_hash, hardware_origin)
+    VALUES (?, ?, 'New name', 'Linux', 'override-hash', 'http://100.64.0.9:8192')`).run(id, id);
   db.prepare(`INSERT INTO self_host_endpoints(id, name, base_url, enabled, created_at, updated_at)
     VALUES (?, 'Compat', 'http://100.64.0.9:8192', 1, 1, 1)`).run(`engine:${id}`);
   expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: 'spark2', label: 'Existing Spark', groupId: 'rack' })]);
