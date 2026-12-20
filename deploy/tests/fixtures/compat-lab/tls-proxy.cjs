@@ -10,7 +10,9 @@ function consume(marker) {
 }
 const server = https.createServer({ key: fs.readFileSync('/lab-hub/server.key'), cert: fs.readFileSync('/lab-hub/server.pem') }, (req, res) => {
   const path = req.url.split('?')[0];
-  if (req.method === 'POST' && path === '/engine/enroll' && consume('drop-before-enroll')) {
+  // A durable outage marker: the daemon's bounded finalize retries must
+  // exhaust against it, so the request keeps dying until the lab clears it.
+  if (req.method === 'POST' && path === '/engine/enroll' && fs.existsSync('/lab-state/drop-before-enroll')) {
     req.resume();
     res.destroy();
     return;

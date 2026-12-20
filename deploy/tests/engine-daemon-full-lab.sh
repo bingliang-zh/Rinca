@@ -183,9 +183,13 @@ for side in a b; do
     # final run_install below must accept it through the continuation proof.
     node_count "$side" 1
   else
-    # A real reboot while B has joined but the Hub has not accepted it yet.
+    # A real outage while B has joined but the Hub has not accepted it yet:
+    # the outage is durable, so even the daemon's bounded finalize retries
+    # exhaust, the install fails, and the rebooted retry must finish the
+    # enrollment from the pairing checkpoint.
     docker exec "$lab-hub-$side" touch /lab-state/drop-before-enroll
-    if run_install "$side"; then echo 'Expected a dropped enrollment request.' >&2; exit 1; fi
+    if run_install "$side"; then echo 'Expected enrollment to fail during the durable enroll outage.' >&2; exit 1; fi
+    docker exec "$lab-hub-$side" rm -f /lab-state/drop-before-enroll
     node_count "$side" 2
     saved_b=$(act_as_device cat "/home/fixture/.hub-engine-daemon-managed/pairings/$(<"$work/hub-b/hub-id")/tailnet-joined")
     reboot_device
