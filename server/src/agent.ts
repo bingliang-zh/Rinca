@@ -50,15 +50,6 @@ import {
   type AgentProvider,
 } from '@hub/agent-contract';
 
-declare global {
-  namespace Express {
-    interface Request {
-      apiKey?: ApiKey;
-      requestId?: string;
-    }
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Limits (spec 22 "Request" table)
 // ---------------------------------------------------------------------------

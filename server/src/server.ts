@@ -76,15 +76,6 @@ import { createAdminPreflightWebSocketUpgradeHandler } from './preflightWebSocke
 import { agentChatBodyParser, agentModelsHandler, handleAgentChat } from './agent';
 import { startHardwareMonitorSampler } from './hardwareMonitor';
 
-declare global {
-  namespace Express {
-    interface Request {
-      apiKey?: ApiKey;
-      requestId?: string;
-    }
-  }
-}
-
 export const app = express();
 
 export function createApp(): express.Express {

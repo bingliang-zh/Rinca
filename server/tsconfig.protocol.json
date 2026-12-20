@@ -4,5 +4,5 @@
     "noEmit": true,
     "rootDir": "."
   },
-  "include": ["tests/types/modelCatalogProtocol.ts"]
+  "include": ["tests/types/modelCatalogProtocol.ts", "src/**/*.d.ts"]
 }
