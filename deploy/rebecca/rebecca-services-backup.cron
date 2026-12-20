@@ -1,0 +1,6 @@
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO=""
+
+# Rebecca uses UTC. 16:00 UTC is 00:00 the next day in Asia/Shanghai.
+0 16 * * * root /usr/local/sbin/backup-rebecca-services >> /var/log/rebecca-services-backup.log 2>&1

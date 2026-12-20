@@ -1,0 +1,491 @@
+.shell {
+  height:100%;
+  position:relative;
+  display:flex;
+  flex-direction:column;
+}
+.shell .panes {
+  margin:1px;
+  flex:1;
+  min-height:0;
+  position:relative;
+  display:flex;
+}
+/* Dividers define ordinary boundaries; only the split focus overlay frames a pane. */
+.pane {
+  border:0;
+  outline:none;
+  position:absolute;
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  min-height:0;
+  background:var(--bg);
+  container-type:size;
+  overflow:hidden;
+}
+/* A sibling overlay escapes pane clipping. Its outline paints outside the
+   content, replacing shared divider pixels instead of adding an inner line.
+   The canvas margin reserves the same pixel at the workspace perimeter. */
+.paneFrame {
+  position:absolute;
+  outline:1px solid var(--accent);
+  pointer-events:none;
+  z-index:5;
+}
+.dropPreviewFrame {
+  position:absolute;
+  pointer-events:none;
+  z-index:10;
+  overflow:hidden;
+}
+.dropPreview {
+  position:absolute;
+  background:var(--drop);
+  border:0;
+}
+.dropPreview.splitLeft {
+  inset:0 50% 0 0;
+}
+.dropPreview.splitRight {
+  inset:0 0 0 50%;
+}
+.dropPreview.splitTop {
+  inset:0 0 50%;
+}
+.dropPreview.splitBottom {
+  inset:50% 0 0;
+}
+.viewSlot {
+  position:relative;
+  isolation:isolate;
+  flex:1 1 0;
+  min-width:0;
+  min-height:0;
+  overflow:hidden;
+}
+.viewSlot[hidden] {
+  display:none;
+}
+.divider {
+  position:absolute;
+  background:var(--border);
+  z-index:4;
+  touch-action:none;
+}
+.divider:hover, .divider[data-dragging], .divider:focus-visible {
+  background:var(--accent);
+}
+/* Only the transparent target grows; the painted divider and layout stay 1px.
+   The divider sits above headers so both sides work at a row split, while the
+   pointer-transparent focus frame still paints over its shared boundary. */
+.divider::before {
+  content:"";
+  position:absolute;
+}
+.divider[aria-orientation="vertical"]::before { inset:0 -2px; }
+.divider[aria-orientation="horizontal"]::before { inset:-2px 0; }
+.divider[aria-orientation="vertical"] {
+  cursor:col-resize;
+}
+.divider[aria-orientation="horizontal"] {
+  cursor:row-resize;
+}
+/* overflow stays visible so a hovered control can show its tooltip below the
+   header; the pane's own overflow:hidden still clips it at the pane edge, and
+   every header control either shrinks (select) or hides at a narrow width.
+   z-index 3 keeps a hovered control's hint above the revealed session header. */
+.hd {
+  position:relative;
+  z-index:3;
+  display:flex;
+  gap:4px;
+  align-items:center;
+  padding:0 4px;
+  background:var(--panel);
+  border-bottom:1px solid var(--border);
+  height:30px;
+  flex:0 1 30px;
+  min-height:0;
+}
+/* One header family: the select, the mode toggle, the split halves and the
+   close button all draw --dim, so no control reads brighter than its neighbours.
+   The split group inherits from .hd rather than the pane's --text. */
+.hd { color:var(--dim); }
+/* Content width, not flex:1. A native popup sizes to its control, so a select
+   stretched across the header opened a full-width list detached from the label
+   it belongs to. */
+.hd select {
+  font:11px var(--sans);
+  color:var(--dim);
+  background-color:var(--panel-hi);
+  border:1px solid var(--border);
+  border-radius:3px;
+  height:22px;
+  width:auto;
+  min-width:0;
+  max-width:100%;
+  flex:0 1 auto;
+}
+.hd button {
+  flex:none;
+  height:22px;
+  padding:0 7px;
+  border-radius:3px;
+  font:inherit;
+}
+/* The mode toggle and the split halves belong to the pane, so they group at
+   its right edge beside close instead of splitting the header in two. */
+.paneActions {
+  margin-left:auto;
+  display:flex;
+  align-items:center;
+  gap:4px;
+  flex:none;
+  min-width:0;
+}
+.splitActions {
+  display:flex;
+  gap:4px;
+  flex:none;
+  align-items:center;
+}
+/* The two buttons cover the full box. The ring, divider, and inset hover
+   fill are decoration only and don't reduce the click or hover targets. */
+.splitGroup {
+  position:relative;
+  display:grid;
+  grid-template-columns:repeat(2, minmax(0, 1fr));
+  width:21px;
+  height:21px;
+}
+.splitGroup[data-axis="h"] {
+  grid-template-columns:minmax(0, 1fr);
+  grid-template-rows:repeat(2, minmax(0, 1fr));
+}
+/* Use borders for both strokes so Chromium rounds their widths the same way
+   at fractional zoom. Shared insets keep the divider inside the frame. */
+.splitGroup::before, .splitGroup::after {
+  content:"";
+  position:absolute;
+  inset:3px;
+  z-index:1;
+  pointer-events:none;
+}
+.splitGroup::before {
+  border:1px solid currentColor;
+}
+.splitGroup[data-axis="v"]::after {
+  left:10px;
+  border-left:1px solid currentColor;
+}
+.splitGroup[data-axis="h"]::after {
+  top:10px;
+  border-top:1px solid currentColor;
+}
+.splitGroup .splitAction {
+  position:relative;
+  width:auto;
+  height:auto;
+  min-width:0;
+  min-height:0;
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+}
+.splitGroup .splitAction::before {
+  content:"";
+  position:absolute;
+  inset:4px;
+  pointer-events:none;
+}
+/* Keep the original 6px fills clear of the centered 1px divider. */
+.splitGroup .splitAction.splitLeft::before { right:.5px; }
+.splitGroup .splitAction.splitRight::before { left:.5px; }
+.splitGroup .splitAction.splitTop::before { bottom:.5px; }
+.splitGroup .splitAction.splitBottom::before { top:.5px; }
+/* Header controls use a flat hover fill; close only changes icon color. */
+.splitGroup .splitAction:hover:not(:disabled)::before, .splitGroup .splitAction:focus-visible::before, .hd .modeAction:hover:not(:disabled), .hd .modeAction:focus-visible, .hd .paneHistoryAction:hover:not(:disabled), .hd .paneHistoryAction:focus-visible {
+  background:color-mix(in srgb, var(--drop-border) 45%, transparent);
+}
+/* Anchor hints to their controls, except split actions which use their group. */
+.hd [data-tip]:not(.splitAction):not([data-pane-picker]):not([data-pane-heading]) {
+  position:relative;
+}
+.hd [data-tip]:hover::after, .hd [data-tip]:focus-visible::after, .splitGroup .splitAction[data-tip]:hover::after, .splitGroup .splitAction[data-tip]:focus-visible::after {
+  content:attr(data-tip);
+  position:absolute;
+  top:calc(100% + 2px);
+  right:0;
+  z-index:4;
+  padding:2px 6px;
+  background:var(--panel-hi);
+  border:1px solid var(--border-hi);
+  border-radius:4px;
+  color:var(--text);
+  font:11px/1.4 var(--sans);
+  white-space:nowrap;
+  pointer-events:none;
+}
+.hd .grip[data-tip]:hover::after, .hd .grip[data-tip]:focus-visible::after {
+  right:auto;
+  left:0;
+}
+/* The outline is drawn by the group, so the disabled state dims the whole control. */
+.splitGroup:has(.splitAction:disabled) {
+  opacity:.4;
+}
+.hd .paneHistoryActions {
+  display:flex;
+  gap:2px;
+  flex:none;
+}
+/* The mode toggle, the navigation arrows and close are one family: a 22px
+   square, no border, a 3px corner, the glyph centered. Icons are sized in
+   pixels rather than percentages because a grid item's percentage resolves
+   against an indefinite track and collapses. Close is the final flex item. */
+.hd .modeAction, .hd .paneHistoryAction, .hd .paneClose {
+  flex:none;
+  display:grid;
+  place-items:center;
+  width:22px;
+  height:22px;
+  padding:0;
+  border:0;
+  border-radius:3px;
+  background:transparent;
+  color:inherit;
+}
+.hd .paneClose:hover:not(:disabled) {
+  background:transparent;
+  color:var(--text);
+}
+.hd .paneClose:focus-visible {
+  outline:1px solid currentColor;
+  outline-offset:1px;
+}
+.hd .modeAction svg, .hd .paneHistoryAction svg, .hd .paneClose svg {
+  display:block;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.2;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.hd .modeAction svg {
+  width:18px;
+  height:18px;
+}
+.hd .paneHistoryAction svg, .hd .paneClose svg {
+  width:16px;
+  height:16px;
+}
+.hd .grip { flex:none; width:18px; }
+.grip {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  cursor:grab;
+  color:var(--muted);
+  user-select:none;
+  /* Finger drags on the grip belong to pane moving, not to the page scroll. */
+  touch-action:none;
+  padding:0 2px;
+}
+/* Both handles are the same six dots, so a drag affordance never reads as a
+   menu and never depends on how a font draws a text glyph. */
+.dragIcon {
+  display:block;
+  width:14px;
+  height:14px;
+  flex:none;
+  fill:currentColor;
+}
+.grip:hover {
+  color:var(--text);
+}
+.grip:active {
+  cursor:grabbing;
+}
+.grip[data-drag-disabled] {
+  cursor:default;
+}
+.grip[data-drag-disabled]:hover,
+.grip[data-drag-disabled]:active {
+  color:var(--muted);
+  cursor:default;
+}
+.mobileTabs {
+  display:flex;
+  flex:none;
+  gap:4px;
+  padding:5px 6px max(5px, env(safe-area-inset-bottom));
+  background:var(--panel);
+  border-top:1px solid var(--border-hi);
+  overflow-x:auto;
+  scrollbar-width:none;
+}
+.mobileTabs {
+  user-select:none;
+  -webkit-user-select:none;
+  -webkit-touch-callout:none;
+}
+.mobileTabs .tab {
+  position:relative;
+}
+.mobileTabs .tab.dragging, .tab.dragging {
+  opacity:.55;
+  outline:1px solid var(--accent);
+}
+.mobileTabs.reordering, .mobileTabs.reordering .tab {
+  cursor:grabbing;
+}
+.mobileTabs .insertBefore::before, .mobileTabs .insertAfter::after {
+  content:"";
+  position:absolute;
+  top:0;
+  bottom:0;
+  width:2px;
+  background:var(--accent);
+}
+.mobileTabs .insertBefore::before {
+  left:-3px;
+}
+.mobileTabs .insertAfter::after {
+  right:-3px;
+}
+.mobileTabs::-webkit-scrollbar {
+  display:none;
+}
+.tab {
+  display:flex;
+  align-items:center;
+  gap:5px;
+  padding:0 9px;
+  height:26px;
+  flex:none;
+  border:1px solid var(--border);
+  border-radius:4px;
+  background:var(--panel-hi);
+  color:var(--muted);
+  cursor:pointer;
+  white-space:nowrap;
+  font-size:11px;
+}
+.tab.active {
+  color:var(--text);
+  background:var(--bg);
+  border-color:var(--border-hi);
+}
+.tab .number {
+  color:var(--muted);
+  font-size:10px;
+}
+
+
+button.controlButton:focus-visible, .divider:focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:-2px;
+}
+@media (hover:none) {
+.hd .grip {
+  opacity:1;
+}
+}
+
+/* ─── Canvas ─────────────────────────────────────────────────────────────
+   The pane tree is the whole workspace surface, so it takes the full canvas and
+   reflows only when the app sidebar changes it. */
+.canvasMain {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* The shared title lives in pane chrome, never in a second content toolbar. */
+/* The popup is portaled so opening it never reflows or clips pane chrome. */
+/* Anchor the standalone heading hint to pane chrome. */
+.overflowPortal { display: contents; }
+.paneHeaderPanel {
+  position:fixed; z-index:1000; display:flex; align-items:center; flex-wrap:wrap; gap:6px;
+  width:max-content; min-width:0; max-width:min(300px, calc(100vw - 16px)); max-height:calc(100vh - 16px); overflow:auto;
+  padding:8px; box-sizing:border-box; background:var(--panel); color:var(--dim);
+  border:1px solid var(--border-hi); border-radius:4px; box-shadow:0 4px 12px #0003;
+}
+.paneHeaderPanel .paneFilter { flex:1 1 100%; }
+.paneHeaderPanel .paneFilter input { display:block; position:static; width:100%; }
+.paneHeaderPanel .paneFilter button { display:none; }
+.paneHeaderPanel .paneHistoryActions { display:flex; gap:2px; }
+.paneHeaderPanel .paneHistoryAction, .paneHeaderPanel .modeAction, .hd .paneOverflow {
+  display:grid; place-items:center; width:22px; height:22px; padding:0; border:0; background:transparent; color:var(--dim);
+}
+.paneHeaderPanel .paneHistoryAction svg, .paneHeaderPanel .modeAction svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.25; }
+.paneFilter { min-width:0; flex:0 1 160px; }
+.paneFilter input {
+  width:100%;
+  min-width:0;
+  height:22px;
+  padding:0 6px;
+  font:11px var(--sans);
+  color:var(--text);
+  background:var(--panel-hi);
+  border:1px solid var(--border);
+  border-radius:0;
+}
+.paneFilter button { display:none; }
+.paneFilter svg {
+  width:14px;
+  height:14px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.25;
+}
+@container (max-width: 460px) {
+  .paneFilter { flex:none; }
+  .paneFilter button { display:flex; align-items:center; padding:3px; border:0; background:transparent; }
+  .paneFilter input { display:none; }
+  .hd:has(.paneFilter[data-open="true"]) { margin-bottom:34px; }
+  .paneFilter[data-open="true"] input {
+    display:block;
+    position:absolute;
+    top:calc(100% + 3px);
+    left:4px;
+    width:calc(100% - 8px);
+    height:28px;
+    z-index:5;
+  }
+}
+@container (width < 56px) { .hd { padding-left:0; gap:0; } }
+
+/* Message bodies keep their own intrinsic size; only history is flex layout. */
+[data-chat-history-region] { min-width:0; }
+[data-chat-log] [data-agent-message] { flex:none; min-width:0; max-width:100%; }
+[data-chat-log] [data-chat-content] { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+[data-chat-log] [data-chat-content] pre { max-width:100%; overflow:auto; }
+
+.mobileTabs .tab { max-width:200px; min-width:0; }
+.mobileTabs .tabPrefix { flex:none; }
+.mobileTabs .tabLabel { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+:global(.ws).tipPortal { display:contents; }
+.paneFloatingTip { position:fixed; z-index:1800; pointer-events:none; width:max-content;
+  max-width:min(280px, calc(100vw - 16px)); max-height:calc(100vh - 16px); overflow:hidden;
+  padding:4px 6px; border:1px solid var(--border-hi); border-radius:4px;
+  background:var(--panel-hi); color:var(--text); font:11px/1.4 var(--sans); overflow-wrap:anywhere; }
+
+/* Compact is a behavior hook for the footer layout; it has no visual style of its own. */
+.compact {}
+
+/* Creation preparation is pane-local and deliberately blank. The runtime and
+   real session id stay out of the layout tree until the server acknowledges. */
+.preparingPane {
+  height: 100%;
+  min-height: 0;
+}
+.preparingPane [data-chat-composer] textarea {
+  opacity: .55;
+  cursor: not-allowed;
+}

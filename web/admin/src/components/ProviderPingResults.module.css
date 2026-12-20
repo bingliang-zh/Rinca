@@ -1,0 +1,8 @@
+.results { display: grid; gap: 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.row:last-child { border-bottom: 0; }
+.copy { min-width: 0; display: grid; gap: 2px; flex: 1 1 200px; }
+.copy strong { font-size: var(--font-body); }
+.copy span { overflow-wrap: anywhere; }
+.copy span, .time { color: var(--muted); font-family: var(--mono); font-size: var(--font-meta); }
+.time { flex: 0 0 auto; }

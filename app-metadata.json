@@ -1,0 +1,810 @@
+{
+  "version": "0.18.0",
+  "changelog": [
+    {
+      "version": "0.18.0",
+      "date": "2026-12-19",
+      "title": "Chat day dividers and clocks, Gemini provider, exact pricing rows",
+      "changes": [
+        "Fleet chat transcripts now show Telegram/Discord-style day dividers and a small per-message clock at each bubble's edge (24-hour for same-day traffic, short local date for older days, full date-time on hover); messages from older workers without timestamps render unchanged.",
+        "Added a Gemini provider type with its own Admin settings surface, API-key reveal and ping flows, and Storybook coverage.",
+        "The pricing catalog now reads exact-match rows from the live production catalog, and historical hub models bill on their own exact price rows instead of a fallback.",
+        "Gateway-to-hub links stay alive or die fast: raw session transcripts page between worker and gateway so day-long sessions open promptly, and keepalive pings end zombie WebSocket connections that used to hang device sessions.",
+        "Admin provider settings got a consistent action rhythm: shared ping button, standard secret-input key reveal/clear UX, cleaner provider modals, inline provider console links, and wider preflight coverage.",
+        "Fixed pasted multi-line chat messages collapsing onto one line in the browser, and a chat pane losing its scroll position when another pane moves in front of it.",
+        "Fixed the fleet session list's working status not following the app language, and relabeled the gateway marker as an available update rather than a forced upgrade."
+      ]
+    },
+    {
+      "version": "0.17.0",
+      "date": "2026-12-18",
+      "title": "Kanban board truth, fast typing in long sessions, named platform fonts",
+      "changes": [
+        "The Fleet kanban now reads each device's own board truth and cards drag between the judgment columns, so the board follows where a session actually lives instead of a stale snapshot.",
+        "Kanban columns show six recent cards before collapsing behind one chevron, cards became uniform two-line clickable rows, and the Finished column starts collapsed.",
+        "Typing in the chat composer no longer re-renders the whole transcript: long sessions keep keystrokes instant regardless of how many messages are loaded.",
+        "The UI now names a real Bold-capable font family per platform instead of relying on Linux font fallback: Linux machines render in Ubuntu Mono / Ubuntu / Noto Sans with true bold weights, matching macOS and Windows behavior.",
+        "Fixed the sidebar pushing the app version row off-screen in short browser windows: the nav now scrolls while brand and version stay pinned.",
+        "The appearance toggle repaints every themed surface: switching light to dark no longer leaves chat panels, palettes, and dialogs in the stale theme.",
+        "Fixed live session snapshots with an empty title erasing an existing session name, and chat provider labels now come from the shared name registry (consistent Self-Host naming everywhere)."
+      ]
+    },
+    {
+      "version": "0.16.0",
+      "date": "2026-12-16",
+      "title": "Fleet chat scroll recovery, desktop send button, estimated usage rates",
+      "changes": [
+        "Fixed long Fleet chat sessions becoming unscrollable after a Pi compaction or a reconnect: upward scrolling now reaches the very first message instead of stopping a few entries above with a persistent Invalid cursor error.",
+        "Added a desktop chat send button: a borderless paper plane sits beside dictation in Fleet leaf panes and follows the exact Enter path, so slash completion and sending need no keyboard.",
+        "Made Fleet pane titles lead with the owning device name, so panes on several machines tell their sessions apart at a glance.",
+        "Improved usage analytics: the 500 t/s decode display cap is gone and every rate dot draws at its measured value, while prefill/decode panels are now clearly labeled as estimated from proxy-side stream timing.",
+        "Fixed self-hosted model preflight losing its probe key during relay selection, so Admin preflight reports the real upstream result instead of a false auth failure.",
+        "Fixed Spark miner marking all-dash GB10 monitoring samples as busy, so idle GPUs are no longer pinned to active state."
+      ]
+    },
+    {
+      "version": "0.15.5",
+      "date": "2026-12-15",
+      "title": "Fleet pane and gateway upgrade fixes",
+      "changes": [
+        "Fixed the Fleet leaf-pane grip ignoring finger input on iPad and iPhone: touch drags now move panes through the same drop zones as mouse drags, while desktop drag-and-drop and the phone long-press reorder stay unchanged.",
+        "Fixed chat mode switches dropping the first keystrokes: after leaving the terminal view the composer receives keyboard focus as soon as it is enabled, so typing continues without clicking the input again.",
+        "Fixed a swallowed message when sending while Pi works behind an outdated gateway: the Hub now reports the unknown outcome instead of pretending success, the typed draft stays in the composer with an explicit warning, and only a confirmed send clears it.",
+        "Fixed draft pane titles sticking to the raw session id after the first send: a newly created session now binds the runtime that created it, so the header follows later renames.",
+        "A chat pane now owns one session stream shared by the Rich and terminal renderers, keeping the pane header current while the terminal owns the session and removing the racing triple subscription.",
+        "Gateway downloads now ship as one manifest-driven archive: the Hub, both installers, hub-gateway upgrade and the revision digest read the same inventory, so a shipped file can no longer drift out of the download set and strand a device upgrade with a missing module."
+      ]
+    },
+    {
+      "version": "0.15.4",
+      "date": "2026-12-15",
+      "title": "Breeze TTS plain synthesis fix",
+      "changes": [
+        "Fixed Breeze TTS synthesis that failed with \"Breeze TTS returned HTTP 500\" whenever no voice description was given: the requested guidance strength now falls back to the only value the plain voice template supports, so a plain request succeeds without editing advanced parameters.",
+        "Kept voice descriptions working exactly as before: with a description, the configured guidance strength still applies unchanged."
+      ]
+    },
+    {
+      "version": "0.15.3",
+      "date": "2026-12-15",
+      "title": "Fleet touch typing and Pi queue parity",
+      "changes": [
+        "Fixed the Fleet chat composer on iPad: a quick tap now focuses the input for typing without touching the microphone, even right after voice dictation; only a deliberate hold starts speech recognition.",
+        "Voice dictation availability is left to the browser: the app no longer refuses dictation on plain HTTP origins by itself.",
+        "Messages sent from Fleet Chat while Pi is working now join Pi's native steering queue instead of being dropped, matching native TUI Enter behavior; pending messages stay visible as queued bubbles until Pi consumes them.",
+        "Fleet Chat shows the real Pi `Working` state regardless of which view started the turn, keeps the composer editable while working, and Escape in the composer interrupts the active Pi turn without closing the session.",
+        "Queued user bubbles align with delivered ones and carry a quiet queue label in the app language.",
+        "Added the Spark/Spark2 pearl-miner watchdog, miner configuration snapshot and deployment README."
+      ]
+    },
+    {
+      "version": "0.15.2",
+      "date": "2026-12-14",
+      "title": "Reliable inference telemetry",
+      "changes": [
+        "Device-compat scheduler gauges now parse correctly; a type bug made every valid Prometheus reading look unknown, so TensorFold running and queued counts always fell back to the health in-flight count instead of the scheduler basis.",
+        "The unified /metrics inference document now has a single proto contract shared by the device producers and the Hub consumer, with value-set validation at the Hub boundary; the wire stays backward compatible and cross-language drift like the gauge regression fails in tests instead of on live engines."
+      ]
+    },
+    {
+      "version": "0.15.0",
+      "date": "2026-12-14",
+      "title": "Managed device onboarding and hardware telemetry",
+      "changes": [
+        "Added one-command device onboarding with isolated per-Hub Headscale links and resumable pairing.",
+        "Added hardware cards and optional mode controls for onboarded devices, including monitor-only workers.",
+        "Added Basalt inference profiles, reporting and a Rebecca Hybrid mode with ComfyUI and Breeze TTS.",
+        "Separated CPU and GPU temperature and power readings on dedicated-memory devices, with a single gauge for unified-memory devices.",
+        "Improved Fleet sessions with voice input, pagination and device-local Kanban classifications.",
+        "Fixed trusted-LAN Agent chat and improved Preview deployment and Tailnet setup."
+      ]
+    },
+    {
+      "version": "0.14.0",
+      "date": "2026-12-08",
+      "title": "Fleet session images, connection reliability, and safer deployments",
+      "changes": [
+        "Added image previews in Fleet Pi sessions with a switch between Rich Chat and the terminal.",
+        "Improved Rich Chat with a session status bar above the composer, reply model and timing details, and a single Pi endpoint per Hub model.",
+        "Fixed Fleet pane drag previews, divider feedback, and dialog placement.",
+        "Fixed deletion of active gateway sessions without stopping Pi workers.",
+        "Added optional QUIC transport between the Hub and Device Gateway while keeping existing connection paths available.",
+        "Preserved Preview device registrations and workspaces during catalog refreshes and capped Prod and Preview deployment snapshots at five each."
+      ]
+    },
+    {
+      "version": "0.13.0",
+      "date": "2026-12-07",
+      "title": "Fleet workspaces and native Pi device sessions",
+      "changes": [
+        "Added native Hub Device Gateway pairing on macOS and Windows, with optional Pi provider and Exa search setup.",
+        "Added named Fleet workspaces with reorderable tabs, directional panes, and restored layouts.",
+        "Added native Pi terminal and rich chat views with streamed responses, reasoning and tool activity, and per-reply model and timing details.",
+        "Improved Fleet connection recovery and added WebSocket and optional HTTP/3 transport for device gateways.",
+        "Replaced the legacy hosted Agent gateway with device-local Pi sessions managed through Fleet.",
+        "Removed Pearl Miner integration and streamlined the Admin service-readiness checks."
+      ]
+    },
+    {
+      "version": "0.12.3",
+      "date": "2026-11-19",
+      "title": "Hardened workspace migration compatibility",
+      "changes": [
+        "Filtered unsupported legacy workspace surfaces during migration."
+      ]
+    },
+    {
+      "version": "0.12.2",
+      "date": "2026-11-19",
+      "title": "Hardened the Hub Device Gateway installer and connections",
+      "changes": [
+        "Avoided recursive close failures for Hub device tunnels.",
+        "Stored device gateway credentials in ~/.ai-proxy-hub/config.json.",
+        "Made gateway installation use a fixed home directory and service name.",
+        "Migrated legacy gateway files and directories during reconnection.",
+        "Made gateway reconnection non-interactive and dependency-scoped."
+      ]
+    },
+    {
+      "version": "0.12.1",
+      "date": "2026-11-18",
+      "title": "Storybook visual testing and Admin polish",
+      "changes": [
+        "Migrated Storybook screenshot coverage to the visual regression addon and removed duplicate modal, knob-switch, and page-body stories.",
+        "Unified Admin ping-button sizing, PageBody rhythm, provider detail padding, and the shared layout story.",
+        "Fixed the Fleet sessions empty state with a Devices link and centered the attachment remove glyph.",
+        "Accepted long TensorFold connector tool names."
+      ]
+    },
+    {
+      "version": "0.12.0",
+      "date": "2026-11-17",
+      "title": "TensorFold exclusive mode, one unified miner yield gate, and a URL-addressable Fleet page",
+      "changes": [
+        "Added TensorFold exclusive mode for Rebecca and normalized its health envelope and telemetry behind the single engine compatibility layer, so either engine reports prefill and decode with the same contract.",
+        "Made the engine compatibility layer pause the Pearl miner as each request arrives and own the miner key as its own credential, so the yield gate stays closed when the pause call cannot be confirmed.",
+        "Aggregated the compatibility layer and the ComfyUI queue into one busy-source contract for the Pearl yield watchdog, so any inference or image workload stops the miner immediately and it resumes only after a settled idle window.",
+        "Moved the Fleet page to /fleet with a workspace redirect and put page tabs in the URL, so a view can be reopened or shared directly."
+      ]
+    },
+    {
+      "version": "0.11.2",
+      "date": "2026-11-08",
+      "title": "Preserve native multimodal tool outputs in Responses shim",
+      "changes": [
+        "Preserve native multimodal tool outputs in the OpenAI Responses shim: input_text, input_image and input_file blocks in function_call_output are replayed verbatim instead of being stringified, so tool-returned screenshots reach the model as real image blocks. Legacy self-host output arrays keep their existing normalization."
+      ]
+    },
+    {
+      "version": "0.11.1",
+      "date": "2026-11-06",
+      "title": "Catalog collisions, Agent context ring states, and a hardware control gate",
+      "changes": [
+        "Fixed the Codex model catalog dropping a provider's model when another provider exposed the same id, so both stay listed and each request reaches the provider it was routed to.",
+        "Fixed the Agent context ring collapsing into a bare circle and gaining a second spinner during compaction; it now carries every state itself, including an unmeasurable context.",
+        "Made Chat and Agent start a conversation with one shared New label in both languages, replacing the two different Chinese words the two pages had used.",
+        "Added a hardware mode-control check to every deployment path, so an instance can no longer roll out with the mode switch silently absent while telemetry still looks healthy."
+      ]
+    },
+    {
+      "version": "0.11.0",
+      "date": "2026-11-06",
+      "title": "One model choice, a Go hardware agent, and quieter Admin pages",
+      "changes": [
+        "Made Chat and Agent share one model and reasoning choice, with reasoning Off offered on every endpoint that can express it and sent using each API's own standard field.",
+        "Started Agent on an empty session instead of resuming the last one, and showed context as a ring that opens compaction.",
+        "Removed the Agent runtime's own model-listing route and the custom goal system, so the authenticated model catalog is the only model source.",
+        "Moved the Hardware Monitor and Control agents to Go behind the same contract and merged their configuration into one file, with a one-step migration from the retired layout.",
+        "Fixed Spark mode switching to stop the replaced service first, hold the miner off for the whole switch, and survive a reboot. Each engine host now has one typed compatibility layer that re-points when the profile changes.",
+        "Cut repeated Admin requests: hardware control refreshes on the shared realtime cycle, the ComfyUI queue polls alone with its model store read on demand, and Agent session changes arrive over a server-sent stream."
+      ]
+    },
+    {
+      "version": "0.10.4",
+      "date": "2026-11-03",
+      "title": "Reliable Chat search and clearer Admin navigation",
+      "changes": [
+        "Fixed Chat web-search agent requests being rejected when provider reasoning-off configuration is present.",
+        "Added canonical Provider Extra and Hardware History URLs with redirects for existing links.",
+        "Improved the responsive layout for Extra provider settings.",
+        "Preserved production Agent workspace configuration and pinned harnesses to the matching Pi image during release."
+      ]
+    },
+    {
+      "version": "0.10.3",
+      "date": "2026-11-03",
+      "title": "Agent, reasoning, and hardware control improvements",
+      "changes": [
+        "Unified Chat and Agent model selection and caching, and made reasoning Off disable thinking through each provider's supported native mechanism.",
+        "Improved Chat search and system-prompt controls, and kept text/Markdown display preferences consistent in Agent mode.",
+        "Added Hardware Control Panel mode switching and VRAM reservation controls, with clearer provider and inference status.",
+        "Added isolated Agent workspaces, automatic supervision, authenticated artifact previews, and recovery for interrupted chats.",
+        "Added official DeepSeek integration and improved Azure and self-host model capability discovery.",
+        "Improved Breeze speech setup, media API guidance, preflight behavior, and deployment safety for Preview and Matrix."
+      ]
+    },
+    {
+      "version": "0.10.2",
+      "date": "2026-10-27",
+      "title": "Codex model picker hotfix",
+      "changes": [
+        "Fixed duplicate model IDs in the remote Codex catalog that caused the model picker to show no additional models."
+      ]
+    },
+    {
+      "version": "0.10.1",
+      "date": "2026-10-27",
+      "title": "API-driven Codex discovery and instant hardware tooltips",
+      "changes": [
+        "Made Codex model discovery API-driven, using the authenticated model catalog instead of a downloaded static model list.",
+        "Fixed interactive shell installation to keep prompts separate from the downloaded script without changing the installation command.",
+        "Made Hardware Monitor History point and reboot-marker tooltips appear immediately, matching LLM Usage charts."
+      ]
+    },
+    {
+      "version": "0.10.0",
+      "date": "2026-10-27",
+      "title": "Inference-aware devices, faster history and persistent Pi",
+      "changes": [
+        "Added compact device cards with real inference engine metrics.",
+        "Improved hardware History query performance.",
+        "Fixed device alignment and dark-mode layout controls.",
+        "Added a persistent Pi harness with queued compaction."
+      ]
+    },
+    {
+      "version": "0.9.8",
+      "date": "2026-10-24",
+      "title": "Image-aware Agent chat and reliable message retries",
+      "changes": [
+        "Added DeepSeek V4.1 image input to Chat and the Codex model catalog.",
+        "Added native image input and history replay in Agent mode, with endpoint-aware capabilities and image-size validation.",
+        "Fixed Retry and Continue in Custom to resend failed messages, including images, without replacing newer drafts or duplicating queued messages.",
+        "Fixed Preview deployments to preserve bundled SearXNG when the running container uses an overridden image name."
+      ]
+    },
+    {
+      "version": "0.9.7",
+      "date": "2026-10-22",
+      "title": "DeepSeek V4.1 Codex support",
+      "changes": [
+        "Added DeepSeek V4.1 Flash to the Codex model catalog with verified self-host metadata."
+      ]
+    },
+    {
+      "version": "0.9.6",
+      "date": "2026-10-21",
+      "title": "Reliable Codex setup and provider verification",
+      "changes": [
+        "Added Qwen3.8-Flash-Next beside DeepSeek in the Codex model picker.",
+        "Added the Matrix local Codex profile with profile-specific default models.",
+        "Fixed PowerShell installation with empty profiles, bracketed paths, and blank default selections.",
+        "Fixed usage and Responses preflight checks, reasoning metadata, and interrupted probe handling.",
+        "Fixed Azure verification token limits and provider labels.",
+        "Preserved Matrix-local certificates during deployment synchronization."
+      ]
+    },
+    {
+      "version": "0.9.5",
+      "date": "2026-10-13",
+      "title": "Durable ComfyUI automation and reliable Codex setup",
+      "changes": [
+        "Added durable ComfyUI Agent WebSocket tasks, staged file uploads, idempotent retries, and subscribed updates; downloads use the native gateway.",
+        "Removed legacy ComfyUI task REST endpoints in favor of Agent WebSocket and native gateway APIs.",
+        "Improved ComfyUI admin tabs and job details, fair queue dispatch, and independent system and queue preflight checks.",
+        "Rewrote the bilingual ComfyUI manual as an expandable API reference with parameters, responses, and WebSocket events.",
+        "Fixed Codex installers to register shared providers without overwriting unrelated settings, and model discovery to retain successful versions with five-minute failure retries.",
+        "Fixed Caddy WebSocket upgrades and increased the native HTTP request limit to 100MB."
+      ]
+    },
+    {
+      "version": "0.9.4",
+      "date": "2026-10-10",
+      "title": "Codex standalone search and ComfyUI CLI guide",
+      "changes": [
+        "Added live standalone web search for Codex through SearXNG, with domain and freshness filters; page operations remain unsupported.",
+        "Updated Codex installers for production and preview profiles to enable standalone search.",
+        "Added a bilingual ComfyUI CLI guide for session authentication, workflow submission, history polling, and output downloads."
+      ]
+    },
+    {
+      "version": "0.9.3",
+      "date": "2026-10-02",
+      "title": "Stable Codex release discovery",
+      "changes": [
+        "Moved Codex model discovery to the latest stable GitHub release instead of npm, ensuring client versions follow official releases."
+      ]
+    },
+    {
+      "version": "0.9.2",
+      "date": "2026-10-01",
+      "title": "Live ComfyUI dashboard status",
+      "changes": [
+        "Fixed ComfyUI dashboard status to use live Ops service health instead of retired telemetry."
+      ]
+    },
+    {
+      "version": "0.9.1",
+      "date": "2026-10-01",
+      "title": "Shared history, provider-aware usage, and media improvements",
+      "changes": [
+        "Improved Chat, Image, and TTS history with shared actions, API-key-isolated caches, reliable audio resume, and right-aligned TTS controls.",
+        "Removed collection-wide Image and TTS history DELETE routes; use confirmed deletion of individual records instead.",
+        "Improved App and Admin usage filters and charts to distinguish identical model names across providers, including unknown providers.",
+        "Added Azure Speech word-boundary responses and a manual for image and TTS APIs.",
+        "Fixed shared ComfyUI model-store operations and improved service status and model catalogs.",
+        "Added Azure GPT-6 Luna routing while keeping the unscoped Luna alias on the Codex subscription."
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "date": "2026-09-30",
+      "title": "Azure speech, image history, and media workspaces",
+      "changes": [
+        "Added Azure AI Speech synthesis with manual voice entry and multilingual Xiaoxiao as the default voice.",
+        "Improved image-history thumbnail loading and client caching, and refined the image and speech workspaces.",
+        "Added durable speech history and Azure speech routing, and removed unnecessary voice-catalog requests.",
+        "Added Azure OpenAI and Azure AI Speech to dashboard provider status, with Azure preflight coverage and a non-synthesizing Speech connectivity check.",
+        "Added GPT-6 Luna routing and refreshed the provider and media catalogs."
+      ]
+    },
+    {
+      "version": "0.8.15",
+      "date": "2026-09-28",
+      "title": "Faster, smaller container deployments",
+      "changes": [
+        "Removed redundant startup database snapshots because deployment backups already capture the complete data directory.",
+        "Improved container build caching and removed redundant web type-checking from image builds while retaining checks in CI.",
+        "Split Pi Agent compilation from production dependency preparation and pruned non-runtime files from its image.",
+        "Reduced runtime image ownership work and added deployment phase timing logs."
+      ]
+    },
+    {
+      "version": "0.8.14",
+      "date": "2026-09-28",
+      "title": "GPT-6 models, ComfyUI operations, and safer production releases",
+      "changes": [
+        "Added GPT-6 Sol and GPT-6 Luna to the OpenAI Codex subscription catalog with image input, reasoning levels, context limits, pricing, and preflight coverage.",
+        "Added shared ComfyUI model-store and operations views with service status, paginated jobs, download management, actor-scoped cancellation, and model deletion.",
+        "Improved ComfyUI operations with safer plugin and queue controls plus shared client styling and API contracts.",
+        "Removed the legacy features block from the health response and tightened health/version checks used by deployment verification.",
+        "Hardened release deployment with immutable production candidates, verified backups, data-version migration, disk prechecks, failed-directory pruning, and post-deploy rollback gates."
+      ]
+    },
+    {
+      "version": "0.8.13",
+      "date": "2026-09-20",
+      "title": "ComfyUI page rework, manual model-store refresh, and usage scatter cap",
+      "changes": [
+        "Rebuilt the ComfyUI page around the native workspace: a launcher hero leads the page with one action to open the ComfyUI UI, followed by the shared model store and its folded install guide.",
+        "Made the ComfyUI model store load once on open with a manual icon-only refresh that keeps the current list visible while refreshing, so a transient gateway error no longer interrupts the page.",
+        "Removed the ComfyUI programmatic media API (prompt submit, job tracking, and output routes); workflow submission and viewing now live only in the native workspace.",
+        "Capped usage decode scatter at 250 tokens/s and drew delivery bursts as hollow points so bursts can no longer dominate the chart axis."
+      ]
+    },
+    {
+      "version": "0.8.12",
+      "date": "2026-09-15",
+      "title": "Back-to-OpenAI mid-session switch compatibility",
+      "changes": [
+        "Fixed the reverse direction of the mid-session model switch: a self-host leg that ended over vLLM and continued back on a routed gpt model re-sent the transcript in self-host shapes the strict OpenAI input schema rejects. Local-model reasoning items (summary + reasoning_text content) now have their content field stripped before dispatching to Codex/OpenAI, keeping identity, summary and — for OpenAI-minted items — the sealed encrypted payload so gpt-side resume is intact. Self-host tool outputs whose output field is a content-block array are flattened back to a string. Self-host routes keep their own shims and Copilot is untouched (01a0a553: 400 \"Invalid input[N].content: array too long\")."
+      ]
+    },
+    {
+      "version": "0.8.11",
+      "date": "2026-09-15",
+      "title": "GPT-6 Astra pricing and zero-cost model visibility",
+      "changes": [
+        "Billed gpt-6-astra at its official rates (input $10 / cached input $1 / cache writes $12.50 / output $50 per 1M tokens, verified 2026-09-15 on the official model doc page). It had been missing from the pricing table, so its requests silently billed at $0 and usage panels under-reported cost; it is the first OpenAI row with an explicit cache-write line.",
+        "Kept $0-cost models (e.g. self-hosted models) visible in the usage model-share pie when the cost metric is selected: they now render as zero-area slices listed last in the legend with their $0.0000 / 0.0% values instead of vanishing from the share view."
+      ]
+    },
+    {
+      "version": "0.8.10",
+      "date": "2026-09-15",
+      "title": "Self-host model-switch replay compatibility",
+      "changes": [
+        "Removed assistant reasoning items from self-host Responses requests before dispatching them to the vLLM upstream. Replayed Codex/OpenAI conversations after a mid-session model switch carried sealed encrypted reasoning blobs (and local-model reasoning text) that vLLM rejects with an HTTP 400.",
+        "Converted Codex custom tool call/result items into the native Responses function call pair for self-host vLLM upstreams. The adapter crashed on custom tool items with an internal 500 that the Codex client reported as \"stream disconnected before completion: 'role'\"."
+      ]
+    },
+    {
+      "version": "0.8.9",
+      "date": "2026-09-15",
+      "title": "Self-host encrypted reasoning compatibility",
+      "changes": [
+        "Dropped OpenAI-style encrypted_content blobs from self-host Responses input items before dispatching to the vLLM upstream. Clients that replay a Codex/OpenAI conversation after a mid-session model switch re-sent sealed reasoning blobs minted by the relayed Codex backend, which vLLM rejects with HTTP 400 \"Encrypted content is not supported.\"",
+        "The strip removes only the encrypted_content field: every other input-item field and bodies without the field are forwarded unchanged, and only self-host Responses routes are affected."
+      ]
+    },
+    {
+      "version": "0.8.8",
+      "date": "2026-09-14",
+      "title": "fp8 Codex default and request-level LLM usage performance",
+      "changes": [
+        "Made qwen3.8-27b-fp8 the default Codex model and reordered the catalog with fp8 first and DeepSeek third.",
+        "Plotted every request as a scatter point across the four LLM usage performance panels (E2E, TTFT, Decode, Prefill) with plain-language captions, integer axes, and a loading state.",
+        "Capped very large performance datasets with deterministic server-side sampling that keeps the first and last requests and shows a sampled-request notice.",
+        "Counted raw Responses reasoning-text deltas in the token window, put every calendar day a rolling window intersects on the daily axes, and unified the usage metric pickers in the shared layer for app and admin.",
+        "Relayed upstream self-host failures as response.failed events so CLI clients surface in-request failures."
+      ]
+    },
+    {
+      "version": "0.8.7",
+      "date": "2026-09-13",
+      "title": "Self-host model compatibility and Codex catalog reliability",
+      "changes": [
+        "Added live Codex model metadata and endpoint-aware capability hints for self-host models.",
+        "Fixed self-host Responses transcript compatibility when switching between Qwen and DeepSeek models.",
+        "Added lightweight preflight coverage for switching between Qwen and non-Qwen self-host models.",
+        "Hardened reasoning and web-search capability projection to match native endpoint support."
+      ]
+    },
+    {
+      "version": "0.8.6",
+      "date": "2026-09-10",
+      "title": "API documentation and server-authoritative image history",
+      "changes": [
+        "Hardened provider capability checks and model metadata validation across Copilot and self-host routes.",
+        "Made Agent mode a required capability and consolidated self-host discovery around the shared endpoint state.",
+        "Improved LLM settings presentation and added concise direct API references with Chat, Images, and Messages protocol tabs.",
+        "Made image history server-authoritative and transactionally complete for web and API image requests, while keeping browser storage cache-only."
+      ]
+    },
+    {
+      "version": "0.8.5",
+      "date": "2026-09-09",
+      "title": "Live Codex metadata and faster hardware telemetry",
+      "changes": [
+        "Switched Codex setup and model discovery to live provider metadata while preserving model capabilities, image modalities, and preflight validation.",
+        "Repaired Codex setup and Agent mode behavior across the provider and Pi-backed paths.",
+        "Bound Realtime hardware status reads to current samples, reducing representative three-target latency from 3.17–5.35 seconds to 0.145–0.282 seconds without extra agent polling."
+      ]
+    },
+    {
+      "version": "0.8.4",
+      "date": "2026-09-07",
+      "title": "GPT-6 Astra and Codex image input",
+      "changes": [
+        "Added GPT-6 Astra to the Codex model catalog with the extended max/ultra reasoning efforts.",
+        "Normalized Codex image input into the shared capability flags so the web chat and the Codex installer catalog expose text and image input for the GPT models."
+      ]
+    },
+    {
+      "version": "0.8.3",
+      "date": "2026-09-04",
+      "title": "Normalized hardware telemetry storage",
+      "changes": [
+        "Replaced JSON hardware telemetry history with normalized SQLite numeric tables that support dynamic hardware targets and devices while reducing storage overhead.",
+        "Migrated valid legacy hardware samples transactionally and retired ComfyUI telemetry sampling and storage until the feature is needed again."
+      ]
+    },
+    {
+      "version": "0.8.2",
+      "date": "2026-09-04",
+      "title": "LLM usage success rates and safer release deployment",
+      "changes": [
+        "Added a rolling Last 24 hours option to App and Admin LLM usage and applied the selected window consistently to summaries, charts, and request lists.",
+        "Added inline request counts and success rates to usage cards under REQ / SR, with color-coded success states and compact typography.",
+        "Hardened release deployment data-version detection, disk-space checks, and backup pruning."
+      ]
+    },
+    {
+      "version": "0.8.1",
+      "date": "2026-09-04",
+      "title": "Self-host endpoint hardware monitoring and realtime visuals",
+      "changes": [
+        "Bound hardware-monitor targets to self-host endpoint ids in the fleet config (at most eight stable ids per target, deduplicated, fail-closed validation) and joined them with the live endpoint registry, so every bound endpoint becomes a shareable endpoint:<id> monitor scope over its configured targets, with no storage or collector changes.",
+        "Restyled the Admin Hardware Monitor around shared Realtime and History tabs, with scope and series kept as URL-only shareable state (fleet, group, target, endpoint), a History-only range selector, and a pure-CSS topbar countdown refresh disc.",
+        "Added display-only gauges and three-tone meters: pie gauges for load/CPU and storage, per-pool System/GPU/Unified memory bars, a three-band temperature gauge, and power against the reported limit, plus a single three-tone per-device status dot.",
+        "Added an unprivileged Docker sidecar agent form with a read-only host root bind via HARDWARE_AGENT_ROOTFS and a minimal stdlib-only image, so containerized endpoints can be monitored; existing systemd agents are unchanged.",
+        "Documented endpoint views, the Docker sidecar form, the realtime visual encoding, and telemetry storage location, and converted architecture diagrams from PlantUML to Mermaid."
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "date": "2026-09-03",
+      "title": "Agent mode, Pi web search, and preflight reliability",
+      "changes": [
+        "Added a Pi-backed web-search agent with tool-call policy enforcement, URL safety, SearXNG references, model fallback, and lightweight web-agent validation.",
+        "Added Agent mode to Chat with Default and Custom profiles, queued sends, inline sources, per-turn usage and decode metrics, and retryable failed sends.",
+        "Hardened agent streaming, deadlines, turn lifecycle cleanup, parallel tool-call pairing, credential-free self-host endpoints, and result validation.",
+        "Expanded Codex GPT-5.6 reasoning effort support for Sol, Terra, and Luna.",
+        "Deepened Admin preflight with agent smoke checks, unique search turns, credential-free endpoint coverage, and Retry actions for failed nodes."
+      ]
+    },
+    {
+      "version": "0.7.8",
+      "date": "2026-09-02",
+      "title": "Hub-backed chat history, deeper preflight, and client tooling refresh",
+      "changes": [
+        "Persisted client chat and image history in the hub as the source of truth with integrity-validated uploads, per-key image quotas, corrupt-data degradation, and boot-serialized writes, behind a redesigned shared history and lightbox experience.",
+        "Deepened Admin preflight: near-limit probes now validate a prompt-tail content anchor, cover the Cloudflare edge with a public long-prefill twin alongside the Hub long-prefill regression probe, can be cancelled after start, keep confirmed coverage selections from snapshot reloads, and reserve a 512-token output budget so default-thinking models pass on vLLM output-cap accounting.",
+        "Hardened subscription and self-host reliability: kept non-streaming Codex Responses alive, aggregated self-host Messages streams for non-streaming callers, and aligned DeepSeek V4 Flash max tokens with vLLM max_model_len in client profiles.",
+        "Added a multi-target hardware monitor with per-host read-only agents and an Admin hardware dashboard, plus ComfyUI engine state on the provider status lamp.",
+        "Rebuilt the pricing surface with a curated model catalog, tabbed OpenAI and DeepSeek route references, DeepSeek v4-flash peak/off-peak rates, and Qwen 3.8 billing, and unified usage across App and Admin with period/model selectors, a filled per-model pie, prefill/decode performance line charts, a paged all-requests view, and key-name visibility controls.",
+        "Introduced chat Agent mode with Default and Custom profiles wired to the Pi web-search sidecar, fail-closed per-model probes, SearXNG disclosure and reference URL safety, and send queuing with discard confirmation while awaiting the assistant response.",
+        "Reworked the Codex manual into tabbed per-platform pages with per-model context windows, hard-cap bounds, native session listing, and xhigh defaults for GPT models, and shipped a single shared Claude Code settings file with per-model context windows.",
+        "Redesigned app and admin surfaces on shared design-system primitives with square MUI chat controls, knob switches, band tab bars, instant chart popouts, a global page-loading indicator, and a trusted-LAN badge, plus recovery from stale login tokens and recovery of the All-keys selector option."
+      ]
+    },
+    {
+      "version": "0.7.7",
+      "date": "2026-08-30",
+      "title": "Claude Code document attachment compatibility",
+      "changes": [
+        "Flattened Claude Code document attachments into self-host-compatible text blocks before dispatch.",
+        "Decoded inline textual base64 documents while preserving visible placeholders for unsupported document sources.",
+        "Added regression coverage for document conversion and self-host Messages forwarding."
+      ]
+    },
+    {
+      "version": "0.7.6",
+      "date": "2026-08-30",
+      "title": "DeepSeek long-TTFT and 502 reliability hotfix",
+      "changes": [
+        "Hardened long-prefill forwarding with separate first-byte and post-first-byte idle budgets for large DeepSeek requests.",
+        "Kept streaming clients alive during long prefill and surfaced upstream failures in-band after the SSE response opened.",
+        "Added regression coverage for long TTFT forwarding, SSE timeout and disconnect behavior, and the Hub long-prefill preflight probe."
+      ]
+    },
+    {
+      "version": "0.7.5",
+      "date": "2026-08-24",
+      "title": "Chat, usage, and layout improvements",
+      "changes": [
+        "Added a responsive Chat composer with Enter-to-send, Shift+Enter newlines, full-height scrolling, and compact mobile controls.",
+        "Added persisted Raw/Markdown display and light/dark appearance controls with safer Markdown rendering.",
+        "Added detailed request timing metrics and expandable usage views for recent requests and model summaries.",
+        "Fixed Codex installer catalog naming and aligned one-click downloads with the canonical service domain.",
+        "Added design-system linting and tightened responsive layout behavior across the app and admin surfaces."
+      ]
+    },
+    {
+      "version": "0.7.4",
+      "date": "2026-08-21",
+      "title": "Durable model capability preflight and Chat improvements",
+      "changes": [
+        "Added persisted Raw and Markdown Chat display modes with safe GFM rendering, user-selectable appearance, and a theme-aware TXT/MD switch.",
+        "Scoped Qwen reasoning efforts by native endpoint and derived Claude Code and Codex installer capabilities from the authenticated model catalog.",
+        "Added configurable Quick and Full provider coverage across physical Self-host endpoints, models, native APIs, reasoning efforts, streaming, route smoke, and one near-limit context probe per logical model.",
+        "Parallelized independent provider and Self-host lanes while preserving sequential backend pacing, and added compact auto-collapsing progress groups.",
+        "Made Admin preflight a durable singleton background job with persisted WebSocket progress, catalog-derived model defaults, and automatic diagnostic request cleanup.",
+        "Improved near-limit diagnostics with visible context targets, a twenty-minute deadline, detailed transport failures, and a stable large prefix that can reuse upstream prefix-cache blocks.",
+        "Hardened SQLite snapshots so committed WAL contents are included in deployment backups."
+      ]
+    },
+    {
+      "version": "0.7.2",
+      "date": "2026-08-19",
+      "title": "Reliable ComfyUI model storage relay",
+      "changes": [
+        "Fixed shared ComfyUI model storage requests after Docker network recreation by resolving the current host gateway instead of persisting a Docker-assigned 172.x address.",
+        "Restricted the host relay to current Docker bridge destinations while allowing production and preview networks to be created or reallocated independently.",
+        "Moved the relay out of the feature checkout into an independent installed runtime and added regression coverage for Docker subnet changes."
+      ]
+    },
+    {
+      "version": "0.7.1",
+      "date": "2026-08-19",
+      "title": "Independent preview deployments and local timestamps",
+      "changes": [
+        "Decoupled production releases from the preview checkout by deploying immutable tags through an independent candidate while preserving preview availability and production-owned configuration.",
+        "Made deployment verification explicitly cookie-free for anonymous Admin and App login boundaries.",
+        "Localized app timestamps with the selected UI language and browser time zone, backed by a dedicated lint rule and regression tests.",
+        "Added GB10 cluster monitoring utilities and documented single-cable RDMA, power limiting, and operational setup guidance."
+      ]
+    },
+    {
+      "version": "0.7.0",
+      "date": "2026-08-17",
+      "title": "Native ComfyUI workspace and deployment hardening",
+      "changes": [
+        "Added an authenticated native ComfyUI workspace with shared server-side execution, job history, output previews, and a new-tab launcher.",
+        "Added Admin ComfyUI operations for queue and server monitoring, controlled plugin actions, model download and deletion, and API-key capability management.",
+        "Hardened ComfyUI model download lifecycle reporting with queued, running, completed, and failed states plus progress details.",
+        "Replaced H3-specific Hub terminology with ComfyUI wording, moved user-facing workspace copy through i18n, and added sidebar glyph length regression checks.",
+        "Added deployment backup and restore guidance plus a public anonymous-auth verification gate for /admin and /app."
+      ]
+    },
+    {
+      "version": "0.6.4",
+      "date": "2026-08-12",
+      "title": "Transparent proxying and Codex reliability",
+      "changes": [
+        "Made provider forwarding transparent by default while removing hop-owned credentials and ingress proxy metadata before upstream requests.",
+        "Hardened OpenAI subscription compatibility with current Codex model discovery, manifest-driven Responses Lite defaults, and complete parameter forwarding.",
+        "Fixed non-streaming Responses aggregation and Codex SSE terminal handling across upstream error sequences, missing content types, and fragmented event boundaries."
+      ]
+    },
+    {
+      "version": "0.6.3",
+      "date": "2026-08-12",
+      "title": "Explicit trusted-LAN access mode",
+      "changes": [
+        "Replaced the retired unauthenticated access setting with explicit TRUSTED_LAN_MODE for private operator-only deployments without API-key or Admin-login prompts.",
+        "Kept trusted-LAN traffic IP-rate-limited, CSRF-protected for Admin mutations, and durable under a hidden internal owner.",
+        "Documented safe Docker host binding and the trusted-LAN deployment boundary."
+      ]
+    },
+    {
+      "version": "0.6.2",
+      "date": "2026-08-11",
+      "title": "Current Codex and Claude Code installers",
+      "changes": [
+        "Fixed the one-click Codex installer to discover every API-key-allowed Responses model instead of using the retired qwen3.6-27b-fp8-mtp entry.",
+        "Updated the Claude Code installer to generate the verified DeepSeek-first opus/haiku configuration and removed obsolete Sonnet and Text-only settings.",
+        "Added a manual Codex configuration guide that keeps the API key in the current shell session and documents the Responses API profile."
+      ]
+    },
+    {
+      "version": "0.6.1",
+      "date": "2026-08-11",
+      "title": "Claude Code setup and effort documentation",
+      "changes": [
+        "Updated the Claude Code manual and FAQ with the verified DeepSeek-first configuration and Qwen multimodal fallback.",
+        "Documented native Claude Code effort values and the Anthropic Messages output_config.effort forwarding path.",
+        "Recorded end-to-end validation for Claude Code effort levels through the production proxy and Spark vLLM service."
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "date": "2026-08-10",
+      "title": "Provider hub, durable media workflows, and client integrations",
+      "changes": [
+        "Added admin-managed OpenAI and GitHub subscription authentication together with configurable multi-endpoint self-host providers.",
+        "Expanded native Anthropic Messages, OpenAI Chat Completions, and OpenAI Responses routing while preserving provider-native protocol semantics.",
+        "Added provider Detect and Verify diagnostics, extra-service Ping checks, and a dependency-tree Admin preflight with conditional real image generation and ComfyUI connectivity checks.",
+        "Added durable server-side ComfyUI job records, authenticated output previews, restart-safe monitoring, and strict failure classification for upstream errors.",
+        "Upgraded the user chat with provider-aware API selection, multimodal image attachments, catalog-derived reasoning choices, and TTFT/decode-speed metadata.",
+        "Redesigned the Admin and user surfaces with responsive provider settings, cached status loading, clearer typography, usage tabs, pricing guidance, and distinct app/admin favicons.",
+        "Added focused Claude Code, Codex, and Hermes Agent setup pages and installers, including Claude Code alias mapping to the hub's real Qwen and DeepSeek models.",
+        "Updated production deployment guidance and scripts around immutable tags, Caddy-compatible reverse proxying, backups, migrations, rollback, and release smoke checks."
+      ]
+    },
+    {
+      "version": "0.5.4",
+      "date": "2026-07-04",
+      "title": "Codex installer catalog defaults",
+      "changes": [
+        "Changed the Codex installer so bl and bl-preview derive their default model, reasoning defaults, and context window from the shared model catalog instead of separate hardcoded values.",
+        "Added regression coverage to ensure generated Codex profiles do not select gpt-5.5 when the shared catalog default is qwen3.6-27b-fp8-mtp.",
+        "Updated Codex setup manual copy to describe catalog-derived profile defaults."
+      ]
+    },
+    {
+      "version": "0.5.3",
+      "date": "2026-07-04",
+      "title": "Claude Code installer model discovery",
+      "changes": [
+        "Changed the Claude Code installer to prompt for or reuse the API key before selecting a model, then discover the default model from the key-filtered /v1/models catalog.",
+        "Added regression coverage for qwen-only Claude Code installs and existing-key reuse so production no longer defaults to Opus when the API key cannot use it.",
+        "Updated the Claude Code manual copy to describe key-based model discovery and fallback behavior."
+      ]
+    },
+    {
+      "version": "0.5.2",
+      "date": "2026-07-04",
+      "title": "Codex and Claude Code client installers",
+      "changes": [
+        "Added public one-click Codex installer scripts with bl and bl-preview profiles, a shared model catalog download, token-file auth, default-profile selection, and clearer reinstall output.",
+        "Added Codex setup manual pages with platform-specific install commands, model catalog guidance, and profile usage instructions.",
+        "Added public one-click Claude Code installer scripts and manual pages for configuring ai-proxy-hub endpoints, API keys, backups, and smoke-test commands.",
+        "Added Claude Code endpoint and model selection during installation, including a preview default model of qwen3.6-27b-fp8-mtp for self-host-only API keys.",
+        "Updated Claude Code manual and FAQ examples to set ANTHROPIC_MODEL and ANTHROPIC_SMALL_FAST_MODEL so qwen-only keys do not fall back to Claude Code's built-in Claude defaults."
+      ]
+    },
+    {
+      "version": "0.5.1",
+      "date": "2026-07-03",
+      "title": "Config-driven preview deployment workflow",
+      "changes": [
+        "Added repo-owned release metadata tooling for future version tags.",
+        "Replaced retired provider-specific deployment notes with the current Caddy-based production and preview deployment spec.",
+        "Added Caddy, environment, Docker Compose, backup, restore, smoke, preview promotion, and data migration deployment artifacts.",
+        "Added deploy-time data compatibility versioning with explicit migration scripts and validation for legacy storage.",
+        "Added focused deploy script tests covering migration chaining, legacy data migration, production backup and restore, and preview promotion."
+      ]
+    },
+    {
+      "version": "0.5.0",
+      "date": "2026-07-02",
+      "title": "Multi-provider routing, self-host support, and provider diagnostics",
+      "changes": [
+        "Added provider-scoped and unscoped multi-provider LLM routing for Copilot and self-host providers with an authenticated aggregate model catalog.",
+        "Moved API keys and provider permissions into SQLite-backed storage with migration backups and provider-level enablement controls.",
+        "Added self-host OpenAI-compatible catalog discovery, endpoint metadata validation, provider priority resolution, and provider availability diagnostics.",
+        "Moved media configuration to /api/extra and kept image generation and edit APIs under /api/extra/images.",
+        "Added structured runtime logging, reasoning request metadata, aborted-stream logging, and provider-aware usage reporting with derived cost calculations.",
+        "Updated the app and admin UIs with provider/model selection, model-specific reasoning options, provider status diagnostics, provider controls, and clearer token usage summaries.",
+        "Expanded specs and focused TDD coverage for provider routing, auth boundaries, storage migration, logging, usage accounting, Docker regression, and web/admin behavior."
+      ]
+    },
+    {
+      "version": "0.4.3",
+      "date": "2026-06-06",
+      "title": "FAQ, usage tooltip, and app config polish",
+      "changes": [
+        "Added an in-app FAQ page, renamed the troubleshooting document to FAQ, and placed Manual, FAQ, and Changelog in the intended sidebar order.",
+        "Added bilingual FAQ content with Linux-first guidance for Claude Code custom API-key approval state.",
+        "Fixed the user app config loader so failed /api/config responses fall back cleanly instead of crashing the Image page.",
+        "Improved the Daily requests chart hover popup with active-bar positioning, aligned labels and values, and compact K/M token formatting."
+      ]
+    },
+    {
+      "version": "0.4.2",
+      "date": "2026-06-03",
+      "title": "Streaming stability and local Hermes setup",
+      "changes": [
+        "Stopped injecting proxy heartbeat comments after upstream SSE starts, preventing split JSON data events from being corrupted during long Responses streams.",
+        "Added regression coverage for heartbeat behavior around partial upstream SSE chunks.",
+        "Updated the Hermes manual snippet to use the current app origin instead of a fixed production URL.",
+        "Documented Hermes Codex TTFB overrides as the recommended workaround for preserving Copilot stream semantics while protecting large-context user experience."
+      ]
+    },
+    {
+      "version": "0.4.1",
+      "date": "2026-06-02",
+      "title": "Streaming timeout fix",
+      "changes": [
+        "Fixed first-byte timeout handling for streaming proxy responses."
+      ]
+    },
+    {
+      "version": "0.4.0",
+      "date": "2026-06-02",
+      "title": "Dynamic model routing, admin sessions, and Hermes manual",
+      "changes": [
+        "Used the Copilot model catalog for routing decisions.",
+        "Required an explicit chat model catalog for chat-capable model selection.",
+        "Added admin sign-out-everywhere controls backed by session epoch revocation.",
+        "Persisted admin sessions in SQLite with rolling expiry and remember-me support.",
+        "Improved admin dashboard UX with time ranges, sortable tables, and safer disable confirmation.",
+        "Fixed cached token extraction and GPT-5.x pricing.",
+        "Added a mobile responsive layout and unified dev server.",
+        "Fixed proxy error handling and dynamic model catalog behavior.",
+        "Shared the usage model table across the app and admin surfaces.",
+        "Added Hermes setup guidance to the user manual.",
+        "Updated app documentation for Codex CLI setup."
+      ]
+    },
+    {
+      "version": "0.3.0",
+      "date": "2026-04-30",
+      "title": "Multi-provider API surfaces and monorepo restructure",
+      "changes": [
+        "Added the user manual with API surface maps and client setup snippets.",
+        "Restructured the project as a pnpm monorepo and migrated storage to node:sqlite.",
+        "Adapted Docker builds for the monorepo and node:sqlite runtime.",
+        "Added Responses and Gemini surfaces, then removed Gemini-native translation in favor of native upstream protocols.",
+        "Accepted x-api-key on /v1/messages and added max_tokens alias compatibility for chat completions."
+      ]
+    },
+    {
+      "version": "0.2.0",
+      "date": "2026-04-28",
+      "title": "AI Proxy Hub app experience",
+      "changes": [
+        "Moved public API routes under /api/v1 and added ai.example.invalid deployment bits.",
+        "Rebranded the app to AI Proxy Hub with chat, usage, and admin fixes.",
+        "Added contexts, chat history, image edits, and theme cycling.",
+        "Added English and Chinese i18n with a language toggle and hardcoded-string linting.",
+        "Added Vitest coverage for config, pricing, chat history, and theme behavior.",
+        "Fixed IPv6-aware rate limiting and login language-provider wiring."
+      ]
+    },
+    {
+      "version": "0.1.0",
+      "date": "2026-04-27",
+      "title": "Initial proxy, admin, usage, and image generation",
+      "changes": [
+        "Created the Node and TypeScript Copilot proxy with admin panel, OAuth setup, and API key management.",
+        "Added request logging, usage accounting, per-model token breakdowns, and estimated USD cost reporting.",
+        "Added security hardening including password hashing, session protections, CSRF protection, proxy endpoint allowlisting, and rate limiting.",
+        "Added Docker, compose, and deployment documentation for local and cloud deployment.",
+        "Added image generation endpoints and a React UI for Azure Foundry.",
+        "Fixed model normalization, 1M context model selection, unsupported field stripping, and SSE usage token extraction."
+      ]
+    }
+  ]
+}

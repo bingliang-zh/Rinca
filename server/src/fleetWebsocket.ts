@@ -1,0 +1,60 @@
+import type { Server as HttpServer } from 'node:http';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { paths } from './paths';
+import { authenticateFleetDevice, fleetTokenFromAuthorization } from './fleetDevices';
+import { attachFleetDevice, FLEET_MAX_MESSAGE_BYTES } from './fleetDeviceConnection';
+const HEARTBEAT_INTERVAL_MS = 30_000;
+const activeClients = new Set<WebSocket>();
+
+/** Closes upgraded Fleet sockets before HTTP listener draining. */
+export function closeFleetWebSockets(): void {
+  for (const client of activeClients) client.close(1001, 'Server shutdown');
+}
+
+/**
+ * Registers the standard WebSocket transport (RFC 6455). Device authentication
+ * happens before the upgrade is completed.
+ */
+export function registerFleetWebSocketUpgrade(server: HttpServer): void {
+  const websocketServer = new WebSocketServer({
+    noServer: true,
+    maxPayload: FLEET_MAX_MESSAGE_BYTES,
+    handleProtocols: () => false,
+  });
+  const route = paths.fleet.device.connect;
+
+  server.on('upgrade', (req, socket, head) => {
+    const pathname = new URL(req.url ?? '/', 'http://fleet.invalid').pathname;
+    if (pathname !== route) return;
+    const token = fleetTokenFromAuthorization(req.headers.authorization);
+    const auth = token ? authenticateFleetDevice(token) : null;
+    if (!auth || !token) {
+      socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+      return;
+    }
+    websocketServer.handleUpgrade(req, socket, head, client => accept(client, auth.deviceId, auth.ownerId, token));
+  });
+
+  function accept(client: WebSocket, deviceId: string, ownerId: string, token: string): void {
+    let alive = true;
+    const device = attachFleetDevice({ deviceId, ownerId }, token, message => {
+      if (client.readyState !== client.OPEN) throw Error('Device disconnected');
+      client.send(message);
+    }, () => client.close(1008, 'Unauthorized'));
+    activeClients.add(client);
+    client.on('error', error => console.error('[hub] Fleet WebSocket error:', error instanceof Error ? error.message : error));
+    client.on('pong', () => { alive = true; });
+    const heartbeat = setInterval(() => {
+      if (!alive) { client.terminate(); return; }
+      alive = false;
+      client.ping();
+    }, HEARTBEAT_INTERVAL_MS);
+    heartbeat.unref();
+    client.on('close', () => {
+      activeClients.delete(client);
+      clearInterval(heartbeat);
+      device.detach();
+    });
+    client.on('message', data => device.receive(data.toString()));
+  }
+}

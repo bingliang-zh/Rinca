@@ -1,0 +1,11 @@
+[Unit]
+Description=Compat lab TensorFold GLM fixture
+Conflicts=tensorfold-dsv41.service
+
+[Service]
+User=fixture
+ExecStart=/usr/bin/python3 /opt/compat-lab/engine.py GLM-5.3-Flash-EXL3
+TimeoutStopSec=15s
+
+[Install]
+WantedBy=multi-user.target

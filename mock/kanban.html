@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Kanban</title>
+<style>
+  :root {
+    --bg:#0c0c0c; --panel:#111111; --panel-hi:#161616; --border:#242424; --border-hi:#3a3a3a;
+    --text:#e6e6e6; --text-dim:#b5b5b5; --muted:#6a6a6a; --accent:#f2f2f2; --on-accent:#000;
+    --error:#ff5a5a; --ok:#5fbf6a; --warning:#c28b23;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,"Cascadia Mono","Ubuntu Mono","DejaVu Sans Mono","Liberation Mono",monospace;
+    --sans:"SF Pro Text",-apple-system,"Segoe UI","Ubuntu","Noto Sans","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Roboto,"Helvetica Neue",Arial,sans-serif;
+    --railw:150px;
+  }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--text); font:12px/1.5 var(--sans); }
+  header { display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:1px solid var(--border); }
+  header h1 { font-size:14px; font-weight:600; }
+  .head, .mrow { display:grid; grid-template-columns:var(--railw) 1fr 1fr 1fr; }
+  .colhead { padding:9px 12px; font-size:12px; font-weight:600; color:var(--text-dim); border-left:1px solid var(--border); }
+  .colhead .count { color:var(--muted); font-weight:400; margin-left:5px; }
+  .rail { padding:7px 8px; display:flex; align-items:flex-start; gap:4px; }
+  .mrow.sortable-drag { opacity:.5; }
+  .grip { cursor:grab; color:var(--muted); font-size:10px; letter-spacing:-2px; padding:0 2px; user-select:none; }
+  .grip:hover { color:var(--text); }
+  .sortable-ghost .grip, .sortable-chosen .grip { cursor:grabbing; }
+  .chev { cursor:pointer; color:var(--muted); font-family:var(--mono); width:12px; text-align:center; }
+  .chev:hover { color:var(--text); }
+  .rail .name { font-size:12px; font-weight:600; }
+  .cell { padding:8px; display:flex; flex-direction:column; gap:6px; border-left:1px solid var(--border); min-height:40px; align-content:start; }
+  .mrow > .rail, .mrow > .cell, .mrow > .summary, .colhead, .head > .railhead { border-bottom:1px solid var(--border); }
+  .cell.sortable-ghost, .cell.dragover { background:var(--panel); }
+  .card { background:var(--panel-hi); border:1px solid var(--border); border-radius:7px; padding:8px 11px; cursor:grab; }
+  .sortable-drag { opacity:.5; }        /* the floating card while dragging */
+  .sortable-ghost { opacity:.25; }      /* the drop placeholder left behind */
+  .card:active { cursor:grabbing; }
+  .card .title { font-weight:500; cursor:pointer; }
+  .card .title:hover { text-decoration:underline; text-underline-offset:2px; }
+  .card .meta { display:flex; align-items:center; gap:6px; margin-top:5px; font-size:11px; color:var(--muted); }
+  .tag { padding:0 7px; border-radius:99px; font-size:11px; line-height:18px; }
+  .tag.running { background:rgba(242,242,242,.1); color:var(--text); }
+  .tag.blocked,.tag.paused,.tag.limited { background:rgba(194,139,35,.15); color:var(--warning); }
+  .tag.idle,.tag.stopped { border:1px solid var(--border); color:var(--muted); }
+  .tag.completed { background:rgba(95,191,106,.14); color:var(--ok); }
+  .tag.failed { background:rgba(255,90,90,.13); color:var(--error); }
+  .spin { display:inline-block; width:7px; height:7px; border:1.5px solid var(--text-dim); border-top-color:transparent; border-radius:50%; animation:r 1s linear infinite; margin-right:5px; }
+  @keyframes r { to { transform:rotate(360deg); } }
+  .empty { color:var(--muted); font-size:11px; }
+  .summary { display:none; grid-column:2 / -1; padding:7px 10px; color:var(--muted); font-size:11px; cursor:pointer; }
+  .mrow.collapsed .cell { display:none; }
+  .mrow.collapsed .summary { display:block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent Kanban</h1>
+</header>
+<div class="head">
+  <div class="railhead"></div>
+  <div class="colhead" data-col="todo">Todo <span class="count"></span></div>
+  <div class="colhead" data-col="progress">In Progress <span class="count"></span></div>
+  <div class="colhead" data-col="done">Done <span class="count"></span></div>
+</div>
+<div id="rows"></div>
+<script src="/vendor/sortable.min.js"></script>
+<script>
+const EMBED = new URLSearchParams(location.search).has('embed');
+const openSession = id => EMBED
+  ? parent.postMessage({type:'open-session', id}, '*')
+  : (location.href = '/chat-rich.html?session=' + id);
+// Column mapping mirrors the gateway session status union:
+// idle|running|paused|blocked|limited|stopped|completed|failed
+const COLUMN = { idle:'todo', stopped:'todo', running:'progress', paused:'progress', blocked:'progress', limited:'progress', completed:'done', failed:'done' };
+const TITLES = { todo:'Todo', progress:'In Progress', done:'Done' };
+const DEVICES = ['riko','spark','hub-docker'];
+const SESSIONS = [
+  { id:'s1', title:'Refactor harness gateway auth', device:'riko', status:'running', model:'qwen3.8-flash-next', at:'2m' },
+  { id:'s2', title:'Fix SearXNG proxy route',       device:'riko', status:'blocked', model:'gpt-6.1-sol',  at:'14m' },
+  { id:'s3', title:'Migrate sessions store to DB',  device:'spark', status:'running', model:'DeepSeek-V4-Pro', at:'1h' },
+  { id:'s4', title:'Write spec 63',                 device:'hub-docker', status:'completed', model:'gpt-6.1-terra', at:'3h' },
+  { id:'s5', title:'One-click setup script',        device:'riko', status:'completed', model:'GLM-5.3-Flash-EXL3', at:'1d' },
+  { id:'s6', title:'Kanban dashboard',              device:'spark', status:'idle', model:'qwen3.8-flash-next', at:'2d' },
+  { id:'s7', title:'frp STCP hardening',            device:'hub-docker', status:'failed', model:'grok-4.7', at:'2d' },
+];
+const DEFAULT_LAYOUT = {
+  devices: DEVICES.map(d => ({ id:d, collapsed:false })),
+  cards: { todo:[], progress:[], done:[] },
+};
+let layout = DEFAULT_LAYOUT;
+const byId = Object.fromEntries(SESSIONS.map(s => [s.id, s]));
+
+function normalize(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const seen = new Set();
+  const devices = (Array.isArray(src.devices) ? src.devices : [])
+    .filter(x => x && DEVICES.includes(x.id) && !seen.has(x.id) && seen.add(x.id))
+    .map(x => ({ id: x.id, collapsed: !!x.collapsed }));
+  for (const d of DEVICES) if (!devices.some(x => x.id === d)) devices.push({ id:d, collapsed:false });
+  const cards = {};
+  for (const col of Object.keys(TITLES)) {
+    const v = src.cards?.[col];
+    cards[col] = Array.isArray(v) ? [...new Set(v.filter(id => typeof id === 'string' && byId[id]))] : [];
+  }
+  return { devices, cards };
+}
+async function load() {
+  let raw;
+  try { raw = JSON.parse(await (await fetch('/api/kanban/layout')).text()); } catch { raw = undefined; }
+  layout = normalize(raw);
+  if (JSON.stringify(raw) !== JSON.stringify(layout)) await save();
+  render();
+}
+async function save() {
+  try { await fetch('/api/kanban/layout', { method:'PUT', headers:{'content-type':'application/json'}, body: JSON.stringify(layout) }); } catch {}
+}
+function columnCards(col) {
+  // Sessions not mentioned in the layout fall back to their status-derived column.
+  const listedIds = new Set(Object.values(layout.cards).flat());
+  const listed = (layout.cards[col] ?? []).map(id => byId[id]).filter(Boolean);
+  const unlisted = SESSIONS.filter(s => !listedIds.has(s.id) && COLUMN[s.status] === col);
+  return [...listed, ...unlisted];
+}
+function cardEl(s) {
+  const el = document.createElement('article');
+  el.className = 'card'; el.dataset.id = s.id;
+  const spin = s.status === 'running' ? '<span class="spin"></span>' : '';
+  el.innerHTML = `<div class="title">${spin}${s.title}</div>
+    <div class="meta"><span class="tag ${s.status}">${s.status}</span><span style="font-family:var(--mono)">${s.model}</span><span style="margin-left:auto">${s.at}</span></div>`;
+  el.querySelector('.title').onclick = () => openSession(s.id);
+  return el;
+}
+// After any drag, the DOM is the source of truth: read it back into the layout.
+function rebuildFromDOM() {
+  const rows = [...document.querySelectorAll('#rows .mrow')];
+  for (const col of Object.keys(TITLES)) {
+    const ids = [];
+    for (const row of rows) {
+      const cell = row.querySelector(`.cell[data-col="${col}"]`);
+      if (cell) ids.push(...[...cell.querySelectorAll('.card')].map(c => c.dataset.id));
+    }
+    layout.cards[col] = ids;
+  }
+  layout.devices = rows.map(r => ({
+    id: r.dataset.device,
+    collapsed: r.classList.contains('collapsed'),
+  }));
+  save();
+}
+function rowEl(dev) {
+  const row = document.createElement('div');
+  row.className = 'mrow' + (dev.collapsed ? ' collapsed' : '');
+  row.dataset.device = dev.id;
+  const rail = document.createElement('div');
+  rail.className = 'rail';
+  rail.innerHTML = '<span class="grip">⠿</span>';
+  const chev = document.createElement('span');
+  chev.className = 'chev'; chev.textContent = dev.collapsed ? '▸' : '▾';
+  chev.onclick = () => { dev.collapsed = !dev.collapsed; save(); render(); };
+  const name = document.createElement('span');
+  name.className = 'name'; name.textContent = dev.id;
+  rail.append(chev, name);
+  row.append(rail);
+  for (const col of Object.keys(TITLES)) {
+    const cell = document.createElement('div');
+    cell.className = 'cell'; cell.dataset.col = col;
+    const cards = columnCards(col).filter(s => s.device === dev.id);
+    if (!cards.length) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = '—'; cell.append(e); }
+    for (const s of cards) cell.append(cardEl(s));
+    row.append(cell);
+  }
+  const summary = document.createElement('div');
+  summary.className = 'summary';
+  summary.textContent = Object.keys(TITLES).map(col =>
+    `${TITLES[col]} ${columnCards(col).filter(s => s.device === dev.id).length}`).join('   ·   ');
+  summary.onclick = () => { dev.collapsed = false; save(); render(); };
+  row.append(summary);
+  return row;
+}
+function render() {
+  const rows = document.querySelector('#rows'); rows.innerHTML = '';
+  for (const col of Object.keys(TITLES)) {
+    const n = columnCards(col).length;
+    document.querySelector(`.colhead[data-col="${col}"] .count`).textContent = n;
+  }
+  for (const dev of layout.devices) rows.append(rowEl(dev));
+  initSortables();
+}
+function initSortables() {
+  new Sortable(document.querySelector('#rows'), {
+    handle: '.grip', draggable: '.mrow', animation: 150,
+    onEnd: () => {
+      // Row drags only reorder devices — never touch card placement.
+      layout.devices = [...document.querySelectorAll('#rows .mrow')]
+        .map(r => ({ id: r.dataset.device, collapsed: r.classList.contains('collapsed') }));
+      save(); render();
+    },
+  });
+  for (const row of document.querySelectorAll('#rows .mrow')) {
+    // A session lives on its device: only cells of the same device row accept
+    // its cards, so a card can never be dragged onto another machine.
+    for (const cell of row.querySelectorAll('.cell')) {
+      new Sortable(cell, {
+        group: { name: 'cards-' + row.dataset.device },
+        animation: 150, draggable: '.card',
+        onEnd: () => { rebuildFromDOM(); render(); },
+      });
+    }
+  }
+}
+load();
+</script>
+</body>
+</html>

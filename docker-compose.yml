@@ -1,0 +1,49 @@
+services:
+  ai-proxy-hub:
+    build: .
+    image: "ai-proxy-hub:${IMAGE_TAG:-latest}"
+    container_name: "${CONTAINER_NAME:-ai-proxy-hub}"
+    restart: unless-stopped
+    # Bind only to localhost by default so Caddy on the host can front it.
+    # Set HOST_BIND explicitly only for a trusted local/LAN deployment.
+    # Instance .env files set HOST_PORT differently for prod and preview.
+    ports:
+      - "${HOST_BIND:-127.0.0.1}:${HOST_PORT:-4002}:4000"
+    # All runtime config comes from .env — see .env.example.
+    env_file:
+      - .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./server/data:/app/server/data
+      # Optional read-only hardware runtime: one config.json with a monitor
+      # section (telemetry topology) and a control section (mode origins).
+      - ./.runtime/hardware-control:/run/hardware-control:ro
+      # Optional private, per-instance Headscale management credential.
+      - ./.runtime/device-compat-headscale:/run/device-compat-headscale:ro
+  # Stateless Pi web-search agent sidecar. Private Compose network only.
+  pi-agent:
+    build:
+      context: .
+      dockerfile: deploy/pi-agent/Dockerfile
+    image: "ai-proxy-hub-pi-agent:${PI_AGENT_IMAGE_TAG:-latest}"
+    container_name: "${PI_AGENT_CONTAINER_NAME:-ai-proxy-hub-pi-agent}"
+    restart: unless-stopped
+    env_file:
+      - .env
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    init: false
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:4317/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

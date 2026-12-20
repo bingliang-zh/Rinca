@@ -1,0 +1,42 @@
+# Exact private AI hosts; keep the instance's other sites and wildcard intact.
+(ai_proxy_matrix) {
+	encode gzip zstd
+	request_body {
+		max_size 100MB
+	}
+	@headscale path /key /ts2021 /machine/ping-response
+	reverse_proxy @headscale headscale-matrix:8080
+	@websocket {
+		method GET
+		header_regexp Connection "(?i)(^|,)[ \t]*upgrade[ \t]*(,|$)"
+		header_regexp Upgrade "(?i)^websocket$"
+	}
+	reverse_proxy @websocket {$AI_PROXY_MATRIX_UPSTREAM:ai-proxy-hub-matrix:4000} {
+		flush_interval -1
+		transport http {
+			read_timeout 600s
+			write_timeout 600s
+		}
+		header_up Host {host}
+		header_up X-Forwarded-Proto {scheme}
+		header_up Connection Upgrade
+		header_up Upgrade websocket
+	}
+	reverse_proxy {$AI_PROXY_MATRIX_UPSTREAM:ai-proxy-hub-matrix:4000} {
+		flush_interval -1
+		transport http {
+			read_timeout 600s
+			write_timeout 600s
+		}
+		header_up Host {host}
+		header_up X-Forwarded-Proto {scheme}
+		header_up Connection ""
+	}
+}
+{$AI_PROXY_MATRIX_DOMAIN:ai.matrix.local.com} {
+	tls internal
+	import ai_proxy_matrix
+}
+{$AI_PROXY_MATRIX_HTTP_DOMAIN:http://ai.matrix.local.com} {
+	import ai_proxy_matrix
+}

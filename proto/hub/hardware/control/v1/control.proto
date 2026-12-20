@@ -1,0 +1,126 @@
+// Contract for the Hardware Control agent: a fixed-profile controller that
+// switches one host between mutually exclusive GPU workload modes.
+//
+// The Hub and the agent share this single Connect+Protovalidate surface;
+// generated Go and TypeScript types are the contract on both sides.
+syntax = "proto3";
+
+package hub.hardware.control.v1;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1;controlv1";
+
+// ControllerRole selects which mode set and observations an agent exposes.
+enum ControllerRole {
+  CONTROLLER_ROLE_UNSPECIFIED = 0;
+  // Rebecca: Strata VRAM reserve plus the ComfyUI container.
+  CONTROLLER_ROLE_REBECCA = 1;
+  // Spark head: TensorFold inference units behind sudo systemctl.
+  CONTROLLER_ROLE_SPARK_HEAD = 2;
+}
+
+// Legacy v1 wire values. New selectable modes only use mode_id.
+enum HardwareMode {
+  HARDWARE_MODE_UNSPECIFIED = 0;
+  HARDWARE_MODE_STRATA_EXCLUSIVE = 1;
+  HARDWARE_MODE_STRATA_COMFYUI = 2;
+  HARDWARE_MODE_MINER_GLM = 3;
+  HARDWARE_MODE_MINER_DSV41 = 4;
+  HARDWARE_MODE_TENSORFOLD_EXCLUSIVE = 5;
+}
+
+// ServiceState is the observed state of one controlled service unit.
+enum ServiceState {
+  SERVICE_STATE_UNSPECIFIED = 0;
+  SERVICE_STATE_ACTIVE = 1;
+  SERVICE_STATE_READY = 2;
+  SERVICE_STATE_INACTIVE = 3;
+}
+
+// ModeClassification says how the observer read the host, so several active
+// profiles stay distinct from an unreadable observer without a free-form string.
+enum ModeClassification {
+  MODE_CLASSIFICATION_UNSPECIFIED = 0;
+  MODE_CLASSIFICATION_SINGLE_PROFILE = 1;
+  MODE_CLASSIFICATION_MIXED = 2;
+  MODE_CLASSIFICATION_UNKNOWN = 3;
+}
+
+message ObservedState {
+  HardwareMode mode = 1;
+  // The active profile id; empty unless classification is SINGLE_PROFILE.
+  string mode_id = 6 [(buf.validate.field).string.max_len = 64];
+  ModeClassification classification = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }
+  ];
+  bool ready = 3;
+  map<string, ServiceState> services = 4 [(buf.validate.field).required = true];
+  // Strata `--vram-reserve-mib` value; only present for the Rebecca role.
+  optional uint32 reserve_mib = 5 [(buf.validate.field).uint32.gt = 0];
+}
+
+enum OperationState {
+  OPERATION_STATE_UNSPECIFIED = 0;
+  OPERATION_STATE_PENDING = 1;
+  OPERATION_STATE_COMPLETE = 2;
+  OPERATION_STATE_FAILED = 3;
+}
+
+message Operation {
+  string id = 1 [(buf.validate.field).string.max_len = 64];
+  HardwareMode mode = 2;
+  string mode_id = 8 [(buf.validate.field).string.max_len = 64];
+  OperationState state = 3 [(buf.validate.field).enum = {
+    not_in: [0]
+  }];
+  // Progression marker: queued, applying, rolling-back, verified,
+  // failed, rollback-failed.
+  string phase = 4 [(buf.validate.field).string.max_len = 48];
+  optional double started_at = 5 [(buf.validate.field).double.gte = 0];
+  optional double finished_at = 6 [(buf.validate.field).double.gte = 0];
+  string error_code = 7 [(buf.validate.field).string.max_len = 64];
+}
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  ControllerRole role = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }
+  ];
+  ObservedState observed = 2 [(buf.validate.field).required = true];
+  // Absent when no mode switch has run since the agent state file was cleared.
+  Operation operation = 3;
+  // The modes this host accepts, in display order; the hub renders this
+  // catalog without knowing the individual mode families.
+  repeated ModeCatalogEntry modes = 4;
+}
+
+// ModeCatalogEntry is one selectable mode: the contract id and a display label.
+message ModeCatalogEntry {
+  string id = 1 [(buf.validate.field).string.max_len = 64];
+  string label = 2 [(buf.validate.field).string.max_len = 64];
+}
+
+message SetModeRequest {
+  HardwareMode mode = 1;
+  string mode_id = 2 [(buf.validate.field).string.max_len = 64];
+}
+
+message SetModeResponse {
+  // Accepted asynchronously, or already active.
+  Operation operation = 1 [(buf.validate.field).required = true];
+}
+
+service HardwareControlService {
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  rpc SetMode(SetModeRequest) returns (SetModeResponse);
+}

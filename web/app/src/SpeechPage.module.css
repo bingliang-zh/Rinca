@@ -1,0 +1,85 @@
+.tts-workbench {
+  display: flex; align-items: stretch; gap: 12px; width: 100%; min-height: 100%;
+}
+.tts-preview-panel, .tts-workspace {
+  min-width: 0; padding: 16px 12px;
+  border: 1px solid var(--border); background: var(--panel);
+}
+.tts-preview-panel { display: flex; flex: 0 1 36%; max-width: 45%; min-width: 280px; align-self: flex-start; flex-direction: column; gap: 12px; }
+.tts-preview-panel > audio { display: block; width: 100%; }
+.tts-workspace { display: flex; flex: 1 1 auto; flex-direction: column; gap: 12px; overflow: visible; }
+.tts-empty-state { padding: 12px 14px; border-left: 3px solid var(--warning); background: var(--panel-hi); }
+.tts-empty-state strong { color: var(--text); font-size: var(--font-body); }
+.tts-empty-state p { margin: 5px 0 0; color: var(--muted); font-size: var(--font-meta); }
+.tts-input-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; }
+.tts-input-field { flex: 1 1 160px; min-height: 160px; }
+.tts-workspace--expanded .tts-input-field { flex: 0 1 auto; min-height: 112px; }
+.tts-input-field :global(.MuiInputBase-root) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.tts-input-field :global(.MuiInputBase-input) { flex: 1 1 auto; min-height: 0; resize: none; }
+.tts-input-header > span, .tts-label {
+  color: var(--muted); font-family: var(--mono); font-size: var(--font-label);
+  letter-spacing: 0.1em; text-transform: uppercase;
+}
+.tts-input-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+.tts-input-header > small { flex: 0 0 auto; white-space: nowrap; }
+.tts-input-field small, .tts-ctl small { color: var(--muted); font-size: var(--font-meta); line-height: var(--lh-body); }
+.tts-text-inputs { display: flex; flex: 1 1 160px; min-width: 0; }
+.tts-text-inputs > .tts-input-field { width: 100%; }
+.tts-text-inputs--with-instructions { display: grid; flex: 1 1 240px; grid-template-rows: repeat(2, minmax(112px, 1fr)); gap: 12px; }
+.tts-text-inputs--with-instructions > .tts-input-field { min-height: 112px; }
+.tts-workspace--expanded .tts-text-inputs { flex: 0 1 auto; }
+.tts-workspace--expanded .tts-text-inputs--with-instructions { flex: 1 1 260px; }
+.tts-params, .tts-advanced { display: grid; gap: 10px; }
+.tts-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  column-gap: 12px; row-gap: 8px; min-width: 0;
+}
+.tts-label { margin-left: auto; min-width: 0; text-align: right; }
+.tts-ctl { flex: 0 1 240px; max-width: 240px; min-width: 120px; }
+.tts-ctl > :global(.MuiInputBase-root) { width: 100%; min-width: 0; }
+.tts-engine-ctl { display: grid; grid-template-columns: minmax(0, 1fr) 15px; align-items: center; gap: 8px; }
+.tts-engine-info { display: grid; gap: 8px; }
+.tts-engine-info > span { display: grid; gap: 2px; }
+.tts-engine-info code { overflow-wrap: anywhere; }
+.tts-ctl small { display: block; margin-top: 5px; }
+.tts-more-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tts-more-toggle { align-self: flex-start; }
+.tts-advanced { border-top: 1px solid var(--border); padding-top: 12px; }
+.tts-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; margin-top: auto; }
+.tts-actions > span { color: var(--muted); font-size: var(--font-meta); }
+.tts-action-buttons { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.tts-error { margin: 0; }
+.tts-result { display: flex; flex-direction: column; gap: 12px; }
+.tts-result audio { width: 100%; }
+.tts-transcript {
+  margin: 0; white-space: pre-wrap;
+  overflow-wrap: anywhere; color: var(--text); font-size: var(--font-body);
+  line-height: var(--lh-body);
+}
+.tts-result code {
+  color: var(--muted); font-family: var(--mono); font-size: var(--font-meta);
+  overflow-wrap: anywhere;
+}
+.tts-download {
+  flex: 0 0 auto; padding: 8px 12px; border: 1px solid var(--border-hi);
+  color: var(--text); font-family: var(--mono); font-size: var(--font-label);
+  font-weight: 700; letter-spacing: 0.08em; text-decoration: none; text-transform: uppercase;
+}
+.tts-download:hover { border-color: var(--accent); color: var(--accent); }
+.tts-preview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tts-voice-warning { color: var(--warning) !important; }
+
+@media (max-width: 768px) {
+.tts-workbench { flex-direction: column; min-height: 0; }
+.tts-preview-panel { order: 1; flex: 0 1 auto; max-width: none; min-width: 0; }
+.tts-workspace { order: 2; flex: 0 1 auto; }
+.tts-input-field { flex: 0 1 auto; min-height: 160px; }
+.tts-text-inputs { flex: 0 1 auto; }
+.tts-text-inputs--with-instructions { flex: 0 0 260px; }
+}
+
+@media (max-width: 640px) {
+.tts-preview-panel, .tts-workspace { padding: 14px; }
+.tts-actions { align-items: stretch; flex-direction: column; }
+.tts-download { align-self: flex-start; }
+}

@@ -1,0 +1,22 @@
+.viewer {
+  width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box;
+  max-height: min(62vh, 680px); overflow: auto; padding: 12px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text-dim);
+  font-family: var(--mono); font-size: var(--font-data); line-height: var(--lh-data);
+}
+.viewer, .viewer * { min-width: 0; }
+.node > summary { cursor: pointer; list-style: none; outline: none; }
+.node > summary::-webkit-details-marker { display: none; }
+.node > summary { overflow-wrap: anywhere; }
+.node > summary::before { display: inline-block; width: 14px; color: var(--muted); content: '▸'; }
+.node[open] > summary::before { content: '▾'; }
+.children { margin-left: 8px; padding-left: 14px; border-left: 1px solid var(--border); }
+.leaf { padding-left: 14px; overflow-wrap: anywhere; }
+.closing { padding-left: 14px; color: var(--muted); }
+.key { color: #f3c969; }
+.colon, .bracket { color: var(--muted); }
+.count { margin-left: 8px; color: var(--muted); font-size: var(--font-meta); }
+.string { color: #9ed7ff; }
+.number { color: #c5a0ff; }
+.boolean { color: #ff9aa9; }
+.nullValue { color: var(--muted); }

@@ -1,0 +1,37 @@
+{
+  "name": "@hub/pi-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Hub Device Gateway for operating local Pi agents and their device-local sessions.",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dev": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@hub/agent-contract": "workspace:*",
+    "fflate": "0.8.3",
+    "pi-goal-x": "0.34.1",
+    "pi-subagents": "0.87.0",
+    "pi-web-access": "0.47.0",
+    "typebox": "^1.4.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "tsx": "^4.23.11",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.10"
+  },
+  "files": [
+    "dist",
+    "config",
+    "README.md"
+  ]
+}

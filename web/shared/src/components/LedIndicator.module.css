@@ -1,0 +1,25 @@
+.indicator {
+  position: relative; display: inline-flex; align-items: center;
+  flex: 0 0 auto; vertical-align: middle;
+}
+.dot {
+  display: inline-block; width: var(--led-size); height: var(--led-size);
+  border: 1px solid currentColor; border-radius: 50%;
+  box-shadow: 0 0 8px currentColor;
+}
+.ok { color: var(--ok); background: var(--ok); }
+.warning { color: var(--warn); background: var(--warn); }
+.disabled { color: var(--muted); background: var(--muted); }
+.fail { color: var(--error); background: var(--error); }
+.detail {
+  display: none; position: absolute; z-index: 1600; right: 0;
+  top: calc(100% + 8px); width: max-content;
+  max-width: min(280px, 80vw); padding: 8px 10px;
+  border: 1px solid var(--border); background: var(--panel); color: var(--text);
+  font: var(--font-body) var(--sans); line-height: var(--lh-body);
+  overflow-wrap: anywhere; white-space: normal;
+  box-shadow: 0 3px 12px #0003;
+}
+.indicator:hover > .detail,
+.indicator:focus-visible > .detail { display: block; }
+.indicator:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }

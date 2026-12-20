@@ -1,0 +1,213 @@
+/* Shared ComfyUI model store presentation; local class names are hashed per consumer build. */
+.root {
+  container-type: inline-size;
+  margin-top: 20px;
+  padding: 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.header h2 {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--font-section);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+.header p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--font-meta);
+}
+.refreshButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+}
+.refreshIcon.spinning { animation: modelStoreSpin 0.7s linear infinite; }
+.form {
+  display: grid;
+  grid-template-columns: minmax(120px, .7fr) minmax(180px, 1fr) minmax(220px, 1.5fr) auto;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  row-gap: 5px;
+  align-items: start;
+  margin-bottom: 16px;
+}
+.form label {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: 1 / span 2;
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--font-label);
+}
+.form :global(.MuiInputBase-root) { width: 100%; min-width: 0; }
+.submit {
+  grid-column: 4;
+  grid-row: 2;
+  align-self: start;
+  min-width: 132px;
+  min-height: 34px;
+}
+.error {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--error);
+  color: var(--error);
+  font-family: var(--mono);
+  font-size: var(--font-meta);
+  white-space: pre-wrap;
+}
+.downloads {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.download {
+  margin: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--font-meta);
+}
+.download.failed { border-color: var(--error); }
+.downloadHeader, .downloadMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.downloadHeader strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+  font-weight: 600;
+}
+.status {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: var(--font-label);
+}
+.progress {
+  position: relative;
+  height: 7px;
+  margin: 9px 0 7px;
+  overflow: hidden;
+  background: var(--border);
+  border-radius: 2px;
+}
+.progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width .25s ease;
+}
+.progress.indeterminate > span {
+  width: 35% !important;
+  animation: modelStoreProgressSlide 1.25s ease-in-out infinite;
+}
+.download.failed .progress > span { background: var(--error); }
+.downloadMeta {
+  color: var(--muted);
+  font-size: var(--font-label);
+}
+.downloadError {
+  margin-top: 8px;
+  color: var(--error);
+  font-size: var(--font-label);
+  overflow-wrap: anywhere;
+}
+
+@keyframes modelStoreProgressSlide {
+  0% { transform: translateX(-120%); }
+  50% { transform: translateX(180%); }
+  100% { transform: translateX(300%); }
+}
+.modelList {
+  position: relative;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.modelList.refreshing .modelRow {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.listOverlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
+}
+.listOverlay :global(.spinner) {
+  width: 18px;
+  height: 18px;
+  margin-right: 0;
+}
+.modelRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--font-meta);
+}
+.modelRow:last-child { border-bottom: 0; }
+.modelName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+.empty {
+  margin: 0;
+  padding: 20px 12px;
+  color: var(--muted);
+  border: 1px dashed var(--border);
+  font-family: var(--mono);
+  font-size: var(--font-meta);
+}
+@container (max-width: 720px) {.form {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: none;
+  }
+.form label {
+    grid-template-rows: none;
+    grid-row: auto;
+  }
+.url { grid-column: 1 / -1; }
+.submit {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    width: 100%;
+  }
+}
+@container (max-width: 520px) {.form { grid-template-columns: 1fr; }
+.url { grid-column: auto; }
+.downloadHeader { flex-wrap: wrap; }
+.downloadHeader strong { flex: 1 1 100%; }
+.modelRow { grid-template-columns: minmax(0, 1fr) auto; }
+.modelRow :global([data-ui-button]) { grid-column: 2; grid-row: 1; }
+}
+
+@keyframes modelStoreSpin { to { transform: rotate(360deg); } }

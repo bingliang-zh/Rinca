@@ -1,0 +1,47 @@
+{
+  "name": "ai-proxy-hub",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bingliang's AI proxy hub",
+  "scripts": {
+    "build": "pnpm -r build",
+    "dev": "node scripts/dev-all.cjs",
+    "lint": "node scripts/lint.cjs",
+    "lint:docker": "bash scripts/docker-check.sh",
+    "lint:scripts": "node scripts/lint-package-scripts.cjs --check",
+    "live:preflight": "bash scripts/preflight-docker.sh",
+    "live:setup": "pnpm --filter @hub/server live:setup",
+    "preinstall": "node scripts/install-system-tools.cjs",
+    "release:changelog": "python3 scripts/update-release-metadata.py --write",
+    "storybook": "pnpm --filter agent-workspace-mock storybook",
+    "test": "node scripts/test-suites.cjs quick",
+    "test:all": "node scripts/test-suites.cjs all",
+    "test:compile": "pnpm run test:compile:types && pnpm run test:compile:proto && pnpm run test:compile:generated && pnpm run test:compile:go",
+    "test:compile:generated": "pnpm --filter @hub/proto test",
+    "test:compile:go": "go vet ./cmd/... ./internal/... && go build ./cmd/... ./internal/...",
+    "test:compile:proto": "cd proto && buf lint && buf format -d --exit-code",
+    "test:compile:types": "pnpm --filter @hub/server exec tsc --noEmit && pnpm --filter @hub/server exec tsc --noEmit -p tsconfig.protocol.json && pnpm --filter @hub/app exec tsc --noEmit -p tsconfig.json && pnpm --filter @hub/admin exec tsc -b && pnpm --filter agent-workspace-mock exec tsc -p tsconfig.json",
+    "test:e2e": "pnpm run test:e2e:integration && pnpm run test:e2e:container && pnpm run test:e2e:deploy",
+    "test:e2e:container": "pnpm --filter @hub/e2e test",
+    "test:e2e:deploy": "bash deploy/tests/deploy-scripts.test.sh",
+    "test:e2e:integration": "pnpm --filter @hub/server test:integration && pnpm --filter @hub/gateway test:integration",
+    "test:sb:admin": "pnpm --filter @hub/admin test:ui:full",
+    "test:sb:ai": "pnpm --filter agent-workspace-mock test:sb:ai",
+    "test:sb:browser": "pnpm --filter agent-workspace-mock test:browser",
+    "test:sb:ui": "pnpm --filter agent-workspace-mock test:sb:ui",
+    "test:storybook": "pnpm run test:sb:ui && pnpm run test:sb:ai && pnpm run test:sb:browser && pnpm run test:sb:admin",
+    "test:unit": "pnpm run test:unit:workspace && pnpm run test:unit:scripts && pnpm run test:unit:go && pnpm run test:unit:device-compat && pnpm run test:unit:engine-compat",
+    "test:unit:device-compat": "bash deploy/tests/device-compat-installer.test.sh && bash deploy/tests/device-compat-managed-installer.test.sh && python3 deploy/tests/device-compat-storage.test.py",
+    "test:unit:engine-compat": "bash deploy/engine-compat/engine-compat-vision.test.sh && pnpm --filter @hub/server exec vitest run --root .. deploy/engine-compat/compat.test.ts deploy/engine-compat/telemetry.test.ts deploy/engine-compat/tools.test.ts",
+    "test:unit:go": "go test ./cmd/... ./internal/...",
+    "test:unit:scripts": "node --disable-warning=ExperimentalWarning --test scripts/*.test.cjs",
+    "test:unit:workspace": "pnpm --filter '!@hub/e2e' --filter '!@hub/proto' -r --workspace-concurrency=1 test"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.4"
+  },
+  "engines": {
+    "node": "^22"
+  },
+  "packageManager": "pnpm@10.27.0+sha512.72d699da16b1179c14ba9e64dc71c9a40988cbdc65c264cb0e489db7de917f20dcf4d64d8723625f2969ba52d4b7e2a1170682d9ac2a5dcaeaab732b7e16f04a"
+}

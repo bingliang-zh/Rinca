@@ -1,0 +1,17 @@
+[Unit]
+Description=Fixed-profile Hardware Control agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/hardware-control-agent.env
+# The agent is one static Go binary.
+ExecStart=%h/Services/hardware-control-agent/hardware-control-agent
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+UMask=0077
+
+[Install]
+WantedBy=default.target

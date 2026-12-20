@@ -1,0 +1,20 @@
+.emptyPanel {
+  min-height: 100%;
+  display: flex; align-items: center; justify-content: center;
+}
+.emptyPanel .emptyMessage { padding: 0; }
+.list {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.item {
+  display: flex; gap: 14px;
+  background: var(--panel); border: 1px solid var(--border);
+  padding: 10px 12px;
+}
+.body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.actions { display: flex; gap: 6px; margin-top: auto; }
+.actions [data-ui-button] { margin-top: 0; }
+@media (max-width: 768px) {
+  .item { flex-direction: column; gap: 10px; }
+}

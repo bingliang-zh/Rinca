@@ -1,0 +1,84 @@
+# Managed Compat Tailnet (Headscale)
+
+The Hub can issue a single-use Tailnet join key as part of [Compat enrollment](../../docs/spec/61-device-compat.md#enrollment-lifecycle). This does not enable Trusted LAN, replace Admin authentication, or create a Fleet device.
+
+## Preview topology
+
+- Run a dedicated Headscale instance with persistent private data and separate policy for Preview. Keep its management HTTP API inside the private host/container network. The logical Headscale instance must not be shared with production.
+- Give Tailscale clients an HTTPS control origin reachable before they join. On Sailor the Preview pilot uses `https://direct.sailor.example.invalid` on the existing Caddy TLS listener. Caddy dispatches `/key`, `/ts2021`, and `/machine/ping-response` to Headscale bound on host loopback; the website's other paths are unchanged. Do not proxy `/api/v1/*`, gRPC, metrics, or the Unix socket. Use the direct origin rather than the Cloudflare-proxied Admin origin for Tailscale control traffic.
+- Admit the Hub and Compat nodes with distinct tags. Allow the Hub tag to reach the Compat tag on TCP 8192; do not grant a Compat node access to the rest of the Tailnet. The pilot may use public DERP relays as encrypted transport fallback; control and credentials remain self-hosted.
+- Make the private REST address reachable from the Preview Hub only (for example, by connecting Headscale to the existing Preview Docker network with a dedicated DNS alias). Preserve that private attachment in the Headscale deployment config so a later container recreation does not remove it.
+
+## Hub settings
+
+Set all five `DEVICE_COMPAT_HEADSCALE_*` settings in `.env` together. With all unset, devices must already be on the Tailnet.
+
+| Setting | Meaning |
+| --- | --- |
+| `DEVICE_COMPAT_HEADSCALE_LOGIN_URL` | The public HTTPS client control origin, not the Admin/Preview website. |
+| `DEVICE_COMPAT_HEADSCALE_API_URL` | Private Headscale REST origin, e.g. `http://headscale-preview-management:8080`. |
+| `DEVICE_COMPAT_HEADSCALE_TOKEN_FILE` | A file inside the Hub container containing the dedicated management API key. Use `/run/device-compat-headscale/management.token` with the Compose mount. |
+| `DEVICE_COMPAT_HEADSCALE_USER_ID` | Headscale's numeric local user ID for device admission, not a Hub or Fleet key. |
+| `DEVICE_COMPAT_HEADSCALE_TAG` | ACL tag allowed for Compat nodes, e.g. `tag:preview-compat`. |
+
+Place the key at `.runtime/device-compat-headscale/management.token`, readable by the container user (`0600`, normally UID 1000). Keep it out of Git, logs, `.env`, and the public install command; rotate it before expiry. Only the Hub uses this key to issue a short-lived pre-auth key, verify the IP belongs to that key's node, and revoke that node. The private API's version and response contract should be checked against the deployed Headscale image; the above pilot uses v0.29.7.
+
+Install the `linux-amd64` and `linux-arm64` `device-compat` binaries built from the exact candidate in the instance data directory at `compat/device-compat-linux-<arch>`. The [single-Hub installer](../../docs/spec/61-device-compat.md#single-hub-implementation) can install the system Tailscale client on supported apt-based systems and start its daemon. It still requires a logged-out client and sudo authorization to join. It never logs out an unrelated live Tailscale installation.
+
+## Userspace pairings and Hub link
+
+For the independent userspace path, run one `device-compat hub-link` beside
+its Hub in a **shared, instance-specific network namespace**. The link
+listens only on loopback (default `127.0.0.1:9193`); do not expose it through
+public Caddy. Set `DEVICE_COMPAT_LINK_PORT=9193` in the Hub and mount the
+same private Hub instance ID file into both processes (`DEVICE_COMPAT_INSTANCE_ID_FILE`
+in the Hub, `COMPAT_LINK_HUB_ID_FILE` in the link). The Hub generates its ID
+when it first uses the link configuration; preserve it on restarts and never
+copy it to a different Hub. The link also takes `COMPAT_LINK_STATE_DIR`
+(private, persisted), `COMPAT_LINK_BOOTSTRAP_ORIGIN` (the Hub's HTTPS origin),
+`COMPAT_LINK_HEADSCALE_ORIGIN`, and a private `COMPAT_LINK_JOIN_KEY_FILE` for
+first admission. Provision the link as a Hub-tagged node on this Headscale.
+With a link configured, the Admin installer uses a shared device service
+that adds userspace pairings without changing the system Tailnet login.
+
+## Isolated transport smoke test
+
+Run `bash deploy/tests/device-compat-tailnet-lab.sh` with Docker available and
+`headscale/headscale:0.29.7` and `node:22-bookworm` locally available. It creates
+an internal Docker network with two real Headscale instances, a disposable
+CA, and four userspace nodes. The two device nodes must receive the same
+IPv4; the test checks crossed credentials, fail-closed dialing after one
+node stops, and reconnecting with persistent node state. It does not deploy
+a Hub or substitute for the complete onboarding acceptance in spec 61.
+
+## Full isolated onboarding lab
+
+```sh
+pnpm build
+docker build --target runtime -t compat-lab-hub:runtime .
+docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.device \
+  -t compat-lab-device:ubuntu24 deploy/tests/fixtures/compat-lab
+bash deploy/tests/device-compat-full-lab.sh
+```
+
+Use a disposable Linux Docker VM with private cgroup namespaces: the Ubuntu
+fixture needs `--privileged --cgroupns=private` to run real systemd and reboot.
+No ports are published and the lab never joins a host Tailnet. The script
+runs two real Hub processes and two real Headscale instances on an internal
+network. The device starts with a loopback TensorFold **wire fixture**, not
+GPU inference. It obtains real Admin-issued commands, deliberately kills
+installer phases and drops selected HTTPS responses, reboots the device,
+checks that an interrupted admission's orphan is replaced without touching
+another Hub's node, and validates the two Hubs at the same Tailnet IPv4. It
+also exercises routed inference, device card telemetry, credential separation,
+link loss without fallback, and actual competing systemd mode transitions.
+The lab removes its containers, network and local secrets on exit. Set
+`COMPAT_LAB_HUB_IMAGE` to use another compatible runtime dependency image;
+the script overlays the current checkout's compiled Hub and installer files.
+This is not a physical GPU test or the full repository regression suite.
+
+## Acceptance
+
+1. Verify the public control origin serves the Tailscale discovery and handshake and that the management API is not public. Check that the old HTTPS website and its authentication still work.
+2. Onboard a fresh supported Linux device from the real Admin dialog with no API key or preconfigured hardware target. Verify Tailnet membership, the paired inference endpoint, fresh hardware/inference telemetry on the device card, and mode status where supported. Inference/control/monitor credentials remain separate; enrolling Compat does not grant it control over other devices.
+3. Revoke only the test enrollment and check that its key, node, and endpoint stop working; the Hub and unrelated devices must remain connected. Retain rollback copies of the original device installation and runtime configuration before replacing either.

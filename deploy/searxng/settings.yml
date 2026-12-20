@@ -1,0 +1,45 @@
+# SearXNG settings for the single-container bundle (searxng-runtime image).
+# Kept explicit and minimal: JSON output enabled (pi-web-access uses it),
+# bound to all interfaces inside the Hub container, limiter off (private
+# network + fixed internal IP, never published to the host).
+#
+# NOTE: `server.secret_key` is a PLACEHOLDER replaced at container startup by
+# docker-entrypoint-bundle.sh with a random runtime secret. This SearXNG does
+# not support !ENV secret expansion, so the value must be injected by the
+# supervisor before granian starts.
+use_default_settings: true
+server:
+  secret_key: "__SEARXNG_SECRET__"
+  bind_address: "0.0.0.0"
+  port: 8080
+  limiter: false
+  public_instance: false
+search:
+  formats:
+    - html
+    - json
+outgoing:
+  # Containerized hosts can be slow to first byte on public search endpoints
+  # (measured 4-6s vs the 3.0s SearXNG default), which aborts every engine
+  # mid-handshake; raise the per-request budget instead.
+  request_timeout: 10.0
+  max_request_timeout: 15.0
+engines:
+  - name: google
+    engine: google
+    shortcut: g
+    disabled: false
+  - name: bing
+    engine: bing
+    shortcut: b
+    disabled: false
+  - name: baidu
+    engine: baidu
+    shortcut: bd
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+    weight: 0
+  - name: wikipedia
+    disabled: false
+    weight: 0

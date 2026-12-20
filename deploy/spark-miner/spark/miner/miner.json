@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "backend": "spark",
+  "root": "/home/bl/Services/pearl-miner",
+  "user": "bl",
+  "home": "/home/bl",
+  "binary": "bin/spark-pearl-miner",
+  "runtime_dir": "/run/pearl-spark-miner",
+  "guard_runtime_dir": "/run/pearl-spark-guard",
+  "guard_port": 4079,
+  "health_url": "http://127.0.0.1:8888/health",
+  "telemetry_policy": "fail-open",
+  "memory_policy": "tensorfold-guarded-v1",
+  "inference_off_file": "inference-off",
+  "binary_sha256": "a91b648f66204588fb334db6e046759ccd769dbb685b5ef39b67a9e69506ecb0"
+}

@@ -1,0 +1,93 @@
+.root {
+  display: contents;
+}.root :global(.usage) { display: flex; flex-direction: column; gap: 24px; }.root :global(.usage-cards) { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }.root :global(.usage-card) { background: var(--panel); border: 1px solid var(--border); border-radius: 0; padding: 14px 16px; }.root :global(.usage-card-label) { display: inline-flex; align-items: center; gap: 6px; }.root :global(.usage-card .label) { font-family: var(--mono); font-size: var(--font-label); color: var(--muted); text-transform: uppercase; letter-spacing: 0.14em; }.root :global(.usage-card .value) {
+  font-family: var(--mono); font-size: var(--font-number); font-weight: 600; margin-top: 6px;
+  color: var(--text);
+}.root :global(.usage-card .value.usage-card-value-inline) { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; font-size: var(--font-usage-number); }.root :global(.usage-card-success-separator) { color: var(--muted); font-size: var(--font-usage-rate); }.root :global(.usage-card-success-inline) { font-weight: 700; font-size: var(--font-usage-rate); }.root :global(.usage-card-success-ok) { color: var(--ok); }.root :global(.usage-card-success-warning) { color: var(--warning); }.root :global(.usage-card-success-error) { color: var(--error); }.root :global(.usage-card-success-none) { color: var(--muted); }.root :global(.usage-card.accent .value) { color: var(--accent); }.root :global(.usage-section-header) { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }.root :global(.usage-section-actions) { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }.root :global(.usage-section-title) { display: flex; flex-direction: column; min-width: 0; }.root :global(.usage-section-title .usage-section-caption) {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden;
+}.root :global(.usage-section-header h2), .root :global(.usage-block-header h2) { font-family: var(--mono); font-size: var(--font-section); font-weight: 700; text-transform: uppercase; letter-spacing: 0.14em; margin: 0; color: var(--text-dim); }.root :global(.usage-block-header) { margin-bottom: 8px; }.root :global(.usage-section-caption) { margin: 5px 0 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--lh-body); }.root :global(.usage-daily-metric) { width: 140px; flex: 0 0 auto; }.root :global(.usage-daily-breakdown) { width: 130px; flex: 0 0 auto; }.root :global(.usage-sections) { display: grid; grid-template-columns: 1fr; }.root :global(.usage-panel) {
+  display: grid; grid-template-rows: max-content 1fr; gap: 10px; min-width: 0;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 0;
+  padding: 12px 14px;
+}.root :global(.usage-panel .usage-section-header) { margin-bottom: 0; }.root :global(.usage-panel .usage-section-title) { flex: 1 1 0; min-width: 200px; }.root :global(.usage-panel .usage-section-actions) { flex: 1.5 1 0; min-width: 0; }.root :global(.usage-panel .usage-section-actions .usage-filter) { flex: 1 1 0; min-width: 112px; align-items: flex-end; }.root :global(.usage-panel-body) { display: flex; flex-direction: column; min-height: 0; min-width: 0; }.root :global(.usage-panel-body > *) { flex: 1 1 auto; min-height: 0; }.root :global(.usage-panel-body [data-usage-pager]) { flex: 0 0 auto; }.root :global(.usage-panel .usage-table-wrap) { background: transparent; border: 0; }.root :global(.usage-filters) { display: flex; flex-wrap: wrap; gap: 12px 16px; }.root :global(.usage-filter) { display: flex; flex-direction: column; gap: 4px; min-width: 0; }.root :global(.usage-filter-label) { color: var(--muted); font-family: var(--mono); font-size: var(--font-label); letter-spacing: 0.6px; text-transform: uppercase; }.root :global(.usage-filter-key) { width: 220px; max-width: 100%; }.root :global(.usage-filter-period) { width: 152px; }.root :global(.usage-filter-model) { width: 280px; max-width: 100%; }.root :global(.usage-perf-stat) { width: 110px; }.root :global(.usage-perf-grid) { display: grid; gap: 24px; }.root :global(.usage-perf-panel) { display: grid; gap: 8px; min-width: 0; grid-template-rows: max-content 1fr; }.root :global(.usage-panel-header) { display: flex; flex-direction: column; gap: 4px; }.root :global(.usage-panel-header h3) { display: flex; align-items: center; margin: 0; font-family: var(--mono); font-size: var(--font-label); font-weight: 700; text-transform: uppercase; letter-spacing: 0.14em; color: var(--text-dim); }.root :global(.usage-panel-header h3 .usage-card-help-wrap) { margin-left: 8px; }.root :global(.usage-panel-header .usage-card-help-tooltip) { right: auto; left: 0; }.root :global(.usage-panel-header .usage-section-caption) {
+  min-height: calc(2 * var(--lh-body) * var(--font-meta));
+  max-height: calc(2 * var(--lh-body) * var(--font-meta));
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}.root :global(.usage-table-wrap) {
+
+  overflow-x: auto;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 0;
+}.root :global(.usage-table) {
+  width: 100%; border-collapse: collapse;
+  font-family: var(--mono); font-size: var(--font-data);
+
+  background: transparent; border: 0; margin: 0;
+}.root :global(.usage-table th), .root :global(.usage-table td) {
+  padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}.root :global(.usage-table th:first-child), .root :global(.usage-table td:first-child) { text-align: left; }.root :global(.usage-table th) { color: var(--muted); font-weight: 700; text-transform: uppercase; font-size: var(--font-label); letter-spacing: 0.6px; }.root :global(.usage-table tr:last-child td) { border-bottom: none; }.root :global(.usage-row-err td) { color: var(--error); }.root :global(.usage-recent tbody tr) { cursor: pointer; }.root :global(.usage-row-caret) {
+  display: inline-block; width: 0; height: 0; margin-right: 8px;
+  border-left: 5px solid var(--muted);
+  border-top: 4px solid transparent; border-bottom: 4px solid transparent;
+  opacity: 0.35; transition: transform 0.12s ease;
+  vertical-align: baseline;
+}.root :global(.usage-row-caret.open) { transform: rotate(90deg); opacity: 0.9; border-left-color: var(--accent); }.root :global(.usage-detail-tr td) { padding: 0; border-bottom: none; }.root :global(.usage-detail) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 48px;
+  padding: 8px 12px 12px 34px;
+  border-top: 1px dashed var(--border);
+  font-family: var(--mono); font-size: var(--font-data);
+}.root :global(.usage-detail-group) { display: grid; gap: 2px; align-content: start; min-width: 0; }.root :global(.usage-detail-group:nth-child(n+3)) { border-top: 1px solid var(--border); padding-top: 14px; }.root :global(.usage-detail-item) {
+  display: grid; grid-template-columns: 1fr auto; gap: 12px;
+  align-items: baseline; line-height: 1.6; min-width: 0;
+}.root :global(.usage-detail-item span) { color: var(--muted); }.root :global(.usage-detail-item b) { text-align: right; font-weight: 700; overflow-wrap: anywhere; }@media (max-width: 768px) {.root :global(.usage-detail) { grid-template-columns: 1fr; }
+}@media (max-width: 768px) {.root :global(.usage-detail-group + .usage-detail-group) { border-top: 1px solid var(--border); padding-top: 14px; }
+}@media (max-width: 768px) {.root :global(.usage-detail-item) { grid-template-columns: auto minmax(0, 1fr); }
+}@media (max-width: 768px) {.root :global(.usage-detail-item b) { text-align: left; }
+}@media (max-width: 768px) {.root :global(.usage) { gap: 16px; }
+}@media (max-width: 768px) {.root :global(.usage-cards) { grid-template-columns: repeat(2, 1fr); }
+}@media (max-width: 768px) {.root :global(.usage-filter) { flex: 1 1 auto; }
+}@media (max-width: 768px) {.root :global(.usage-filter-period), .root :global(.usage-filter-key), .root :global(.usage-filter-model), .root :global(.usage-daily-breakdown), .root :global(.usage-daily-metric) { width: 100%; }
+}@media (max-width: 768px) {.root :global(.usage-section-header) { align-items: flex-start; flex-direction: column; }
+}@media (max-width: 768px) {.root :global(.usage-panel .usage-section-actions .usage-filter) { align-items: stretch; }
+}@media (max-width: 768px) {.root :global(.usage-section-actions) { width: 100%; justify-content: stretch; }
+}@media (max-width: 768px) {.root :global(.usage-section-actions .usage-filter) { flex: 1 1 0; }
+}.root :global(.usage-cell-stream) { white-space: nowrap; }@media (min-width: 1200px) {.root :global(.usage-sections) { grid-template-columns: 1fr 1fr; column-gap: 20px; }
+}@media (min-width: 1200px) {.root :global(.usage-perf-grid) { grid-template-columns: 1fr 1fr; }
+}
+
+/* These public Usage help hooks are also consumed by App Chat and Generate. */
+
+
+/* The share chart's container and metric control belong to UsageView. */
+.pieBox {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 0;
+  padding: 16px;
+}
+:global(.usage-panel) .pieBox {
+  min-width: 0;
+  background: transparent; border: 0; padding: 0; margin: 0;
+}
+.pieBox [data-usage-pie-empty] {
+  display: flex; align-items: center; justify-content: center; min-height: 100%;
+}
+.pieMetric { width: 140px; }
+@media (max-width: 768px) {
+  .pieBox { padding: 12px; }
+  .pieMetric { width: 100%; }
+}
+
+/* Shared chart frame exposes stable layout slots for Usage composition. */
+:where(.root) :global(.usage-panel) [data-chart-box] {
+  display: flex; flex-direction: column; min-height: 0;
+  background: transparent; border: 0; padding: 0; margin: 0;
+}
+:where(.root) :global(.usage-panel) [data-chart-grid] { flex: 1 1 auto; min-height: 200px; max-height: 420px; }
+:where(.root) :global(.usage-panel) [data-chart-empty] { min-height: 100%; }
+:where(.root) :global(.usage) [data-chart-box] { margin-bottom: 0; }
+:where(.root) :global(.usage-perf-panel) [data-chart-grid] { height: 100%; min-height: 220px; max-height: 280px; }

@@ -1,0 +1,136 @@
+.manual-page section, .faq-page section { margin-top: 24px; }
+.manual-page section:first-of-type, .faq-page section:first-of-type { margin-top: 0; }
+.manual-page h3, .faq-page h3 {
+  margin: 18px 0 8px;
+  font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--fg);
+}
+.manual-page section:first-of-type h3, .faq-page section:first-of-type h3 { margin-top: 0; }
+.manual-page comfyui, .faq-page comfyui {
+  font-family: var(--mono); font-size: var(--font-section);
+  text-transform: uppercase; letter-spacing: 0.8px;
+  color: var(--muted); margin: 0 0 10px;
+  border-bottom: 1px solid var(--border); padding-bottom: 6px;
+}
+.manual-page h4, .faq-page h4 {
+  font-family: var(--mono); font-size: var(--font-section);
+  margin: 18px 0 6px; color: var(--fg);
+}
+.manual-intro {
+  font-size: var(--font-body); color: var(--muted-hi); margin: 0 0 8px;
+}
+.manual-page p, .faq-page p {
+  font-size: var(--font-meta); color: var(--muted-hi); margin: 0 0 8px;
+}
+.manual-inline-link, .manual-download-link {
+  color: var(--text);
+  text-decoration: none;
+  border-bottom: 1px solid var(--border-hi);
+}
+.manual-inline-link:hover, .manual-download-link:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.manual-api-base {
+  font-family: var(--mono);
+  color: var(--muted);
+}
+.manual-api-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  margin: 16px 0 20px;
+  border-bottom: 1px solid var(--border);
+}
+.manual-api-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  font-family: var(--mono);
+  font-size: var(--font-label);
+  font-weight: 700;
+  text-decoration: none;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.manual-api-tab:hover, .manual-api-tab.is-active {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+}
+.manual-download-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 4px 0 8px;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--font-label);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.manual-download-link:hover {
+  background: var(--panel-hi);
+}
+.manual-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.faq-steps {
+  margin: 8px 0 10px; padding-left: 22px;
+  color: var(--muted-hi); font-size: var(--font-meta); line-height: var(--lh-body);
+}
+.faq-steps li { margin-bottom: 6px; }
+.manual-table {
+  display: block; overflow-x: auto; white-space: nowrap;
+  width: 100%; border-collapse: collapse;
+  background: var(--panel); border: 1px solid var(--border);
+  font-family: var(--mono); font-size: var(--font-data);
+}
+.manual-table th, .manual-table td {
+  padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--border);
+}
+.manual-table th { color: var(--muted); font-weight: 700; text-transform: uppercase; font-size: var(--font-label); letter-spacing: 0.6px; }
+.manual-table tr:last-child td { border-bottom: none; }
+.manual-table code { background: transparent; }
+.manual-api-table { white-space: normal; }
+.manual-api-table th, .manual-api-table td { vertical-align: top; }
+.manual-api-table td:first-child, .manual-api-table td:nth-child(3) { white-space: nowrap; }
+.manual-api-table td:last-child { min-width: 280px; }
+.comfyui-manual .manual-api-table td:last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.comfyui-api-detail { border-bottom: 1px solid var(--border); padding: 12px 0; }
+.comfyui-api-detail summary { cursor: pointer; overflow-wrap: anywhere; }
+.comfyui-api-detail[open] summary { margin-bottom: 12px; }
+.comfyui-api-detail code { white-space: normal; overflow-wrap: anywhere; }
+.comfyui-manual .manual-table th { white-space: normal; overflow-wrap: anywhere; }
+.manual-code {
+  position: relative;
+  background: var(--panel); border: 1px solid var(--border);
+  margin: 6px 0 12px;
+}
+.manual-code pre {
+  margin: 0; padding: 12px 14px; overflow-x: auto;
+  font-family: var(--mono); font-size: var(--font-data); line-height: var(--lh-data);
+  color: var(--fg);
+}
+.manual-code-copy {
+  position: absolute; top: 6px; right: 6px;
+  font-family: var(--mono); font-size: var(--font-label);
+  text-transform: uppercase; letter-spacing: 0.6px;
+  background: var(--bg); color: var(--muted);
+  border: 1px solid var(--border); padding: 3px 8px;
+  cursor: pointer;
+}
+.manual-code-copy:hover { color: var(--fg); border-color: var(--border-hi); }
+
+@media (max-width: 768px) {
+.manual-table { display: block; overflow-x: auto; white-space: nowrap; }
+.manual-code pre { font-size: var(--font-data); padding: 10px; }
+}

@@ -1,0 +1,22 @@
+.topbarControl {
+  height: 26px;
+  box-sizing: border-box;
+  padding-top: 0; padding-bottom: 0;
+  line-height: 24px;
+}
+.themeCycle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 80px;
+}
+.themeSwatch {
+  display: inline-block; width: 10px; height: 10px;
+  border: 1px solid var(--border-hi);
+}
+.languageToggle {
+  min-width: 50px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+@media (max-width: 768px) {
+  .themeCycle { min-width: 0; padding: 0 8px; }
+  .languageToggle { min-width: 0; padding: 0 8px; }
+}

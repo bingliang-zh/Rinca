@@ -1,0 +1,115 @@
+/* Browser-tab strip: only the selected box gets a fill, so the strip reads as
+   tabs joined to the canvas below it instead of a row of buttons. */
+.bar {
+  display:flex;
+  align-items:flex-end;
+  gap:4px;
+  padding:4px 8px 0;
+  border-bottom:1px solid var(--border);
+  background:var(--bg);
+  font:12px var(--sans);
+}
+/* One fixed box per tab so the in-place field cannot grow the strip. */
+.tab {
+  display:flex;
+  align-items:center;
+  gap:2px;
+  box-sizing:border-box;
+  height:22px;
+  max-width:200px;
+  min-width:0;
+  padding:3px 8px;
+  border:1px solid var(--border);
+  border-bottom:none;
+  border-radius:0;
+  background:var(--panel-hi);
+  color:var(--text);
+}
+.active { background:var(--panel); font-weight:600; }
+.dragging { opacity:.55; }
+.dropBefore { box-shadow:-2px 0 0 var(--accent); }
+.dropAfter { box-shadow:2px 0 0 var(--accent); }
+.label:hover { text-decoration:underline dashed; text-underline-offset:3px; }
+/* The label and input share the same border-box, font box and horizontal
+   metrics, so the in-place edit only changes focus styling, not geometry. */
+.label {
+  flex:1 1 auto;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  height:16px;
+  box-sizing:border-box;
+  padding:0;
+  border:1px solid transparent;
+  background:none;
+  color:inherit;
+  font:12px/14px var(--sans);
+  text-align:left;
+  cursor:pointer;
+}
+input.inPlace {
+  flex:1 1 auto;
+  align-self:center;
+  min-width:0;
+  max-width:60px;
+  height:16px;
+  margin:0;
+  box-sizing:border-box;
+  padding:0;
+  border:1px solid var(--border-hi);
+  border-radius:0;
+  background:transparent;
+  color:inherit;
+  text-align:left;
+  font:12px/14px var(--sans);
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  overflow:hidden;
+}
+.emptyState {
+  flex:1;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:10px;
+  text-align:center;
+  color:var(--muted);
+  font-size:12px;
+}
+.emptyText { margin:0; }
+
+.newTab {
+  flex:0 0 auto;
+  justify-content:center;
+  min-width:28px;
+  padding:3px 6px;
+  background:transparent;
+  color:var(--text);
+}
+.newTab:hover { background:var(--panel); color:var(--accent); }
+.newTab svg { display:block; width:11px; height:11px; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:round; }
+.close {
+  display:flex;
+  padding:2px;
+  border:none;
+  background:none;
+  color:inherit;
+  cursor:pointer;
+}
+.close svg {
+  display:block;
+  width:11px;
+  height:11px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.4;
+  stroke-linecap:round;
+}
+.close:hover { color:var(--accent); }
+.notice { padding:8px 10px; color:var(--text); }
+.surface, .surfaceContent, .canvas { flex:1; min-height:0; min-width:0; display:flex; }
+.surface { position:relative; isolation:isolate; }
+.surfaceContent { flex-direction:column; isolation:isolate; }

@@ -1,0 +1,209 @@
+// Contract for the read-only Hardware Monitor agent.
+//
+// The Hub and the agent share this single Connect+Protovalidate surface;
+// generated Go and TypeScript types are the contract on both sides, so neither
+// keeps a hand-written copy of field names or enum spellings.
+syntax = "proto3";
+
+package hub.hardware.monitor.v1;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1;monitorv1";
+
+// Snapshot is the full telemetry sample returned by one agent poll.
+message Snapshot {
+  // The Hub rejects any snapshot whose version is not 1, so a future contract
+  // revision fails closed against an old agent.
+  uint32 version = 1 [(buf.validate.field).uint32.const = 1];
+  // Wall-clock milliseconds when the agent sampled the host.
+  double sampled_at = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).double.gte = 0
+  ];
+  HostMetrics host = 3 [(buf.validate.field).required = true];
+  CpuMetrics cpu = 4 [(buf.validate.field).required = true];
+  MemoryMetrics memory = 5 [(buf.validate.field).required = true];
+  repeated FilesystemUsage filesystems = 6 [(buf.validate.field).repeated.max_items = 128];
+  repeated AcceleratorUsage accelerators = 7 [(buf.validate.field).repeated.max_items = 64];
+  repeated TemperatureReading temperatures = 8 [(buf.validate.field).repeated.max_items = 256];
+  repeated CollectionError errors = 9 [(buf.validate.field).repeated.max_items = 128];
+}
+
+message HostMetrics {
+  string boot_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 128
+  ];
+  // Absent while the host uptime counter is unreadable.
+  optional double uptime_seconds = 2 [(buf.validate.field).double.gte = 0];
+}
+
+message CpuMetrics {
+  uint32 logical_cores = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).uint32.gte = 1,
+    (buf.validate.field).uint32.lte = 65536
+  ];
+  // Absent on the first sample, before a counter delta exists.
+  optional double utilization_percent = 2 [
+    (buf.validate.field).double.gte = 0,
+    (buf.validate.field).double.lte = 100
+  ];
+  optional double load1 = 3 [(buf.validate.field).double.gte = 0];
+  optional double load5 = 4 [(buf.validate.field).double.gte = 0];
+  optional double load15 = 5 [(buf.validate.field).double.gte = 0];
+  // Whole-package power draw from RAPL (or the platform equivalent), averaged
+  // over the poll interval. Absent when the host exposes no energy counter or
+  // the counter is unreadable.
+  optional double power_draw_watts = 6 [(buf.validate.field).double.gte = 0];
+}
+
+message MemoryMetrics {
+  MemoryArchitecture architecture = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }
+  ];
+  optional double used_bytes = 2 [(buf.validate.field).double.gte = 0];
+  optional double total_bytes = 3 [(buf.validate.field).double.gt = 0];
+}
+
+enum MemoryArchitecture {
+  MEMORY_ARCHITECTURE_UNSPECIFIED = 0;
+  MEMORY_ARCHITECTURE_HOST_ONLY = 1;
+  MEMORY_ARCHITECTURE_UNIFIED = 2;
+}
+
+message FilesystemUsage {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 128
+  ];
+  string label = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 128
+  ];
+  string mount_point = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 512
+  ];
+  double used_bytes = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).double.gte = 0
+  ];
+  double total_bytes = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).double.gt = 0
+  ];
+}
+
+message AcceleratorUsage {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 128
+  ];
+  string name = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 128
+  ];
+  AcceleratorMemoryPool memory_pool = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }
+  ];
+  // Capabilities the collector reported, in canonical contract order.
+  repeated AcceleratorField supported_fields = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).repeated = {
+      max_items: 6
+      unique: true
+      items: {
+        enum: {
+          defined_only: true
+          not_in: [0]
+        }
+      }
+    }
+  ];
+  optional double memory_used_bytes = 5 [(buf.validate.field).double.gte = 0];
+  optional double memory_total_bytes = 6 [(buf.validate.field).double.gt = 0];
+  optional double utilization_percent = 7 [
+    (buf.validate.field).double.gte = 0,
+    (buf.validate.field).double.lte = 100
+  ];
+  optional double temperature_c = 8;
+  optional double board_power_draw_watts = 9 [(buf.validate.field).double.gte = 0];
+  optional double board_power_limit_watts = 10 [(buf.validate.field).double.gte = 0];
+}
+
+enum AcceleratorMemoryPool {
+  ACCELERATOR_MEMORY_POOL_UNSPECIFIED = 0;
+  ACCELERATOR_MEMORY_POOL_DEDICATED = 1;
+  ACCELERATOR_MEMORY_POOL_HOST_UNIFIED = 2;
+}
+
+enum AcceleratorField {
+  ACCELERATOR_FIELD_UNSPECIFIED = 0;
+  ACCELERATOR_FIELD_UTILIZATION_PERCENT = 1;
+  ACCELERATOR_FIELD_TEMPERATURE_C = 2;
+  ACCELERATOR_FIELD_BOARD_POWER_DRAW_WATTS = 3;
+  ACCELERATOR_FIELD_BOARD_POWER_LIMIT_WATTS = 4;
+  ACCELERATOR_FIELD_MEMORY_USED_BYTES = 5;
+  ACCELERATOR_FIELD_MEMORY_TOTAL_BYTES = 6;
+}
+
+message TemperatureReading {
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 128
+  ];
+  string label = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 128
+  ];
+  TemperatureComponent component_type = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }
+  ];
+  optional double temperature_c = 4;
+  optional double warning_c = 5;
+  optional double critical_c = 6;
+}
+
+enum TemperatureComponent {
+  TEMPERATURE_COMPONENT_UNSPECIFIED = 0;
+  TEMPERATURE_COMPONENT_CPU = 1;
+  TEMPERATURE_COMPONENT_MAINBOARD = 2;
+  TEMPERATURE_COMPONENT_STORAGE = 3;
+  TEMPERATURE_COMPONENT_OTHER = 4;
+}
+
+message CollectionError {
+  string component = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 64
+  ];
+  string code = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 64
+  ];
+}
+
+// GetSnapshotResponse is the Connect RPC envelope for the polled snapshot.
+message GetSnapshotResponse {
+  Snapshot snapshot = 1 [(buf.validate.field).required = true];
+}
+
+message GetSnapshotRequest {}
+
+service HardwareMonitorService {
+  rpc GetSnapshot(GetSnapshotRequest) returns (GetSnapshotResponse);
+}

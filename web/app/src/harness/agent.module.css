@@ -1,0 +1,96 @@
+.root {}
+/* Feature content only; shell, transcript, controls and history use Chat's templates. */
+:where(.root) :global(.agent-select-model) { width: 250px; }
+:where(.root) :global(.agent-select-thinking) { width: 110px; }
+:where(.root) :global(.agent-context-popover.MuiPaper-root) {
+  width: 260px; max-width: calc(100vw - 24px); padding: 12px;
+  border: 1px solid var(--border-hi); border-radius: 0; box-shadow: none;
+  background: var(--panel); color: var(--text); font-family: var(--mono); font-size: var(--font-meta);
+}
+:where(.root) :global(.agent-context-control) { display: inline-flex; align-items: center; gap: 6px; }
+/* The ring is the control: no frame in any state, so it never competes with
+   the bordered parameter boxes. The extra class beats the MUI button's own
+   padding and hover rules, regardless of stylesheet injection order. */
+:where(.root) :global(.agent-context-control .agent-context-button.agent-context-button) { min-width: 0; height: 34px; padding: 0; gap: 6px; }
+:where(.root) :global(.agent-context-control .agent-context-button.agent-context-button:hover:not(:disabled)) {
+  border-color: transparent; background: transparent;
+}
+/* A frameless ring is small, so widen its pointer target without drawing one. */
+:where(.root) :global(.agent-context-control .agent-context-button::before) { content: ''; position: absolute; inset: -6px; }
+/* The states without a reading sit in the same 34px row slot, unframed too. */
+:where(.root) :global(.agent-context-inert) { display: inline-flex; align-items: center; height: 34px; }
+:where(.root) :global(.agent-context-ring) { display: block; flex: 0 0 auto; }
+:where(.root) :global(.agent-context-track) { stroke: var(--border-hi); }
+:where(.root) :global(.agent-context-fill) { stroke: var(--accent); }
+:where(.root) :global(.agent-context-ring[data-tone="danger"] .agent-context-fill) { stroke: var(--danger); }
+/* Frameless means the ring itself answers the hover: it brightens. */
+:where(.root) :global(.agent-context-button:hover:not(:disabled) .agent-context-track) { stroke: var(--muted-hi); }
+:where(.root) :global(.agent-context-button:hover:not(:disabled) .agent-context-fill) { stroke: var(--accent-hi); }
+/* Nothing was ever measured: the ring stays, the question mark goes inside it,
+   so it cannot be mistaken for an empty window. */
+:where(.root) :global(.agent-context-glyph) {
+  fill: var(--muted); font: 700 9px/1 var(--mono);
+}
+/* Compaction turns the ring itself; there is no second spinner beside it. */
+:where(.root) :global(.agent-context-ring[data-spin="true"]) { animation: agent-context-spin 1s linear infinite; }
+@keyframes agent-context-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  :where(.root) :global(.agent-context-ring[data-spin="true"]) { animation: none; }
+}
+:where(.root) :global(.agent-context-popover p) { margin: 0 0 6px; }
+:where(.root) :global(.agent-context-actions) { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+:where(.root) :global(.agent-actions) { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+:where(.root) :global(.agent-task-status) { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: var(--font-meta); color: var(--text-dim); }
+:where(.root) :global(.agent-task-dot) { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex: 0 0 auto; }
+:where(.root) :global(.agent-task-status:is([data-status="running"], [data-status="completed"]) .agent-task-dot) { background: var(--accent); }
+:where(.root) :global(.agent-task-status[data-status="running"] .agent-task-dot) { animation: chat-blink 1s ease-in-out infinite; }
+:where(.root) :global(.agent-task-status:is([data-status="paused"], [data-status="blocked"], [data-status="limited"]) .agent-task-dot) { background: var(--warning); }
+:where(.root) :global(.agent-task-status[data-status="failed"] .agent-task-dot) { background: var(--danger); }
+:where(.root) :global(.agent-state-note) { font-family: var(--mono); font-size: var(--font-meta); color: var(--muted); overflow-wrap: anywhere; }
+:where(.root) :global(.agent-goal) { flex: 0 0 auto; padding: 8px 12px; border: 1px solid var(--border); background: var(--panel); font-size: var(--font-meta); }
+:where(.root) :global(.agent-goal p) { margin: 6px 0; }
+:where(.root) :global(.agent-goal pre) { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
+:where(.root) :global(.agent-activity) { min-width: 0; color: var(--muted); font-family: var(--mono); font-size: var(--font-meta); }
+:where(.root) :global(.agent-activity summary) { cursor: pointer; padding: 2px 0; }
+:where(.root) :global(.agent-activity-item) { margin: 6px 0; padding: 4px 10px; border-left: 1px solid var(--border); }
+:where(.root) :global(.agent-activity-heading) { display: flex; justify-content: space-between; gap: 12px; }
+:where(.root) :global(.agent-activity pre) { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-dim); font: inherit; }
+:where(.root) :global(.agent-draft-file) { display: flex; flex-direction: column; gap: 4px; }
+:where(.root) :global(.agent-settings) { display: flex; flex-direction: column; }
+:where(.root) :global(.agent-settings > p) { margin: 0 0 8px; text-transform: none; letter-spacing: normal; }
+:where(.root) :global(.agent-settings-group) {
+  display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 12px;
+  align-items: start; padding: 12px 0; border-bottom: 1px solid var(--border);
+}
+:where(.root) :global(.agent-settings-group h2) { margin: 0; font-weight: 600; }
+:where(.root) :global(.agent-settings-fields) { display: grid; grid-template-columns: repeat(3, minmax(0, 200px)); align-items: end; gap: 12px; }
+:where(.root) :global(.agent-settings-fields .chat-opt) { margin: 0; }
+:where(.root) :global(.agent-select-delivery), :where(.root) :global(.agent-settings-fields .MuiInputBase-root) { width: 100%; }
+:where(.root) :global(.agent-settings > button) { align-self: flex-start; margin-top: 12px; }
+:where(.root) :global(.agent-auto-rename) { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-family: var(--mono); font-size: var(--font-meta); color: var(--muted); }
+:where(.root) :global(.agent-chat .chat-input-tools) { min-width: 0; flex-wrap: wrap; }
+:where(.root) :global(.agent-chat .chat-input-footer) { align-items: center; flex-wrap: wrap; }
+:where(.root) :global(.agent-chat .agent-actions) { margin-left: auto; justify-content: flex-end; }
+:where(.root) .sessionsPanel :global([data-history-actions]) { align-items: center; flex-wrap: wrap; }
+:where(.root) :global(.agent-artifacts) { min-width: 0; padding-top: 8px; border-top: 1px solid var(--border); }
+:where(.root) :global(.agent-artifacts h2) { margin: 0 0 8px; font: 600 var(--font-meta) var(--mono); }
+:where(.root) :global(.agent-artifact) { padding: 8px 0; border-bottom: 1px solid var(--border); }
+:where(.root) :global(.agent-artifact-row), :where(.root) :global(.agent-preview-toolbar) { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+:where(.root) :global(.agent-artifact-name) { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; font: var(--font-meta) var(--mono); }
+:where(.root) :global(.agent-artifact-name span) { color: var(--text-dim); }
+:where(.root) :global(.agent-preview) { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-top: 10px; }
+:where(.root) :global(.agent-preview-frame) { display: block; width: 100%; height: 420px; border: 1px solid var(--border-hi); background: var(--panel); }
+:where(.root) :global(.agent-preview-page > .agent-preview) { flex: 1; min-height: 0; margin: 0; gap: 0; }
+:where(.root) :global(.agent-preview-page .agent-preview-frame) { flex: 1; height: 100%; min-height: 0; border: 0; }
+:where(.root) :global(.agent-preview-page :is(.agent-state-note, .chat-failure)) { margin: auto; text-align: center; }
+@media (max-width: 768px) {
+  :where(.root) :global(.agent-artifact-row) { align-items: flex-start; flex-direction: column; gap: 8px; }
+  :where(.root) :global(.agent-artifact-row > .agent-actions) { width: 100%; }
+  :where(.root) :global(.agent-preview-frame) { height: 320px; }
+  :where(.root) :global(.agent-settings-group) { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  :where(.root) :global(.agent-settings-fields) { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  :where(.root) :global(.agent-settings-fields .chat-opt) { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+  :where(.root) :global(.agent-settings-fields .chat-opt-caption) { flex: 1; }
+  :where(.root) :global(.agent-settings-fields :is(.chat-opt-switch, .MuiInputBase-root)) { flex: 0 0 132px; }
+  :where(.root) :global(.agent-auto-rename) { margin-left: 0; }
+}

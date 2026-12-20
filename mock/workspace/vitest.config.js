@@ -1,0 +1,62 @@
+import { storybookVis } from 'storybook-addon-vis/vitest-plugin';
+import { visPaths, visualTimezone } from './.storybook/vis.config.mjs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vitest/config';
+import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
+import { playwright } from '@vitest/browser-playwright';
+
+const dirname = path.dirname(fileURLToPath(import.meta.url));
+const visualContainer = process.env.STORYBOOK_VISUAL_CONTAINER === '1';
+
+/* Golden image policy: vis baselines are platform-specific and only the
+ * pinned linux/amd64 Storybook container (scripts/storybook-ui-container.sh,
+ * `pnpm test:sb:ui`) is allowed to compare or record them. Guard the suite
+ * entry so a host-side `vitest --project storybook` on another platform
+ * fails immediately instead of quietly recording foreign goldens. */
+if (process.platform !== 'linux' || process.arch !== 'x64') {
+  throw new Error(
+    `vis goldens are x86-64 Linux only (this host: ${process.platform}/${process.arch}). ` +
+    'Run pixel comparisons and golden updates through the pinned container: pnpm test:sb:ui [--update-vis].',
+  );
+}
+
+/* Every workspace acceptance check runs as a Storybook test: the plugin turns
+   each story into a test, so a play() function asserts behaviour in the real
+   shipped component and toMatchScreenshot guards its pixels. One browser, one
+   viewport per story, so a case is reproducible from its story URL alone. */
+/* The app package carries its own React, so without dedupe the browser bundle
+   loads two copies and hooks resolve against the wrong dispatcher. */
+export default defineConfig({
+  plugins: [react()],
+  resolve: { dedupe: ['react', 'react-dom', 'react-dom/client', 'react-router-dom'] },
+  test: {
+    fileParallelism: true,
+    /* Each story-project worker drives its own Chromium; four fit the
+       32-core reference box but OOM-crash the browser connection inside a
+       4-CPU/6GB dev VM (colima), which is where the pinned container runs
+       on laptops. Scale with the container's cores: small VMs get two
+       workers, anything roomier keeps the full four. */
+    maxWorkers: Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2))),
+    minWorkers: 1,
+    sequence: { concurrent: false },
+    expect: { poll: { timeout: 10000, interval: 50 } },
+    projects: [{
+      extends: true,
+      plugins: [storybookTest({ configDir: path.join(dirname, '.storybook') }), storybookVis({ ...visPaths, failureThreshold: 0, failureThresholdType: 'pixel', diffOptions: { threshold: 0, includeAA: true } })],
+      test: {
+        name: 'storybook', testTimeout: 45000,
+        setupFiles: [path.join(dirname, '.storybook/vis.setup.js')],
+        includeSourceTags: [],
+        browser: {
+          enabled: true, headless: true,
+          api: { allowWrite: true, ...(visualContainer ? { host: '127.0.0.1', port: 63315, strictPort: true } : {}) },
+          provider: playwright({ contextOptions: { timezoneId: visualTimezone } }),
+          instances: [{ browser: 'chromium' }],
+        },
+      },
+    }],
+  },
+});

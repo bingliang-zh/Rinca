@@ -1,0 +1,22 @@
+[Unit]
+Description=ComfyUI modeled operations agent
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bl
+Group=docker
+WorkingDirectory=/home/bl/Services/comfyui/ops-agent
+EnvironmentFile=/home/bl/Services/comfyui/ops-agent/.env
+ExecStart=/usr/bin/python3 /home/bl/Services/comfyui/ops-agent/agent.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/bl/Services/comfyui/data /home/bl/Services/comfyui/ops-agent /home/bl/comfyui-models
+
+[Install]
+WantedBy=multi-user.target

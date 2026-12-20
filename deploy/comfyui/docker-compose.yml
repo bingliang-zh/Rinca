@@ -1,0 +1,62 @@
+services:
+  comfyui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: local/comfyui:latest
+    container_name: comfyui
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 2048
+    command:
+      - --listen
+      - 0.0.0.0
+      - --port
+      - "8188"
+      - --fp16-vae
+      - --use-sage-attention
+      - --enable-dynamic-vram
+      - --disable-auto-launch
+      - --multi-user
+      - --enable-manager
+    ports:
+      - "${COMFYUI_BIND_HOST:-127.0.0.1}:8188:8188"
+    environment:
+      NVIDIA_VISIBLE_DEVICES: "0"
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
+      PYTHONPATH: /opt/ComfyUI/python_overlay
+      HOME: /opt/ComfyUI/user
+      XDG_CACHE_HOME: /tmp/cache
+      UV_CACHE_DIR: /tmp/uv-cache
+      PIP_CACHE_DIR: /tmp/pip-cache
+    volumes:
+      - /home/bl/comfyui-models:/opt/ComfyUI/models:rw
+      - ./data/input:/opt/ComfyUI/input
+      - ./data/output:/opt/ComfyUI/output
+      - ./data/user:/opt/ComfyUI/user
+      - ./data/custom_nodes:/opt/ComfyUI/custom_nodes:ro
+      - ./data/python-overlay:/opt/ComfyUI/python_overlay:ro
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=4g,uid=1000,gid=1000
+      - /opt/ComfyUI/temp:rw,nosuid,nodev,size=4g,uid=1000,gid=1000
+    shm_size: "16gb"
+    networks: [comfyui-internal]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]
+              capabilities: [gpu]
+
+networks:
+  comfyui-internal:
+    driver: bridge
+    driver_opts:
+      # Keep a gateway so Docker can publish 8188 to the LAN, but do not NAT
+      # container traffic out through the host. Plugin downloads belong to the
+      # separately authenticated Ops Agent.
+      com.docker.network.bridge.enable_ip_masquerade: "false"

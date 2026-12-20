@@ -1,0 +1,28 @@
+.header {
+  display: flex; align-items: flex-end; justify-content: space-between;
+  margin-bottom: 18px;
+}
+.header h2 {
+  margin: 0;
+  font-family: var(--mono); font-size: var(--font-section); font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.16em;
+}
+.header p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-family: var(--mono); font-size: var(--font-meta);
+}
+.list { display: flex; flex-direction: column; gap: 12px; }
+.entry {
+  background: var(--panel); border: 1px solid var(--border);
+  padding: 16px 18px;
+}
+.entryHead {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; margin-bottom: 10px;
+  font-family: var(--mono); font-size: var(--font-meta);
+}
+.version { color: var(--accent); font-weight: 700; letter-spacing: 0.12em; }
+.entry time { color: var(--muted); }
+.entry h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+.entry ul { margin: 0; padding-left: 18px; color: var(--text-dim); line-height: 1.7; }

@@ -1,0 +1,11 @@
+.startup {
+  padding: 10px 12px;
+  border-left: 2px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 80%, var(--text) 4%);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.startup span { color: var(--text); }
+.startup pre { white-space: pre-wrap; font: inherit; margin: 8px 0; }

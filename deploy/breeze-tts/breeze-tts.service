@@ -1,0 +1,31 @@
+[Unit]
+Description=Breeze TTS 2 private native API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bl
+Group=bl
+WorkingDirectory=/home/bl/Services/breeze-tts/upstream
+Environment=HF_HUB_OFFLINE=1
+Environment=HF_HOME=/home/bl/Services/breeze-tts/cache
+Environment=TORCH_HOME=/home/bl/Services/breeze-tts/cache/torch
+Environment=TOKENIZERS_PARALLELISM=false
+Environment=PYTHONUNBUFFERED=1
+Environment=OMP_NUM_THREADS=8
+ExecStart=/home/bl/Services/breeze-tts/.venv/bin/python -m breeze_infer.api /home/bl/Services/breeze-tts/model --host 10.0.0.75 --port 7860
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=150
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/bl/Services/breeze-tts
+IPAddressDeny=any
+IPAddressAllow=localhost
+IPAddressAllow=10.0.0.30/32
+
+[Install]
+WantedBy=multi-user.target

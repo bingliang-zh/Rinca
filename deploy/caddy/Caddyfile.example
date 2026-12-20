@@ -1,0 +1,88 @@
+{
+	auto_https ignore_loaded_certs
+}
+
+(ai_proxy_headers_cloudflare) {
+	header_up Host {host}
+	header_up X-Real-IP {http.request.header.CF-Connecting-IP}
+	header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+	header_up X-Forwarded-Proto {scheme}
+	header_up X-Forwarded-Host {host}
+}
+
+(ai_proxy_headers_direct) {
+	header_up Host {host}
+	header_up X-Real-IP {remote_host}
+	header_up X-Forwarded-For {remote_host}
+	header_up X-Forwarded-Proto {scheme}
+	header_up X-Forwarded-Host {host}
+}
+
+(ai_proxy_site_common) {
+	encode gzip zstd
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+
+	request_body {
+		max_size 100MB
+	}
+
+	@websocket {
+		method GET
+		header_regexp Connection "(?i)(^|,)[ \t]*upgrade[ \t]*(,|$)"
+		header_regexp Upgrade "(?i)^websocket$"
+	}
+}
+
+{$AI_PROXY_PROD_DOMAIN:ai.example.invalid} {
+	import ai_proxy_site_common
+
+	reverse_proxy @websocket 127.0.0.1:{$AI_PROXY_PORT_PROD:4002} {
+		flush_interval -1
+		transport http {
+			read_timeout 600s
+			write_timeout 600s
+		}
+		import ai_proxy_headers_cloudflare
+		header_up Connection Upgrade
+		header_up Upgrade websocket
+	}
+
+	reverse_proxy 127.0.0.1:{$AI_PROXY_PORT_PROD:4002} {
+		flush_interval -1
+		transport http {
+			read_timeout 600s
+			write_timeout 600s
+		}
+		import ai_proxy_headers_cloudflare
+		header_up Connection ""
+	}
+}
+
+{$AI_PROXY_PREVIEW_DOMAIN:ai-preview.example.invalid} {
+	import ai_proxy_site_common
+
+	reverse_proxy @websocket 127.0.0.1:{$AI_PROXY_PORT_PREVIEW:4003} {
+		flush_interval -1
+		transport http {
+			read_timeout 600s
+			write_timeout 600s
+		}
+		import ai_proxy_headers_cloudflare
+		header_up Connection Upgrade
+		header_up Upgrade websocket
+	}
+
+	reverse_proxy 127.0.0.1:{$AI_PROXY_PORT_PREVIEW:4003} {
+		flush_interval -1
+		transport http {
+			read_timeout 600s
+			write_timeout 600s
+		}
+		import ai_proxy_headers_cloudflare
+		header_up Connection ""
+	}
+}

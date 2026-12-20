@@ -1,0 +1,25 @@
+.thumbs {
+  display: flex; gap: 6px; flex-shrink: 0;
+}
+.thumbs button, .missing {
+  display: block; width: 64px; height: 64px;
+  border: 1px solid var(--border); background: #000;
+}
+.thumbs button { padding: 0; cursor: zoom-in; }
+.thumbs img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.missing {
+  position: relative; overflow: hidden;
+  color: var(--muted); display: flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-size: 15px;
+}
+.loading { position: absolute; left: 0; right: 0; bottom: 0; display: block; }
+.loading :global(.MuiLinearProgress-root) {
+  height: 3px; background-color: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.loading :global(.MuiLinearProgress-bar) { background-color: var(--accent); }
+
+@media (max-width: 768px) {
+  .thumbs { flex-wrap: wrap; }
+}

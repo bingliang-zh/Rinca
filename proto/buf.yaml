@@ -1,0 +1,12 @@
+version: v2
+modules:
+  - path: .
+    name: buf.build/ryoluo/ai-proxy-hub
+deps:
+  - buf.build/bufbuild/protovalidate
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - WIRE_JSON

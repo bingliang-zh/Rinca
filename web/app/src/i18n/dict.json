@@ -1,0 +1,4149 @@
+{
+  "fleet.layout_conflict": {
+    "en": "Layout changed elsewhere. Your changes are not saved; retry or discard them and reload.",
+    "zh": "布局已在其他客户端修改。本地更改尚未保存；可重试，或放弃本地更改并重新加载。"
+  },
+  "fleet.layout_disconnected": {
+    "en": "Reconnecting layout…",
+    "zh": "布局重连中…"
+  },
+  "fleet.connection_lost": {
+    "en": "Reconnecting to Hub…",
+    "zh": "正在重连 Hub…"
+  },
+  "fleet.layout_discard": {
+    "en": "Discard and reload",
+    "zh": "放弃并重新加载"
+  },
+  "fleet.layout_discard_confirm": {
+    "en": "Discard unsaved layout changes and reload?",
+    "zh": "放弃尚未保存的布局更改并重新加载？"
+  },
+  "fleet.session_missing": {
+    "en": "Session not found",
+    "zh": "找不到会话"
+  },
+  "fleet.sessions_empty_before": {
+    "en": "No sessions found. Create new session in",
+    "zh": "暂无会话，可在"
+  },
+  "fleet.sessions_empty_after": {
+    "en": ".",
+    "zh": " 中新建会话。"
+  },
+  "fleet.layout_too_large": {
+    "en": "Layout not saved: it is too large. Reduce the number of panes or their navigation history, then retry.",
+    "zh": "布局未保存：布局过大。请减少窗口数量或窗口的前进、后退历史，然后重试。"
+  },
+  "fleet.reorder_device": {
+    "en": "Reorder {name}",
+    "zh": "调整 {name} 的顺序"
+  },
+  "fleet.device_order_instructions": {
+    "en": "Drag to reorder. Use Up or Down to move one position, Home or End to move to the first or last position.",
+    "zh": "拖动以调整顺序。上、下方向键移动一位，Home、End 移至首位或末位。"
+  },
+  "fleet.device_order_position": {
+    "en": "{name}: position {position} of {count}",
+    "zh": "{name}：第 {position} 位，共 {count} 台"
+  },
+  "fleet.device_order_error": {
+    "en": "Device order could not be loaded or saved.",
+    "zh": "设备顺序加载或保存失败。"
+  },
+  "fleet.just_now": {
+    "en": "just now",
+    "zh": "刚刚"
+  },
+  "fleet.minutes_ago": {
+    "en": "{count}m ago",
+    "zh": "{count} 分钟前"
+  },
+  "fleet.hours_ago": {
+    "en": "{count}h ago",
+    "zh": "{count} 小时前"
+  },
+  "fleet.days_ago": {
+    "en": "{count}d ago",
+    "zh": "{count} 天前"
+  },
+  "common.signIn": {
+    "en": "Sign in",
+    "zh": "登录"
+  },
+  "common.logout": {
+    "en": "Logout",
+    "zh": "退出"
+  },
+  "common.cancel": {
+    "en": "Cancel",
+    "zh": "取消"
+  },
+  "common.delete": {
+    "en": "Delete",
+    "zh": "删除"
+  },
+  "common.rename": {
+    "en": "Rename",
+    "zh": "重命名"
+  },
+  "common.open": {
+    "en": "Open",
+    "zh": "打开"
+  },
+  "common.reload": {
+    "en": "Reload",
+    "zh": "重新加载"
+  },
+  "common.clearAll": {
+    "en": "Clear all",
+    "zh": "清空"
+  },
+  "common.clear": {
+    "en": "Clear",
+    "zh": "清空"
+  },
+  "common.new": {
+    "en": "New",
+    "zh": "新建"
+  },
+  "common.restoreDefaults": {
+    "en": "Restore defaults",
+    "zh": "恢复默认值"
+  },
+  "common.save": {
+    "en": "Save",
+    "zh": "保存"
+  },
+  "common.send": {
+    "en": "Send",
+    "zh": "发送"
+  },
+  "common.stop": {
+    "en": "Stop",
+    "zh": "停止"
+  },
+  "common.optional": {
+    "en": "optional",
+    "zh": "可选"
+  },
+  "common.loading": {
+    "en": "Loading…",
+    "zh": "加载中…"
+  },
+  "common.waiting": {
+    "en": "waiting…",
+    "zh": "等待中…"
+  },
+  "common.queued": {
+    "en": "queued",
+    "zh": "排队中"
+  },
+  "common.partialPreview": {
+    "en": "partial preview",
+    "zh": "局部预览"
+  },
+  "common.prompt": {
+    "en": "Prompt",
+    "zh": "提示词"
+  },
+  "topbar.theme.title": {
+    "en": "Theme",
+    "zh": "主题"
+  },
+  "topbar.theme.cycleHint": {
+    "en": "click to cycle",
+    "zh": "点击切换"
+  },
+  "topbar.lang.toggleHint": {
+    "en": "switch language",
+    "zh": "切换语言"
+  },
+  "topbar.key": {
+    "en": "KEY",
+    "zh": "密钥"
+  },
+  "topbar.brand": {
+    "en": "AI PROXY HUB",
+    "zh": "AI 代理中心"
+  },
+  "topbar.warning": {
+    "en": "[WARN]",
+    "zh": "[警告]"
+  },
+  "topbar.trustedLan": {
+    "en": "AUTH OFF · LAN ONLY",
+    "zh": "鉴权已关闭 · 仅限局域网"
+  },
+  "topbar.loading": {
+    "en": "Loading data",
+    "zh": "数据加载中"
+  },
+  "theme.pink": {
+    "en": "Pink",
+    "zh": "粉色"
+  },
+  "theme.lime": {
+    "en": "Lime",
+    "zh": "青柠"
+  },
+  "theme.cyan": {
+    "en": "Cyan",
+    "zh": "青色"
+  },
+  "theme.amber": {
+    "en": "Amber",
+    "zh": "琥珀"
+  },
+  "theme.violet": {
+    "en": "Violet",
+    "zh": "紫色"
+  },
+  "nav.chat": {
+    "en": "Chat",
+    "zh": "聊天"
+  },
+  "nav.image": {
+    "en": "Image",
+    "zh": "图像"
+  },
+  "nav.speech": {
+    "en": "TTS",
+    "zh": "TTS"
+  },
+  "nav.comfyui": {
+    "en": "ComfyUI",
+    "zh": "ComfyUI"
+  },
+  "nav.usage": {
+    "en": "Usage",
+    "zh": "用量"
+  },
+  "nav.pricing": {
+    "en": "Pricing",
+    "zh": "价格"
+  },
+  "nav.manual": {
+    "en": "Manual",
+    "zh": "手册"
+  },
+  "nav.manual.api": {
+    "en": "API",
+    "zh": "API"
+  },
+  "nav.manual.claude": {
+    "en": "Claude Code",
+    "zh": "Claude Code"
+  },
+  "nav.manual.codex": {
+    "en": "Codex",
+    "zh": "Codex"
+  },
+  "nav.manual.hermes": {
+    "en": "Hermes Agent",
+    "zh": "Hermes Agent"
+  },
+  "nav.manual.mediaApi": {
+    "en": "Image & TTS APIs",
+    "zh": "图像与 TTS API"
+  },
+  "nav.manual.comfyuiCli": {
+    "en": "ComfyUI CLI",
+    "zh": "ComfyUI 命令行"
+  },
+  "page.chat.title": {
+    "en": "Chat",
+    "zh": "聊天"
+  },
+  "page.image.title": {
+    "en": "Image Generation",
+    "zh": "图像生成"
+  },
+  "page.speech.title": {
+    "en": "Text to Speech",
+    "zh": "文本转语音"
+  },
+  "page.comfyui.title": {
+    "en": "ComfyUI",
+    "zh": "ComfyUI"
+  },
+  "page.usage.title": {
+    "en": "Usage",
+    "zh": "用量"
+  },
+  "page.pricing.title": {
+    "en": "Pricing Catalog",
+    "zh": "价格目录"
+  },
+  "page.manual.title": {
+    "en": "Manual",
+    "zh": "使用手册"
+  },
+  "page.manual.api.title": {
+    "en": "API",
+    "zh": "API"
+  },
+  "page.manual.claude.title": {
+    "en": "Claude Code Setup",
+    "zh": "Claude Code 配置"
+  },
+  "page.manual.codex.title": {
+    "en": "Codex Setup",
+    "zh": "Codex 配置"
+  },
+  "page.manual.hermes.title": {
+    "en": "Hermes Agent Setup",
+    "zh": "Hermes Agent 配置"
+  },
+  "page.manual.mediaApi.title": {
+    "en": "Image & TTS APIs",
+    "zh": "图像与 TTS API"
+  },
+  "page.manual.comfyuiCli.title": {
+    "en": "ComfyUI CLI",
+    "zh": "ComfyUI 命令行"
+  },
+  "page.changelog.title": {
+    "en": "Changelog",
+    "zh": "更新日志"
+  },
+  "page.changelog.currentVersion": {
+    "en": "Current version",
+    "zh": "当前版本"
+  },
+  "comfyui.disabled": {
+    "en": "ComfyUI is not enabled for this hub.",
+    "zh": "此 hub 未启用 ComfyUI。"
+  },
+  "comfyui.native.eyebrow": {
+    "en": "Native workspace",
+    "zh": "原生工作区"
+  },
+  "comfyui.native.title": {
+    "en": "Open ComfyUI",
+    "zh": "打开 ComfyUI"
+  },
+  "comfyui.native.description": {
+    "en": "Use the original ComfyUI canvas, custom nodes, uploads, queue, history, and live progress.",
+    "zh": "使用原始 ComfyUI 画布、自定义节点、上传、队列、历史记录和实时进度。"
+  },
+  "comfyui.native.isolation": {
+    "en": "Profile data is isolated per Hub key. GPU, models, and the execution queue remain shared on the server.",
+    "zh": "每把 Hub key 的配置数据彼此隔离；GPU、模型和执行队列仍在服务器上共享。"
+  },
+  "comfyui.native.connecting": {
+    "en": "Connecting…",
+    "zh": "连接中…"
+  },
+  "comfyui.native.open": {
+    "en": "Open ComfyUI",
+    "zh": "打开 ComfyUI"
+  },
+  "comfyui.models.title": {
+    "en": "Shared model store",
+    "zh": "共享模型存储"
+  },
+  "comfyui.models.description": {
+    "en": "Trusted users can download and remove recoverable model files. GPU and workflow execution remain shared.",
+    "zh": "可信用户可以下载和删除可重新获取的模型文件；GPU 和工作流执行仍然共享。"
+  },
+  "comfyui.models.category": {
+    "en": "Category",
+    "zh": "类别"
+  },
+  "comfyui.models.filename": {
+    "en": "Filename",
+    "zh": "文件名"
+  },
+  "comfyui.models.url": {
+    "en": "HTTPS download URL",
+    "zh": "HTTPS 下载地址"
+  },
+  "comfyui.models.download": {
+    "en": "Download model",
+    "zh": "下载模型"
+  },
+  "comfyui.models.downloading": {
+    "en": "Downloading…",
+    "zh": "下载中…"
+  },
+  "comfyui.models.progress.queued": {
+    "en": "Queued",
+    "zh": "排队中"
+  },
+  "comfyui.models.progress.running": {
+    "en": "Downloading",
+    "zh": "下载中"
+  },
+  "comfyui.models.progress.cancelling": {
+    "en": "Cancelling",
+    "zh": "取消中"
+  },
+  "comfyui.models.progress.cancelled": {
+    "en": "Cancelled",
+    "zh": "已取消"
+  },
+  "comfyui.models.progress.completed": {
+    "en": "Download complete",
+    "zh": "下载完成"
+  },
+  "comfyui.models.progress.failed": {
+    "en": "Download failed",
+    "zh": "下载失败"
+  },
+  "comfyui.models.progress.bytes": {
+    "en": "{downloaded} of {total}",
+    "zh": "{downloaded} / {total}"
+  },
+  "comfyui.models.progress.unknownTotal": {
+    "en": "{downloaded} downloaded",
+    "zh": "已下载 {downloaded}"
+  },
+  "comfyui.models.progress.percent": {
+    "en": "{percent}%",
+    "zh": "{percent}%"
+  },
+  "comfyui.models.refresh": {
+    "en": "Refresh",
+    "zh": "刷新"
+  },
+  "comfyui.models.empty": {
+    "en": "No managed model files found.",
+    "zh": "还没有可管理的模型文件。"
+  },
+  "comfyui.models.deleteConfirm": {
+    "en": "Delete {filename}? It can be downloaded again, but active workflows may need the model.",
+    "zh": "删除 {filename}？它可以重新下载，但正在运行的工作流可能需要该模型。"
+  },
+  "comfyui.models.deleteFailed": {
+    "en": "Unable to delete the model.",
+    "zh": "无法删除模型。"
+  },
+  "comfyui.models.downloadFailed": {
+    "en": "Unable to download the model.",
+    "zh": "无法下载模型。"
+  },
+  "comfyui.models.cancelling": {
+    "en": "Cancelling…",
+    "zh": "取消中…"
+  },
+  "comfyui.models.cancelFailed": {
+    "en": "Unable to cancel the model download.",
+    "zh": "无法取消模型下载。"
+  },
+  "comfyui.models.permission": {
+    "en": "Model management is disabled for this API key.",
+    "zh": "这把 API key 未开启模型管理权限。"
+  },
+  "comfyui.models.unavailable": {
+    "en": "Model management is not enabled for this API key. Ask an administrator to switch it on in API key settings.",
+    "zh": "这把 API key 未开启模型管理权限，请让管理员在 API key settings 中为它开启。"
+  },
+  "comfyui.models.invalidUrl": {
+    "en": "Use an approved HTTPS model URL.",
+    "zh": "请使用允许的 HTTPS 模型地址。"
+  },
+  "comfyui.help.eyebrow": {
+    "en": "Guide",
+    "zh": "指南"
+  },
+  "comfyui.help.title": {
+    "en": "Install a model for ComfyUI",
+    "zh": "为 ComfyUI 安装模型"
+  },
+  "comfyui.help.intro": {
+    "en": "Use the Hub model store when you want a model to live on the shared server and be available to your ComfyUI workflows.",
+    "zh": "如果希望模型保存在共享服务器上并供 ComfyUI 工作流使用，请使用 Hub 的模型存储。"
+  },
+  "comfyui.help.server.title": {
+    "en": "1. Download to the shared model store",
+    "zh": "1. 下载到共享模型存储"
+  },
+  "comfyui.help.server.step1": {
+    "en": "Open the ComfyUI page and find Shared model store.",
+    "zh": "打开 ComfyUI 页面，找到“共享模型存储”。"
+  },
+  "comfyui.help.server.step2": {
+    "en": "Enter the model category and the filename that the node expects.",
+    "zh": "填写模型类别，以及节点要求的文件名。"
+  },
+  "comfyui.help.server.step3": {
+    "en": "Paste a direct HTTPS file URL from an approved model host.",
+    "zh": "粘贴允许的模型站点提供的 HTTPS 直链。"
+  },
+  "comfyui.help.server.step4": {
+    "en": "Click Download model, watch the progress bars below the form, and submit more files immediately if needed. Up to five downloads run at once.",
+    "zh": "点击“下载模型”，在表单下方查看进度条；需要时可以立即继续提交其他文件，最多同时运行 5 个下载任务。"
+  },
+  "comfyui.help.example.title": {
+    "en": "Concrete example: add the SDXL base checkpoint",
+    "zh": "具体示例：添加 SDXL 基础 checkpoint"
+  },
+  "comfyui.help.example.intro": {
+    "en": "Enter these values to make the SDXL base checkpoint available to the CheckpointLoader node.",
+    "zh": "填写以下内容，就可以让 CheckpointLoader 节点使用 SDXL 基础 checkpoint。"
+  },
+  "comfyui.help.example.category": {
+    "en": "Category",
+    "zh": "类别"
+  },
+  "comfyui.help.example.filename": {
+    "en": "sdxl/sd_xl_base_1.0.safetensors",
+    "zh": "sdxl/sd_xl_base_1.0.safetensors"
+  },
+  "comfyui.help.example.urlLabel": {
+    "en": "HTTPS URL",
+    "zh": "HTTPS 地址"
+  },
+  "comfyui.help.example.url": {
+    "en": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors",
+    "zh": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors"
+  },
+  "comfyui.help.example.result": {
+    "en": "After the download completes, open ComfyUI in a new tab, refresh the page, and select sdxl/sd_xl_base_1.0.safetensors in CheckpointLoader.",
+    "zh": "下载完成后，在新标签页打开 ComfyUI，刷新页面，然后在 CheckpointLoader 中选择 sdxl/sd_xl_base_1.0.safetensors。"
+  },
+  "comfyui.help.native.title": {
+    "en": "What the native ComfyUI Download button does",
+    "zh": "原生 ComfyUI 的 Download 按钮做什么"
+  },
+  "comfyui.help.native.body": {
+    "en": "The Download or Download all button in a missing-model dialog opens the model source URL for your browser or ComfyUI Desktop. With a remote server, it usually downloads to your own computer and does not install the file on the shared server.",
+    "zh": "缺失模型对话框里的 Download 或 Download all 会为浏览器或 ComfyUI Desktop 打开模型来源地址。连接远程服务器时，它通常下载到你自己的电脑，不会把文件安装到共享服务器。"
+  },
+  "comfyui.help.native.tip": {
+    "en": "For a server-side model, use Shared model store above instead. Hugging Face /blob/ links are converted to direct /resolve/ downloads.",
+    "zh": "要把模型安装到服务器，请使用上面的“共享模型存储”。Hugging Face 的 /blob/ 链接会自动转换为 /resolve/ 直链。"
+  },
+  "comfyui.help.delete.title": {
+    "en": "Delete and permissions",
+    "zh": "删除与权限"
+  },
+  "comfyui.help.delete.body": {
+    "en": "Delete removes one shared model file after confirmation. It can be downloaded again, but deleting it can break another user's future workflow.",
+    "zh": "确认后，删除会移除一个共享模型文件。文件可以重新下载，但删除可能导致其他用户之后的工作流无法运行。"
+  },
+  "comfyui.help.permission": {
+    "en": "If Shared model store is not visible, ask an administrator to enable the model-management switch for your API key in API key settings. You can still open and use native ComfyUI without that switch.",
+    "zh": "如果看不到“共享模型存储”，请让管理员在 API key settings 中为你的 API key 打开模型管理开关。没有这个开关仍然可以打开和使用原生 ComfyUI。"
+  },
+  "comfyui.error.workflowObject": {
+    "en": "Workflow JSON must be an object.",
+    "zh": "工作流 JSON 必须是对象。"
+  },
+  "comfyui.error.noPromptId": {
+    "en": "ComfyUI did not return a prompt id.",
+    "zh": "ComfyUI 没有返回 prompt id。"
+  },
+  "comfyui.error.upstream": {
+    "en": "ComfyUI workflow failed upstream.",
+    "zh": "ComfyUI 工作流在上游执行失败。"
+  },
+  "comfyui.error.timeout": {
+    "en": "ComfyUI generation timed out while waiting for output.",
+    "zh": "等待 ComfyUI 输出超时。"
+  },
+  "manual.intro": {
+    "en": "Configure your client once with the right base URL and your API key. The same key works across all surfaces; the URL depends on which protocol your client speaks.",
+    "zh": "用合适的 base URL 加上你的 API key 配置一次客户端即可。同一把 key 适用于所有 surface；URL 取决于客户端使用的协议。"
+  },
+  "manual.section.surfaces": {
+    "en": "API surfaces",
+    "zh": "API 入口"
+  },
+  "manual.surfaces.col.surface": {
+    "en": "Surface",
+    "zh": "入口"
+  },
+  "manual.surfaces.col.url": {
+    "en": "URL",
+    "zh": "URL"
+  },
+  "manual.surfaces.col.protocol": {
+    "en": "Protocol",
+    "zh": "协议"
+  },
+  "manual.surfaces.col.models": {
+    "en": "Models",
+    "zh": "模型"
+  },
+  "manual.surfaces.anthropic": {
+    "en": "Anthropic Messages",
+    "zh": "Anthropic Messages"
+  },
+  "manual.surfaces.chat": {
+    "en": "OpenAI Chat Completions",
+    "zh": "OpenAI Chat Completions"
+  },
+  "manual.surfaces.responses": {
+    "en": "OpenAI Responses",
+    "zh": "OpenAI Responses"
+  },
+  "manual.surfaces.images": {
+    "en": "Image Generation",
+    "zh": "图像生成"
+  },
+  "manual.section.auth": {
+    "en": "Authentication",
+    "zh": "鉴权"
+  },
+  "manual.auth.body": {
+    "en": "Send your key as the Authorization header (Bearer) for OpenAI-style surfaces, or as x-api-key for Anthropic Messages. Both work on /api/v1/messages.",
+    "zh": "OpenAI 风格的入口用 Authorization: Bearer 头发送 key；Anthropic Messages 用 x-api-key 头。/api/v1/messages 两种都支持。"
+  },
+  "manual.section.clients": {
+    "en": "Client setup",
+    "zh": "客户端配置"
+  },
+  "manual.client.cc.title": {
+    "en": "Claude Code (CLI)",
+    "zh": "Claude Code（CLI）"
+  },
+  "manual.client.cc.body": {
+    "en": "Install the ai-proxy-hub Claude Code settings with the setup guide.",
+    "zh": "通过配置指南安装 ai-proxy-hub 的 Claude Code settings。"
+  },
+  "manual.client.cc.link": {
+    "en": "Open the Claude Code setup guide.",
+    "zh": "打开 Claude Code 配置指南。"
+  },
+  "manual.client.codex.title": {
+    "en": "Codex CLI",
+    "zh": "Codex CLI"
+  },
+  "manual.client.codex.link": {
+    "en": "Open the Codex setup guide.",
+    "zh": "打开 Codex 配置指南。"
+  },
+  "manual.hermes.intro": {
+    "en": "Configure Hermes Agent to use ai-proxy-hub's OpenAI Responses-compatible Codex surface.",
+    "zh": "配置 Hermes Agent 使用 ai-proxy-hub 的 OpenAI Responses 兼容 Codex 入口。"
+  },
+  "manual.mediaApi.intro": {
+    "en": "Call image generation and speech synthesis directly from scripts with your ai-proxy-hub API key. These examples use the current site's origin, so they work on production, preview, or a local deployment.",
+    "zh": "使用 ai-proxy-hub API key，即可在脚本中直接调用图像生成和语音合成。示例会使用当前站点的域名，因此适用于生产、preview 或本地部署。"
+  },
+  "manual.mediaApi.tab.label": {
+    "en": "Media API documentation",
+    "zh": "媒体 API 文档"
+  },
+  "manual.mediaApi.tab.image": {
+    "en": "Image",
+    "zh": "图像"
+  },
+  "manual.mediaApi.tab.tts": {
+    "en": "TTS",
+    "zh": "TTS"
+  },
+  "manual.mediaApi.auth.title": {
+    "en": "Authentication",
+    "zh": "鉴权"
+  },
+  "manual.mediaApi.auth.body": {
+    "en": "Set your own API key in an environment variable. Send it as Authorization: Bearer on every request. Do not paste a real key into shared scripts or commit it to source control.",
+    "zh": "将自己的 API key 放进环境变量，并在每个请求中通过 Authorization: Bearer 发送。不要把真实 key 写进共享脚本或提交到代码仓库。"
+  },
+  "manual.mediaApi.image.title": {
+    "en": "Image generation",
+    "zh": "图像生成"
+  },
+  "manual.mediaApi.image.body": {
+    "en": "First list the configured image catalog at GET /api/image/config and use its image.defaultModel or one of image.models as the model. The generation endpoint accepts JSON; output_format controls the image encoding.",
+    "zh": "先通过 GET /api/image/config 查看已配置的图像模型目录，使用返回的 image.defaultModel 或 image.models 中的模型。生成接口接受 JSON；output_format 用来指定图像编码格式。"
+  },
+  "manual.mediaApi.image.response": {
+    "en": "The response is JSON. Image bytes are in data[].b64_json; the example decodes the first image to image.png. Check the HTTP status and response body for errors before decoding.",
+    "zh": "响应是 JSON，图像数据位于 data[].b64_json。示例会把第一张图解码为 image.png。解码前请先检查 HTTP 状态码和响应内容是否为错误。"
+  },
+  "manual.mediaApi.azure.title": {
+    "en": "Azure AI Speech (native Azure voices)",
+    "zh": "Azure AI Speech（Azure 原生音色）"
+  },
+  "manual.mediaApi.azure.body": {
+    "en": "POST /api/tts/azure-speech accepts a JSON body. Use a valid Azure voice short name and matching BCP-47 locale. The default voice shown here is Xiaoxiao Multilingual.",
+    "zh": "POST /api/tts/azure-speech 接受 JSON 请求体。请使用有效的 Azure 音色短名称和匹配的 BCP-47 locale。示例默认使用晓晓多语言音色。"
+  },
+  "manual.mediaApi.azure.response": {
+    "en": "A successful request returns audio bytes directly (MP3 in this example), not JSON or base64. Save the response body as a file. Supported output_format values are mp3, wav, and pcm.",
+    "zh": "成功时接口直接返回音频二进制（本例为 MP3），不是 JSON 或 base64。将响应正文保存为文件。支持的 output_format 为 mp3、wav 和 pcm。"
+  },
+  "manual.mediaApi.foundry.title": {
+    "en": "Foundry / OpenAI-compatible TTS",
+    "zh": "Foundry / OpenAI 兼容 TTS"
+  },
+  "manual.mediaApi.foundry.body": {
+    "en": "POST /api/tts/foundry uses the configured TTS deployment catalog. Get the available model IDs from GET /api/tts/config, then replace TTS_MODEL_FROM_EXTRA. This is a Hub-specific route; the generic /audio/speech path is not exposed.",
+    "zh": "POST /api/tts/foundry 使用已配置的 TTS deployment 目录。请先通过 GET /api/tts/config 获取可用模型 ID，再替换 TTS_MODEL_FROM_EXTRA。这是 Hub 专用路由，不提供通用的 /audio/speech 路径。"
+  },
+  "manual.mediaApi.foundry.response": {
+    "en": "A successful request returns audio bytes directly. The example writes an MP3 file; response_format also supports wav, opus, aac, flac, and pcm. instructions is supported on models that accept it.",
+    "zh": "成功时接口直接返回音频二进制。本例保存为 MP3；response_format 还支持 wav、opus、aac、flac 和 pcm。支持 instructions 的模型可使用该参数。"
+  },
+  "manual.mediaApi.breeze.title": {
+    "en": "Breeze TTS 2 (voice design)",
+    "zh": "Breeze TTS 2（声音设计）"
+  },
+  "manual.mediaApi.breeze.body": {
+    "en": "Check GET /api/tts/config first: breezeTts.enabled indicates whether the service is configured, breezeTts.model identifies the fixed BreezeBlue/Breeze-TTS-2 checkpoint, and breezeTts.speechPath is the public synthesis route. Breeze is separate from the Foundry TTS deployment catalog.",
+    "zh": "先查询 GET /api/tts/config：breezeTts.enabled 表示服务是否已配置，breezeTts.model 标识固定的 BreezeBlue/Breeze-TTS-2 模型，breezeTts.speechPath 为公开合成接口。Breeze 独立于 Foundry TTS deployment 目录。"
+  },
+  "manual.mediaApi.breeze.field": {
+    "en": "Multipart field",
+    "zh": "Multipart 字段"
+  },
+  "manual.mediaApi.breeze.limits": {
+    "en": "Limits and defaults",
+    "zh": "限制与默认值"
+  },
+  "manual.mediaApi.breeze.text": {
+    "en": "Required, nonblank text; 1–4096 UTF-16 code units.",
+    "zh": "必填且不能全为空白；长度为 1–4096 个 UTF-16 代码单元。"
+  },
+  "manual.mediaApi.breeze.instruction": {
+    "en": "Optional voice design direction; at most 1500 UTF-16 code units, empty by default. Describe identity, tone, pace, or emotion in the same language as the text.",
+    "zh": "可选的声音设计指令；最多 1500 个 UTF-16 代码单元，默认为空。可描述身份、语气、语速或情绪，建议与文本使用同一种语言。"
+  },
+  "manual.mediaApi.breeze.cfg_scale": {
+    "en": "Finite number, greater than 0 and at most 10; native API default 1 when omitted. The App and this voice-design example explicitly use 4.",
+    "zh": "有限数值，必须大于 0 且不超过 10；省略时原生 API 默认 1。App 和本声音设计示例显式使用 4。"
+  },
+  "manual.mediaApi.breeze.seed": {
+    "en": "Integer from 0 to 2147483647; default 42.",
+    "zh": "0–2147483647 的整数；默认 42。"
+  },
+  "manual.mediaApi.breeze.request": {
+    "en": "POST /api/tts/breeze accepts native multipart/form-data, not JSON. Use singular instruction, not Foundry's instructions. Let curl set the multipart boundary. Only these four fields are accepted: do not send model, voice, response_format, duplicate fields, files, or cloning/reference-audio uploads.",
+    "zh": "POST /api/tts/breeze 接受原生 multipart/form-data，而不是 JSON。字段是单数 instruction，不是 Foundry 的 instructions。让 curl 自动设置 multipart boundary。仅接受这四个字段，不要发送 model、voice、response_format、重复字段、文件或克隆/参考音频。"
+  },
+  "manual.mediaApi.breeze.response": {
+    "en": "HTTP 200 returns raw audio/pcm: mono 24 kHz signed 16-bit little-endian (s16le), not JSON, MP3, or WAV. The speaker tag is fixed at S0; shape the voice with instruction. After checking success, wrap speech.pcm as WAV for playback using Python below. This adds a header without changing the samples, just like the App player and its WAV downloads.",
+    "zh": "HTTP 200 返回原始 audio/pcm：单声道 24 kHz 有符号 16 位小端（s16le），不是 JSON、MP3 或 WAV。说话人标签固定为 S0，通过 instruction 设计声音。确认成功后，使用下方 Python 将 speech.pcm 封装成 WAV 播放；只添加文件头，不改变采样，与 App 播放器及其 WAV 下载一致。"
+  },
+  "manual.mediaApi.breeze.history": {
+    "en": "A successful synthesis is saved to your API key's TTS history before the response is returned. X-TTS-History-Id is recorded in speech-headers.txt. Use the same Bearer key with GET /api/tts/history, GET /api/tts/history/:entryId, or GET /api/tts/history/:entryId/audio; the audio endpoint returns the original PCM, not the browser WAV wrapper.",
+    "zh": "成功合成会先写入当前 API key 的 TTS 历史，再返回响应。speech-headers.txt 中会保留 X-TTS-History-Id。使用同一个 Bearer key 调用 GET /api/tts/history、GET /api/tts/history/:entryId 或 GET /api/tts/history/:entryId/audio；音频接口返回原始 PCM，而非浏览器封装的 WAV。"
+  },
+  "manual.mediaApi.breeze.settings": {
+    "en": "Admin → Extra settings → TTS → Breeze TTS 2",
+    "zh": "管理页 → Extra settings → TTS → Breeze TTS 2"
+  },
+  "manual.mediaApi.breeze.setup": {
+    "en": "An administrator sets a base URL reachable from the Hub, uses Ping, then Apply; no restart is required. Clearing the saved URL disables Breeze. This page requires an Admin session, not an API key. Saving a LAN address does not create a private tunnel; the Hub must already have network access to the service.",
+    "zh": "管理员填写 Hub 服务端可访问的基础地址，先 Ping，再 Apply，无需重启。清空并保存地址即可禁用 Breeze。该页面需要 Admin 会话，不是 API key。保存局域网地址不会自动创建私网通道，须先确保 Hub 能通过网络访问该服务。"
+  },
+  "manual.mediaApi.breeze.errors": {
+    "en": "Check the HTTP status before playing or wrapping the response. Invalid fields return 400, an unconfigured service returns 503, and an upstream busy response returns 409. The service allows one synthesis at a time. The Hub does not automatically retry synthesis; inspect errors before retrying manually.",
+    "zh": "播放或封装前请检查 HTTP 状态。字段无效返回 400，服务未配置返回 503，上游繁忙返回 409。服务一次仅处理一个合成请求；Hub 不会自动重试，请检查错误后再手动重试。"
+  },
+  "manual.mediaApi.breeze.license": {
+    "en": "Research and non-commercial use only, including the model weights and self-hosted outputs.",
+    "zh": "仅限研究和非商业用途，包括模型权重和自托管输出。"
+  },
+  "manual.comfyuiCli.intro": {
+    "en": "Use curl and a Hub API key to submit ComfyUI API-format workflows through ai-proxy-hub. The Hub keeps the ComfyUI server private and provides a short-lived, user-scoped session cookie.",
+    "zh": "使用 curl 和 Hub API key，即可通过 ai-proxy-hub 提交 ComfyUI API 格式的工作流。ComfyUI 服务端保持私有，Hub 会签发短时、与用户绑定的会话 Cookie。"
+  },
+  "manual.comfyuiCli.auth.title": {
+    "en": "Create a native session",
+    "zh": "创建原生会话"
+  },
+  "manual.comfyuiCli.auth.body": {
+    "en": "Set the Hub URL to the origin serving this app and your own API key. The key is required only to create the session; curl saves the returned HttpOnly cookie and sends it to /comfyui routes. Keep the cookie jar private; the session expires after 30 minutes.",
+    "zh": "Hub URL 使用当前应用所在域名，API key 使用你自己的 key。API key 只用于创建会话；curl 会保存返回的 HttpOnly Cookie，并在访问 /comfyui 路由时发送。请妥善保管 Cookie 文件；会话 30 分钟后过期。"
+  },
+  "manual.comfyuiCli.workflow.title": {
+    "en": "Submit and inspect a workflow",
+    "zh": "提交并查看工作流"
+  },
+  "manual.comfyuiCli.workflow.body": {
+    "en": "Create workflow.json in ComfyUI's API prompt format (the prompt graph, not the UI workflow export). POST it to /comfyui/prompt, then use the returned prompt_id to poll /comfyui/history/:promptId. These are native ComfyUI routes proxied by the Hub; the retired /api/comfyui/prompt route is not available.",
+    "zh": "workflow.json 必须是 ComfyUI API prompt 格式（prompt 节点图，而不是 UI 工作流导出格式）。将其 POST 到 /comfyui/prompt，再用响应中的 prompt_id 轮询 /comfyui/history/:promptId。这些是由 Hub 代理的 ComfyUI 原生路由；已退役的 /api/comfyui/prompt 路由不可用。"
+  },
+  "manual.comfyuiCli.output.title": {
+    "en": "Download an output",
+    "zh": "下载输出"
+  },
+  "manual.comfyuiCli.output.body": {
+    "en": "After the workflow completes, use filename, subfolder, and type from the history output record with the native /comfyui/view route. Replace the placeholders with values from your response.",
+    "zh": "工作流完成后，从 history 的输出记录中取 filename、subfolder 和 type 参数，通过原生 /comfyui/view 路由下载。请将示例占位符替换为实际响应值。"
+  },
+  "manual.comfyuiCli.limits.title": {
+    "en": "Session and permissions",
+    "zh": "会话与权限说明"
+  },
+  "manual.comfyuiCli.limits.body": {
+    "en": "The server must have ComfyUI configured and running with --multi-user. The native proxy scopes queue/history and inputs to the Hub key's ComfyUI identity; use the ComfyUI WebSocket endpoint for live progress. The examples poll history instead. Model-store and plugin-management actions are separate capability-gated features, not granted by the native session alone.",
+    "zh": "服务器必须已配置 ComfyUI，且 ComfyUI 以 --multi-user 模式运行。原生代理会按 Hub key 对应的 ComfyUI 身份隔离队列、历史和输入；实时进度可使用 ComfyUI WebSocket 接口，本示例则通过轮询 history 查看。模型库和插件管理是单独受 capability 权限控制的功能，仅创建原生会话不会自动授予这些权限。"
+  },
+  "manual.hermes.section.setup": {
+    "en": "Initial setup",
+    "zh": "初始设置"
+  },
+  "manual.hermes.setup.body": {
+    "en": "Complete Hermes' normal installation, then use its built-in default profile (~/.hermes). Configure ai-proxy-hub as a named provider, keep the key in .env via key_env, and use the Codex Responses protocol explicitly. Do not create a separate profile just to represent this machine.",
+    "zh": "先完成 Hermes 的正常安装，然后直接使用内置 default profile（~/.hermes）。把 ai-proxy-hub 配置为命名 provider，通过 key_env 从 .env 读取 key，并显式使用 Codex Responses 协议。不需要为这台机器另建一个 profile。"
+  },
+  "manual.hermes.section.env": {
+    "en": "Environment file",
+    "zh": "环境文件"
+  },
+  "manual.hermes.env.body": {
+    "en": "Update ~/.hermes/.env. Replace the placeholder with your own cpx_… API key; do not commit this file.",
+    "zh": "更新 ~/.hermes/.env。把占位符替换成自己的 cpx_… API key；不要提交这个文件。"
+  },
+  "manual.hermes.section.config": {
+    "en": "Hermes configuration",
+    "zh": "Hermes 配置"
+  },
+  "manual.hermes.config.body": {
+    "en": "Update ~/.hermes/config.yaml. Luna is the default with xhigh reasoning; the /api/v1 base URL and codex_responses mode are intentional. key_env keeps the API key out of config.yaml, while discover_models lets Hermes use the hub's model catalog.",
+    "zh": "更新 ~/.hermes/config.yaml。默认使用 Luna 和 xhigh reasoning；/api/v1 以及 codex_responses 是有意配置。key_env 让 API key 不进入 config.yaml，discover_models 则让 Hermes 使用 hub 的模型目录。"
+  },
+  "manual.hermes.section.notes": {
+    "en": "Runtime and cron notes",
+    "zh": "运行与 cron 说明"
+  },
+  "manual.hermes.notes.body": {
+    "en": "ai-proxy-hub preserves the upstream Responses stream behavior instead of injecting synthetic progress events. Hermes therefore uses a longer first-event watchdog for large-context requests. For agent cron jobs, pin both model and provider in ~/.hermes/cron/jobs.json; leave script-only jobs as no-agent. If a network policy blocks GET /models, keep an explicit provider models map as a fallback. A one-shot request can verify a model without changing the default.",
+    "zh": "ai-proxy-hub 保留上游 Responses stream 行为，不注入伪造的 progress event。因此 Hermes 对大上下文请求使用更长的首个 event watchdog。agent cron job 应在 ~/.hermes/cron/jobs.json 同时固定 model 和 provider；纯脚本 job 保持 no-agent。如果网络策略阻止 GET /models，可以在 provider 中保留显式的 models 映射作为 fallback。可以用 one-shot 请求验证模型，而不会改变默认模型。"
+  },
+  "manual.client.openai.title": {
+    "en": "OpenAI SDK / compatible clients",
+    "zh": "OpenAI SDK / 兼容客户端"
+  },
+  "manual.client.openai.body": {
+    "en": "Use the chat-completions surface. Any client that targets a custom OpenAI-compatible base URL works.",
+    "zh": "使用 chat-completions 入口。任何能指定自定义 OpenAI 兼容 base URL 的客户端都可用。"
+  },
+  "manual.client.curl.title": {
+    "en": "curl",
+    "zh": "curl"
+  },
+  "manual.client.curl.body": {
+    "en": "Quick smoke tests against each surface. Replace YOUR_KEY with your cpx_… key.",
+    "zh": "针对每个入口的快速冒烟测试。把 YOUR_KEY 换成你的 cpx_… key。"
+  },
+  "manual.section.models": {
+    "en": "Available models",
+    "zh": "可用模型"
+  },
+  "manual.models.col.model": {
+    "en": "Model",
+    "zh": "模型"
+  },
+  "manual.models.col.surface": {
+    "en": "Surface",
+    "zh": "入口"
+  },
+  "manual.models.loading": {
+    "en": "Loading models…",
+    "zh": "正在加载模型…"
+  },
+  "manual.copy": {
+    "en": "Copy",
+    "zh": "复制"
+  },
+  "manual.copied": {
+    "en": "Copied",
+    "zh": "已复制"
+  },
+  "manual.claude.intro": {
+    "en": "Configure Claude Code to use ai-proxy-hub's Anthropic Messages endpoint. The verified setup uses DeepSeek V4 Flash as the default and background model, with Qwen 3.8 available as a direct multimodal option.",
+    "zh": "配置 Claude Code 使用 ai-proxy-hub 的 Anthropic Messages 入口。已验证的配置使用 DeepSeek V4 Flash 作为默认和后台模型，并提供 Qwen 3.8 作为可直接选择的多模态模型。"
+  },
+  "manual.claude.section.claudeInstall": {
+    "en": "Install Claude Code",
+    "zh": "安装 Claude Code"
+  },
+  "manual.claude.claudeInstall.body": {
+    "en": "Install Claude Code first if it is not already installed.",
+    "zh": "如果还没有安装 Claude Code，先安装 Claude Code。"
+  },
+  "manual.claude.claudeInstall.link": {
+    "en": "Open the official Claude Code setup guide.",
+    "zh": "打开官方 Claude Code 安装指南。"
+  },
+  "manual.claude.section.install": {
+    "en": "One-click install",
+    "zh": "一键安装"
+  },
+  "manual.claude.install.body": {
+    "en": "Run the command for your OS. The script asks which endpoint to use, reuses an existing key on blank Enter, discovers allowed native Messages models, and backs up existing settings. The settings example below is the current direct-model configuration for Claude Code.",
+    "zh": "运行对应系统的命令。脚本会询问连接哪个 endpoint，直接回车会复用已有 key，发现允许使用的原生 Messages 模型，并备份已有 settings。下面的 settings 示例是当前 Claude Code 使用直接模型 ID 的配置。"
+  },
+  "manual.claude.install.unix": {
+    "en": "macOS / Linux",
+    "zh": "macOS / Linux"
+  },
+  "manual.claude.install.windows": {
+    "en": "Windows PowerShell",
+    "zh": "Windows PowerShell"
+  },
+  "manual.claude.section.files": {
+    "en": "Installed files",
+    "zh": "安装文件"
+  },
+  "manual.claude.files.body": {
+    "en": "The installer writes the user-level Claude Code settings file. Existing settings are backed up before replacement.",
+    "zh": "安装脚本会写入用户级 Claude Code settings 文件。替换已有 settings 前会先备份。"
+  },
+  "manual.claude.section.settings": {
+    "en": "Settings shape",
+    "zh": "Settings 结构"
+  },
+  "manual.claude.settings.body": {
+    "en": "Claude Code appends /v1/messages itself, so the base URL must stop at /api. In this setup, opus and haiku are Claude Code aliases that both resolve to DeepSeek V4 Flash; Qwen is listed as a direct custom model for multimodal work. Keep only model IDs allowed by your API key, and never commit a real key. The key goes in ANTHROPIC_AUTH_TOKEN (Bearer), not ANTHROPIC_API_KEY: the VS Code extension's entrypoint mode ignores the x-api-key credential and reports \"Not logged in\", while the terminal CLI accepts either. API_TIMEOUT_MS=900000 raises Claude Code's 600s content-deadline wall to 15min to match the hub's 900s first-byte budget, and CLAUDE_CODE_MAX_CONTEXT_TOKENS follows the selected primary model's real window (DeepSeek V4 Flash: 1048576) — see the Context window section for the why and how to change it.",
+    "zh": "Claude Code 会自己追加 /v1/messages，所以 base URL 必须停在 /api。此配置中 opus 和 haiku 是 Claude Code 别名，都会解析到 DeepSeek V4 Flash；Qwen 作为直接可选的自定义多模态模型。只保留 API key 允许的模型 ID，绝不要提交真实 key。key 要放在 ANTHROPIC_AUTH_TOKEN（Bearer），不要放 ANTHROPIC_API_KEY：VS Code 扩展的 entrypoint 模式会忽略 x-api-key 凭据并提示 \"Not logged in\"，而终端 CLI 两种都接受。API_TIMEOUT_MS=900000 把 Claude Code 的 600s 内容截止墙抬到 15 分钟，与 hub 的 900s 首字节预算对齐；CLAUDE_CODE_MAX_CONTEXT_TOKENS 跟随所选主模型的真实窗口（DeepSeek V4 Flash 为 1048576）——为什么、如何调整见「上下文窗口」一节。"
+  },
+  "manual.claude.section.effort": {
+    "en": "Reasoning effort",
+    "zh": "推理强度"
+  },
+  "manual.claude.effort.body": {
+    "en": "Use --effort low, medium, high, xhigh, or max only when the selected model advertises it. Claude Code sends this as Anthropic Messages output_config.effort; ai-proxy-hub forwards it unchanged to the provider. DeepSeek V4 advertises max, while Qwen 3.8 advertises low, medium, and xhigh on Messages. The installer derives the settings from the authenticated /api/v1/models catalog.",
+    "zh": "只有所选模型通过能力目录声明支持时，才使用 --effort low、medium、high、xhigh 或 max。Claude Code 会把它作为 Anthropic Messages 的 output_config.effort 发送，ai-proxy-hub 会原样转发给 provider。DeepSeek V4 声明支持 max，而 Qwen 3.8 在 Messages 上声明支持 low、medium、xhigh。安装器会根据带鉴权的 /api/v1/models catalog 生成 settings。"
+  },
+  "manual.claude.section.verify": {
+    "en": "Verify",
+    "zh": "验证"
+  },
+  "manual.claude.verify.body": {
+    "en": "After installation, restart Claude Code or your shell session, then run the smoke test with the real model id and --effort medium. It should return CLAUDE_CODE_OK. The separate max effort check is for DeepSeek V4 only; use xhigh for Qwen 3.8. The second command is the context check: it prints the result event's modelUsage, and its contextWindow must show the model's real window (1048576 for DeepSeek V4 Flash) — 200000 means the override is not in effect.",
+    "zh": "安装后重启 Claude Code 或 shell session，然后使用真实模型 ID 和 --effort medium 运行 smoke test，成功时会返回 CLAUDE_CODE_OK。单独的 max effort 检查只适用于 DeepSeek V4；Qwen 3.8 请使用 xhigh。 第二条命令是 context 检查：打印 result 事件的 modelUsage，其中 contextWindow 必须是模型真实窗口（DeepSeek V4 Flash 为 1048576）——出现 200000 说明覆盖未生效。"
+  },
+  "manual.claude.section.troubleshoot": {
+    "en": "Troubleshooting",
+    "zh": "排错"
+  },
+  "manual.claude.troubleshoot.body": {
+    "en": "If Claude Code still opens the subscription picker, check the FAQ entry about custom API-key approval state. If the VS Code context pie chart jumps to \"100% context used\" after only a short conversation, the session is planning around the 200k fallback for an unrecognized model — set CLAUDE_CODE_MAX_CONTEXT_TOKENS (Context window section) in the ~/.claude/settings.json env, then start a new session.",
+    "zh": "如果 Claude Code 仍然打开订阅选择页，查看 FAQ 中关于自定义 API key 审批状态的说明。如果 VS Code 上下文饼图刚开始对话就跳到 \"100% context used\"，说明会话在按未识别模型的 200k 兜底规划——按「上下文窗口」一节把 CLAUDE_CODE_MAX_CONTEXT_TOKENS 写入 ~/.claude/settings.json 的 env，然后开新会话。"
+  },
+  "manual.claude.troubleshoot.link": {
+    "en": "Open the Claude Code FAQ.",
+    "zh": "打开 Claude Code FAQ。"
+  },
+  "manual.codex.intro": {
+    "en": "Install the bl, bl-preview, and bl-local Codex profiles. The installer stores the API key in a local restricted token file, configures authenticated API model discovery, registers providers, and lets you choose whether to change the default model settings.",
+    "zh": "安装 bl、bl-preview 和 bl-local Codex profile。安装器会将 API key 保存到本地受限权限 token 文件，配置经过认证的 API 模型发现，注册 provider，并允许你选择是否更改默认模型设置。"
+  },
+  "manual.codex.section.codexInstall": {
+    "en": "Install Codex",
+    "zh": "安装 Codex"
+  },
+  "manual.codex.codexInstall.body": {
+    "en": "Install Codex first if it is not already installed.",
+    "zh": "如果还没有安装 Codex，先安装 Codex。"
+  },
+  "manual.codex.codexInstall.link": {
+    "en": "Open the official Codex CLI install guide.",
+    "zh": "打开官方 Codex CLI 安装指南。"
+  },
+  "manual.codex.section.install": {
+    "en": "One-line install",
+    "zh": "单行命令安装"
+  },
+  "manual.codex.install.body": {
+    "en": "Install Python 3.11+ and add it to PATH first (python3 on macOS/Linux; python, python3, or py on Windows). The installer checks PATH and stops before changing any file if Python is missing. Then run the command for your OS.",
+    "zh": "请先安装 Python 3.11+ 并将其加入 PATH（macOS/Linux 使用 python3；Windows 使用 python、python3 或 py）。安装器会检查 PATH，若找不到 Python 会在改动任何文件前退出。然后再运行对应系统的命令。"
+  },
+  "manual.codex.install.unix": {
+    "en": "macOS / Linux",
+    "zh": "macOS / Linux"
+  },
+  "manual.codex.install.windows": {
+    "en": "Windows PowerShell",
+    "zh": "Windows PowerShell"
+  },
+  "manual.codex.section.files": {
+    "en": "Installed files",
+    "zh": "安装文件"
+  },
+  "manual.codex.files.body": {
+    "en": "The installer registers bl, bl-preview, and bl-local providers and configures Codex to fetch each model catalog from the authenticated Hub API. No local model catalog file is installed; available models update from the API. It backs up changed config/profile files and preserves unrelated settings. Paths use $CODEX_HOME, or ~/.codex by default. Reopen App threads after installation.",
+    "zh": "安装器会注册 bl、bl-preview 和 bl-local provider，并配置 Codex 从经过认证的 Hub API 获取模型目录。不再安装本地模型目录文件；可用模型由 API 动态提供。修改配置或 profile 前会备份，并保留无关设置。路径使用 $CODEX_HOME，默认是 ~/.codex。安装后请重新打开 App 线程。"
+  },
+  "manual.codex.section.profile": {
+    "en": "Named profile",
+    "zh": "命名 profile"
+  },
+  "manual.codex.profile.body": {
+    "en": "Provider definitions are shared in config.toml. Named profiles are always written. Use bl for production, bl-preview for preview, or bl-local for the Matrix LAN instance. Codex fetches each provider's model catalog from its authenticated API, filtered by the API key's provider permissions. The selected profile's default model remains a startup choice. Codex 0.162.0+ uses live standalone search through the Hub. Only search_query is supported; open/click/find and other page operations are unavailable. Queries are sent to the configured SearXNG engines.",
+    "zh": "provider 定义共享在 config.toml 中。命名 profile 总会写入。bl 用于生产环境，bl-preview 用于 preview，bl-local 用于 Matrix 局域网实例。Codex 会从对应 provider 的认证 API 获取模型目录，并按 API key 的 provider 权限过滤。选中 profile 中的默认模型仍是启动时的默认选择。Codex 0.162.0+ 通过 Hub 使用实时 standalone 搜索，仅支持 search_query；不支持 open/click/find 等页面操作。查询会发送到配置的 SearXNG 搜索引擎。"
+  },
+  "manual.codex.section.manual": {
+    "en": "Manual configuration",
+    "zh": "手动配置"
+  },
+  "manual.codex.manual.body": {
+    "en": "Set the API key in the current session. The provider configuration points Codex to the Hub's authenticated remote model catalog; do not configure model_catalog_json. Save the profile block as $CODEX_HOME/bl.config.toml (default ~/.codex/bl.config.toml). Merge the provider block into $CODEX_HOME/config.toml only if bl is absent; preserve existing definitions and unrelated settings. Start with codex --profile bl, or reopen the App thread. This manual auth reads AI_PROXY_HUB_CODEX_API_KEY: the App must inherit that environment variable too. Use the installer for persistent token-file auth.",
+    "zh": "在当前会话中设置 API key。Provider 配置会让 Codex 从 Hub 认证后的远程模型目录获取模型；不要配置 model_catalog_json。将 profile 代码块保存为 $CODEX_HOME/bl.config.toml（默认 ~/.codex/bl.config.toml）。仅在 bl 不存在时将 provider 代码块合并到 $CODEX_HOME/config.toml，保留已有定义和无关设置。使用 codex --profile bl 启动，或重新打开 App 线程。此手动认证读取 AI_PROXY_HUB_CODEX_API_KEY，App 也必须继承该环境变量；持久 token 文件认证请使用安装器。"
+  },
+  "manual.codex.manual.profileDestination": {
+    "en": "Profile settings: bl.config.toml",
+    "zh": "Profile 设置：bl.config.toml"
+  },
+  "manual.codex.manual.providerDestination": {
+    "en": "Shared provider: merge into config.toml only if bl is absent",
+    "zh": "共享 provider：仅在 bl 不存在时合并到 config.toml"
+  },
+  "manual.codex.tablist.providers": {
+    "en": "Shared provider configuration",
+    "zh": "共享 provider 配置"
+  },
+  "manual.codex.section.switching": {
+    "en": "Model switching limitation",
+    "zh": "模型切换限制"
+  },
+  "manual.codex.switching.body": {
+    "en": "Start a new Codex session when switching between subscription and self-host models.",
+    "zh": "在 subscription 和 self-host 模型之间切换时，请启动新的 Codex 会话。"
+  },
+  "manual.codex.switching.link": {
+    "en": "Read the official reasoning and history guidance.",
+    "zh": "查看官方 reasoning 和 history 说明。"
+  },
+  "manual.codex.section.default": {
+    "en": "Default profile (Optional)",
+    "zh": "默认 profile（可选）"
+  },
+  "manual.codex.default.body": {
+    "en": "Choosing a default merges only the selected profile settings into config.toml after backup. MCP servers, plugins, other providers, and unrelated settings remain intact. Keeping the default still registers missing providers.",
+    "zh": "选择默认 profile 会先备份，再仅将选中的 profile 设置合并到 config.toml，保留 MCP、插件、其他 provider 和无关设置。保持默认设置不变时，仍会补齐缺失的 provider。"
+  },
+  "faq.common.and": {
+    "en": "and",
+    "zh": "和"
+  },
+  "faq.claude.title": {
+    "en": "Claude Code opens the subscription picker even though ai-proxy-hub is configured",
+    "zh": "Claude Code 已配置 ai-proxy-hub，但仍打开订阅选择页"
+  },
+  "faq.claude.symptom.title": {
+    "en": "Symptom",
+    "zh": "现象"
+  },
+  "faq.claude.symptom.before": {
+    "en": "Claude Code still asks you to choose or buy a Claude subscription even after",
+    "zh": "即使已经为 ai-proxy-hub 配置了"
+  },
+  "faq.claude.symptom.after": {
+    "en": "has been configured for ai-proxy-hub.",
+    "zh": "，Claude Code 仍然要求选择或购买 Claude 订阅。"
+  },
+  "faq.claude.config.title": {
+    "en": "Expected Claude Code config",
+    "zh": "正确的 Claude Code 配置"
+  },
+  "faq.claude.config.before": {
+    "en": "Claude Code appends",
+    "zh": "Claude Code 会自己追加"
+  },
+  "faq.claude.config.middle": {
+    "en": "by itself, so the base URL must stop at",
+    "zh": "，所以 base URL 必须停在"
+  },
+  "faq.claude.config.dont.before": {
+    "en": "Do not set",
+    "zh": "不要把 Claude Code 的"
+  },
+  "faq.claude.config.dont.middle": {
+    "en": "to",
+    "zh": "设置成"
+  },
+  "faq.claude.config.dont.after": {
+    "en": "for Claude Code. That makes Claude Code call",
+    "zh": "。这样会让 Claude Code 请求"
+  },
+  "faq.claude.root.title": {
+    "en": "Root cause",
+    "zh": "原因"
+  },
+  "faq.claude.root.before": {
+    "en": "Claude Code stores a separate custom API-key approval state in",
+    "zh": "Claude Code 会在下面这个文件里保存一份单独的自定义 API key 审批状态："
+  },
+  "faq.claude.root.middle": {
+    "en": "If the current key fingerprint is listed under",
+    "zh": "如果当前 key 的 fingerprint 出现在"
+  },
+  "faq.claude.root.after": {
+    "en": "Claude Code may keep falling back to the subscription/login flow even when",
+    "zh": "里，即使"
+  },
+  "faq.claude.root.end": {
+    "en": "is correct.",
+    "zh": "正确，Claude Code 也可能继续回退到订阅/登录流程。"
+  },
+  "faq.claude.fix.title": {
+    "en": "What to do",
+    "zh": "怎么处理"
+  },
+  "faq.claude.fix.step1": {
+    "en": "Open",
+    "zh": "打开"
+  },
+  "faq.claude.fix.step2.before": {
+    "en": "Move the current key fingerprint out of",
+    "zh": "把当前 key 的 fingerprint 从"
+  },
+  "faq.claude.fix.step2.middle": {
+    "en": "and into",
+    "zh": "移到"
+  },
+  "faq.claude.fix.step3": {
+    "en": "If you are not sure which fingerprint is current, clear the rejected list and approve the custom API key the next time Claude Code prompts.",
+    "zh": "如果不确定哪个 fingerprint 是当前 key，就清空 rejected 列表，并在 Claude Code 下次询问时批准自定义 API key。"
+  },
+  "faq.claude.fix.restart": {
+    "en": "Save the file, then restart your terminal or shell session before starting Claude Code again.",
+    "zh": "保存文件，然后重启终端或 shell 会话，再启动 Claude Code。"
+  },
+  "faq.claude.verify.title": {
+    "en": "Verify",
+    "zh": "验证"
+  },
+  "faq.claude.verify.expected": {
+    "en": "Expected output includes",
+    "zh": "预期输出应包含"
+  },
+  "faq.claude.verify.success": {
+    "en": "If the smoke test succeeds, Claude Code is using ai-proxy-hub through the configured API key instead of the subscription flow.",
+    "zh": "如果 smoke test 成功，说明 Claude Code 正在通过配置的 API key 使用 ai-proxy-hub，而不是走订阅流程。"
+  },
+  "tab.session": {
+    "en": "Session",
+    "zh": "会话"
+  },
+  "tab.image": {
+    "en": "Image",
+    "zh": "图像"
+  },
+  "tab.history": {
+    "en": "History",
+    "zh": "历史"
+  },
+  "tab.chat": {
+    "en": "Chat",
+    "zh": "聊天"
+  },
+  "tab.a11y.chat": {
+    "en": "Chat tabs",
+    "zh": "聊天标签页"
+  },
+  "tab.a11y.image": {
+    "en": "Image tabs",
+    "zh": "图像标签页"
+  },
+  "tab.tts": {
+    "en": "TTS",
+    "zh": "TTS"
+  },
+  "tab.a11y.tts": {
+    "en": "TTS tabs",
+    "zh": "TTS 标签页"
+  },
+  "login.title": {
+    "en": "AI Proxy Hub",
+    "zh": "AI 代理中心"
+  },
+  "login.intro.before": {
+    "en": "Paste the API key your admin gave you. You can also open a",
+    "zh": "粘贴管理员发给你的 API 密钥。也可以打开"
+  },
+  "login.intro.after": {
+    "en": "link to log in automatically.",
+    "zh": "链接以自动登录。"
+  },
+  "login.field.apiKey": {
+    "en": "API key",
+    "zh": "API 密钥"
+  },
+  "login.error.required": {
+    "en": "API key required",
+    "zh": "需要 API 密钥"
+  },
+  "login.error.invalid": {
+    "en": "This API key is no longer valid. Please enter a new one.",
+    "zh": "当前 API 密钥已失效，请重新输入。"
+  },
+  "image.field.prompt.placeholder.gen": {
+    "en": "A cute baby polar bear.",
+    "zh": "一只可爱的北极熊宝宝。"
+  },
+  "image.field.prompt.placeholder.edit": {
+    "en": "Describe the edit you want…",
+    "zh": "描述你想要的编辑…"
+  },
+  "image.field.referenceImages": {
+    "en": "Reference images (optional)",
+    "zh": "参考图（可选）"
+  },
+  "image.field.referenceImages.help": {
+    "en": "Adding a reference image switches from generating a new image to editing based on it. You can also append the preview image with Add to reference; duplicates are skipped.",
+    "zh": "添加参考图后，从生成新图像切换为基于参考图编辑。预览图也可通过「添加为参考图」追加；重复图会被跳过。"
+  },
+  "image.field.refRemoveTitle": {
+    "en": "Remove",
+    "zh": "移除"
+  },
+  "image.field.refAdd": {
+    "en": "Add image",
+    "zh": "添加图片"
+  },
+  "image.field.model": {
+    "en": "Model",
+    "zh": "模型"
+  },
+  "image.field.size": {
+    "en": "Size",
+    "zh": "尺寸"
+  },
+  "image.field.size.portrait": {
+    "en": "1024x1536 (portrait)",
+    "zh": "1024x1536（竖向）"
+  },
+  "image.field.size.landscape": {
+    "en": "1536x1024 (landscape)",
+    "zh": "1536x1024（横向）"
+  },
+  "image.field.size.auto": {
+    "en": "auto",
+    "zh": "自动"
+  },
+  "image.field.n": {
+    "en": "Count",
+    "zh": "数量"
+  },
+  "image.field.quality": {
+    "en": "Quality",
+    "zh": "质量"
+  },
+  "image.field.quality.auto": {
+    "en": "auto",
+    "zh": "自动"
+  },
+  "image.field.quality.low": {
+    "en": "low",
+    "zh": "低"
+  },
+  "image.field.quality.medium": {
+    "en": "medium",
+    "zh": "中"
+  },
+  "image.field.quality.high": {
+    "en": "high",
+    "zh": "高"
+  },
+  "image.field.outputFormat": {
+    "en": "Output format",
+    "zh": "输出格式"
+  },
+  "image.field.compression": {
+    "en": "Compression (0–100)",
+    "zh": "压缩率（0–100）"
+  },
+  "image.field.background": {
+    "en": "Background",
+    "zh": "背景"
+  },
+  "image.field.background.auto": {
+    "en": "auto",
+    "zh": "自动"
+  },
+  "image.field.background.transparent": {
+    "en": "transparent (png/webp only)",
+    "zh": "透明（仅 png/webp）"
+  },
+  "image.field.background.opaque": {
+    "en": "opaque",
+    "zh": "不透明"
+  },
+  "image.field.moderation": {
+    "en": "Moderation",
+    "zh": "审核"
+  },
+  "image.field.moderation.auto": {
+    "en": "auto",
+    "zh": "自动"
+  },
+  "image.field.moderation.low": {
+    "en": "low",
+    "zh": "低"
+  },
+  "image.field.moderation.help": {
+    "en": "How strictly the provider’s safety system filters this image request. auto = standard filtering; low = relaxed filtering with fewer refusals - only for content you own and understand.",
+    "zh": "提供方的安全系统对本次图像请求的审查强度。auto = 标准审查；low = 宽松审查，拒绝更少，仅用于你掌控的内容。"
+  },
+  "image.button.generate": {
+    "en": "Generate",
+    "zh": "生成"
+  },
+  "image.button.edit": {
+    "en": "Edit",
+    "zh": "编辑"
+  },
+  "image.button.editWithCount": {
+    "en": "Edit ({count} ref)",
+    "zh": "编辑（{count} 张参考图）"
+  },
+  "image.button.generating": {
+    "en": "Generating… {seconds}s",
+    "zh": "生成中… {seconds} 秒"
+  },
+  "image.button.editing": {
+    "en": "Editing… {seconds}s",
+    "zh": "编辑中… {seconds} 秒"
+  },
+  "imageHistory.empty": {
+    "en": "No generations yet. Switch to Image to create your first image.",
+    "zh": "暂无记录。切换到图像页面创建你的第一张图。"
+  },
+  "imageHistory.headerWithCount": {
+    "en": "History · {count}",
+    "zh": "历史 · {count}"
+  },
+  "imageHistory.confirmClear": {
+    "en": "Clear entire image history? This cannot be undone.",
+    "zh": "清空全部图像历史？此操作不可撤销。"
+  },
+  "imageHistory.syncError": {
+    "en": "Image history could not be updated. Try again.",
+    "zh": "图像历史更新失败，请重试。"
+  },
+  "imageHistory.thumbAlt": {
+    "en": "history {n}",
+    "zh": "历史 {n}"
+  },
+  "imageHistory.imageMissingTitle": {
+    "en": "Image bytes unavailable",
+    "zh": "图像数据不可用"
+  },
+  "imageHistory.count": {
+    "en": "n={count}",
+    "zh": "数量={count}"
+  },
+  "chat.empty": {
+    "en": "Send a message to start the conversation.",
+    "zh": "发送一条消息开始对话。"
+  },
+  "chat.date.today": {
+    "en": "Today",
+    "zh": "今天"
+  },
+  "chat.date.yesterday": {
+    "en": "Yesterday",
+    "zh": "昨天"
+  },
+  "chat.field.model": {
+    "en": "Model",
+    "zh": "模型"
+  },
+  "chat.field.providerModel": {
+    "en": "Provider / Model",
+    "zh": "提供方 / 模型"
+  },
+  "chat.field.api": {
+    "en": "API",
+    "zh": "API"
+  },
+  "chat.api.responses": {
+    "en": "Responses",
+    "zh": "Responses"
+  },
+  "chat.api.chatCompletions": {
+    "en": "Chat Completions",
+    "zh": "Chat Completions"
+  },
+  "chat.api.messages": {
+    "en": "Messages",
+    "zh": "Messages"
+  },
+  "chat.field.reasoning": {
+    "en": "Reasoning",
+    "zh": "推理选项"
+  },
+  "chat.field.display": {
+    "en": "Display",
+    "zh": "显示"
+  },
+  "chat.display.group": {
+    "en": "Chat display mode",
+    "zh": "聊天显示模式"
+  },
+  "chat.display.toggle": {
+    "en": "Choose chat display mode",
+    "zh": "选择聊天显示模式"
+  },
+  "chat.display.raw": {
+    "en": "Plain text",
+    "zh": "纯文本"
+  },
+  "chat.display.markdown": {
+    "en": "Formatted",
+    "zh": "排版"
+  },
+  "chat.reasoning.off": {
+    "en": "Off",
+    "zh": "关闭"
+  },
+  "chat.reasoning.low": {
+    "en": "Low",
+    "zh": "低"
+  },
+  "chat.reasoning.medium": {
+    "en": "Medium",
+    "zh": "中"
+  },
+  "chat.reasoning.high": {
+    "en": "High",
+    "zh": "高"
+  },
+  "chat.field.system": {
+    "en": "System prompt (optional)",
+    "zh": "系统提示（可选）"
+  },
+  "chat.button.newChat": {
+    "en": "New",
+    "zh": "新对话"
+  },
+  "chat.button.params": {
+    "en": "Chat params",
+    "zh": "对话参数"
+  },
+  "chat.input.placeholder": {
+    "en": "Message… (Enter to send, Shift + Enter for newline)",
+    "zh": "输入消息…（Enter 发送，Shift + Enter 换行）"
+  },
+  "chat.queue.pending": {
+    "en": "{count} queued",
+    "zh": "已排队 {count} 条"
+  },
+  "chat.stop.confirm.title": {
+    "en": "Stop",
+    "zh": "已停止"
+  },
+  "chat.stop.confirm.question": {
+    "en": "{count} message(s) queued. Send them now or discard?",
+    "zh": "已停止，还有 {count} 条排队消息。立即发送还是丢弃？"
+  },
+  "chat.stop.confirm.send": {
+    "en": "Send queued",
+    "zh": "发送排队消息"
+  },
+  "chat.stop.confirm.discard": {
+    "en": "Discard",
+    "zh": "丢弃"
+  },
+  "chat.image.attach": {
+    "en": "Attach image",
+    "zh": "添加图片"
+  },
+  "chat.image.attachments": {
+    "en": "Attached images",
+    "zh": "已添加图片"
+  },
+  "chat.image.tooLarge": {
+    "en": "Each image must be 10 MB or smaller.",
+    "zh": "每张图片不能超过 10 MB。"
+  },
+  "chat.image.tooMany": {
+    "en": "A request can include at most {count} images, including earlier images in this conversation.",
+    "zh": "一次请求最多包含 {count} 张图片（包括本对话中较早的图片）。"
+  },
+  "chat.image.totalTooLarge": {
+    "en": "Images in one request must total 30 MB or less, including earlier images in this conversation.",
+    "zh": "一次请求的图片总大小不能超过 30 MB（包括本对话中较早的图片）。"
+  },
+  "chat.image.unsupported": {
+    "en": "Use a PNG, JPEG, or WebP image.",
+    "zh": "请使用 PNG、JPEG 或 WebP 图片。"
+  },
+  "chat.image.readFailed": {
+    "en": "Unable to read the image.",
+    "zh": "无法读取图片。"
+  },
+  "chat.agent.compacting": {
+    "en": "Compacting earlier context…",
+    "zh": "正在压缩早期上下文…"
+  },
+  "chat.agent.searching": {
+    "en": "Searching…",
+    "zh": "正在搜索…"
+  },
+  "chat.agent.thinking": {
+    "en": "thinking…",
+    "zh": "思考中…"
+  },
+  "chat.turn.firstToken": {
+    "en": "First token in {duration}",
+    "zh": "首字回复 {duration}"
+  },
+  "chat.turn.decodeTps": {
+    "en": "Decode {rate} tok/s",
+    "zh": "解码 {rate} tok/s"
+  },
+  "chat.turn.decodeCps": {
+    "en": "Decode {rate} chars/s",
+    "zh": "解码 {rate} 字符/秒"
+  },
+  "chat.compact.marker": {
+    "en": "Earlier context compacted",
+    "zh": "早期上下文已压缩"
+  },
+  "chat.failure.continueCustom": {
+    "en": "Continue in Custom",
+    "zh": "在自定义模式继续"
+  },
+  "chat.failure.retry": {
+    "en": "Retry",
+    "zh": "重试"
+  },
+  "chat.mode.infoTooltip": {
+    "en": "When on, turns run through the server web-search pipeline: your system prompt is prepended to the server-owned web-search prompt, and search queries are sent to the configured SearXNG service (they may be forwarded to the engines its operator enables). History stays in your browser.",
+    "zh": "开启后，消息经由服务端网页搜索管线处理：你填写的系统提示词会在服务端拼接在网页搜索提示词之前，搜索查询会发送到配置的 SearXNG 服务（并可能被转发给该服务运维方启用的搜索引擎）。历史记录保存在你的浏览器中。"
+  },
+  "chat.mode.label": {
+    "en": "Web search",
+    "zh": "网页搜索"
+  },
+  "topbar.appearance.toggle": {
+    "en": "Toggle light/dark appearance",
+    "zh": "切换明暗外观"
+  },
+  "appearance.light": {
+    "en": "Light",
+    "zh": "浅色"
+  },
+  "appearance.dark": {
+    "en": "Dark",
+    "zh": "深色"
+  },
+  "chatHistory.empty": {
+    "en": "No chats yet. Switch to Chat to start your first conversation.",
+    "zh": "暂无对话。切换到聊天开始你的第一次对话。"
+  },
+  "chatHistory.headerWithCount": {
+    "en": "History · {count}",
+    "zh": "历史 · {count}"
+  },
+  "chatHistory.confirmClear": {
+    "en": "Clear entire chat history? This cannot be undone.",
+    "zh": "清空全部聊天历史？此操作不可撤销。"
+  },
+  "chatHistory.titleClickToRename": {
+    "en": "click to rename",
+    "zh": "点击重命名"
+  },
+  "usage.cards.requests": {
+    "en": "Requests",
+    "zh": "请求数"
+  },
+  "usage.cards.requestsRate": {
+    "en": "REQ / SR",
+    "zh": "REQ / SR"
+  },
+  "usage.cards.inputTokens": {
+    "en": "Input tokens",
+    "zh": "输入 tokens"
+  },
+  "usage.cards.outputTokens": {
+    "en": "Output tokens",
+    "zh": "输出 tokens"
+  },
+  "usage.cards.cacheRead": {
+    "en": "Cache read",
+    "zh": "缓存读取"
+  },
+  "usage.cards.estCost": {
+    "en": "Est. Cost",
+    "zh": "估算费用"
+  },
+  "usage.cards.notAvailable": {
+    "en": "N/A",
+    "zh": "N/A"
+  },
+  "usage.cardHelp": {
+    "en": "{label} info",
+    "zh": "{label} 说明"
+  },
+  "usage.tooltip.input": {
+    "en": "Prompt/Input",
+    "zh": "提示词/输入"
+  },
+  "usage.cards.img-gen.requests": {
+    "en": "Image requests",
+    "zh": "图像请求"
+  },
+  "usage.cards.img-gen.secondary": {
+    "en": "Images generated",
+    "zh": "生成图像"
+  },
+  "usage.cards.comfyui.requests": {
+    "en": "Video operations",
+    "zh": "视频操作"
+  },
+  "usage.cards.comfyui.secondary": {
+    "en": "Generated outputs",
+    "zh": "生成输出"
+  },
+  "usage.tabs.label": {
+    "en": "Usage surfaces",
+    "zh": "用量类型"
+  },
+  "usage.pricing.llm": {
+    "en": "Derived from recorded input, output, cache-read and cache-write tokens using the model pricing table. Unknown models contribute $0.",
+    "zh": "根据记录的输入、输出、缓存读取和缓存写入 tokens，按照模型价格表计算。未知模型计为 $0。"
+  },
+  "usage.pricing.img-gen": {
+    "en": "Generated image count × the unit price for quality and size. Auto quality uses the medium tier.",
+    "zh": "生成图像数量 × 对应质量和尺寸的单张价格。自动质量按 medium 档计算。"
+  },
+  "usage.pricing.comfyui": {
+    "en": "N/A — ComfyUI does not have a pricing plan yet. ComfyUI operation requests are not billed.",
+    "zh": "N/A——ComfyUI 目前没有计费方案，ComfyUI 操作请求不计费。"
+  },
+  "pricing.referenceRule": {
+    "en": "Billed rates follow each provider's official per-token pricing (GitHub Copilot rates for copilot/openai-codex models). Reference prices cite the OpenRouter or other public listing named in the row.",
+    "zh": "计费价格按各服务商官方每-token 牌价（copilot/openai-codex 模型采用 GitHub Copilot 价格表）。参考价引用行内标注的 OpenRouter 或其他公开列表。"
+  },
+  "pricing.tab.llm": {
+    "en": "LLM",
+    "zh": "LLM"
+  },
+  "pricing.tab.image": {
+    "en": "IMG-GEN",
+    "zh": "IMG-GEN"
+  },
+  "pricing.tab.comfyui": {
+    "en": "COMFYUI",
+    "zh": "COMFYUI"
+  },
+  "pricing.tabs.label": {
+    "en": "Pricing sections",
+    "zh": "定价分类"
+  },
+  "pricing.free": {
+    "en": "Free",
+    "zh": "免费"
+  },
+  "pricing.llm.title": {
+    "en": "LLM token pricing",
+    "zh": "LLM Token 价格"
+  },
+  "pricing.llm.subtitle": {
+    "en": "Applied per 1 million recorded tokens. Cache reads and writes use their own rates.",
+    "zh": "按每 100 万个记录 tokens 计算，缓存读取和写入使用独立价格。"
+  },
+  "pricing.time.reference": {
+    "en": "{source} (reference)",
+    "zh": "{source}（参考报价）"
+  },
+  "pricing.image.title": {
+    "en": "Image token pricing",
+    "zh": "图像 Token 价格"
+  },
+  "pricing.image.subtitle": {
+    "en": "Per-model rates for text and image input and output tokens.",
+    "zh": "按模型列出文本和图像输入、输出 token 单价。"
+  },
+  "pricing.image.unit": {
+    "en": "USD / {unit}",
+    "zh": "美元 / {unit}"
+  },
+  "pricing.image.unitValue": {
+    "en": "1M tokens",
+    "zh": "100 万 tokens"
+  },
+  "pricing.image.unavailable": {
+    "en": "N/A",
+    "zh": "不可用"
+  },
+  "pricing.image.note": {
+    "en": "Rates are Azure global prices in USD per 1M modality tokens. Unknown models and unavailable prices remain unavailable.",
+    "zh": "价格为 Azure Global 全球价格，单位为每 100 万个模态 tokens 的美元单价。未知模型和缺失价格均不可用。"
+  },
+  "pricing.comfyui.title": {
+    "en": "ComfyUI usage pricing",
+    "zh": "ComfyUI 用量价格"
+  },
+  "pricing.comfyui.subtitle": {
+    "en": "No billing plan is configured for the ComfyUI service.",
+    "zh": "ComfyUI 服务尚未配置计费方案。"
+  },
+  "pricing.comfyui.note": {
+    "en": "ComfyUI usage is shown as N/A. Workflow execution, history polling, and output retrieval are not billed as monetary usage.",
+    "zh": "ComfyUI 用量显示为 N/A。工作流执行、历史轮询和输出获取不会计入货币费用。"
+  },
+  "pricing.col.model": {
+    "en": "Model",
+    "zh": "模型"
+  },
+  "pricing.col.input": {
+    "en": "Input / 1M",
+    "zh": "输入 / 100 万"
+  },
+  "pricing.col.output": {
+    "en": "Output / 1M",
+    "zh": "输出 / 100 万"
+  },
+  "pricing.col.inputText": {
+    "en": "Input text",
+    "zh": "文本输入"
+  },
+  "pricing.col.cachedInputText": {
+    "en": "Cached input text",
+    "zh": "缓存文本输入"
+  },
+  "pricing.col.inputImage": {
+    "en": "Input image",
+    "zh": "图像输入"
+  },
+  "pricing.col.cachedInputImage": {
+    "en": "Cached input image",
+    "zh": "缓存图像输入"
+  },
+  "pricing.col.outputText": {
+    "en": "Output text",
+    "zh": "文本输出"
+  },
+  "pricing.col.outputImage": {
+    "en": "Output image",
+    "zh": "图像输出"
+  },
+  "pricing.col.cacheRead": {
+    "en": "Cache read / 1M",
+    "zh": "缓存读取 / 100 万"
+  },
+  "pricing.col.cacheWrite": {
+    "en": "Cache write / 1M",
+    "zh": "缓存写入 / 100 万"
+  },
+  "pricing.col.quality": {
+    "en": "Quality",
+    "zh": "质量"
+  },
+  "usage.tab.llm": {
+    "en": "LLM",
+    "zh": "LLM"
+  },
+  "usage.tab.img-gen": {
+    "en": "IMG-GEN",
+    "zh": "IMG-GEN"
+  },
+  "usage.tab.comfyui": {
+    "en": "COMFYUI",
+    "zh": "COMFYUI"
+  },
+  "usage.section.daily": {
+    "en": "Daily usage",
+    "zh": "每日用量"
+  },
+  "usage.daily.requests": {
+    "en": "Requests",
+    "zh": "请求数"
+  },
+  "usage.daily.cost": {
+    "en": "Cost",
+    "zh": "费用"
+  },
+  "usage.section.byModel": {
+    "en": "Model share",
+    "zh": "模型占比"
+  },
+  "usage.caption.daily": {
+    "en": "The active range and model filters apply here and to the summary cards.",
+    "zh": "当前的时间范围和模型筛选同时作用于本区域和汇总卡片。"
+  },
+  "usage.caption.byModel": {
+    "en": "Share within the same filtered usage range.",
+    "zh": "同一筛选范围内的用量占比。"
+  },
+  "usage.caption.perf": {
+    "en": "Each dot is one request in the selected range; no aggregation. Use the model selector to focus one model.",
+    "zh": "每个点对应所选范围内的一个请求，不做汇总。可用模型选择器聚焦单一模型。"
+  },
+  "usage.section.recent": {
+    "en": "Recent requests",
+    "zh": "近期请求"
+  },
+  "usage.range.1": {
+    "en": "Last 24 hours",
+    "zh": "最近 24 小时"
+  },
+  "usage.range.7": {
+    "en": "Last 7 days",
+    "zh": "最近 7 天"
+  },
+  "usage.range.14": {
+    "en": "Last 14 days",
+    "zh": "最近 14 天"
+  },
+  "usage.range.30": {
+    "en": "Last 30 days",
+    "zh": "最近 30 天"
+  },
+  "usage.range.90": {
+    "en": "Last 90 days",
+    "zh": "最近 90 天"
+  },
+  "usage.filters.period": {
+    "en": "Range",
+    "zh": "时间范围"
+  },
+  "usage.filters.model": {
+    "en": "Model",
+    "zh": "模型"
+  },
+  "usage.filters.allModels": {
+    "en": "All models",
+    "zh": "全部模型"
+  },
+  "usage.filters.breakdown": {
+    "en": "Breakdown",
+    "zh": "分组"
+  },
+  "usage.filters.perModel": {
+    "en": "Per model",
+    "zh": "按模型"
+  },
+  "usage.filters.perKey": {
+    "en": "Per key",
+    "zh": "按 key"
+  },
+  "usage.section.allRequests": {
+    "en": "All requests",
+    "zh": "全部请求"
+  },
+  "usage.pie.tip": {
+    "en": "{model}: {value}",
+    "zh": "{model}:{value}"
+  },
+  "usage.pie.requests": {
+    "en": "Requests",
+    "zh": "请求数"
+  },
+  "usage.pie.input": {
+    "en": "Input tokens",
+    "zh": "输入 tokens"
+  },
+  "usage.pie.output": {
+    "en": "Output tokens",
+    "zh": "输出 tokens"
+  },
+  "usage.pie.cacheRead": {
+    "en": "Cache read",
+    "zh": "缓存读取"
+  },
+  "usage.pie.cost": {
+    "en": "Cost",
+    "zh": "费用"
+  },
+  "usage.pager.prev": {
+    "en": "‹ Prev",
+    "zh": "‹ 上一页"
+  },
+  "usage.pager.next": {
+    "en": "Next ›",
+    "zh": "下一页 ›"
+  },
+  "usage.perf.title": {
+    "en": "Request performance",
+    "zh": "请求性能"
+  },
+  "usage.perf.ttft.title": {
+    "en": "Time to first token",
+    "zh": "首 Token 时间（TTFT）"
+  },
+  "usage.perf.ttft.caption": {
+    "en": "How long until the first output token, queue wait included. Streaming rows only.",
+    "zh": "到首个输出 token 的耗时，包含排队等待。仅流式请求。"
+  },
+  "usage.perf.ttft.empty": {
+    "en": "No TTFT data in range",
+    "zh": "该范围内无 TTFT 数据"
+  },
+  "usage.perf.prefill.title": {
+    "en": "Prefill rate (estimated)",
+    "zh": "Prefill 速率（推断）"
+  },
+  "usage.perf.prefill.caption": {
+    "en": "Average prefill speed; queue wait is included, so it reads at or below the true engine speed. Streaming rows only.",
+    "zh": "平均 prefill 速度；包含排队等待，读数小于等于引擎真实速度。仅流式请求。"
+  },
+  "usage.perf.prefill.estimatedHelp": {
+    "en": "Estimated value: the hub only sees the proxied stream — it has no engine-side telemetry — so prefill speed is inferred from proxy stream timing (input + cache-read tokens ÷ time to first output token), which includes queue wait and network effects.",
+    "zh": "推断值：hub 只能看到代理流，拿不到引擎侧遥测，prefill 速度由代理侧流式时间推断（输入 + 缓存命中 token ÷ 首个输出 token 耗时），包含排队等待与网络影响。"
+  },
+  "usage.perf.prefill.empty": {
+    "en": "No prefill data in range",
+    "zh": "该范围内无 prefill 数据"
+  },
+  "usage.perf.decode.title": {
+    "en": "Decode throughput (estimated)",
+    "zh": "Decode 吞吐（推断）"
+  },
+  "usage.perf.decode.caption": {
+    "en": "Output tokens per second while generating. Streaming rows only.",
+    "zh": "生成期间每秒输出的 token 数。仅流式请求。"
+  },
+  "usage.perf.decode.estimatedHelp": {
+    "en": "Estimated value: the hub only sees the proxied stream — it has no engine-side telemetry — so decode throughput is inferred from proxy stream timing (output tokens ÷ first→last output-token window), which buffering or missing frames can skew.",
+    "zh": "推断值：hub 只能看到代理流，拿不到引擎侧遥测，decode 吞吐由代理侧流式时间推断（输出 token ÷ 首个至最后一个输出 token 的窗口），会受到缓冲或丢帧影响。"
+  },
+  "usage.perf.decode.empty": {
+    "en": "No decode data in range",
+    "zh": "该范围内无 decode 数据"
+  },
+  "usage.perf.e2e.title": {
+    "en": "End-to-end time",
+    "zh": "端到端耗时"
+  },
+  "usage.perf.e2e.caption": {
+    "en": "Request start to finish, streaming and non-streaming rows.",
+    "zh": "请求开始到结束，包含流式与非流式请求。"
+  },
+  "usage.perf.e2e.empty": {
+    "en": "No end-to-end data in range",
+    "zh": "该范围内无端到端数据"
+  },
+  "usage.empty": {
+    "en": "No usage in range",
+    "zh": "该范围内暂无用量。"
+  },
+  "usage.col.model": {
+    "en": "Model",
+    "zh": "模型"
+  },
+  "usage.col.requests": {
+    "en": "Requests",
+    "zh": "请求数"
+  },
+  "usage.col.input": {
+    "en": "Input",
+    "zh": "输入"
+  },
+  "usage.col.output": {
+    "en": "Output",
+    "zh": "输出"
+  },
+  "usage.col.cacheRead": {
+    "en": "Cache read",
+    "zh": "缓存读取"
+  },
+  "usage.col.cacheWrite": {
+    "en": "Cache Write",
+    "zh": "缓存写入"
+  },
+  "usage.col.cost": {
+    "en": "Cost",
+    "zh": "费用"
+  },
+  "usage.col.time": {
+    "en": "Time",
+    "zh": "时间"
+  },
+  "usage.col.provider": {
+    "en": "Provider",
+    "zh": "提供方"
+  },
+  "usage.col.endpoint": {
+    "en": "Endpoint",
+    "zh": "端点"
+  },
+  "usage.col.reasoning": {
+    "en": "Reasoning",
+    "zh": "推理强度"
+  },
+  "usage.col.status": {
+    "en": "Status",
+    "zh": "状态"
+  },
+  "usage.col.stream": {
+    "en": "Stream",
+    "zh": "流式"
+  },
+  "usage.col.in": {
+    "en": "In",
+    "zh": "输入"
+  },
+  "usage.col.out": {
+    "en": "Out",
+    "zh": "输出"
+  },
+  "usage.col.latency": {
+    "en": "Latency",
+    "zh": "延迟"
+  },
+  "usage.col.duration": {
+    "en": "Duration",
+    "zh": "耗时"
+  },
+  "usage.pop.ttft": {
+    "en": "TTFT",
+    "zh": "首 Token"
+  },
+  "usage.pop.prefillTps": {
+    "en": "Prefill (≤ actual)",
+    "zh": "Prefill（≤ 实际）"
+  },
+  "usage.pop.decode": {
+    "en": "Decode time",
+    "zh": "Decode 耗时"
+  },
+  "usage.pop.decodeTps": {
+    "en": "Decode rate",
+    "zh": "Decode 速率"
+  },
+  "usage.detail.error": {
+    "en": "Error",
+    "zh": "错误"
+  },
+  "common.resume": {
+    "en": "Resume",
+    "zh": "继续"
+  },
+  "chatHistory.deleteTitle": {
+    "en": "Delete conversation",
+    "zh": "删除对话"
+  },
+  "chatHistory.deleteMessage": {
+    "en": "This conversation will be permanently removed.",
+    "zh": "该对话将被永久删除。"
+  },
+  "common.download": {
+    "en": "Download",
+    "zh": "下载"
+  },
+  "usage.unknownProvider": {
+    "en": "Unknown provider",
+    "zh": "未知提供方"
+  },
+  "image.preview.label": {
+    "en": "Preview",
+    "zh": "预览"
+  },
+  "image.preview.empty": {
+    "en": "No image(s) yet - start generating now.",
+    "zh": "还没有图像 —— 立即开始生成。"
+  },
+  "image.preview.alt": {
+    "en": "Image {n}",
+    "zh": "图像 {n}"
+  },
+  "image.preview.download": {
+    "en": "Download",
+    "zh": "下载"
+  },
+  "image.preview.addToRef": {
+    "en": "Add to reference",
+    "zh": "添加为参考图"
+  },
+  "image.refWarn.duplicate": {
+    "en": "That image is already in the references - duplicate skipped.",
+    "zh": "该图片已在参考图中 - 重复项已跳过。"
+  },
+  "imageHistory.thumbTitle": {
+    "en": "Click to preview",
+    "zh": "点击放大预览"
+  },
+  "imageHistory.deleteTitle": {
+    "en": "Delete record",
+    "zh": "删除记录"
+  },
+  "imageHistory.deleteMessage": {
+    "en": "This entry and its images will be permanently removed.",
+    "zh": "该记录及其图片将被永久删除。"
+  },
+  "imageHistory.previewClose": {
+    "en": "Close",
+    "zh": "关闭"
+  },
+  "common.clickToZoom": {
+    "en": "Click to zoom",
+    "zh": "点击放大预览"
+  },
+  "common.moreParams": {
+    "en": "More parameters",
+    "zh": "更多参数"
+  },
+  "common.fewerParams": {
+    "en": "Fewer parameters",
+    "zh": "收起参数"
+  },
+  "common.prevImage": {
+    "en": "Previous image",
+    "zh": "上一张"
+  },
+  "common.nextImage": {
+    "en": "Next image",
+    "zh": "下一张"
+  },
+  "imageHistory.counter": {
+    "en": "{n} / {total}",
+    "zh": "{n} / {total}"
+  },
+  "imageHistory.closeGlyph": {
+    "en": "×",
+    "zh": "×"
+  },
+  "manual.claude.section.vscode": {
+    "en": "VS Code extension",
+    "zh": "VS Code 扩展"
+  },
+  "manual.claude.vscode.body": {
+    "en": "The VS Code extension spawns the same Claude Code binary with CLAUDE_CODE_ENTRYPOINT=claude-vscode and reads the same ~/.claude/settings.json, so there is no separate VS Code-side configuration to maintain. Values from that file take precedence over anything the extension injects, so a leftover claudeCode.environmentVariables block from an older version of this guide is safe to delete — keeping it only hides overrides you made in the shared file. Authentication (ANTHROPIC_AUTH_TOKEN, Bearer — entrypoint mode ignores ANTHROPIC_API_KEY) and CLAUDE_CODE_MAX_CONTEXT_TOKENS both apply to panel sessions; the pie chart reads the modelUsage produced under the same settings. Keep claudeCode.disableLoginPrompt: true (VS Code settings → search \"Claude Code\") as the official docs recommend for third-party providers, so the panel never reopens the subscription sign-in.",
+    "zh": "VS Code 扩展启动的是同一个 Claude Code 二进制（带 CLAUDE_CODE_ENTRYPOINT=claude-vscode），读的是同一份 ~/.claude/settings.json，因此不存在需要单独维护的 VS Code 侧配置。该文件里的值优先于扩展注入的任何变量——之前按旧版指南配过的 claudeCode.environmentVariables 残留块可以安全删掉，留下它只会遮住你在共享文件里做的覆盖。鉴权（ANTHROPIC_AUTH_TOKEN，Bearer——entrypoint 模式忽略 ANTHROPIC_API_KEY）和 CLAUDE_CODE_MAX_CONTEXT_TOKENS 都会作用于面板会话，饼图读取的 modelUsage 也在同一份配置下产生。按官方文档对第三方 provider 的建议保留 claudeCode.disableLoginPrompt: true（VS Code 设置里搜索 \"Claude Code\"），避免面板重新弹出订阅登录页。"
+  },
+  "manual.claude.section.contextWindow": {
+    "en": "Context window",
+    "zh": "上下文窗口"
+  },
+  "manual.claude.contextWindow.body": {
+    "en": "Claude Code only ships built-in context windows for the models it recognizes itself; every ai-proxy-hub model id falls through to a 200k fallback, so auto-compact and the VS Code pie chart (which reads the result event's modelUsage) plan around 200k even though the deployment's real window is much larger. CLAUDE_CODE_MAX_CONTEXT_TOKENS overrides the window for the session's model. The installer writes the selected primary model's window automatically (the single file covers terminal and VS Code sessions alike); the values are:",
+    "zh": "Claude Code 只为它内置认识的模型带 context window；ai-proxy-hub 的模型 ID 都会落到 200k 兜底，于是 auto-compact 与 VS Code 饼图（读取 result 事件 modelUsage）都按 200k 规划，即使部署真实窗口大得多。CLAUDE_CODE_MAX_CONTEXT_TOKENS 可覆盖会话所用模型的窗口。安装器会按你选定的主模型自动写入对应窗口（同一份文件同时覆盖终端与 VS Code 会话），取值如下："
+  },
+  "manual.claude.contextWindow.verification": {
+    "en": "Run the context check in the Verify section: modelUsage must report the window from the table above (1048576 for DeepSeek V4 Flash). A 200000 readout means the override is not in effect.",
+    "zh": "运行「验证」一节的 context 检查：modelUsage 必须报告上表中的窗口（DeepSeek V4 Flash 为 1048576）。若读数为 200000，说明覆盖未生效。"
+  },
+  "manual.claude.contextWindow.advanced": {
+    "en": "Optional: CLAUDE_CODE_AUTO_COMPACT_WINDOW lowers where auto-compact starts — it is clamped to 100000–1000000 and always min'd against the context window, so it can only shrink it; leave it unset to use the full window. Note the per-response output budget is independent: for models Claude Code does not recognize, CLAUDE_CODE_MAX_OUTPUT_TOKENS is capped at 128000.",
+    "zh": "可选：CLAUDE_CODE_AUTO_COMPACT_WINDOW 用来压低 auto-compact 触发位置——取值会被钳制在 100000–1000000，且始终与 context 窗口取 min，只能调低；想跑满整个窗口就不要设置它。注意每轮回复的输出预算是独立的：Claude Code 不认识的模型，CLAUDE_CODE_MAX_OUTPUT_TOKENS 最高只认 128000。"
+  },
+  "manual.codex.tab.macos": {
+    "en": "macOS",
+    "zh": "macOS"
+  },
+  "manual.codex.tab.windows": {
+    "en": "Windows",
+    "zh": "Windows"
+  },
+  "manual.codex.tab.linux": {
+    "en": "Linux",
+    "zh": "Linux"
+  },
+  "manual.codex.tablist.setup": {
+    "en": "Setup commands",
+    "zh": "安装命令"
+  },
+  "manual.codex.tablist.config": {
+    "en": "Profile configuration",
+    "zh": "Profile 配置"
+  },
+  "manual.codex.switching.warning": {
+    "en": "Codex replays the current conversation's Responses history; subscription responses may contain encrypted reasoning items that Qwen/vLLM cannot consume. The request then fails with \"Encrypted content is not supported\" (400).",
+    "zh": "Codex 会重放当前会话的 Responses 历史；subscription 返回的内容可能包含 Qwen/vLLM 无法消费的加密 reasoning item，此时请求会失败并返回 \"Encrypted content is not supported\"（400）。"
+  },
+  "manual.codex.switching.continue": {
+    "en": "To continue an OpenAI session's work on a self-host model, find the session ID of the OpenAI session, start a new session, switch to the Qwen/DeepSeek model, and send a prompt like:",
+    "zh": "当要使用 self-host 模型继续某个 OpenAI 会话的工作时：先找到该 OpenAI 会话的 session ID，新开一个会话，切换到 Qwen/DeepSeek 模型，然后发送类似如下的提示词："
+  },
+  "manual.codex.switching.continue.example": {
+    "en": "continue the work in session <session-id>",
+    "zh": "continue the work in session <session-id>"
+  },
+  "manual.codex.switching.sessions.title": {
+    "en": "Find a Codex session ID",
+    "zh": "查找 Codex session ID"
+  },
+  "manual.codex.switching.sessions.resume.desc": {
+    "en": "List recent sessions with their IDs (works on all platforms):",
+    "zh": "列出最近的会话及其 ID（全平台通用）："
+  },
+  "manual.codex.switching.sessions.resume.cmd": {
+    "en": "codex resume",
+    "zh": "codex resume"
+  },
+  "manual.codex.switching.sessions.files.desc": {
+    "en": "Session rollout files are stored under ~/.codex/sessions/YYYY/MM/DD/ and named rollout-...-<session-id>.jsonl. Shell (macOS/Linux) — list them recursively, newest first, across all dates:",
+    "zh": "会话 rollout 文件存放在 ~/.codex/sessions/YYYY/MM/DD/ 下，文件名为 rollout-...-<session-id>.jsonl。Shell（macOS/Linux）——递归查找、按时间倒序、覆盖所有日期："
+  },
+  "manual.codex.switching.sessions.files.cmd": {
+    "en": "ls -t ~/.codex/sessions/*/*/*/*.jsonl | head",
+    "zh": "ls -t ~/.codex/sessions/*/*/*/*.jsonl | head"
+  },
+  "manual.codex.switching.sessions.files.windows.desc": {
+    "en": "PowerShell (Windows) — recursive listing, newest first:",
+    "zh": "PowerShell（Windows）——递归查找、按时间倒序："
+  },
+  "manual.codex.switching.sessions.files.windows.cmd": {
+    "en": "Get-ChildItem \"$HOME\\.codex\\sessions\" -Recurse -Filter \"rollout-*.jsonl\" | Sort-Object LastWriteTime -Descending | Select-Object -First 10 -ExpandProperty Name",
+    "zh": "Get-ChildItem \"$HOME\\.codex\\sessions\" -Recurse -Filter \"rollout-*.jsonl\" | Sort-Object LastWriteTime -Descending | Select-Object -First 10 -ExpandProperty Name"
+  },
+  "chat.sources.label": {
+    "en": "Sources ({n})",
+    "zh": "参考来源（{n}）"
+  },
+  "manual.surfaces.official": {
+    "en": "Official docs",
+    "zh": "官方文档"
+  },
+  "manual.api.section.intro": {
+    "en": "Use these existing routes directly. Every field below is marked required, optional, or conditional. The Hub uses the authenticated model and image discovery endpoints before sending a request.",
+    "zh": "可以直接调用以下现有入口。下表为每个参数标注必填、选填或有条件必填；请求前先用鉴权后的模型和图像配置接口查询可用选项。"
+  },
+  "manual.api.baseUrl": {
+    "en": "Examples build URLs from the current site origin: {origin}. LLM base URL: {origin}/api/v1; image base URL: {origin}/api/image/config.",
+    "zh": "示例根据当前站点 origin 组装 URL：{origin}。LLM base URL：{origin}/api/v1；图像 base URL：{origin}/api/image/config。"
+  },
+  "manual.api.tablist": {
+    "en": "API protocols",
+    "zh": "API 协议"
+  },
+  "manual.api.tab.chat": {
+    "en": "Chat",
+    "zh": "Chat"
+  },
+  "manual.api.tab.responses": {
+    "en": "Responses",
+    "zh": "Responses"
+  },
+  "manual.api.tab.images": {
+    "en": "Image",
+    "zh": "图像"
+  },
+  "manual.api.discovery.models": {
+    "en": "GET /api/v1/models is the source of truth for LLM model ids, supported protocol paths, endpoint-specific reasoning_effort values, and image-input capability.",
+    "zh": "GET /api/v1/models 是 LLM 模型 id、支持的协议入口、按入口区分的 reasoning_effort 选项以及图像输入能力的权威来源。"
+  },
+  "manual.api.discovery.extra": {
+    "en": "GET /api/image/config returns image.models and image.defaultModel. It does not expose a complete image-parameter schema; for unsupported or unknown image options, check the configured Azure/OpenAI GPT-Image provider documentation.",
+    "zh": "GET /api/image/config 返回 image.models 和 image.defaultModel，但不提供完整的图像参数 schema。图像参数不确定或未列出时，请查当前配置的 Azure/OpenAI GPT-Image 上游文档。"
+  },
+  "manual.api.table.parameter": {
+    "en": "Parameter",
+    "zh": "参数"
+  },
+  "manual.api.table.required": {
+    "en": "Required",
+    "zh": "必填"
+  },
+  "manual.api.table.type": {
+    "en": "Type",
+    "zh": "类型"
+  },
+  "manual.api.table.options": {
+    "en": "Options / notes",
+    "zh": "可选值 / 说明"
+  },
+  "manual.api.required.yes": {
+    "en": "Yes",
+    "zh": "是"
+  },
+  "manual.api.required.no": {
+    "en": "No",
+    "zh": "否"
+  },
+  "manual.api.required.conditional": {
+    "en": "Conditional",
+    "zh": "有条件"
+  },
+  "manual.api.messages.title": {
+    "en": "Anthropic Messages",
+    "zh": "Anthropic Messages"
+  },
+  "manual.api.messages.intro": {
+    "en": "Use POST /api/v1/messages, or /api/{provider}/v1/messages to force a provider. The selected model must list /messages in /api/v1/models. This is a native Anthropic Messages passthrough; the upstream remains authoritative.",
+    "zh": "调用 POST /api/v1/messages；如需固定 provider，使用 /api/{provider}/v1/messages。所选模型必须在 /api/v1/models 中列出 /messages。这是原生 Anthropic Messages 透传，上游 provider 是最终校验方。"
+  },
+  "manual.api.messages.model": {
+    "en": "Exact data[].id from /api/v1/models; it must support /messages.",
+    "zh": "填写 /api/v1/models 返回的精确 data[].id，且该模型必须支持 /messages。"
+  },
+  "manual.api.messages.messages": {
+    "en": "Array of user/assistant message objects. See the message fields below.",
+    "zh": "user/assistant 消息对象数组；字段见下表。"
+  },
+  "manual.api.messages.maxTokens": {
+    "en": "Maximum number of output tokens; required by the Anthropic Messages request shape.",
+    "zh": "最大输出 token 数；Anthropic Messages 请求结构要求必填。"
+  },
+  "manual.api.messages.system": {
+    "en": "System instruction as text or provider-supported content blocks.",
+    "zh": "系统指令，可为文本或 provider 支持的内容块。"
+  },
+  "manual.api.messages.stream": {
+    "en": "true returns Anthropic SSE events; false or omission returns one Message object.",
+    "zh": "true 返回 Anthropic SSE 事件；false 或省略则返回一个 Message 对象。"
+  },
+  "manual.api.messages.temperature": {
+    "en": "Provider-supported sampling temperature.",
+    "zh": "provider 支持的采样温度。"
+  },
+  "manual.api.messages.topP": {
+    "en": "Provider-supported nucleus-sampling value.",
+    "zh": "provider 支持的 nucleus sampling 值。"
+  },
+  "manual.api.messages.topK": {
+    "en": "Provider-supported top-k sampling value.",
+    "zh": "provider 支持的 top-k sampling 值。"
+  },
+  "manual.api.messages.stopSequences": {
+    "en": "Array of stop strings, if supported by the provider.",
+    "zh": "停止字符串数组，需 provider 支持。"
+  },
+  "manual.api.messages.tools": {
+    "en": "Tool definitions; use only with a tool-capable model.",
+    "zh": "工具定义数组；仅在模型支持工具时使用。"
+  },
+  "manual.api.messages.toolChoice": {
+    "en": "Object with type auto, any, or tool; verify provider support.",
+    "zh": "对象的 type 常见为 auto、any 或 tool；请确认 provider 是否支持。"
+  },
+  "manual.api.messages.thinking": {
+    "en": "Provider-supported thinking object, for example {\"type\":\"enabled\",\"budget_tokens\":1024}.",
+    "zh": "provider 支持的 thinking 对象，例如 {\"type\":\"enabled\",\"budget_tokens\":1024}。"
+  },
+  "manual.api.messages.metadata": {
+    "en": "Optional request metadata object; provider limits apply.",
+    "zh": "可选的请求 metadata 对象；以上游限制为准。"
+  },
+  "manual.api.messages.messageIntro": {
+    "en": "Each messages item uses the following fields. Tool-use content is represented by provider-defined content blocks.",
+    "zh": "每个 messages 元素使用以下字段。工具调用内容通过 provider 定义的内容块表示。"
+  },
+  "manual.api.messages.role": {
+    "en": "Allowed values: user or assistant.",
+    "zh": "可选值：user 或 assistant。"
+  },
+  "manual.api.messages.content": {
+    "en": "Text, or provider-supported content blocks such as text, image, tool_use, and tool_result.",
+    "zh": "文本，或 provider 支持的内容块，如 text、image、tool_use、tool_result。"
+  },
+  "manual.api.chat.title": {
+    "en": "OpenAI Chat Completions",
+    "zh": "OpenAI Chat Completions"
+  },
+  "manual.api.chat.intro": {
+    "en": "POST /api/v1/chat/completions, or use /api/{provider}/v1/chat/completions to force the provider. The selected model must list /chat/completions in /api/v1/models. Native requests are passed through; the upstream provider remains authoritative.",
+    "zh": "调用 POST /api/v1/chat/completions；如需固定 provider，使用 /api/{provider}/v1/chat/completions。所选模型必须在 /api/v1/models 中列出 /chat/completions。原生请求会透传，上游 provider 是最终校验方。"
+  },
+  "manual.api.chat.model": {
+    "en": "Exact data[].id from /api/v1/models; it must support /chat/completions.",
+    "zh": "填写 /api/v1/models 返回的精确 data[].id，且该模型必须支持 /chat/completions。"
+  },
+  "manual.api.chat.messages": {
+    "en": "Array of message objects. See the message fields below.",
+    "zh": "消息对象数组；字段见下表。"
+  },
+  "manual.api.chat.stream": {
+    "en": "true returns SSE; false or omission returns one JSON response.",
+    "zh": "true 返回 SSE；false 或省略则返回单个 JSON 响应。"
+  },
+  "manual.api.chat.streamOptions": {
+    "en": "Provider-specific; vLLM commonly accepts {\"include_usage\":true}.",
+    "zh": "由 provider 决定；vLLM 通常支持 {\"include_usage\":true}。"
+  },
+  "manual.api.chat.maxTokens": {
+    "en": "Maximum output tokens; common for self-host/vLLM.",
+    "zh": "最大输出 token 数；self-host/vLLM 常用。"
+  },
+  "manual.api.chat.maxCompletionTokens": {
+    "en": "Maximum output tokens when supported by the selected provider.",
+    "zh": "所选 provider 支持时使用的最大输出 token 数。"
+  },
+  "manual.api.chat.temperature": {
+    "en": "Provider-supported sampling temperature.",
+    "zh": "provider 支持的采样温度。"
+  },
+  "manual.api.chat.topP": {
+    "en": "Provider-supported nucleus-sampling value.",
+    "zh": "provider 支持的 nucleus sampling 值。"
+  },
+  "manual.api.chat.n": {
+    "en": "Number of choices, if supported by the provider.",
+    "zh": "生成候选数量，需 provider 支持。"
+  },
+  "manual.api.chat.stop": {
+    "en": "One stop string or an array of stop strings, if supported.",
+    "zh": "一个 stop 字符串或字符串数组，需 provider 支持。"
+  },
+  "manual.api.chat.presencePenalty": {
+    "en": "Provider-supported presence penalty.",
+    "zh": "provider 支持的 presence penalty。"
+  },
+  "manual.api.chat.frequencyPenalty": {
+    "en": "Provider-supported frequency penalty.",
+    "zh": "provider 支持的 frequency penalty。"
+  },
+  "manual.api.chat.seed": {
+    "en": "Provider-supported deterministic seed.",
+    "zh": "provider 支持的确定性 seed。"
+  },
+  "manual.api.chat.tools": {
+    "en": "Tool definitions; use only with a tool-capable model.",
+    "zh": "工具定义数组；仅在模型支持工具时使用。"
+  },
+  "manual.api.chat.toolChoice": {
+    "en": "Common values: none, auto, required, or a specific tool object.",
+    "zh": "常见值：none、auto、required，或指定工具对象。"
+  },
+  "manual.api.chat.parallelTools": {
+    "en": "Provider-supported parallel tool calls.",
+    "zh": "provider 支持的并行工具调用开关。"
+  },
+  "manual.api.chat.responseFormat": {
+    "en": "Common type values: text, json_object, json_schema; verify provider support.",
+    "zh": "常见 type 值：text、json_object、json_schema；请确认 provider 是否支持。"
+  },
+  "manual.api.chat.reasoning": {
+    "en": "Use only a value listed for this model and /chat/completions in /api/v1/models.",
+    "zh": "只能填写 /api/v1/models 中该模型针对 /chat/completions 返回的值。"
+  },
+  "manual.api.chat.includeReasoning": {
+    "en": "vLLM/self-host extension; use only when the upstream supports it.",
+    "zh": "vLLM/self-host 扩展参数；仅在上游支持时使用。"
+  },
+  "manual.api.chat.thinkingBudget": {
+    "en": "vLLM/self-host extension in integer tokens; use only when the upstream supports it.",
+    "zh": "vLLM/self-host 的整数 token 扩展参数；仅在上游支持时使用。"
+  },
+  "manual.api.chat.messageIntro": {
+    "en": "Each messages item normally contains the following fields. content may be omitted for an assistant tool-call message.",
+    "zh": "每个 messages 元素通常包含以下字段。assistant 发起 tool call 时可以省略 content。"
+  },
+  "manual.api.message.role": {
+    "en": "Common values: system, user, assistant, tool; provider restrictions may apply.",
+    "zh": "常见值：system、user、assistant、tool；provider 可能有额外限制。"
+  },
+  "manual.api.message.content": {
+    "en": "Text, or provider-supported content parts such as text and image_url. Required except for an assistant tool call.",
+    "zh": "文本，或 provider 支持的内容块（如 text、image_url）。除 assistant tool call 外必填。"
+  },
+  "manual.api.message.name": {
+    "en": "Optional participant name, if supported.",
+    "zh": "可选的参与者名称，需 provider 支持。"
+  },
+  "manual.api.message.toolCalls": {
+    "en": "Assistant tool calls, when using tools.",
+    "zh": "使用工具时的 assistant 工具调用数组。"
+  },
+  "manual.api.message.toolCallId": {
+    "en": "Correlation id for a tool message.",
+    "zh": "tool 消息对应的调用 id。"
+  },
+  "manual.api.responses.intro": {
+    "en": "Use POST /api/v1/responses when the selected model lists /responses. The provider-scoped form is /api/{provider}/v1/responses.",
+    "zh": "当所选模型在 /api/v1/models 中列出 /responses 时，调用 POST /api/v1/responses。固定 provider 时使用 /api/{provider}/v1/responses。"
+  },
+  "manual.api.responses.model": {
+    "en": "Exact model id from /api/v1/models; it must support /responses.",
+    "zh": "填写 /api/v1/models 返回的精确模型 id，且该模型必须支持 /responses。"
+  },
+  "manual.api.responses.input": {
+    "en": "String or structured Responses input accepted by the provider.",
+    "zh": "provider 接受的字符串或结构化 Responses input。"
+  },
+  "manual.api.responses.stream": {
+    "en": "true returns SSE; false or omission returns JSON.",
+    "zh": "true 返回 SSE；false 或省略则返回 JSON。"
+  },
+  "manual.api.responses.maxOutputTokens": {
+    "en": "Provider-supported output limit.",
+    "zh": "provider 支持的输出上限。"
+  },
+  "manual.api.responses.reasoning": {
+    "en": "Use an object such as {\"effort\":\"medium\"}.",
+    "zh": "填写对象，例如 {\"effort\":\"medium\"}。"
+  },
+  "manual.api.responses.effort": {
+    "en": "Use only the /responses value returned for this model by /api/v1/models. Qwen3.8 can advertise none to disable thinking.",
+    "zh": "只能填写 /api/v1/models 为该模型的 /responses 返回的值。Qwen3.8 可以返回 none 来关闭 thinking。"
+  },
+  "manual.api.responses.tools": {
+    "en": "Provider/model-supported tools.",
+    "zh": "provider/model 支持的工具。"
+  },
+  "manual.api.responses.previousResponse": {
+    "en": "Use only when the selected provider supports response continuation.",
+    "zh": "仅在所选 provider 支持 response continuation 时使用。"
+  },
+  "manual.api.images.intro": {
+    "en": "POST /api/image/gen as multipart/form-data. Omit image for generation, or add one or more binary image fields for editing. Use image.models and image.defaultModel from GET /api/image/config. The values below match the current Hub UI; the configured GPT-Image provider may accept fewer or more values.",
+    "zh": "使用 multipart/form-data 调用 POST /api/image/gen。不传 image 为文生图；传一个或多个二进制 image 字段使用参考图。通过 GET /api/image/config 查询 image.models 和 image.defaultModel。下列值与当前 Hub UI 一致；实际配置的 GPT-Image 上游可能支持更少或更多选项。"
+  },
+  "manual.api.images.prompt": {
+    "en": "Image description; the provider may impose length/content limits.",
+    "zh": "图像描述；provider 可能限制长度或内容。"
+  },
+  "manual.api.images.model": {
+    "en": "One of image.models from /api/image/config; omission uses image.defaultModel.",
+    "zh": "填写 /api/image/config 的 image.models 之一；省略时使用 image.defaultModel。"
+  },
+  "manual.api.images.n": {
+    "en": "Current UI range: 1–10; provider limits ultimately apply.",
+    "zh": "当前 UI 范围：1–10；最终以上游限制为准。"
+  },
+  "manual.api.images.size": {
+    "en": "Current UI values: 1024x1024, 1024x1536, 1536x1024. Omit for the provider default.",
+    "zh": "当前 UI 值：1024x1024、1024x1536、1536x1024；省略时使用上游默认值。"
+  },
+  "manual.api.images.quality": {
+    "en": "Current UI values: auto, low, medium, high. auto is omitted by the UI.",
+    "zh": "当前 UI 值：auto、low、medium、high。UI 会将 auto 省略。"
+  },
+  "manual.api.images.outputFormat": {
+    "en": "Current UI values: png, jpeg, webp.",
+    "zh": "当前 UI 值：png、jpeg、webp。"
+  },
+  "manual.api.images.outputCompression": {
+    "en": "Integer 0–100; meaningful for jpeg/webp.",
+    "zh": "整数 0–100；对 jpeg/webp 有意义。"
+  },
+  "manual.api.images.background": {
+    "en": "Current UI values: auto, transparent, opaque. auto is omitted by the UI.",
+    "zh": "当前 UI 值：auto、transparent、opaque。UI 会将 auto 省略。"
+  },
+  "manual.api.images.moderation": {
+    "en": "Current UI values: auto, low. auto is omitted by the UI.",
+    "zh": "当前 UI 值：auto、low。UI 会将 auto 省略。"
+  },
+  "manual.api.images.stream": {
+    "en": "Not supported by the Hub image route; removed before forwarding.",
+    "zh": "Hub 图像入口不支持；转发前会删除。"
+  },
+  "manual.api.images.partialImages": {
+    "en": "Not supported by the Hub image route; removed before forwarding.",
+    "zh": "Hub 图像入口不支持；转发前会删除。"
+  },
+  "manual.api.edits.title": {
+    "en": "Image edits",
+    "zh": "图像编辑"
+  },
+  "manual.api.edits.intro": {
+    "en": "POST /api/image/gen as multipart/form-data. Provide one or more binary image fields; omit image to generate without references.",
+    "zh": "使用 multipart/form-data 调用 POST /api/image/gen。传入一个或多个二进制 image 字段作为参考图；不传 image 则为文生图。"
+  },
+  "manual.api.edits.image": {
+    "en": "One reference image file. For multiple images, repeat the image field.",
+    "zh": "一张参考图文件；多图时重复使用 image 字段。"
+  },
+  "manual.api.edits.prompt": {
+    "en": "Edit instruction.",
+    "zh": "编辑指令。"
+  },
+  "manual.api.edits.model": {
+    "en": "Use an image.models id. Include it because the provider may require model in the multipart body.",
+    "zh": "填写 image.models 中的 id。建议显式传入，因为上游可能要求 multipart body 中包含 model。"
+  },
+  "manual.api.edits.n": {
+    "en": "Current UI range: 1–10; provider limits apply.",
+    "zh": "当前 UI 范围：1–10；以上游限制为准。"
+  },
+  "manual.api.edits.size": {
+    "en": "Current UI values: 1024x1024, 1024x1536, 1536x1024.",
+    "zh": "当前 UI 值：1024x1024、1024x1536、1536x1024。"
+  },
+  "manual.api.edits.quality": {
+    "en": "Current UI values: auto, low, medium, high.",
+    "zh": "当前 UI 值：auto、low、medium、high。"
+  },
+  "manual.api.edits.outputFormat": {
+    "en": "Current UI values: png, jpeg, webp.",
+    "zh": "当前 UI 值：png、jpeg、webp。"
+  },
+  "manual.api.edits.outputCompression": {
+    "en": "Integer 0–100; meaningful for jpeg/webp.",
+    "zh": "整数 0–100；对 jpeg/webp 有意义。"
+  },
+  "manual.api.edits.background": {
+    "en": "Current UI values: auto, transparent, opaque.",
+    "zh": "当前 UI 值：auto、transparent、opaque。"
+  },
+  "manual.api.edits.moderation": {
+    "en": "Current UI values: auto, low.",
+    "zh": "当前 UI 值：auto、low。"
+  },
+  "manual.api.providerAuthority": {
+    "en": "The Hub has no separate image-parameter schema API. For an option not listed here, query /api/v1/models for LLM capabilities, /api/image/config for image model ids/defaults, or consult the configured upstream provider documentation.",
+    "zh": "Hub 没有单独的图像参数 schema API。LLM 能力查 /api/v1/models，图像模型和默认值查 /api/image/config；其他未列出的图像参数请查当前上游 provider 文档。"
+  },
+  "usage.filters.metric": {
+    "en": "Metric",
+    "zh": "指标"
+  },
+  "usage.chartEmpty": {
+    "en": "No data in range",
+    "zh": "该范围内暂无数据。"
+  },
+  "usage.perf.loading": {
+    "en": "Loading request performance…",
+    "zh": "正在加载请求性能数据…"
+  },
+  "usage.perf.sampled": {
+    "en": "Showing {shown} of {total} requests (sampled)",
+    "zh": "抽样显示：范围内 {total} 个请求中的 {shown} 个"
+  },
+  "usage.perf.burstLabel": {
+    "en": "burst — no resolved decode window",
+    "zh": "突发投递，未形成有效 decode 窗口"
+  },
+  "tts.eyebrow": {
+    "en": "Audio tools",
+    "zh": "音频工具"
+  },
+  "tts.title": {
+    "en": "Text to speech",
+    "zh": "文本转语音"
+  },
+  "tts.description": {
+    "en": "Choose an independent speech engine and configure its native voice and output controls.",
+    "zh": "选择独立的语音引擎，并配置其原生音色和输出参数。"
+  },
+  "tts.status.ready": {
+    "en": "CATALOG READY",
+    "zh": "目录已就绪"
+  },
+  "tts.status.unavailable": {
+    "en": "NO MODEL",
+    "zh": "无可用模型"
+  },
+  "tts.empty.title": {
+    "en": "No speech models are available",
+    "zh": "没有可用的语音模型"
+  },
+  "tts.empty.description": {
+    "en": "Ask an administrator to configure the TTS deployment catalog and shared Foundry connection.",
+    "zh": "请管理员配置 TTS 部署目录和共享 Foundry 连接。"
+  },
+  "tts.field.engine": {
+    "en": "Speech engine",
+    "zh": "语音引擎"
+  },
+  "tts.engine.foundry": {
+    "en": "Azure OpenAI / Foundry",
+    "zh": "Azure OpenAI / Foundry"
+  },
+  "tts.engine.foundry.hint": {
+    "en": "OpenAI-compatible TTS models use the Foundry endpoint and model catalog.",
+    "zh": "OpenAI 兼容的 TTS 模型使用 Foundry 端点和模型目录。"
+  },
+  "tts.engine.azureSpeech": {
+    "en": "Azure AI Speech",
+    "zh": "Azure AI Speech"
+  },
+  "tts.engine.azureSpeech.hint": {
+    "en": "Uses the separate regional Azure Speech service, subscription key, native voices, and SSML.",
+    "zh": "使用独立的 Azure Speech 区域服务、订阅密钥、原生音色和 SSML。"
+  },
+  "tts.azure.unavailable.title": {
+    "en": "Azure AI Speech is not configured",
+    "zh": "Azure AI Speech 尚未配置"
+  },
+  "tts.azure.unavailable.description": {
+    "en": "Ask an administrator to configure the Azure AI Speech region and subscription key in Extra settings → TTS.",
+    "zh": "请管理员在“额外设置 → TTS”中配置 Azure AI Speech 区域和订阅密钥。"
+  },
+  "tts.azure.field.locale": {
+    "en": "Locale",
+    "zh": "语言区域"
+  },
+  "tts.azure.field.voice.hint": {
+    "en": "Enter an Azure voice short name; availability depends on your region.",
+    "zh": "请输入 Azure 音色 short name；可用性取决于你的区域。"
+  },
+  "tts.azure.voice.gallery": {
+    "en": "Browse Microsoft Voice Gallery",
+    "zh": "浏览微软音色库"
+  },
+  "tts.azure.field.style": {
+    "en": "Speaking style",
+    "zh": "表达风格"
+  },
+  "tts.azure.field.style.hint": {
+    "en": "Optional SSML style supported by the selected voice, such as cheerful or newscast.",
+    "zh": "可选 SSML 风格，须受所选音色支持，例如 cheerful 或 newscast。"
+  },
+  "tts.azure.field.pitch": {
+    "en": "Pitch (%)",
+    "zh": "音高 (%)"
+  },
+  "tts.azure.field.volume": {
+    "en": "Volume (%)",
+    "zh": "音量 (%)"
+  },
+  "tts.azure.voiceMismatch": {
+    "en": "The selected voice does not match this locale. Choose a compatible voice explicitly.",
+    "zh": "当前音色与语言区域不匹配，请显式选择兼容音色。"
+  },
+  "tts.field.input": {
+    "en": "Text",
+    "zh": "文本"
+  },
+  "tts.field.input.placeholder": {
+    "en": "Enter the text you want to hear…",
+    "zh": "输入要转换为语音的文本…"
+  },
+  "tts.field.input.count": {
+    "en": "{count} / {max} characters",
+    "zh": "{count} / {max} 个字符"
+  },
+  "tts.field.model": {
+    "en": "Speech model",
+    "zh": "语音模型"
+  },
+  "tts.field.voice": {
+    "en": "Voice",
+    "zh": "音色"
+  },
+  "tts.field.voice.hint": {
+    "en": "Enter a model-supported voice; suggestions are common OpenAI voices.",
+    "zh": "输入模型支持的音色；建议项是常见的 OpenAI 音色。"
+  },
+  "tts.field.speed": {
+    "en": "Speed",
+    "zh": "语速"
+  },
+  "tts.field.format": {
+    "en": "Output format",
+    "zh": "输出格式"
+  },
+  "tts.field.instructions": {
+    "en": "Voice instructions",
+    "zh": "语音指令"
+  },
+  "tts.field.instructions.placeholder": {
+    "en": "e.g. Warm, conversational delivery",
+    "zh": "例如：语气温和、像日常对话"
+  },
+  "tts.button.generate": {
+    "en": "Generate",
+    "zh": "生成"
+  },
+  "tts.button.generating": {
+    "en": "Generating…",
+    "zh": "正在生成…"
+  },
+  "tts.result.eyebrow": {
+    "en": "Result",
+    "zh": "生成结果"
+  },
+  "tts.result.title": {
+    "en": "Your audio",
+    "zh": "你的音频"
+  },
+  "tts.result.player": {
+    "en": "Generated speech audio player",
+    "zh": "生成语音播放器"
+  },
+  "tts.result.transcript": {
+    "en": "Transcript",
+    "zh": "文本"
+  },
+  "tts.button.play": {
+    "en": "Play",
+    "zh": "播放"
+  },
+  "tts.moreParameters": {
+    "en": "More parameters",
+    "zh": "更多参数"
+  },
+  "tts.fewerParameters": {
+    "en": "Fewer parameters",
+    "zh": "收起参数"
+  },
+  "tts.history.header": {
+    "en": "TTS history · {count}",
+    "zh": "TTS 历史 · {count}"
+  },
+  "tts.history.empty": {
+    "en": "No speech generations yet.",
+    "zh": "还没有语音生成记录。"
+  },
+  "tts.history.loadError": {
+    "en": "Unable to load TTS history.",
+    "zh": "无法加载 TTS 历史记录。"
+  },
+  "tts.history.playError": {
+    "en": "Unable to load this audio.",
+    "zh": "无法加载此音频。"
+  },
+  "tts.history.confirmClear": {
+    "en": "Clear all TTS history for this API key? This cannot be undone.",
+    "zh": "要清空此 API 密钥的全部 TTS 历史记录吗？此操作无法撤销。"
+  },
+  "tts.history.deleteTitle": {
+    "en": "Delete TTS entry?",
+    "zh": "删除这条 TTS 记录？"
+  },
+  "tts.history.deleteMessage": {
+    "en": "The saved text and audio will be deleted from this API key's history.",
+    "zh": "此条记录的文本和音频将从此 API 密钥的历史记录中删除。"
+  },
+  "tts.history.text": {
+    "en": "Text",
+    "zh": "文本"
+  },
+  "nav.manual.comfyui": {
+    "en": "ComfyUI API / CLI",
+    "zh": "ComfyUI API / CLI"
+  },
+  "page.manual.comfyui.title": {
+    "en": "ComfyUI API / CLI",
+    "zh": "ComfyUI API / CLI"
+  },
+  "manual.comfyui.intro": {
+    "en": "Two compatible entrances share one durable scheduler: the native ComfyUI UI gateway and the agent WebSocket. No custom task REST API is required.",
+    "zh": "原生 ComfyUI 界面网关与 Agent WebSocket 共用持久化调度器，不另设任务 REST API。"
+  },
+  "manual.comfyui.agent": {
+    "en": "Agent WebSocket",
+    "zh": "Agent WebSocket"
+  },
+  "manual.comfyui.auth": {
+    "en": "Authenticate the WebSocket upgrade with Authorization: Bearer <API key>. Never put credentials in URLs. Query-string credentials are rejected.",
+    "zh": "WS 握手使用 Authorization: Bearer <API key>，不要把凭证放进 URL；查询参数凭证会被拒绝。"
+  },
+  "manual.comfyui.operation": {
+    "en": "Operation",
+    "zh": "操作"
+  },
+  "manual.comfyui.purpose": {
+    "en": "Purpose",
+    "zh": "用途"
+  },
+  "manual.comfyui.method": {
+    "en": "Method",
+    "zh": "方法"
+  },
+  "manual.comfyui.submit": {
+    "en": "Replace the empty prompt example with a complete ComfyUI API-format graph. Submit one or many tasks in array order. Each task needs a caller-stable submission_id; input_files lists staged file ids used by the graph.",
+    "zh": "将空 prompt 示例替换为完整 ComfyUI API 工作流。一个或多个任务按数组顺序提交；每项需要稳定的 submission_id，input_files 列出工作流引用的暂存文件 ID。"
+  },
+  "manual.comfyui.results": {
+    "en": "Responses echo request_id. data.results preserves input order with task_id/status or an item error. Invalid items do not roll back accepted tasks. Authentication or malformed envelopes reject the operation.",
+    "zh": "响应回显 request_id；data.results 按输入顺序返回 task_id/status 或单项错误，无效项不回滚已接受任务；认证失败或消息格式错误拒绝整次操作。"
+  },
+  "manual.comfyui.retry": {
+    "en": "Retry the same submission_id with identical execution content after a disconnect to obtain the original task. Different content returns submission_conflict. To run again, use a new submission_id and retained file references. Disconnect does not cancel accepted tasks.",
+    "zh": "断线后用相同 submission_id 和相同执行内容重试可获得原任务；内容不同返回 submission_conflict。重新渲染使用新的 submission_id 和保留的文件引用。断线不会取消已接受的任务。"
+  },
+  "manual.comfyui.events": {
+    "en": "tasks.subscribe takes ids. Push events tasks.updated and tasks.progress identify task_id. On reconnect, query current status and resubscribe; progress is not a replayable event log.",
+    "zh": "tasks.subscribe 接收 ids；tasks.updated 和 tasks.progress 推送包含 task_id。重连后查询状态并重新订阅，进度事件不提供历史回放。"
+  },
+  "manual.comfyui.upload": {
+    "en": "Input uploads",
+    "zh": "输入文件上传"
+  },
+  "manual.comfyui.uploadSteps": {
+    "en": "Begin with byte size and SHA-256. If upload_required is false, use file.file_id and file.input_ref. Otherwise send raw binary messages, then files.upload.finish with transfer_id. Only one upload is active per connection; JSON controls remain usable. Finish returns file_id/input_ref. Use input_ref in the graph and file_id in input_files. Partial uploads are removed on disconnect or timeout; restart them. Completed files stay on persistent Hub storage and are sent upstream only when their task is dispatched.",
+    "zh": "先声明字节数和 SHA-256；upload_required 为 false 时直接使用 file.file_id 和 file.input_ref。否则发送原始二进制消息，再用 transfer_id 调用 files.upload.finish。每条连接同时一个上传，JSON 控制消息仍可使用。完成返回 file_id/input_ref；工作流使用 input_ref，input_files 使用 file_id。未完成上传在断线或超时后清理，需重新上传；已完成文件持久化到 Hub，仅在任务调度时传给底层。"
+  },
+  "manual.comfyui.dedup": {
+    "en": "Verified owned content skips transfer. Cross-owner identical files still require a verified upload before physical deduplication; permissions and task retention remain independent.",
+    "zh": "已验证的自有内容可跳过上传。跨用户相同文件仍需上传验证后才做物理去重；权限及任务保留期独立。"
+  },
+  "manual.comfyui.limits": {
+    "en": "No Hub backlog, batch-size, JSON-message, or binary-chunk count/size cap. Upload budgets follow detected ComfyUI --max-upload-size, defaulting to 100 MiB when the option is absent. Multipart overhead counts. Rate limiting, backpressure, and resource errors still apply.",
+    "zh": "不设 Hub 积压任务数、批量数量、JSON 消息或二进制分块大小上限。上传预算跟随 ComfyUI --max-upload-size，未指定时为 100 MiB，计入 multipart 开销；仍有频率控制、背压和资源错误。"
+  },
+  "manual.comfyui.download": {
+    "en": "HTTP output downloads",
+    "zh": "HTTP 输出下载"
+  },
+  "manual.comfyui.downloadAuth": {
+    "en": "Output bytes never travel over the agent WebSocket. Use the existing /comfyui/view route with a native session cookie. A Bearer header alone does not authenticate it. Obtain a new session after Hub restart or expiry; do not persist cookies in source control.",
+    "zh": "Agent WS 不传输出文件；使用原生 /comfyui/view 和 native session Cookie，单独 Bearer 头无效。Hub 重启或会话过期后重新获取，勿把 Cookie 提交到代码仓库。"
+  },
+  "manual.comfyui.native": {
+    "en": "Native compatibility gateway",
+    "zh": "原生兼容网关"
+  },
+  "manual.comfyui.nativeAuth": {
+    "en": "Native routes use the issued session cookie and enforce owner-only queue, history, cancellation, and media access. Metadata/static assets are version dependent; unrestricted global actions are not supported.",
+    "zh": "原生路径使用会话 Cookie，队列、历史、取消及文件仅限当前用户。元数据和静态资源依赖底层版本，不支持无权限的全局操作。"
+  },
+  "manual.comfyui.modelStore": {
+    "en": "Existing Bearer routes under /api/comfyui: GET /models, POST /models/download, GET /models/downloads, GET /models/download/:jobId, POST /models/download/:jobId/cancel, POST /models/delete, POST /plugins/actions. Model/plugin writes require their capabilities and affect the shared runtime. Admin operations use an Admin session and CSRF protection, not a user API key.",
+    "zh": "已有 Bearer 接口位于 /api/comfyui：GET /models、POST /models/download、GET /models/downloads、GET /models/download/:jobId、POST /models/download/:jobId/cancel、POST /models/delete、POST /plugins/actions。模型和插件操作需要对应权限并影响共享运行时；管理接口使用 Admin 会话及 CSRF，而非用户 API key。"
+  },
+  "manual.comfyui.retention": {
+    "en": "The upstream window is two total running/queued jobs. Scheduling rotates owners with FIFO within each owner. Terminal tasks and referenced staged inputs remain for 90 days after completion; active tasks keep their inputs. Expired records no longer authorize output downloads. Upstream media and models are not deleted.",
+    "zh": "底层运行及等待任务合计窗口为 2；按用户轮换，同用户 FIFO。终态任务和引用的暂存输入在结束后保留 90 天，活动任务保留输入；过期记录不再授权输出下载，不删除底层媒体和模型。"
+  },
+  "manual.comfyui.retired": {
+    "en": "Old /api/comfyui/prompt, /jobs, /history, and /view REST routes remain retired. Use agent WS or the native gateway, not invented /tasks or /outputs routes.",
+    "zh": "旧 /api/comfyui/prompt、/jobs、/history、/view REST 路径仍停用；使用 Agent WS 或原生网关，不使用额外的 /tasks 或 /outputs 路径。"
+  },
+  "manual.comfyui.op.tasks.submit": {
+    "en": "Create independent tasks with partial acceptance",
+    "zh": "逐项创建，允许部分成功"
+  },
+  "manual.comfyui.op.tasks.get": {
+    "en": "Read owned status and HTTP output URLs",
+    "zh": "查询自己的状态及 HTTP 输出链接"
+  },
+  "manual.comfyui.op.tasks.cancel": {
+    "en": "Cancel owned tasks",
+    "zh": "取消自己的任务"
+  },
+  "manual.comfyui.op.tasks.subscribe": {
+    "en": "Subscribe to owned task changes",
+    "zh": "订阅自己的任务变化"
+  },
+  "manual.comfyui.op.tasks.unsubscribe": {
+    "en": "Remove subscriptions",
+    "zh": "取消订阅"
+  },
+  "manual.comfyui.op.files.upload.begin": {
+    "en": "Check verified reuse or begin upload",
+    "zh": "查重或开始上传"
+  },
+  "manual.comfyui.op.files.upload.finish": {
+    "en": "Verify and finalize staged input",
+    "zh": "验证并完成暂存文件"
+  },
+  "manual.comfyui.op.files.upload.abort": {
+    "en": "Remove incomplete upload",
+    "zh": "移除未完成上传"
+  },
+  "manual.comfyui.guide.cookie": {
+    "en": "Native session Cookie; Bearer alone is insufficient",
+    "zh": "Native session Cookie；仅传 Bearer 不够"
+  },
+  "manual.comfyui.ref.intro": {
+    "en": "Supported Hub endpoints. Expand an API for parameters, response fields and usage. All routes are relative to the current host.",
+    "zh": "Hub 支持的接口。展开 API 查看参数、响应字段及使用说明；所有路径均相对于当前站点。"
+  },
+  "manual.comfyui.ref.urls": {
+    "en": "Supported URLs / APIs",
+    "zh": "支持的 URL / API"
+  },
+  "manual.comfyui.ref.params": {
+    "en": "Supported parameters",
+    "zh": "支持的参数"
+  },
+  "manual.comfyui.ref.field": {
+    "en": "Field",
+    "zh": "字段"
+  },
+  "manual.comfyui.ref.type": {
+    "en": "Type",
+    "zh": "类型"
+  },
+  "manual.comfyui.ref.required": {
+    "en": "Required",
+    "zh": "必填"
+  },
+  "manual.comfyui.ref.yes": {
+    "en": "Yes",
+    "zh": "是"
+  },
+  "manual.comfyui.ref.no": {
+    "en": "No",
+    "zh": "否"
+  },
+  "manual.comfyui.ref.response": {
+    "en": "Response",
+    "zh": "响应"
+  },
+  "manual.comfyui.ref.usage": {
+    "en": "Usage",
+    "zh": "使用说明"
+  },
+  "manual.comfyui.ref.native": {
+    "en": "Native ComfyUI HTTP / WebSocket",
+    "zh": "原生 ComfyUI HTTP / WebSocket"
+  },
+  "manual.comfyui.ref.agent": {
+    "en": "Agent WebSocket",
+    "zh": "Agent WebSocket"
+  },
+  "manual.comfyui.ref.models": {
+    "en": "Model store / plugins",
+    "zh": "模型仓库 / 插件"
+  },
+  "manual.comfyui.ref.auth": {
+    "en": "Authentication / permissions",
+    "zh": "认证 / 权限"
+  },
+  "manual.comfyui.ref.none": {
+    "en": "No parameters.",
+    "zh": "无参数。"
+  },
+  "manual.comfyui.ref.envelope": {
+    "en": "Message envelope",
+    "zh": "消息封装"
+  },
+  "manual.comfyui.ref.events": {
+    "en": "WebSocket events",
+    "zh": "WebSocket 事件"
+  },
+  "manual.comfyui.ref.task": {
+    "en": "Task snapshot",
+    "zh": "任务快照"
+  },
+  "manual.comfyui.ref.session": {
+    "en": "Creates a native session cookie; Bearer API key required. Use the cookie on /comfyui/*; validity is 30 minutes, renewed on use.",
+    "zh": "通过 Bearer API key 创建原生会话 Cookie；访问 /comfyui/* 时携带该 Cookie，有效期 30 分钟，使用时续期。"
+  },
+  "manual.comfyui.ref.prompt": {
+    "en": "Submit an API-format graph in prompt. The returned prompt_id may initially be a Hub job ID.",
+    "zh": "prompt 填入 API 格式的工作流图；返回的 prompt_id 最初可能是 Hub 任务 ID。"
+  },
+  "manual.comfyui.ref.queue": {
+    "en": "GET lists this key’s running and pending jobs, including Hub pending jobs. POST deletes only the supplied owned prompt IDs; global clearing is restricted.",
+    "zh": "GET 返回当前 key 的运行及等待任务，包含 Hub 待投递任务；POST 仅删除指定的所属 prompt ID，不允许全局清空。"
+  },
+  "manual.comfyui.ref.interrupt": {
+    "en": "Cancels the current key’s first running task. No prompt ID parameter; returns 404 when none is running.",
+    "zh": "取消当前 key 的首个运行任务，无 prompt ID 参数；没有运行任务时返回 404。"
+  },
+  "manual.comfyui.ref.history": {
+    "en": "Returns retained history for this key only. promptId selects one owned task.",
+    "zh": "仅返回当前 key 的保留历史；promptId 指定一个所属任务。"
+  },
+  "manual.comfyui.ref.view": {
+    "en": "Download an owned output over HTTP using the native cookie; Agent WebSocket does not transfer output bytes.",
+    "zh": "通过 HTTP 和原生 Cookie 下载所属输出文件；Agent WebSocket 不传输输出文件内容。"
+  },
+  "manual.comfyui.ref.image": {
+    "en": "Multipart image upload. Native HTTP limits depend on deployment; large agent inputs use staged binary uploads.",
+    "zh": "multipart 图片上传；原生 HTTP 大小限制取决于部署，大型 Agent 输入使用分阶段二进制上传。"
+  },
+  "manual.comfyui.ref.metadata": {
+    "en": "Read native runtime or node metadata. These endpoints do not submit workflows.",
+    "zh": "读取原生运行环境或节点元数据，不提交工作流。"
+  },
+  "manual.comfyui.ref.nativews": {
+    "en": "Native ComfyUI status/progress stream. Cookie authentication; clientId associates workflow progress with the client.",
+    "zh": "原生 ComfyUI 状态及进度流；使用 Cookie 认证，clientId 用于关联客户端与工作流进度。"
+  },
+  "manual.comfyui.ref.agentauth": {
+    "en": "Authorization: Bearer API_KEY in the upgrade handshake; requires comfyui access. Browser WebSocket cannot set this header. No query-token authentication.",
+    "zh": "升级握手中设置 Authorization: Bearer API_KEY，需 comfyui 权限。浏览器 WebSocket 无法设置该请求头，不支持 query token 认证。"
+  },
+  "manual.comfyui.ref.correlation": {
+    "en": "Send version=1, request_id, type and data. Responses echo request_id and carry data or error(code, message). Task arrays return data.results in input order; each item can fail independently.",
+    "zh": "发送 version=1、request_id、type 和 data；响应回传 request_id，包含 data 或 error(code, message)。任务数组按输入顺序返回 data.results，各项可独立失败。"
+  },
+  "manual.comfyui.ref.submit": {
+    "en": "submission_id identifies a logical render per key. Replay the same payload to recover its task; changed payload returns submission_conflict. Use a new ID to render again. Declare staged file IDs in input_files and reference their input_ref in the graph.",
+    "zh": "submission_id 在同一 key 下标识一次逻辑渲染；相同请求重试返回原任务，不同内容返回 submission_conflict。重新渲染需使用新 ID。input_files 声明暂存文件 ID，并在图中使用其 input_ref。"
+  },
+  "manual.comfyui.ref.ids": {
+    "en": "ids contains owned task IDs. Subscriptions last only for this socket; reconnect, query tasks.get and subscribe again.",
+    "zh": "ids 为所属任务 ID 数组。订阅仅在当前连接有效；重连后用 tasks.get 恢复状态并重新订阅。"
+  },
+  "manual.comfyui.ref.begin": {
+    "en": "If upload_required=false, reuse data.file. Otherwise await transfer_id, then send binary bytes in order on this socket. One upload at a time. The limit follows upstream --max-upload-size (100 MiB when valid argv omits it); unknown metadata rejects uploads.",
+    "zh": "upload_required=false 时复用 data.file；否则取得 transfer_id 后在当前连接按顺序发送二进制内容；同一连接仅允许一个上传。上限跟随上游 --max-upload-size（有效 argv 未设置时为 100 MiB），元数据未知时拒绝上传。"
+  },
+  "manual.comfyui.ref.finish": {
+    "en": "After all bytes are sent, finish verifies size and SHA-256. File fields are directly in data. Abort, disconnect or 15 minutes of upload inactivity removes incomplete staging.",
+    "zh": "全部内容发送后，finish 校验大小及 SHA-256，文件字段直接位于 data。abort、断连或上传空闲 15 分钟会清理未完成暂存。"
+  },
+  "manual.comfyui.ref.abort": {
+    "en": "Discard the active incomplete upload on this socket.",
+    "zh": "丢弃当前连接中未完成的上传。"
+  },
+  "manual.comfyui.ref.updated": {
+    "en": "Sent after subscription and whenever the task snapshot changes; includes outputs and terminal status. No request_id.",
+    "zh": "订阅后及任务快照变化时发送，包含输出及终态，无 request_id。"
+  },
+  "manual.comfyui.ref.progress": {
+    "en": "Best-effort live upstream progress for subscribed agent tasks; may be absent. Native-source tasks do not receive this agent progress stream.",
+    "zh": "订阅 Agent 任务的上游实时进度，尽力提供，可能缺失；原生来源任务不提供此 Agent 进度流。"
+  },
+  "manual.comfyui.ref.snapshot": {
+    "en": "Output URLs require the native cookie. Use tasks.get to recover the current snapshot after disconnect.",
+    "zh": "输出 URL 需要原生 Cookie；断连后使用 tasks.get 恢复当前快照。"
+  },
+  "manual.comfyui.ref.modelread": {
+    "en": "Requires Bearer authentication and comfyui.models.manage, including inventory and download status reads.",
+    "zh": "需要 Bearer 认证及 comfyui.models.manage 权限，包括模型清单和下载状态查询。"
+  },
+  "manual.comfyui.ref.modeldownload": {
+    "en": "Start an asynchronous model download. category is a model category; filename is a relative path without traversal. Poll the returned job ID for completion.",
+    "zh": "启动异步模型下载；category 为模型类别，filename 为不包含路径穿越的相对路径。使用返回的任务 ID 查询完成状态。"
+  },
+  "manual.comfyui.ref.modeldelete": {
+    "en": "Delete the specified model file; requires comfyui.models.manage.",
+    "zh": "删除指定模型文件，需要 comfyui.models.manage 权限。"
+  },
+  "manual.comfyui.ref.plugin": {
+    "en": "Requires comfyui.plugins.manage. Actions: install, update, enable, disable, uninstall. Registry packageId required; rollback is Admin-only.",
+    "zh": "需要 comfyui.plugins.manage 权限。操作：install、update、enable、disable、uninstall。packageId 为注册表包 ID；rollback 仅限 Admin。"
+  },
+  "manual.comfyui.ref.limits": {
+    "en": "No unfinished-job count cap. Fair owner rotation with FIFO within each owner; upstream window 2. Agent rate: 120 submission items/control operations per minute per key. Terminal records retained 90 days.",
+    "zh": "未完成任务无数量上限；用户间轮转、用户内 FIFO，上游窗口为 2。Agent 限速为每 key 每分钟 120 个提交项/控制操作；终态记录保留 90 天。"
+  },
+  "manual.comfyui.ref.rules": {
+    "en": "Limits and errors",
+    "zh": "限制与错误"
+  },
+  "manual.comfyui.ref.errors": {
+    "en": "401: authentication; 404: task/output absent or not owned; 429: rate limit; submission_conflict: reused ID with changed content. Inspect error.code and error.message.",
+    "zh": "401：认证失败；404：任务/输出不存在或不属于当前 key；429：请求限速；submission_conflict：相同 ID 提交不同内容。检查 error.code 和 error.message。"
+  },
+  "nav.agent": {
+    "en": "Agent",
+    "zh": "Agent"
+  },
+  "nav.workspace": {
+    "en": "Fleet",
+    "zh": "集群"
+  },
+  "page.workspace.title": {
+    "en": "Fleet",
+    "zh": "集群"
+  },
+  "page.agent.title": {
+    "en": "Agent",
+    "zh": "Agent"
+  },
+  "agent.tabs": {
+    "en": "Agent tabs",
+    "zh": "Agent 标签页"
+  },
+  "agent.settings": {
+    "en": "Settings",
+    "zh": "设置"
+  },
+  "agent.autoRename": {
+    "en": "Auto-rename",
+    "zh": "自动重命名"
+  },
+  "agent.deleteMessage": {
+    "en": "Active work will be stopped. Session history will be deleted; workspace files will be kept.",
+    "zh": "将停止此对话的任务并永久删除对话记录，工作目录中的文件会保留。"
+  },
+  "agent.compaction": {
+    "en": "Compaction",
+    "zh": "上下文压缩"
+  },
+  "agent.autoCompaction": {
+    "en": "Auto-compaction",
+    "zh": "自动压缩"
+  },
+  "agent.retryGroup": {
+    "en": "Retries",
+    "zh": "重试"
+  },
+  "agent.retry": {
+    "en": "Retry",
+    "zh": "重试"
+  },
+  "agent.thresholdTokens": {
+    "en": "Auto-compaction threshold (tokens)",
+    "zh": "自动压缩阈值（tokens）"
+  },
+  "agent.autoCompactAt": {
+    "en": "Auto-compact at {tokens} tokens",
+    "zh": "达到 {tokens} tokens 后自动压缩"
+  },
+  "agent.keepRecentTokens": {
+    "en": "Keep recent tokens",
+    "zh": "保留近期 Token 数"
+  },
+  "agent.maxRetries": {
+    "en": "Max retries",
+    "zh": "最大重试次数"
+  },
+  "agent.baseDelay": {
+    "en": "Base delay (ms)",
+    "zh": "基础延迟（毫秒）"
+  },
+  "agent.delivery": {
+    "en": "Message delivery",
+    "zh": "消息发送"
+  },
+  "agent.steeringMode": {
+    "en": "Steering mode",
+    "zh": "中途消息"
+  },
+  "agent.followUpMode": {
+    "en": "Follow-up mode",
+    "zh": "跟进消息"
+  },
+  "agent.deliveryAll": {
+    "en": "All",
+    "zh": "全部"
+  },
+  "agent.deliveryOne": {
+    "en": "One at a time",
+    "zh": "每次一条"
+  },
+  "agent.images": {
+    "en": "Images",
+    "zh": "图片"
+  },
+  "agent.autoResize": {
+    "en": "Auto-resize images",
+    "zh": "自动调整图片大小"
+  },
+  "agent.blockImages": {
+    "en": "Block images",
+    "zh": "禁用图片"
+  },
+  "agent.settingsHint": {
+    "en": "Pi settings apply after the current operation.",
+    "zh": "Pi 设置将在当前操作结束后生效。"
+  },
+  "agent.context": {
+    "en": "Context",
+    "zh": "上下文"
+  },
+  "agent.contextUnknown": {
+    "en": "Context unavailable",
+    "zh": "上下文大小暂不可用"
+  },
+  "agent.estimated": {
+    "en": "estimated",
+    "zh": "估算"
+  },
+  "agent.compact": {
+    "en": "Compact",
+    "zh": "压缩"
+  },
+  "agent.compactState": {
+    "en": "Compact: {state}",
+    "zh": "压缩：{state}"
+  },
+  "agent.compact.queued": {
+    "en": "queued",
+    "zh": "排队中"
+  },
+  "agent.compact.running": {
+    "en": "running",
+    "zh": "执行中"
+  },
+  "agent.compact.completed": {
+    "en": "completed",
+    "zh": "已完成"
+  },
+  "agent.compact.failed": {
+    "en": "failed",
+    "zh": "失败"
+  },
+  "agent.artifact.results": {
+    "en": "Results",
+    "zh": "成果"
+  },
+  "agent.artifact.file": {
+    "en": "File",
+    "zh": "文件"
+  },
+  "agent.artifact.archive": {
+    "en": "ZIP archive",
+    "zh": "ZIP 压缩包"
+  },
+  "agent.artifact.downloadZip": {
+    "en": "Download ZIP",
+    "zh": "下载 ZIP"
+  },
+  "agent.artifact.preview": {
+    "en": "Preview",
+    "zh": "预览"
+  },
+  "agent.artifact.openPreview": {
+    "en": "Open preview",
+    "zh": "新窗口预览"
+  },
+  "agent.artifact.closePreview": {
+    "en": "Close preview",
+    "zh": "关闭预览"
+  },
+  "agent.artifact.previewTitle": {
+    "en": "Website preview",
+    "zh": "网页预览"
+  },
+  "agent.artifact.privateLive": {
+    "en": "Private · temporary · live updates",
+    "zh": "私有 · 临时 · 实时更新"
+  },
+  "agent.artifact.refresh": {
+    "en": "Refresh preview",
+    "zh": "刷新预览"
+  },
+  "agent.artifact.unavailable": {
+    "en": "The result file is no longer available.",
+    "zh": "成果文件已不可用。"
+  },
+  "agent.artifact.previewUnavailable": {
+    "en": "Preview is unavailable or has expired.",
+    "zh": "预览不可用或已过期。"
+  },
+  "agent.artifact.previewExpired": {
+    "en": "Preview expired. Ask the Agent to publish the website again; the download is still available.",
+    "zh": "预览已过期，请让 Agent 重新发布网页；文件仍可下载。"
+  },
+  "agent.message": {
+    "en": "Agent message",
+    "zh": "Agent 消息"
+  },
+  "agent.empty": {
+    "en": "Give Pi a task. Work continues when you leave this page.",
+    "zh": "给 Pi 一个任务。离开页面后任务仍会继续。"
+  },
+  "agent.goal": {
+    "en": "Goal",
+    "zh": "目标"
+  },
+  "agent.nextAction": {
+    "en": "Next action",
+    "zh": "下一步"
+  },
+  "agent.toolResult": {
+    "en": "Tool result",
+    "zh": "工具结果"
+  },
+  "agent.attachFiles": {
+    "en": "Attach files",
+    "zh": "添加文件"
+  },
+  "agent.uploading": {
+    "en": "Uploading…",
+    "zh": "上传中…"
+  },
+  "agent.attachmentLimit": {
+    "en": "Attachments must total at most 20 MiB and 64 files.",
+    "zh": "附件总大小不超过 20 MiB，数量不超过 64 个。"
+  },
+  "agent.queued": {
+    "en": "{count} queued",
+    "zh": "{count} 项排队中"
+  },
+  "agent.pause": {
+    "en": "Pause",
+    "zh": "暂停"
+  },
+  "agent.recoveryHint": {
+    "en": "Some actions may have completed before restart. Verify their external outcome and record your resolution; uncertain inputs are not replayed. Then Resume explicitly.",
+    "zh": "部分操作可能在重启前已完成。请确认外部结果并记录处理结论，不会自动重放不确定的输入。随后手动继续。"
+  },
+  "agent.recoveryNote": {
+    "en": "Recovery resolution",
+    "zh": "恢复处理结论"
+  },
+  "agent.resolveRecovery": {
+    "en": "Record resolution",
+    "zh": "记录结论"
+  },
+  "agent.reason.process_restart": {
+    "en": "Runtime restarted. Work is paused; Resume explicitly.",
+    "zh": "运行时已重启。任务已暂停，请手动继续。"
+  },
+  "agent.reason.no_progress": {
+    "en": "Blocked: no new observed evidence. Resolve the blocker before Resume.",
+    "zh": "已阻塞：没有新的可验证进展。解决阻塞后再继续。"
+  },
+  "agent.reason.user_pause": {
+    "en": "Paused by you.",
+    "zh": "已手动暂停。"
+  },
+  "agent.reason.user_stop": {
+    "en": "Stopped by you.",
+    "zh": "已手动停止。"
+  },
+  "agent.reason.goal_blocker": {
+    "en": "The goal is blocked. Resolve the blocker before continuing.",
+    "zh": "目标遇到阻碍，解决后可继续。"
+  },
+  "agent.reason.explicit_budget": {
+    "en": "The task reached its configured time or token limit.",
+    "zh": "任务已达到设定的时间或 Token 限制。"
+  },
+  "agent.reason.native_abort_failed": {
+    "en": "Unable to stop execution. Verify unfinished actions before continuing.",
+    "zh": "未能停止执行，请先确认尚未结束的操作。"
+  },
+  "agent.reason.stopped_tool_outcome_unconfirmed": {
+    "en": "Stopped. Verify the outcome of any unfinished tool actions.",
+    "zh": "已停止，请确认未结束的工具操作是否已生效。"
+  },
+  "agent.reason.storage_unavailable": {
+    "en": "Session storage is unavailable. Execution has been interrupted.",
+    "zh": "对话存储不可用，执行已中断。"
+  },
+  "agent.reason.storage_unavailable_abort_failed": {
+    "en": "Session storage is unavailable and execution could not be stopped. Check unfinished actions.",
+    "zh": "对话存储不可用，且未能停止执行。请确认尚未结束的操作。"
+  },
+  "agent.reason.process_restart_after_stop": {
+    "en": "The runtime restarted after Stop. Work remains stopped.",
+    "zh": "运行环境在停止后重启，任务仍保持停止状态。"
+  },
+  "agent.reason.no_progress_abort_failed": {
+    "en": "No new progress and execution could not be stopped. Check unfinished actions.",
+    "zh": "没有新的进展，且未能停止执行。请确认尚未结束的操作。"
+  },
+  "agent.reason.completion_abort_failed": {
+    "en": "The goal was verified, but execution could not be stopped. Check unfinished actions.",
+    "zh": "目标已验证完成，但未能停止执行。请确认尚未结束的操作。"
+  },
+  "agent.reason.explicit_budget_abort_failed": {
+    "en": "The task reached its limit, but execution could not be stopped. Check unfinished actions.",
+    "zh": "任务已达到限制，但未能停止执行。请确认尚未结束的操作。"
+  },
+  "agent.status.idle": {
+    "en": "Idle",
+    "zh": "空闲"
+  },
+  "agent.status.running": {
+    "en": "Running",
+    "zh": "运行中"
+  },
+  "agent.status.paused": {
+    "en": "Paused",
+    "zh": "已暂停"
+  },
+  "agent.status.blocked": {
+    "en": "Blocked",
+    "zh": "已阻塞"
+  },
+  "agent.status.limited": {
+    "en": "Limited",
+    "zh": "已达限制"
+  },
+  "agent.status.stopped": {
+    "en": "Stopped",
+    "zh": "已停止"
+  },
+  "agent.status.completed": {
+    "en": "Completed",
+    "zh": "已完成"
+  },
+  "agent.status.failed": {
+    "en": "Failed",
+    "zh": "失败"
+  },
+  "agent.compactPrompt": {
+    "en": "Compact context?",
+    "zh": "压缩较早的上下文？"
+  },
+  "agent.reasoningSummary": {
+    "en": "Reasoning",
+    "zh": "推理过程"
+  },
+  "agent.toolsSummary": {
+    "en": "Tools · {count}",
+    "zh": "工具操作 · {count} 次"
+  },
+  "agent.toolsFailed": {
+    "en": "{count} failed",
+    "zh": "{count} 次失败"
+  },
+  "agent.taskStatus.idle": {
+    "en": "Ready",
+    "zh": "准备就绪"
+  },
+  "agent.taskStatus.running": {
+    "en": "Task running",
+    "zh": "任务执行中"
+  },
+  "agent.taskStatus.paused": {
+    "en": "Task paused",
+    "zh": "任务已暂停"
+  },
+  "agent.taskStatus.blocked": {
+    "en": "Task blocked",
+    "zh": "任务受阻"
+  },
+  "agent.taskStatus.limited": {
+    "en": "Task limit reached",
+    "zh": "任务已达限制"
+  },
+  "agent.taskStatus.stopped": {
+    "en": "Task stopped",
+    "zh": "任务已停止"
+  },
+  "agent.taskStatus.completed": {
+    "en": "Task completed",
+    "zh": "任务已完成"
+  },
+  "agent.taskStatus.failed": {
+    "en": "Task failed",
+    "zh": "任务失败"
+  },
+  "tts.engine.breeze": {
+    "en": "Breeze TTS 2",
+    "zh": "Breeze TTS 2"
+  },
+  "tts.breeze.instruction": {
+    "en": "Voice design instruction",
+    "zh": "声音设计指令"
+  },
+  "tts.breeze.instruction.placeholder": {
+    "en": "Describe the voice, tone, emotion and delivery in the same language as the text.",
+    "zh": "用与正文相同的语言描述音色、语气、情感和说话方式。"
+  },
+  "tts.breeze.cfg": {
+    "en": "CFG scale",
+    "zh": "CFG 引导强度"
+  },
+  "tts.breeze.seed": {
+    "en": "Seed",
+    "zh": "随机种子"
+  },
+  "tts.breeze.speaker": {
+    "en": "Speaker tag",
+    "zh": "说话人标签"
+  },
+  "tts.breeze.engine.hint": {
+    "en": "The checkpoint is chosen at service startup; S0 is an internal tag, not a selectable voice. Shape the voice with the instruction field. Native output is fixed mono PCM; browser playback and downloads wrap it as WAV without changing samples.",
+    "zh": "模型在服务启动时选择，S0 是内部标签而非可选音色。请通过声音设计指令调整声音。原生输出固定为单声道 PCM；浏览器播放和下载仅封装为 WAV，不改变采样。"
+  },
+  "tts.breeze.unavailable": {
+    "en": "Breeze TTS is unavailable",
+    "zh": "Breeze TTS 不可用"
+  },
+  "tts.breeze.unavailable.description": {
+    "en": "Ask an administrator to configure the private Breeze TTS service. Research and non-commercial use only.",
+    "zh": "请管理员配置私有 Breeze TTS 服务。仅限研究和非商业用途。"
+  },
+  "nav.manual.dsh": {
+    "en": "DeepSeek Harness",
+    "zh": "DeepSeek Harness"
+  },
+  "page.manual.dsh.title": {
+    "en": "DeepSeek Harness",
+    "zh": "DeepSeek Harness"
+  },
+  "manual.dsh.intro": {
+    "en": "Use DeepSeek Harness with models authorized by your ai-proxy-hub key. Each provider uses its own scoped endpoint so identical model IDs never select the wrong upstream.",
+    "zh": "使用 ai-proxy-hub 密钥授权的模型运行 DeepSeek Harness。每个上游使用独立的 provider 路径，避免同名模型被路由到错误的上游。"
+  },
+  "manual.dsh.setup.title": {
+    "en": "Start and discover models",
+    "zh": "启动并发现模型"
+  },
+  "manual.dsh.setup.body": {
+    "en": "Install DeepSeek Harness using its official instructions. Set your Hub API key in the environment, then start the web UI. Do not use your upstream DeepSeek secret as the Hub key.",
+    "zh": "按官方说明安装 DeepSeek Harness。将 Hub API key 设置为环境变量，再启动网页界面。不要将上游 DeepSeek 密钥当作 Hub 密钥。"
+  },
+  "manual.dsh.discovery": {
+    "en": "Inspect the authenticated aggregate catalog, or use a provider-scoped models URL to discover only that provider. In Settings → Models add a Custom model API using the scoped base URL and your Hub key.",
+    "zh": "查看带鉴权的聚合模型目录，或使用 provider 专属 models 地址只发现该上游。在 Settings → Models 中新增 Custom model API，填写专属 base URL 和 Hub 密钥。"
+  },
+  "manual.dsh.config.title": {
+    "en": "Optional profile configuration",
+    "zh": "可选：配置 profile"
+  },
+  "manual.dsh.config.body": {
+    "en": "For Chat Completions, merge this provider entry into your existing profile. Select only models actually listed for your key; adjust context and output limits to the catalog. The example uses the official provider.",
+    "zh": "如使用 Chat Completions，可将此 provider 条目合并到现有 profile。仅选择密钥目录中实际列出的模型，并按目录调整上下文及输出上限。示例使用官方上游。"
+  },
+  "manual.dsh.notes.title": {
+    "en": "Protocol and provider isolation",
+    "zh": "协议和上游隔离"
+  },
+  "manual.dsh.notes.body": {
+    "en": "To use self-host, add a separate provider with base URL /api/self-host/v1 and its own listed model IDs. For OpenAI Responses use the same scoped base URL; for Anthropic Messages use the scoped base without /v1 (for example /api/deepseek), since the SDK appends /v1/messages. Add a separate custom provider for each protocol. Do not reuse a model ID from another provider. Restart the Harness after changing environment variables.",
+    "zh": "使用 self-host 时，新增独立 provider，base URL 为 /api/self-host/v1，并使用该上游目录中的模型 ID。OpenAI Responses 使用同一专属 base URL；Anthropic Messages 的 base URL 不带 /v1（例如 /api/deepseek），SDK 会自动追加 /v1/messages。每个协议需新增独立 provider。不要混用其他上游的模型 ID。更改环境变量后重启 Harness。"
+  },
+  "manual.dsh.official": {
+    "en": "DeepSeek Harness provider documentation",
+    "zh": "DeepSeek Harness provider 官方文档"
+  },
+  "pricing.deepseek.note": {
+    "en": "DeepSeek rows use the current flat official rates; the former peak/off-peak split no longer applies. Estimates exclude search/fetch charges.",
+    "zh": "DeepSeek 行按现行官方平价计费；原有的峰谷分时费率已不再适用。估算不包含搜索/抓取费用。"
+  },
+  "pricing.deepseek.link": {
+    "en": "Official DeepSeek pricing",
+    "zh": "DeepSeek 官方价格"
+  },
+  "agent.reasoningUnsupported": {
+    "en": "The Agent runtime cannot express this tier.",
+    "zh": "Agent 运行时无法表达该档位。"
+  },
+  "agent.contextStale": {
+    "en": "Send a message to apply this model; its context reading appears then.",
+    "zh": "发送消息后才会应用该模型，届时显示它的上下文读数。"
+  },
+  "fleet.devices": {
+    "en": "Devices",
+    "zh": "设备"
+  },
+  "fleet.kanban": {
+    "en": "Kanban",
+    "zh": "看板"
+  },
+  "fleet.sessions": {
+    "en": "Sessions",
+    "zh": "会话"
+  },
+  "fleet.chat_rich": {
+    "en": "Chat · Rich",
+    "zh": "聊天 · 富文本"
+  },
+  "fleet.chat_tui": {
+    "en": "Chat · TUI",
+    "zh": "聊天 · 终端"
+  },
+  "fleet.chat": {
+    "en": "Chat",
+    "zh": "聊天"
+  },
+  "fleet.model_and_thinking": {
+    "en": "Model {model}, thinking {thinking}",
+    "zh": "模型 {model}，思考 {thinking}"
+  },
+  "fleet.tui_mode": {
+    "en": "TUI mode",
+    "zh": "终端模式"
+  },
+  "fleet.chat_mode": {
+    "en": "Chat mode",
+    "zh": "聊天模式"
+  },
+  "fleet.drag_to_move": {
+    "en": "Drag to move",
+    "zh": "拖动以移动"
+  },
+  "fleet.more_pane_controls": {
+    "en": "More pane controls",
+    "zh": "更多窗格控制"
+  },
+  "fleet.pane_view": {
+    "en": "Pane view",
+    "zh": "面板视图"
+  },
+  "fleet.back": {
+    "en": "Back",
+    "zh": "后退"
+  },
+  "fleet.forward": {
+    "en": "Forward",
+    "zh": "前进"
+  },
+  "fleet.filter_sessions": {
+    "en": "Filter sessions",
+    "zh": "筛选会话"
+  },
+  "fleet.filter": {
+    "en": "Filter…",
+    "zh": "筛选…"
+  },
+  "fleet.close_pane": {
+    "en": "Close pane",
+    "zh": "关闭面板"
+  },
+  "fleet.new_pane_left": {
+    "en": "New pane left",
+    "zh": "向左分屏"
+  },
+  "fleet.new_pane_right": {
+    "en": "New pane right",
+    "zh": "向右分屏"
+  },
+  "fleet.new_pane_top": {
+    "en": "New pane top",
+    "zh": "向上分屏"
+  },
+  "fleet.new_pane_bottom": {
+    "en": "New pane bottom",
+    "zh": "向下分屏"
+  },
+  "fleet.workspace_unavailable": {
+    "en": "Workspace unavailable",
+    "zh": "工作区暂不可用"
+  },
+  "fleet.loading_workspace": {
+    "en": "Loading workspace…",
+    "zh": "正在加载工作区…"
+  },
+  "fleet.resize_columns": {
+    "en": "Resize columns",
+    "zh": "调整列宽"
+  },
+  "fleet.resize_rows": {
+    "en": "Resize rows",
+    "zh": "调整行高"
+  },
+  "fleet.workspace_panes": {
+    "en": "Workspace panes",
+    "zh": "工作区面板"
+  },
+  "fleet.hold_to_reorder": {
+    "en": "Hold to reorder",
+    "zh": "长按排序"
+  },
+  "fleet.retry": {
+    "en": "Retry",
+    "zh": "重试"
+  },
+  "fleet.pager.prev": {
+    "en": "‹ Prev",
+    "zh": "‹ 上一页"
+  },
+  "fleet.pager.next": {
+    "en": "Next ›",
+    "zh": "下一页 ›"
+  },
+  "fleet.no_sessions_yet_ask_the_agent_something_to_start_one": {
+    "en": "No sessions yet. Ask the agent something to start one.",
+    "zh": "暂无会话，向 Agent 发送消息即可开始。"
+  },
+  "fleet.no_sessions_yet": {
+    "en": "No sessions yet.",
+    "zh": "暂无会话。"
+  },
+  "fleet.new_session": {
+    "en": "New session",
+    "zh": "新会话"
+  },
+  "fleet.delete_session": {
+    "en": "Delete session",
+    "zh": "删除会话"
+  },
+  "fleet.delete_session_title": {
+    "en": "Delete session: \"{name}\"?",
+    "zh": "删除会话：\"{name}\"？"
+  },
+  "fleet.delete_session_name": {
+    "en": "Delete session: {name}",
+    "zh": "删除会话：{name}"
+  },
+  "fleet.this_cannot_be_undone": {
+    "en": "This cannot be undone.",
+    "zh": "此操作无法撤销。"
+  },
+  "fleet.cancel": {
+    "en": "Cancel",
+    "zh": "取消"
+  },
+  "fleet.delete": {
+    "en": "Delete",
+    "zh": "删除"
+  },
+  "fleet.deleting": {
+    "en": "Deleting…",
+    "zh": "正在删除…"
+  },
+  "fleet.idle": {
+    "en": "Todo / Pending",
+    "zh": "待处理"
+  },
+  "fleet.active": {
+    "en": "In progress",
+    "zh": "进行中"
+  },
+  "fleet.finished": {
+    "en": "Finished",
+    "zh": "已结束"
+  },
+  "fleet.kanban.toggle": {
+    "en": "Show all sessions",
+    "zh": "显示全部会话"
+  },
+  "fleet.commands": {
+    "en": "Commands",
+    "zh": "命令"
+  },
+  "fleet.message": {
+    "en": "Message",
+    "zh": "消息"
+  },
+  "fleet.message_placeholder": {
+    "en": "Message…",
+    "zh": "输入消息…"
+  },
+  "fleet.ask_the_agent_for_commands_touch": {
+    "en": "Ask the agent…  ( hold to talk )",
+    "zh": "向 Agent 提问…（长按说话）"
+  },
+  "fleet.message_placeholder_touch": {
+    "en": "Message…  ( hold to talk )",
+    "zh": "输入消息…（长按说话）"
+  },
+  "fleet.nothing_here_yet_talk": {
+    "en": "Nothing here yet. Hold the input below to talk, or type — / for commands.",
+    "zh": "暂无消息。长按下方输入框说话，也可以直接打字，或用 / 查看命令。"
+  },
+  "fleet.voice_listening": {
+    "en": "Listening…",
+    "zh": "正在聆听…"
+  },
+  "fleet.voice_release": {
+    "en": "Release to confirm · swipe up to cancel",
+    "zh": "松开确认 · 上滑取消"
+  },
+  "fleet.voice_cancel": {
+    "en": "Release to cancel",
+    "zh": "松开取消输入"
+  },
+  "fleet.voice_start": {
+    "en": "Start dictation",
+    "zh": "开始语音输入"
+  },
+  "fleet.voice_stop": {
+    "en": "Stop dictation",
+    "zh": "结束语音输入"
+  },
+  "fleet.voice_stop_hint": {
+    "en": "Stop to add to draft",
+    "zh": "结束后加入草稿"
+  },
+  "fleet.voice_unsupported": {
+    "en": "Voice input is not supported in this browser",
+    "zh": "当前浏览器不支持语音输入"
+  },
+  "fleet.voice_denied": {
+    "en": "Microphone access was denied",
+    "zh": "麦克风权限被拒绝"
+  },
+  "fleet.voice_no_speech": {
+    "en": "No speech detected",
+    "zh": "未检测到语音"
+  },
+  "fleet.voice_failed": {
+    "en": "Voice input failed. Try again.",
+    "zh": "语音输入失败，请重试"
+  },
+  "fleet.ask_the_agent_for_commands": {
+    "en": "Ask the agent…  ( / for commands )",
+    "zh": "向 Agent 提问…（输入 / 查看命令）"
+  },
+  "fleet.starting": {
+    "en": "Starting…",
+    "zh": "正在启动…"
+  },
+  "fleet.preparing_session": {
+    "en": "Preparing session…",
+    "zh": "正在准备会话…"
+  },
+  "fleet.pi_session_format": { "en": "Pi session format v{version}", "zh": "Pi 会话格式 v{version}" },
+  "fleet.pi_skills": { "en": "Skills", "zh": "技能" },
+  "fleet.pi_prompts": { "en": "Prompts", "zh": "提示词" },
+  "fleet.pi_extension_commands": { "en": "Extension commands", "zh": "扩展命令" },
+  "fleet.pi_command_unsupported": { "en": "This Pi command is not supported in Hub. Run it in the device terminal.", "zh": "Hub 暂不支持此 Pi 命令，请在设备终端中运行。" },
+  "fleet.pi_command_unsupported_short": { "en": "Not supported in Hub", "zh": "Hub 暂不支持" },
+  "fleet.pi_models_empty": { "en": "No available Pi models.", "zh": "没有可用的 Pi 模型。" },
+  "fleet.pi_model_not_found": { "en": "Model not found or ambiguous. Use provider/model.", "zh": "模型不存在或不唯一，请使用 provider/model。" },
+  "fleet.session_reconnecting": { "en": "Reconnecting session…", "zh": "会话重连中…" },
+  "fleet.session_restoring": { "en": "Restoring session…", "zh": "正在恢复会话…" },
+  "fleet.session_restore_failed": { "en": "Session restore failed", "zh": "会话恢复失败" },
+  "fleet.device_reconnecting": { "en": "Reconnecting to device…", "zh": "设备重连中…" },
+  "fleet.gateway_upgradable": { "en": "Gateway update available", "zh": "Gateway 可更新" },
+  "fleet.operation_not_sent": { "en": "Not sent. Your draft was kept.", "zh": "未发送，草稿已保留。" },
+  "fleet.terminal_input_not_sent": { "en": "Some terminal input was not sent.", "zh": "部分终端输入未发送。" },
+  "fleet.pi_image_preview": { "en": "Open full-size image", "zh": "打开原图" },
+  "fleet.pi_image_unavailable": { "en": "Image preview unavailable.", "zh": "图片暂时无法预览。" },
+  "fleet.upgrade_gateway": { "en": "Upgrade device gateway", "zh": "升级设备网关" },
+  "fleet.upgrade_instructions": { "en": "Run this on the device to update its Gateway. The device reconnects automatically and open sessions resume from disk.", "zh": "在设备上运行此命令以更新网关。设备会自动重连，已打开的会话会从磁盘恢复。" },
+  "fleet.operation_outcome_unknown": { "en": "The operation outcome is unknown. Check the session before retrying.", "zh": "操作结果未知。请检查会话后再重试。" },
+  "fleet.pi_terminal_connecting": { "en": "Connecting to Pi…", "zh": "正在连接 Pi…" },
+  "fleet.pi_terminal_disconnected": { "en": "Reconnecting terminal…", "zh": "终端重连中…" },
+  "fleet.terminal_output_behind": { "en": "Terminal output backlog", "zh": "终端输出积压" },
+  "fleet.pi_terminal_closed": { "en": "Pi terminal closed", "zh": "Pi 终端已关闭" },
+  "fleet.pi_dialog_use_tui": { "en": "Switch to TUI to enter text.", "zh": "请切换到 TUI 输入。" },
+  "fleet.pi_dialog_yes": { "en": "Yes", "zh": "是" },
+  "fleet.pi_dialog_no": { "en": "No", "zh": "否" },
+  "fleet.pi_dialog_failed": { "en": "Could not send the response. Try again.", "zh": "回复发送失败，请重试。" },
+  "fleet.pi_component_auth": { "en": "Pi authentication", "zh": "Pi 身份验证" },
+  "fleet.pi_switch_model_scope": { "en": "Switch model scope", "zh": "切换模型范围" },
+  "fleet.pi_component_open_auth": { "en": "Open sign-in page", "zh": "打开登录页面" },
+  "fleet.pi_terminal_unavailable": { "en": "Pi terminal unavailable", "zh": "Pi 终端不可用" },
+  "fleet.nothing_here_yet_ask_the_agent_something": {
+    "en": "Nothing here yet. Ask the agent something.",
+    "zh": "暂无消息，向 Agent 提问吧。"
+  },
+  "fleet.working": {
+    "en": "working…",
+    "zh": "正在处理…"
+  },
+  "fleet.status_tool": {
+    "en": "Running {tool}…",
+    "zh": "正在运行 {tool}…"
+  },
+  "fleet.status_compacting": {
+    "en": "Compacting context…",
+    "zh": "正在压缩上下文…"
+  },
+  "fleet.status_summarizing": {
+    "en": "Summarizing…",
+    "zh": "正在总结…"
+  },
+  "fleet.status_retrying": {
+    "en": "Retrying {attempt}/{max}…",
+    "zh": "正在重试 {attempt}/{max}…"
+  },
+  "fleet.user": {
+    "en": "user",
+    "zh": "用户"
+  },
+  "fleet.agent": {
+    "en": "agent",
+    "zh": "Agent"
+  },
+  "fleet.steering.section": { "en": "Queued messages", "zh": "排队中的消息" },
+  "fleet.steering.queued": { "en": "queued", "zh": "排队中" },
+  "fleet.tool": {
+    "en": "tool",
+    "zh": "工具"
+  },
+  "fleet.start_a_new_session": {
+    "en": "Start a new session",
+    "zh": "新建会话"
+  },
+  "fleet.list_sessions": {
+    "en": "List sessions",
+    "zh": "列出会话"
+  },
+  "fleet.show_the_model_in_use": {
+    "en": "Show the model in use",
+    "zh": "查看当前模型"
+  },
+  "fleet.report_the_session_state": {
+    "en": "Report the session state",
+    "zh": "查看会话状态"
+  },
+  "fleet.pause_after_the_current_turn": {
+    "en": "Pause after the current turn",
+    "zh": "当前轮结束后暂停"
+  },
+  "fleet.resume_a_paused_session": {
+    "en": "Resume a paused session",
+    "zh": "继续已暂停的会话"
+  },
+  "fleet.stop_the_session": {
+    "en": "Stop the session",
+    "zh": "停止会话"
+  },
+  "fleet.connect": {
+    "en": "+ Connect",
+    "zh": "+ 连接"
+  },
+  "fleet.no_devices_yet_connect_a_device_to_get_started": {
+    "en": "No devices yet. Connect a device to get started.",
+    "zh": "暂无设备，连接一台设备即可开始。"
+  },
+  "fleet.checking_devices": {
+    "en": "Checking devices…",
+    "zh": "正在查找设备…"
+  },
+  "fleet.connect_a_device": {
+    "en": "Connect a device",
+    "zh": "连接设备"
+  },
+  "fleet.close_connection_dialog": {
+    "en": "Close connection dialog",
+    "zh": "关闭连接弹框"
+  },
+  "fleet.device_operating_system": {
+    "en": "Device operating system",
+    "zh": "设备操作系统"
+  },
+  "fleet.connect_instructions": {
+    "en": "Run the command below to connect this device. Enter your Hub API key when prompted.",
+    "zh": "运行下方命令连接此设备，并按提示输入 Hub API key。"
+  },
+  "fleet.connection_command": {
+    "en": "Connection command",
+    "zh": "连接命令"
+  },
+  "fleet.copy": {
+    "en": "Copy",
+    "zh": "复制"
+  },
+  "fleet.copy_command": {
+    "en": "Copy command",
+    "zh": "复制命令"
+  },
+  "fleet.copied": {
+    "en": "Copied",
+    "zh": "已复制"
+  },
+  "fleet.select_and_copy_the_command_manually": {
+    "en": "Select and copy the command manually.",
+    "zh": "请选中命令并手动复制。"
+  },
+  "fleet.device_name": {
+    "en": "Device name",
+    "zh": "设备名称"
+  },
+  "fleet.rename_name": {
+    "en": "Rename {name}",
+    "zh": "重命名 {name}"
+  },
+  "fleet.disconnect_name": {
+    "en": "Disconnect {name}",
+    "zh": "断开 {name}"
+  },
+  "fleet.online": {
+    "en": "Online",
+    "zh": "在线"
+  },
+  "fleet.offline": {
+    "en": "Offline",
+    "zh": "离线"
+  },
+  "fleet.disconnect": {
+    "en": "Disconnect",
+    "zh": "断开"
+  },
+  "fleet.disconnect_device": {
+    "en": "Disconnect device",
+    "zh": "断开设备"
+  },
+  "fleet.disconnect_device_title": {
+    "en": "Disconnect device?",
+    "zh": "断开设备？"
+  },
+  "fleet.this_removes_the_device_from_your_list": {
+    "en": "This removes the device from your list.",
+    "zh": "此设备将从列表中移除。"
+  },
+  "fleet.disconnecting": {
+    "en": "Disconnecting…",
+    "zh": "正在断开…"
+  },
+  "fleet.new_session_on_device": {
+    "en": "+ New session",
+    "zh": "+ 新建会话"
+  },
+  "fleet.operator_managed": {
+    "en": "Operator managed",
+    "zh": "由 Hub 管理"
+  },
+  "fleet.unable_to_load_sessions": {
+    "en": "Unable to load sessions.",
+    "zh": "无法加载会话。"
+  },
+  "fleet.unable_to_load_devices": {
+    "en": "Unable to load devices.",
+    "zh": "无法加载设备。"
+  },
+  "fleet.unable_to_update_device_try_again": {
+    "en": "Unable to update device. Try again.",
+    "zh": "无法更新设备，请重试。"
+  },
+  "fleet.status.queued": {
+    "en": "queued",
+    "zh": "排队中"
+  },
+  "fleet.status.running": {
+    "en": "running",
+    "zh": "运行中"
+  },
+  "fleet.status.working": {
+    "en": "working",
+    "zh": "进行中"
+  },
+  "fleet.status.paused": {
+    "en": "paused",
+    "zh": "已暂停"
+  },
+  "fleet.status.blocked": {
+    "en": "blocked",
+    "zh": "受阻"
+  },
+  "fleet.status.limited": {
+    "en": "limited",
+    "zh": "已达限制"
+  },
+  "fleet.status.idle": {
+    "en": "idle",
+    "zh": "空闲"
+  },
+  "fleet.status.stopped": {
+    "en": "stopped",
+    "zh": "已停止"
+  },
+  "fleet.status.aborted": {
+    "en": "aborted",
+    "zh": "已中止"
+  },
+  "fleet.status.completed": {
+    "en": "completed",
+    "zh": "已完成"
+  },
+  "fleet.status.failed": {
+    "en": "failed",
+    "zh": "失败"
+  },
+  "fleet.status.unknown": {
+    "en": "unknown",
+    "zh": "未知"
+  },
+  "fleet.device_order_picked_up": {
+    "en": "{name}: picked up",
+    "zh": "{name}：已拿起"
+  },
+  "fleet.device_order_cancelled": {
+    "en": "Device order unchanged.",
+    "zh": "设备顺序未改变。"
+  },
+  "fleet.workspace_name": {
+    "en": "Workspace name",
+    "zh": "工作区名称"
+  },
+  "fleet.workspace_create": {
+    "en": "New",
+    "zh": "新建"
+  },
+  "fleet.workspace_duplicate": {
+    "en": "Duplicate",
+    "zh": "复制"
+  },
+  "fleet.dismiss_reply": {
+    "en": "Dismiss new Pi reply in {name}",
+    "zh": "清除 {name} 的 Pi 回复提醒"
+  },
+  "fleet.workspace_delete": {
+    "en": "Delete workspace",
+    "zh": "删除工作区"
+  },
+  "fleet.workspace_delete_confirm": {
+    "en": "Sessions and devices are kept.",
+    "zh": "会话和设备保留。"
+  },
+  "fleet.workspace_unsaved_confirm": {
+    "en": "Layout changes are not saved. Leave anyway?",
+    "zh": "布局更改尚未保存，仍要离开吗？"
+  },
+  "fleet.workspace_missing": {
+    "en": "Workspace unavailable",
+    "zh": "工作区不可用"
+  },
+  "fleet.workspace_name_exists": {
+    "en": "A workspace with this name already exists.",
+    "zh": "工作区名称已存在。"
+  },
+  "fleet.workspace_request_failed": {
+    "en": "Workspace request failed. Please retry.",
+    "zh": "工作区操作失败，请重试。"
+  },
+  "fleet.workspace_loading": {
+    "en": "Loading workspaces…",
+    "zh": "正在加载工作区……"
+  },
+  "fleet.workspace_empty": {
+    "en": "No workspaces yet.",
+    "zh": "还没有工作区。"
+  },
+  "fleet.workspace_create_first": {
+    "en": "+ create",
+    "zh": "+ 创建"
+  },
+  "fleet.choose_model": { "en": "Choose a model", "zh": "选择模型" },
+  "fleet.choose_thinking": { "en": "Choose thinking level", "zh": "选择思考级别" },
+  "fleet.choose_fork": { "en": "Choose a fork point", "zh": "选择分支起点" },
+  "fleet.choose_tree": { "en": "Choose a tree point", "zh": "选择会话节点" },
+  "fleet.choose_resume": { "en": "Choose a session to resume", "zh": "选择要恢复的会话" },
+  "shell.expandSidebar": { "en": "Expand sidebar", "zh": "展开侧边栏" },
+  "shell.collapseSidebar": { "en": "Collapse sidebar", "zh": "收起侧边栏" },
+  "shell.openMenu": { "en": "Open menu", "zh": "打开菜单" },
+  "shell.closeMenu": { "en": "Close menu", "zh": "关闭菜单" },
+  "shell.expandSection": { "en": "Expand section", "zh": "展开栏目" },
+  "shell.collapseSection": { "en": "Collapse section", "zh": "收起栏目" },
+  "shell.version": { "en": "Version", "zh": "版本" },
+  "chat.mock.composer": {
+    "en": "Mock composer",
+    "zh": "模拟消息输入"
+  },
+  "chat.mock.data": {
+    "en": "MOCK DATA",
+    "zh": "模拟数据"
+  },
+  "chat.mock.sources": { "en": "{n} SOURCES", "zh": "{n} 条参考来源" },
+  "fleet.workspace_pending": {
+    "en": "New workspace",
+    "zh": "新工作区"
+  }
+}

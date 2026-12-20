@@ -1,0 +1,251 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Split shell — pi workspace</title>
+<style>
+:root{--bg:#0c0c0c;--panel:#111;--panel-hi:#161616;--border:#242424;--border-hi:#3a3a3a;
+--text:#e6e6e6;--dim:#b5b5b5;--muted:#6a6a6a;--accent:#f2f2f2}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font:12px/1.4 "SF Mono",ui-monospace,Menlo,Consolas,"Cascadia Mono","Ubuntu Mono","DejaVu Sans Mono","Liberation Mono",monospace;overflow:hidden}
+button{font:inherit;color:var(--dim);background:var(--panel-hi);border:1px solid var(--border);
+border-radius:3px;padding:0 6px;height:20px;cursor:pointer}
+button:hover{color:var(--text);border-color:var(--border-hi)}
+select{font:inherit;color:var(--text);background:var(--panel-hi);border:1px solid var(--border);
+border-radius:3px;height:20px;min-width:0;flex:1}
+/* ---- pane ---- */
+.pane{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg);flex:1}
+.pane.head{cursor:default}
+.hd{display:flex;gap:4px;align-items:center;padding:4px;background:var(--panel);
+border-bottom:1px solid var(--border);min-height:28px}
+.hd:focus-within{border-bottom-color:var(--border-hi)}
+iframe{flex:1;border:0;width:100%;background:var(--bg)}
+.pane.flash{animation:flash .7s ease-out}
+@keyframes flash{0%{box-shadow:inset 0 0 0 2px var(--border-hi)}100%{box-shadow:inset 0 0 0 2px transparent}}
+/* ---- desktop tree ---- */
+#desktop{display:none;height:100dvh}
+#desktop .split{display:flex;min-width:0;min-height:0;flex:1}
+#desktop .split.h{flex-direction:row}
+#desktop .split.v{flex-direction:column}
+.divider{flex:0 0 6px;background:var(--bg);position:relative;z-index:2;touch-action:none}
+.divider:hover,.divider.drag{background:var(--border-hi)}
+.split.h>.divider{cursor:col-resize}
+.split.v>.divider{cursor:row-resize}
+/* ---- mobile switcher (<700px) ---- */
+#mobile{display:flex;flex-direction:column;height:100dvh}
+#mobile .panes{flex:1;position:relative;min-height:0}
+#mobile .pane{position:absolute;inset:0;display:none}
+#mobile .pane.on{display:flex}
+.tabs{display:flex;gap:2px;padding:4px;background:var(--panel);border-top:1px solid var(--border);
+overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:0 0 auto;display:flex;align-items:center;gap:5px;padding:0 8px;height:24px;border:1px solid var(--border);
+border-radius:3px;background:var(--panel-hi);color:var(--muted);cursor:pointer;white-space:nowrap;font-size:11px}
+.tab.on{color:var(--text);background:var(--bg);border-color:var(--border-hi)}
+.tab .n{color:var(--muted);font-size:10px}
+@media(min-width:700px){#desktop{display:flex}#mobile{display:none}}
+</style>
+</head>
+<body>
+<div id="desktop"></div>
+<div id="mobile"><div class="panes"></div><div class="tabs"></div></div>
+<script>
+const VIEWS = {
+  kanban:  {label:'Kanban',  url:s=>'/kanban.html?embed=1'},
+  settings:{label:'Settings',url:s=>'/settings.html?embed=1'},
+  sessions:{label:'Sessions',url:s=>'/sessions.html?embed=1'},
+  rich:    {label:'Chat · Rich',url:s=>`/chat-rich.html?session=${s||'s1'}&embed=1`},
+  tui:     {label:'Chat · TUI', url:s=>`/chat-tui.html?session=${s||'s1'}`},
+};
+const isChat = v => v === 'rich' || v === 'tui';
+const DEFAULT = () => ({type:'pane',view:'rich',session:'s1'});
+const clamp = (x,a,b) => Math.min(b, Math.max(a, x));
+const mq = matchMedia('(max-width: 699px)');
+const desktopEl = document.getElementById('desktop');
+const mobilePanes = document.querySelector('#mobile .panes');
+const mobileTabs = document.querySelector('#mobile .tabs');
+
+let tree, focused = null, active = null, justSplit = null, ready = false;
+
+// --- normalize: self-heal any stored shape, set parent links ---
+function normalize(n, p) {
+  if (!n || typeof n !== 'object') return DEFAULT();
+  if (n.type === 'split' && (n.dir === 'h' || n.dir === 'v') && n.a && n.b) {
+    const s = {type:'split', dir:n.dir, ratio:clamp(+n.ratio||.5, .15, .85), __p:p||null};
+    s.a = normalize(n.a, s); s.b = normalize(n.b, s);
+    return s;
+  }
+  const v = VIEWS[n.view] ? n.view : 'rich';
+  return {type:'pane', view:v, session:n.session || null, __p:p||null};
+}
+
+function load() {
+  tree = {root: DEFAULT()};
+  fetch('/api/shell/layout').then(r => r.json()).then(raw => {
+    try { if (raw && raw.root) tree.root = normalize(raw.root, null); } catch {}
+  }).catch(() => {}).finally(() => { ready = true; renderAll(); });
+}
+let saveT;
+function save() {
+  if (!ready) return;
+  clearTimeout(saveT);
+  saveT = setTimeout(() => {
+    const strip = n => n.type === 'split'
+      ? {type:'split', dir:n.dir, ratio:n.ratio, a:strip(n.a), b:strip(n.b)}
+      : {type:'pane', view:n.view, session:n.session};
+    fetch('/api/shell/layout', {method:'PUT', headers:{'content-type':'application/json'},
+      body: JSON.stringify({root: strip(tree.root)})});
+  }, 300);
+}
+
+const panes = n => n.type === 'pane' ? [n] : [...panes(n.a), ...panes(n.b)];
+const discard = n => { n.__el = n.__div = n.__tab = null; if (n.type === 'split') { discard(n.a); discard(n.b); } };
+const activate = p => { active = p; for (const x of panes(tree.root)) { x.__el?.classList.toggle('on', x === p); x.__tab?.classList.toggle('on', x === p); } };
+
+// --- structure ops ---
+function updateGuards() {
+  for (const el of desktopEl.querySelectorAll('.pane')) {
+    const [bh, bv] = el.querySelectorAll('.hd button');
+    if (!bh) continue;
+    bh.disabled = el.offsetWidth < 340; bh.title = bh.disabled ? 'Not enough width to split' : 'Split horizontal';
+    bv.disabled = el.offsetHeight < 280; bv.title = bv.disabled ? 'Not enough height to split' : 'Split vertical';
+  }
+}
+function split(node, dir) {
+  justSplit = null;
+  const s = {type:'split', dir, ratio:.5, __p:node.__p};
+  s.a = {type:'pane', view:node.view, session:node.session, __p:s};
+  s.b = {type:'pane', view:node.view, session:node.session, __p:s}; // chat copies session context
+  if (!node.__p) tree.root = s;
+  else if (node.__p.a === node) node.__p.a = s; else node.__p.b = s;
+  justSplit = s.b;
+  renderAll(); save();
+}
+function close(node) {
+  let removed;
+  if (!node.__p) { tree.root = {type:'pane', view:node.view, session:node.session, __p:null}; removed = [node]; }
+  else {
+    const p = node.__p, sib = p.a === node ? p.b : p.a, gp = p.__p;
+    sib.__p = gp || null;
+    if (!gp) tree.root = sib; else if (gp.a === p) gp.a = sib; else gp.b = sib;
+    removed = [node, p];
+  }
+  renderAll(); removed.forEach(discard); save();
+}
+
+// --- rendering: incremental sync; panes are cached per node and reused, so
+// iframes only reload when a pane is created or its src actually changes ---
+function refresh(node) {
+  const el = node.__el; if (!el) return;
+  const url = VIEWS[node.view].url(node.session);
+  if (el.__fr.dataset.src !== url) { el.__fr.src = url; el.__fr.dataset.src = url; }
+  if (el.__sel.value !== node.view) el.__sel.value = node.view;
+  refreshTab(node);
+}
+function createPaneEl(node) {
+  const el = document.createElement('div');
+  el.className = 'pane';
+  const hd = document.createElement('div'); hd.className = 'hd';
+  const sel = document.createElement('select');
+  for (const [id, v] of Object.entries(VIEWS)) {
+    const o = document.createElement('option'); o.value = id; o.textContent = v.label; sel.append(o);
+  }
+  sel.value = node.view;
+  sel.onchange = () => { node.view = sel.value; refresh(node); save(); };
+  const bh = mkbtn('H', () => split(node, 'h'));
+  const bv = mkbtn('V', () => split(node, 'v'));
+  const bx = mkbtn('×', () => close(node));
+  bh.title = 'Split horizontal'; bv.title = 'Split vertical'; bx.title = 'Close pane';
+  hd.append(sel, bh, bv, bx);
+  hd.onpointerdown = () => { focused = node; };
+  const fr = document.createElement('iframe');
+  el.__fr = fr; el.__sel = sel;
+  el.append(hd, fr);
+  if (node === justSplit) { el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 700); }
+  return el;
+}
+const mkbtn = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = e => { e.stopPropagation(); fn(); }; return b; };
+
+function createDivider(node) {
+  const d = document.createElement('div'); d.className = 'divider';
+  d.addEventListener('pointerdown', ev => {
+    ev.preventDefault(); d.setPointerCapture(ev.pointerId); d.classList.add('drag');
+    const move = e => {
+      const r = node.__el.getBoundingClientRect();
+      const t = node.dir === 'h' ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height;
+      node.ratio = clamp(t, .15, .85);
+      applyFlex(node); save();
+    };
+    const up = () => { d.classList.remove('drag');
+      d.removeEventListener('pointermove', move); d.removeEventListener('pointerup', up); d.removeEventListener('pointercancel', up); };
+    d.addEventListener('pointermove', move); d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up);
+  });
+  return d;
+}
+const applyFlex = n => { n.a.__el.style.flex = `${n.ratio} 1 0`; n.b.__el.style.flex = `${1 - n.ratio} 1 0`; };
+
+function sync(node, host) {
+  let el = node.__el;
+  if (!el || !el.isConnected || el.__node !== node) {
+    el = node.type === 'pane' ? createPaneEl(node) : Object.assign(document.createElement('div'), {className:'split ' + node.dir});
+    node.__el = el; el.__node = node;
+  }
+  if (el.parentNode !== host) host.append(el);
+  if (node.type === 'split') {
+    const aEl = sync(node.a, el), bEl = sync(node.b, el);
+    if (!node.__div || !node.__div.isConnected) node.__div = createDivider(node);
+    const kids = [aEl, node.__div, bEl];
+    if (el.children.length !== 3 || [...el.children].some((c, i) => c !== kids[i])) el.replaceChildren(...kids);
+    applyFlex(node);
+  }
+  return el;
+}
+
+function renderAll() {
+  const h = mq.matches ? mobilePanes : desktopEl;
+  (mq.matches ? desktopEl : mobilePanes).replaceChildren(); // only the active mode holds live panes
+  const rootEl = sync(tree.root, h);
+  for (const c of [...h.children]) if (c !== rootEl) c.remove();
+  const ps = panes(tree.root);
+  if (!ps.includes(focused)) focused = null;
+  if (!ps.includes(active)) active = ps[0];
+  if (mq.matches) ps.forEach(n => n.__el.classList.toggle('on', n === active));
+  renderTabs(ps);
+  updateGuards();
+}
+function renderTabs(ps) {
+  mobileTabs.replaceChildren();
+  ps.forEach((n, i) => {
+    const t = document.createElement('div');
+    t.className = 'tab' + (n === active ? ' on' : '');
+    const num = document.createElement('span'); num.className = 'n'; num.textContent = i + 1;
+    t.append(num, document.createTextNode(tabLabel(n)));
+    t.onclick = () => activate(n);
+    n.__tab = t;
+    mobileTabs.append(t);
+  });
+}
+const tabLabel = n => VIEWS[n.view].label + (isChat(n.view) && n.session ? ' · ' + n.session : '');
+function refreshTab(n) {
+  if (!n.__tab?.isConnected) return;
+  n.__tab.childNodes[1].textContent = tabLabel(n);
+}
+
+// messages from embedded views: open a session into the focused pane,
+// or switch the calling pane's view (rich <-> tui cross-link)
+const paneBySource = src => panes(tree.root).find(n => n.__el?.__fr?.contentWindow === src);
+addEventListener('message', e => {
+  const d = e.data || {};
+  if (d.type !== 'open-session' && d.type !== 'set-view') return;
+  const p = paneBySource(e.source) || focused || panes(tree.root)[0];
+  if (d.type === 'open-session') { p.view = 'rich'; p.session = d.id; activate(p); }
+  else if (VIEWS[d.view]) p.view = d.view;
+  refresh(p); renderTabs(panes(tree.root)); save();
+});
+mq.addEventListener?.('change', renderAll);
+addEventListener('resize', updateGuards);
+load();
+</script></body>
+</html>

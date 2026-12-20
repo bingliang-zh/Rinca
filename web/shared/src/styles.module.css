@@ -1,0 +1,142 @@
+.root { display: contents; }
+
+:global(:root) {
+  --bg:        #0c0c0c;
+  --panel:    #111111;
+  --panel-hi: #161616;
+  --border:    #242424;
+  --border-hi: #3a3a3a;
+  --text:     #e6e6e6;
+  --text-dim: #b5b5b5;
+  --muted:    #6a6a6a;
+  --accent:   #f2f2f2;
+  --accent-hi:#ffffff;
+  --on-accent:#000000;
+  --accent-soft:#1c1c1c;
+  --error:    #ff5a5a;
+  --ok:       #5fbf6a;
+
+  --warning:  #c28b23;
+
+  /* Named font per platform, generic last: every environment must land on a
+   * named family with a real Bold face. Never let Linux fall through to the
+   * generic `monospace`/`sans-serif` match: fontconfig picks WenQuanYi there,
+   * which has no Bold and every bold render becomes synthetic, drifting with
+   * Chromium's font cache state across the suite. */
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, "Cascadia Mono",
+          "Ubuntu Mono", "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --sans: "SF Pro Text", -apple-system, "Segoe UI", "Ubuntu", "Noto Sans",
+          "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", Roboto,
+          "Helvetica Neue", Arial, sans-serif;
+  --font-body: 12px;
+  --font-control: 12px;
+  --font-data: 12px;
+  --font-label: 12px;
+  --font-meta: 12px;
+  --font-button: 12px;
+  --font-section: 12px;
+  --font-title: 14px;
+  --font-number: 22px;
+  --font-usage-number: 20px;
+  --font-usage-rate: 14px;
+  --font-glyph: 12px;
+  --lh-body: 1.5;
+  --lh-data: 1.45;
+  --lh-title: 1.3;
+}:global(*) { box-sizing: border-box; }:global(html), :global(body), :global(#root) {
+  margin: 0; padding: 0;
+  background: var(--bg); color: var(--text);
+  font-family: var(--sans);
+  font-size: var(--font-body); line-height: var(--lh-body);
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}:global(button) { font-family: inherit; }:global(::selection) { background: var(--accent); color: var(--on-accent); }:global(form) {
+  background: var(--panel); padding: 18px;
+  border-radius: 0; border: 1px solid var(--border);
+}:global(label) {
+  display: block; margin-bottom: 14px;
+  font-family: var(--mono); font-size: var(--font-label); color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.1em;
+}:global(textarea:not(:where(.MuiInputBase-root textarea))), :global(input:not([type]):not(:where(.MuiInputBase-root input))), :global(input[type="text"]:not(:where(.MuiInputBase-root input))), :global(input[type="password"]:not(:where(.MuiInputBase-root input))), :global(input[type="number"]:not(:where(.MuiInputBase-root input))), :global(select) {
+  display: block; width: 100%; margin-top: 6px;
+  padding: 7px 10px; background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 0;
+  font-size: var(--font-control); text-transform: none; letter-spacing: normal;
+  font-family: var(--mono);
+  outline: none; transition: border-color 0.1s ease;
+}:global(textarea:focus), :global(input:focus), :global(select:focus) { border-color: var(--border-hi); }:global(textarea:not(:where(.MuiInputBase-root textarea))) { resize: vertical; min-height: 60px; line-height: 1.5; }:global(button.primary), :global(.btn) {
+  background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent);
+  padding: 8px 22px; border-radius: 0;
+  font-family: var(--mono); font-size: var(--font-button); font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.12em;
+  cursor: pointer; margin-top: 8px;
+  transition: background 0.1s ease;
+}:global(button.primary:hover), :global(.btn:hover) { background: var(--accent-hi); border-color: var(--accent-hi); }:global(button.primary:disabled), :global(.btn:disabled) { opacity: 0.4; cursor: wait; }:global(table) {
+  width: 100%; border-collapse: collapse;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 0;
+  font-family: var(--mono); font-size: var(--font-data);
+  margin-bottom: 16px;
+}:global(th), :global(td) {
+  padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--border);
+}:global(th:first-child), :global(td:first-child) { text-align: left; }:global(th) {
+  color: var(--muted); font-weight: 700; text-transform: uppercase;
+  font-size: var(--font-label); letter-spacing: 0.14em; background: var(--panel-hi);
+}:global(tr:last-child td) { border-bottom: none; }:global(tr:hover td) { background: var(--panel-hi); }:global(.error-box) {
+  background: transparent;
+  border: 1px solid var(--error); border-left: 3px solid var(--error);
+  color: var(--error);
+  padding: 10px 14px; border-radius: 0; margin-top: 12px;
+  font-family: var(--mono); font-size: var(--font-meta);
+  white-space: pre-wrap; word-break: break-all;
+  grid-column: 1 / -1;
+}:global(.spinner) {
+  display: inline-block; width: 12px; height: 12px;
+  border: 1px solid var(--border-hi); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin 0.7s linear infinite;
+  vertical-align: middle; margin-right: 8px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }:global(.appearance-toggle) {
+  display: inline-flex; align-items: center;
+}@media (max-width: 768px) {:global(table:not(.usage-table)) { display: block; overflow-x: auto; white-space: nowrap; }:global(.section-header) { flex-wrap: wrap; gap: 8px; }:global(form) { padding: 14px; }
+}:global(.usage-card-help-wrap) { position: relative; display: inline-flex; }:global(.usage-card-help) {
+  appearance: none; width: 15px; height: 15px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-hi); border-radius: 50%;
+  background: transparent; color: var(--text-dim);
+  font-family: var(--mono); font-size: var(--font-glyph); font-weight: 700; line-height: 1;
+  cursor: help;
+}:global(.usage-card-help:hover), :global(.usage-card-help:focus-visible) {
+  color: var(--accent); border-color: var(--accent); outline: none;
+}:global(.usage-card-help-tooltip) {
+  position: absolute; z-index: 20; top: calc(100% + 9px); right: 0;
+  width: max-content; min-width: 240px; max-width: min(320px, 70vw);
+  padding: 10px 12px; border: 1px solid var(--border-hi);
+  background: var(--bg); color: var(--text-dim);
+  font-family: var(--sans); font-size: var(--font-body); font-weight: 400;
+  line-height: var(--lh-body); letter-spacing: 0; text-transform: none;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: none;
+}:global(.usage-card-help-wrap:hover .usage-card-help-tooltip), :global(.usage-card-help-wrap:focus-within .usage-card-help-tooltip), :global(.usage-card-help:focus-visible + .usage-card-help-tooltip) {
+  opacity: 1; visibility: visible; pointer-events: auto;
+}:global(:root) {
+  --led-size: 10px;
+}
+
+/* SquareSelect popup surface. The menu renders in a body portal, so this is a
+   global class (not a component CSS module): MUI's later-injected Paper styles
+   would otherwise win the cascade and leave light-theme item colors (near-black
+   text) on the dark menu. */
+:global(.square-menu-paper) {
+  background: var(--panel) !important; border: 1px solid var(--border) !important;
+  border-radius: 0 !important; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45) !important;
+}
+:global(.square-menu-paper .MuiList-padding) { padding: 6px !important; }
+:global(.square-menu-paper .MuiButtonBase-root) {
+  margin: 0; border-radius: 0;
+  font-family: var(--mono); font-size: var(--font-control);
+  text-transform: none; letter-spacing: normal; color: var(--text);
+}
+:global(.square-menu-paper .MuiButtonBase-root:hover:not(.Mui-disabled)) { background: var(--panel-hi); }
+:global(.square-menu-paper .MuiButtonBase-root.Mui-selected) { background: var(--panel-hi); }
+:global(.square-menu-paper .MuiButtonBase-root.Mui-disabled) { color: var(--muted); }

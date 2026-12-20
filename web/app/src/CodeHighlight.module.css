@@ -1,0 +1,7 @@
+.code { display:block; color:var(--text); font-family:var(--mono); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.terminal { font-size:12px; }
+.code :global(.hljs-keyword), .code :global(.hljs-selector-tag), .code :global(.hljs-built_in) { color:#c792ea; }
+.code :global(.hljs-string), .code :global(.hljs-attr), .code :global(.hljs-attribute) { color:#a5e075; }
+.code :global(.hljs-number), .code :global(.hljs-literal) { color:#f0a86e; }
+.code :global(.hljs-title), .code :global(.hljs-function), .code :global(.hljs-name) { color:#7cc7ff; }
+.code :global(.hljs-comment), .code :global(.hljs-quote), .code :global(.hljs-meta) { color:var(--muted); font-style:italic; }

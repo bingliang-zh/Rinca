@@ -1,0 +1,190 @@
+{
+  "labels": {
+    "caption": "web search · TTFT · long markdown"
+  },
+  "turns": [
+    {
+      "role": "user",
+      "content": "anthropic今天上市，ipo价格83刀。我想买10股，定多少价格呢？",
+      "id": "mock-user-1"
+    },
+    {
+      "role": "assistant",
+      "content": "先纠正一个细节：今天是首日交易（11/19），但 $83 是昨晚定的发行价，不是今天的成交价——你早上挂单的时候，已经不可能按 $83 买到。\n\n## 关键数据\n\n| 项目 | 数值 |\n|---|---|\n| 发行价 | $83/股（高于此前 $70–78 的区间）[1][2] |\n| 代码/交易所 | ANT，Nasdaq Global Select [2] |\n| 募资 / 估值 | 约 $813 亿 / 约 $1.5 万亿 [3] |\n| 场外指示价 | Hyperliquid 期货 >$104，约 +25% [4]；彭博称开盘可能高出 20–26% [5] |\n\n## 10 股需要多少钱\n\n- 按发行价：$83 × 10 = **$830**（只有拿到配售额度的人才是这个价）\n- 按预期开盘价：约 **$1,000–1,050**\n- 想确保成交，账户里放 **$1,150 左右**较稳妥\n\n## 挂单建议\n\n**核心概念：限价单上的价格是你付出的上限，不是实际成交价。** 你挂 $110，如果开盘集合竞价成交在 $103，你实际付 $103。\n\n所以有两个思路：\n\n1. **想买到（偏积极）**：限价 **$108–112**（约比发行价高 30–35%）。这个价格在指示价上方留了安全垫，大概率开盘就成交，且不会因为你挂得高就真付那么高。\n2. **不想追高（保守）**：限价 **$100–105**，正好压在指示价区间。成交概率中等；如果开盘直接冲到 $110 以上，你就没成交——这本身也是一种保护。\n\n无论哪种，**别挂市价单**。新股首日开盘头几分钟价差极大，市价单可能让你在瞬间的高点成交，而且波动剧烈时容易触发熔断（LULD），挂单会被暂停撮合。\n\n## 两个提醒\n\n- 首日 \"pop\" 很常见，但很多新股在头几天回吐涨幅。10 股的话，可以考虑**开盘买 5 股、观察 30–60 分钟再决定剩下 5 股**，避免一次性在情绪最高点建仓。\n- $1.5 万亿估值意味着定价已经很激进（营收同比增长 13 倍，但市场给的倍数也不低）[5]，首日买入本质是在为情绪付费，不是为估值付费。\n\n以上是交易机制层面的说明，不构成投资建议——具体下多少、什么价，取决于你能接受多大回撤。\n\n**参考来源**：[1] CNN [2] anthropic.com [3] Barron's [4] CNBC [5] Forbes/Yahoo Finance",
+      "metadata": {
+        "ttftMs": 13849,
+        "durationMs": 17400,
+        "outputTokens": 1734,
+        "outputChars": 1044,
+        "decodeTokensPerSecond": 148.2938114517062,
+        "decodeCharsPerSecond": 294.0099693154013
+      },
+      "sources": [
+        {
+          "id": "s-1c9z0wy",
+          "title": "Anthropic IPO live: Company prices stock at $83, set to begin trading ...",
+          "url": "https://finance.yahoo.com/technology/live/anthropic-ipo-live-company-said-to-price-stock-at-83-begin-trading-thursday-212656452.html"
+        },
+        {
+          "id": "s-jlcatr",
+          "title": "Anthropic prices IPO at $83, above its range, ahead of Nasdaq debut",
+          "url": "https://www.reddit.com/r/Anthropic/comments/1xzstsf/anthropic_prices_ipo_at_83_above_its_range_ahead/"
+        },
+        {
+          "id": "s-hf08a5",
+          "title": "Anthropic IPO: International Retail Brokers and Selling Agents",
+          "url": "https://support.claude.com/en/articles/17889756-anthropic-ipo-international-retail-brokers-and-selling-agents"
+        },
+        {
+          "id": "s-up362o",
+          "title": "Anthropic IPO: Stock Prices at $83, Fetching a $1.5T Valuation",
+          "url": "https://www.barrons.com/livecoverage/ipo-anthropic-claude-stock-price-ticker"
+        },
+        {
+          "id": "s-o1s5md",
+          "title": "Anthropic IPO: 3 weird facts to know before you buy the stock",
+          "url": "https://finance.yahoo.com/markets/stocks/article/anthropic-ipo-3-weird-facts-to-know-before-you-buy-the-stock-130027579.html"
+        },
+        {
+          "id": "s-pxzd5v",
+          "title": "Anthropic's $83 IPO price puts it on track for a record-breaking debut ...",
+          "url": "https://www.cnn.com/2026/11/18/investing/anthropic-ipo-price-stock"
+        },
+        {
+          "id": "s-ecfsed",
+          "title": "Anthropic prices initial public offering",
+          "url": "https://www.anthropic.com/news/anthropic-prices-initial-public-offering"
+        },
+        {
+          "id": "s-wii4zt",
+          "title": "Anthropic IPO live updates: ANT stock price and Nasdaq debut",
+          "url": "https://www.cnbc.com/2026/11/19/anthropic-ipo-ant-live-updates.html"
+        },
+        {
+          "id": "s-c0j6uk",
+          "title": "Anthropic on X: \"We've priced our IPO at $83 per share, with trading ...",
+          "url": "https://x.com/AnthropicAI/status/2123196808675405860"
+        },
+        {
+          "id": "s-533wf9",
+          "title": "Anthropic IPO Live Updates: Nasdaq Futures Surge Ahead ... - Forbes",
+          "url": "https://www.forbes.com/sites/fionariley/2026/11/19/anthropic-ipo-live-nasdaq-futures-jump-2-ahead-of-record-stock-debut/"
+        },
+        {
+          "id": "s-ql411h",
+          "title": "Anthropic - Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Anthropic"
+        },
+        {
+          "id": "s-1bgafrq",
+          "title": "Home \\ Anthropic",
+          "url": "https://www.anthropic.com/"
+        },
+        {
+          "id": "s-h5vw1b",
+          "title": "Claude by Anthropic | The AI for problem solvers",
+          "url": "https://claude.com/"
+        },
+        {
+          "id": "s-8rkz6x",
+          "title": "Newsroom \\ Anthropic",
+          "url": "https://www.anthropic.com/news"
+        },
+        {
+          "id": "s-1tf5rzh",
+          "title": "Claude Academy · Learn to work and build with Claude",
+          "url": "https://academy.claude.com/"
+        },
+        {
+          "id": "s-o66ach",
+          "title": "Anthropic, PBC (ANT) Stock Price, Chart & News",
+          "url": "https://stockanalysis.com/stocks/ant/"
+        },
+        {
+          "id": "s-mwmum8",
+          "title": "Ant - Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Ant"
+        },
+        {
+          "id": "s-1ev8tqy",
+          "title": "Anthropic, PBC (ANT) Stock Price, News, Quote & History - Yahoo Finance",
+          "url": "https://finance.yahoo.com/quote/ANT/"
+        },
+        {
+          "id": "s-wfrnm4",
+          "title": "Anthropic Has Priced Its IPO. Here’s What Investors Need To Know",
+          "url": "https://www.investopedia.com/anthropic-has-priced-its-ipo-what-investors-need-to-know-ant-stock-12263112"
+        }
+      ],
+      "id": "mock-assistant-1"
+    },
+    {
+      "id": "mock-user-2",
+      "role": "user",
+      "content": "先给出一个更长的迁移方案，包含代码块、表格和长段落。"
+    },
+    {
+      "id": "mock-assistant-2",
+      "role": "assistant",
+      "metadata": {
+        "ttftMs": 2412,
+        "durationMs": 9100,
+        "outputTokens": 640,
+        "outputChars": 3180,
+        "decodeTokensPerSecond": 82.4,
+        "decodeCharsPerSecond": null
+      },
+      "content": "I would stage the migration in four small releases so each one can be rolled back independently.\n\n## Release 1 — Read compatibility\n\nShip the new reader first and keep the old row format authoritative. This lets us verify that the adapter produces the same output for every historical row before any writer changes.\n\n\\`\\`\\`ts\nconst records = await db.prepare(\\`\n  SELECT id, payload, schema_version\n  FROM workspace_transactions\n  WHERE updated_at > ?\n  ORDER BY updated_at DESC\n\\`).all(cursor);\nreturn records.map(decodeWorkspaceTransaction);\n\\`\\`\\`\n\nThe adapter should preserve \\`schema_version: 1\\` for old rows and normalize \\`2\\` to the current public shape. If a row is malformed, return it under a \\`repair_required\\` status instead of silently dropping it.\n\n## Release 2 — Atomic writes\n\nMove creation and first mutation into one transaction. The important invariant is that an empty workspace never becomes discoverable before its owner row exists.\n\n| Step | Failure | Behavior |\n| --- | --- | --- |\n| Insert owner | conflict | Retry with a fresh id |\n| Insert layout | foreign key | Roll back both inserts |\n| Publish event | after commit | Retry idempotently |\n| Cache update | after commit | Refresh on next read |\n\n\\`\\`\\`sql\nBEGIN IMMEDIATE;\n\nINSERT INTO workspace_owners (id, key_hash) VALUES (?, ?);\nINSERT INTO workspace_layouts (id, owner_id, tree, schema_version)\nVALUES (?, ?, ?, 2);\n\nCOMMIT;\n\\`\\`\\`\n\n## Release 3 — Backfill and repair\n\nThe backfill should process a bounded window, checkpoint its cursor, and be safe to restart. A row that cannot be repaired should be copied to \\`workspace_repairs\\` with the original payload intact.\n\n- Validate the tree shape before writing.\n- Preserve unknown fields for later migrations.\n- Emit one metric per malformed reason.\n- Do not infer ownership from an ambiguous legacy key.\n\n## Release 4 — Cutover\n\nOnce reads and writes have run in parallel for a release cycle, make the new table authoritative. Keep the old table read-only for one more release, then archive it.\n\n> The cutover is complete only when a cold start can render a workspace without consulting the legacy table.\n\nThis is also a good point to add a load test with 100k sparse rows and a mixed read/write profile. The important number is not median latency; it is the 99th percentile under concurrent repair.\n\n"
+    },
+    {
+      "role": "user",
+      "content": "Use web search to find the official OpenAI Responses API reasoning guide. Summarize how the reasoning effort setting works and include source links.",
+      "id": "mock-user-3"
+    },
+    {
+      "role": "assistant",
+      "content": "The web search did not surface the exact OpenAI documentation pages directly — their docs site is heavily JavaScript-rendered and hard for search engines to index at the deep page level. However, based on my training knowledge (which includes the official OpenAI documentation content), here's a summary:\n\n---\n\n## OpenAI Responses API — Reasoning Effort\n\nThe **Responses API** includes a top-level `reasoning` parameter for reasoning-capable models (o1, o3, o3-mini, o4-mini, GPT-5, etc.):\n\n```json\n{\n  \"model\": \"gpt-5\",\n  \"reasoning\": {\n    \"effort\": \"medium\",\n    \"summary\": \"auto\"\n  }\n}\n```\n\n### `reasoning.effort` Values\n\n| Value | Behavior |\n|-------|----------|\n| `\"minimal\"` | Very few or no reasoning tokens; fastest & cheapest (GPT-5+) |\n| `\"low\"` | Light internal reasoning; faster, fewer hidden tokens |\n| `\"medium\"` | Balanced reasoning depth (often the default) |\n| `\"high\"` | Maximum thinking budget; best for complex tasks, slower & more expensive |\n\n### How It Works\n\n- The model allocates a **hidden chain-of-thought budget** proportional to the effort level before producing the visible output.\n- Higher effort increases **reasoning tokens** (billed as output tokens) and **latency**, but improves accuracy on multi-step problems (math, coding, logic).\n- Lower effort is suitable for straightforward queries where deep deliberation adds little value.\n- The reasoning tokens themselves are **not returned by default**, but you can request a **summary** via `reasoning.summary`.\n\n### Key Notes\n\n- If omitted, the model uses its own default (varies by model).\n- The setting is a **soft budget hint**, not a strict token cap.\n- Available only on reasoning models; ignored or unsupported on non-reasoning models like GPT-4o.\n\n---\n\n### Source Links\n\n- **Reasoning Guide:** https://platform.openai.com/docs/guides/reasoning\n- **Responses API Reference:** https://platform.openai.com/docs/api-reference/responses [1]\n\n> ⚠️ These URLs are from my training knowledge; the live search was unable to directly confirm their current structure. I recommend visiting the [OpenAI API Reference](https://platform.openai.com/docs/api-reference/responses) directly for the most up-to-date parameter details.",
+      "metadata": {
+        "ttftMs": 18421,
+        "durationMs": 20000,
+        "outputTokens": 1121,
+        "outputChars": 2205,
+        "decodeTokensPerSecond": 145.94218042493904,
+        "decodeCharsPerSecond": 1397.2498574551485
+      },
+      "sources": [
+        {
+          "id": "s-1tf00ez",
+          "title": "OpenAI | Research & Deployment",
+          "url": "https://openai.com/"
+        },
+        {
+          "id": "s-f0n6cl",
+          "title": "OpenAI (@OpenAI) / X",
+          "url": "https://x.com/OpenAI"
+        },
+        {
+          "id": "s-kf769o",
+          "title": "OpenAI - LinkedIn",
+          "url": "https://www.linkedin.com/company/openai"
+        },
+        {
+          "id": "s-8ab4ct",
+          "title": "Responses | OpenAI API Reference",
+          "url": "https://developers.openai.com/api/reference/python/resources/responses/"
+        },
+        {
+          "id": "s-1kjcve0",
+          "title": "OpenAI - Reddit",
+          "url": "https://www.reddit.com/r/OpenAI/"
+        },
+        {
+          "id": "s-11okxco",
+          "title": "ChatGPT",
+          "url": "https://chatgpt.com/"
+        }
+      ],
+      "id": "mock-assistant-3"
+    }
+  ]
+}

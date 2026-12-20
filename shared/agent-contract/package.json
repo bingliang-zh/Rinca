@@ -1,0 +1,21 @@
+{
+  "name": "@hub/agent-contract",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared browser -> Hub -> Pi agent contract: request shape, public SSE events, and the limits that both sides validate.",
+  "main": "./index.cjs",
+  "module": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "require": "./index.cjs"
+    }
+  },
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "test": "node --test"
+  }
+}

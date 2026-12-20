@@ -1,0 +1,41 @@
+{
+  "searchProvider": "searxng",
+  "provider": "searxng",
+  "workflow": "none",
+  "autoOpenBrowser": false,
+  "tools": {
+    "webSearch": {
+      "enabled": true
+    },
+    "sourceCheck": {
+      "enabled": true
+    },
+    "fetchContent": {
+      "enabled": true
+    },
+    "getSearchContent": {
+      "enabled": true
+    }
+  },
+  "commands": {
+    "websearch": {
+      "enabled": true
+    },
+    "search": {
+      "enabled": true
+    },
+    "curator": {
+      "enabled": true
+    },
+    "google-account": {
+      "enabled": true
+    }
+  },
+  "ssrf": {
+    "trustEnvProxy": false,
+    "allowRanges": [
+      "127.0.0.0/8",
+      "172.16.0.0/12"
+    ]
+  }
+}

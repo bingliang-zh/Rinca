@@ -1,0 +1,133 @@
+.comfyui-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 30px 28px 28px;
+  background:
+    linear-gradient(to top, color-mix(in srgb, var(--accent) 4%, transparent), transparent 58%),
+    var(--panel);
+  border: 1px solid var(--border-hi);
+}
+.comfyui-hero-copy { min-width: 0; }
+.comfyui-hero :global(.eyebrow) {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: var(--font-meta);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.comfyui-hero h2 {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--font-number);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  color: var(--text);
+}
+.comfyui-hero p { margin: 8px 0 0; max-width: 60ch; color: var(--text-dim); line-height: var(--lh-body); }
+.comfyui-hero small { display: block; margin-top: 10px; color: var(--muted); line-height: var(--lh-body); }
+.comfyui-hero-cta {
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 0 22px;
+  font-size: var(--font-label);
+}
+@media (max-width: 640px) {
+  .comfyui-hero { align-items: stretch; flex-direction: column; gap: 16px; }
+  .comfyui-hero-cta { width: 100%; }
+}
+.error-banner {
+  margin-top: 12px; padding: 10px 12px;
+  border: 1px solid var(--error); color: var(--error);
+  font-family: var(--mono); font-size: var(--font-meta); white-space: pre-wrap;
+}
+.comfyui-guide {
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.comfyui-guide-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  padding: 9px 12px;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: var(--font-label);
+  list-style: none;
+}
+.comfyui-guide-summary::-webkit-details-marker { display: none; }
+.comfyui-guide-summary::before {
+  content: '';
+  width: 0; height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid currentColor;
+  transition: transform 0.15s ease;
+}
+.comfyui-guide[open] .comfyui-guide-summary::before { transform: rotate(90deg); }
+.comfyui-guide-summary :global(.eyebrow) {
+  color: var(--accent);
+  font-size: var(--font-label);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.comfyui-guide-summary:hover { color: var(--text); }
+.comfyui-guide-summary:hover :global(.eyebrow) { color: var(--accent); }
+.comfyui-guide-intro {
+  margin: 0 12px 10px;
+  max-width: 840px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--font-meta);
+  line-height: var(--lh-body);
+}
+.comfyui-help-card {
+  min-width: 0; padding: 14px; border: 1px solid var(--border); background: var(--panel);
+}
+.comfyui-help-card h3 {
+  margin: 0 0 10px; color: var(--text); font-family: var(--mono);
+  font-size: var(--font-data); font-weight: 700;
+}
+.comfyui-help-card p, .comfyui-help-card li {
+  color: var(--muted); font-size: var(--font-meta); line-height: var(--lh-body);
+}
+.comfyui-help-card p { margin: 0 0 10px; }
+.comfyui-help-card ol { margin: 0 0 14px; padding-left: 22px; }
+.comfyui-help-card li + li { margin-top: 5px; }
+.comfyui-help-example {
+  padding: 12px; border-left: 3px solid var(--accent); background: var(--bg);
+}
+.comfyui-help-example h4 {
+  margin: 0 0 6px; color: var(--text); font-family: var(--mono);
+  font-size: var(--font-meta); font-weight: 700;
+}
+.comfyui-help-example dl { display: grid; gap: 8px; margin: 12px 0; }
+.comfyui-help-example dl > div {
+  display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: start;
+}
+.comfyui-help-example dt {
+  color: var(--muted); font-family: var(--mono); font-size: var(--font-label);
+}
+.comfyui-help-example dd { min-width: 0; margin: 0; }
+.comfyui-help-example code {
+  color: var(--text-dim); font-family: var(--mono); font-size: var(--font-label);
+  overflow-wrap: anywhere; white-space: pre-wrap;
+}
+.comfyui-help-tip {
+  padding: 9px 10px; border: 1px solid var(--border-hi); color: var(--text-dim) !important;
+}
+.comfyui-help-permission {
+  margin: 0 12px 12px !important;
+  color: var(--muted) !important;
+  font-family: var(--mono);
+  font-size: var(--font-meta);
+  line-height: var(--lh-body);
+}

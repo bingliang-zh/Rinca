@@ -1,0 +1,47 @@
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.field:focus-within {
+  border-color: var(--border-hi);
+}
+
+.text {
+  width: 100%;
+  min-width: 0;
+  max-height: calc(8lh + 4px);
+  box-sizing: border-box;
+  field-sizing: content;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: var(--font-data) / 1.5 var(--mono);
+  resize: none;
+}
+
+.text:focus {
+  outline: none;
+}
+
+.failure {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted-hi);
+  font-size: var(--font-meta);
+}
+
+.screenReaderOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

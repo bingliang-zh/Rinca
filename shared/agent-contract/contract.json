@@ -1,0 +1,65 @@
+{
+  "requestBodyLimitBytes": 67108864,
+  "maxHistoryMessages": 200,
+  "maxHistoryTail": 198,
+  "maxFieldBytes": 65536,
+  "maxHistorySources": 30,
+  "maxSourceFieldBytes": 2048,
+  "maxContentParts": 64,
+  "maxImages": 20,
+  "maxImageBytes": 10485760,
+  "maxTotalImageBytes": 31457280,
+  "imageMediaTypes": [
+    "image/png",
+    "image/jpeg",
+    "image/webp"
+  ],
+  "providers": [
+    "copilot",
+    "self-host",
+    "openai-codex",
+    "azure",
+    "deepseek",
+    "gemini"
+  ],
+  "apiEndpoints": [
+    "/messages",
+    "/responses",
+    "/chat/completions"
+  ],
+  "reasoningOffModes": [
+    "none",
+    "deepseek",
+    "omit",
+    "anthropic-disabled",
+    "anthropic-between-tools"
+  ],
+  "publicEvents": [
+    "turn.started",
+    "context_compaction.started",
+    "context_compaction.completed",
+    "output_text.delta",
+    "web_search.started",
+    "web_search.completed",
+    "usage",
+    "response.completed",
+    "response.failed"
+  ],
+  "terminalEvents": [
+    "response.completed",
+    "response.failed"
+  ],
+  "errorCodes": [
+    "agent_invalid_request",
+    "agent_model_not_supported",
+    "provider_disabled",
+    "turn_in_progress",
+    "duplicate_turn",
+    "agent_context_too_large",
+    "agent_busy",
+    "agent_runtime_unavailable",
+    "agent_compaction_failed",
+    "agent_search_failed",
+    "agent_timeout"
+  ]
+}

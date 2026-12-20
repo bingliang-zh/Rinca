@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Session</title>
+<style>
+  :root { --bg:#0c0c0c; --panel-hi:#161616; --border:#242424; --border-hi:#3a3a3a;
+    --text:#e6e6e6; --dim:#b5b5b5; --muted:#6a6a6a; --ok:#5fbf6a;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,"Cascadia Mono","Ubuntu Mono","DejaVu Sans Mono","Liberation Mono",monospace; --sans:"SF Pro Text",-apple-system,"Segoe UI","Ubuntu","Noto Sans","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Roboto,"Helvetica Neue",Arial,sans-serif; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--text); font:12px/1.5 var(--sans); height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:10px; padding:9px 14px; border-bottom:1px solid var(--border); }
+  header h1 { font-size:14px; font-weight:600; }
+  .mode { margin-left:auto; display:flex; gap:4px; }
+  .mode a { color:var(--dim); text-decoration:none; padding:2px 8px; border-radius:5px; font-size:11px; }
+  .mode a:hover { background:var(--panel-hi); }
+  .state { display:flex; align-items:center; gap:6px; color:var(--dim); font-size:11px; }
+  .dot { width:6px; height:6px; border-radius:50%; background:var(--ok); }
+  .dot.busy { animation:p 1s ease-in-out infinite; background:var(--dim); }
+  @keyframes p { 50% { opacity:.3; } }
+  #log { flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:12px; max-width:820px; width:100%; margin:0 auto; }
+  .msg .who { font-size:11px; color:var(--muted); margin-bottom:3px; }
+  .msg .bubble { border-radius:8px; padding:9px 12px; }
+  .msg.user .bubble { background:var(--panel-hi); white-space:pre-wrap; }
+  .msg.assistant .bubble { background:rgba(242,242,242,.05); }
+  .msg.assistant .md p { margin:0 0 8px; } .md p:last-child { margin-bottom:0; }
+  .md code { font-family:var(--mono); font-size:11px; background:var(--panel-hi); border:1px solid var(--border); border-radius:4px; padding:1px 5px; }
+  .md pre { background:var(--bg); border:1px solid var(--border); border-radius:7px; padding:9px 11px; overflow-x:auto; margin:0 0 8px; }
+  .md pre code { background:none; border:none; padding:0; }
+  .md h1,.md h2,.md h3 { font-size:13px; margin:10px 0 6px; }
+  .md ul { padding-left:18px; margin:0 0 8px; } .md li { margin:2px 0; }
+  .md table { border-collapse:collapse; margin:0 0 8px; }
+  .md th,.md td { border:1px solid var(--border); padding:4px 8px; font-size:11px; }
+  .md .mermaid { background:var(--bg); border:1px solid var(--border); border-radius:7px; padding:8px; margin:0 0 8px; text-align:center; }
+  .msg.system { color:var(--muted); font-size:11px; text-align:center; font-family:var(--mono); }
+  .composer { border-top:1px solid var(--border); padding:10px 16px 12px; position:relative; }
+  .inner { max-width:820px; margin:0 auto; position:relative; }
+  textarea { width:100%; background:var(--panel-hi); color:var(--text); border:1px solid var(--border); border-radius:8px;
+    padding:9px 12px; font:12px var(--sans); resize:none; height:42px; }
+  textarea:focus { outline:none; border-color:var(--border-hi); }
+  .palette { position:absolute; bottom:100%; left:0; right:0; margin-bottom:6px; background:var(--panel);
+    border:1px solid var(--border); border-radius:8px; overflow:hidden; box-shadow:0 8px 30px rgba(0,0,0,.6); display:none; }
+  .palette.open { display:block; }
+  .cmd { display:flex; gap:10px; padding:7px 12px; cursor:pointer; }
+  .cmd.sel, .cmd:hover { background:var(--panel-hi); }
+  .cmd code { color:var(--text); font-family:var(--mono); min-width:84px; }
+  .cmd span { color:var(--muted); font-size:11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Session</h1>
+  <span style="color:var(--muted); font-size:11px" id="device">riko</span>
+  <div class="mode"><a href="/chat-tui.html?session=s1">TUI mode</a></div>
+  <div class="state"><span class="dot" id="dot"></span><span id="state">idle</span></div>
+</header>
+<div id="log"></div>
+<div class="composer"><div class="inner">
+  <div class="palette" id="palette"></div>
+  <textarea id="input" placeholder="Ask the agent…  ( / for commands )"></textarea>
+</div></div>
+<script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/lib/marked.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.min.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const params = new URLSearchParams(location.search);
+const id = params.get('session') || 's1';
+const META = { s1:{title:'Refactor harness gateway auth',device:'riko'}, s2:{title:'Fix SearXNG proxy route',device:'riko'},
+  s3:{title:'Migrate sessions store to DB',device:'spark'}, s4:{title:'Write spec 63',device:'hub-docker'},
+  s5:{title:'One-click setup script',device:'riko'}, s6:{title:'Kanban dashboard',device:'spark'}, s7:{title:'frp STCP hardening',device:'hub-docker'} };
+const meta = META[id] ?? { title:'New session', device:'riko' };
+document.title = meta.title; $('#title').textContent = meta.title; $('#device').textContent = meta.device;
+if (window.mermaid) mermaid.initialize({ startOnLoad:false, theme:'dark' });
+const log = $('#log'), input = $('#input'), palette = $('#palette');
+const COMMANDS = [
+  { cmd:'/model', desc:'Switch model' }, { cmd:'/think', desc:'Thinking level' },
+  { cmd:'/device', desc:'Switch device' }, { cmd:'/new', desc:'New session' },
+  { cmd:'/compact', desc:'Compact context' }, { cmd:'/status', desc:'pi rpc get_state' },
+  { cmd:'/export', desc:'Export session' },
+];
+const RICH_REPLY = `Done. The gateway now registers itself with the hub at startup.
+
+## What changed
+- \`POST /__mock/gateway/runtime/register\` — API-key authenticated
+- \`agent.runtime.manage\` capability gate (off by default)
+- heartbeat every 60s
+
+## Flow
+\`\`\`mermaid
+sequenceDiagram
+  participant D as Device
+  participant H as Hub
+  D->>H: POST /runtime/register (api key)
+  H-->>D: { ok: true }
+  loop every 60s
+    D->>H: POST /runtime/heartbeat
+  end
+\`\`\`
+
+| field | value |
+| --- | --- |
+| token | hashed, ≥32 bytes |
+| url | http(s), no credentials |
+
+\`\`\`bash
+curl -H "Authorization: Bearer $KEY" $HUB/__mock/gateway/runtime/register
+\`\`\``;
+let palOpen = false, palIndex = 0, busy = false;
+function add(role, text, md) {
+  const el = document.createElement('div');
+  el.className = 'msg ' + role;
+  if (role === 'system') { el.textContent = text.replace(/&nbsp;/g, ' '); el.style.textAlign = 'center'; }
+  else {
+    el.innerHTML = `<div class="who">${role}</div><div class="bubble ${md ? 'md' : ''}"></div>`;
+    if (md) {
+      el.querySelector('.bubble').innerHTML = marked.parse(text);
+      const mer = el.querySelector('.bubble pre code.language-mermaid');
+      if (mer) {
+        const div = document.createElement('div'); div.className = 'mermaid'; div.textContent = mer.textContent;
+        mer.closest('pre').replaceWith(div);
+        mermaid.run({ nodes: [div] });
+      }
+    } else el.querySelector('.bubble').textContent = text;
+  }
+  log.append(el); log.scrollTop = 1e6;
+  return el;
+}
+function setState(s) { $('#state').textContent = s; $('#dot').classList.toggle('busy', s !== 'idle'); }
+function items() { const q = input.value; return q.startsWith('/') ? COMMANDS.filter(c => c.cmd.startsWith(q.split(' ')[0])) : []; }
+function renderPalette() {
+  const list = items();
+  if (!list.length) { palette.classList.remove('open'); palOpen = false; return; }
+  palOpen = true; palIndex = Math.min(palIndex, list.length - 1);
+  palette.innerHTML = list.map((c, i) => `<div class="cmd${i === palIndex ? ' sel' : ''}" data-cmd="${c.cmd}"><code>${c.cmd}</code><span>${c.desc}</span></div>`).join('');
+  for (const el of palette.querySelectorAll('.cmd')) el.onclick = () => exec(el.dataset.cmd);
+  palette.classList.add('open');
+}
+function exec(cmd) { input.value = ''; renderPalette(); add('system', cmd + ' — ok (mock)'); }
+function send() {
+  const text = input.value.trim(); if (!text || busy) return;
+  input.value = '';
+  if (text.startsWith('/')) return exec(text.split(' ')[0]);
+  add('user', text);
+  busy = true; setState('running');
+  const th = add('system', 'working…');
+  setTimeout(() => { th.remove(); busy = false; setState('idle'); add('assistant', RICH_REPLY, true); }, 1200);
+}
+input.addEventListener('keydown', e => {
+  if (palOpen && e.key === 'ArrowDown') { e.preventDefault(); palIndex = (palIndex + 1) % items().length; renderPalette(); return; }
+  if (palOpen && e.key === 'ArrowUp') { e.preventDefault(); palIndex = (palIndex - 1 + items().length) % items().length; renderPalette(); return; }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    if (palOpen) { const l = items(); if (l[0]) exec(l[palIndex].cmd); } else send();
+  }
+  if (e.key === 'Escape') { input.value = ''; renderPalette(); }
+});
+input.addEventListener('input', renderPalette);
+add('system', 'device: ' + meta.device + ' · type / for commands');
+</script>
+</body>
+</html>

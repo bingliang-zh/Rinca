@@ -1,0 +1,70 @@
+/* The app owns :root, html/body and the element defaults, so the standalone
+   mock's global reset and theme block are dropped. These tokens survive only
+   because they have no app equivalent: --dim and --focus are extra text steps,
+   --drop/--drop-border name the drop preview, and the three accents serve the
+   terminal renderer and the accent also colors rich-chat user bubbles. */
+.root, :global(.ws) {
+  --dim:#b5b5b5; --focus:#555; --drop:#d3e4ff35; --drop-border:#c8dfff;
+  --selection:#303030; --bubble:#1a1a1a;
+  --cyan:#56b6c1; --blue:#8b9fff; --magenta:#cf8de8;
+  display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden;
+  background:var(--bg); color:var(--text); font:var(--font-body)/1.5 var(--sans);
+}
+/* Two light hooks: the app sets data-app-appearance on the root element, the
+   standalone gallery scopes data-theme to a wrapper. Both must reach the same
+   overrides, or the app's light mode keeps the dark text steps. */
+:root[data-app-appearance="light"] :global(.ws), [data-theme="light"] :global(.ws) {
+  --dim:#394552; --focus:#777; --drop:#346cbb30; --drop-border:#346cbb;
+  --selection:#dce6ef; --bubble:#edf0f3;
+  --cyan:#007281; --blue:#3456b7; --magenta:#8b359f;
+}
+/* Native workspace controls opt into these base classes. Keeping the element
+   in each selector preserves the specificity of the former `.ws` defaults;
+   view-specific classes can continue to override them without relying on
+   incidental global order. */
+button.controlButton {
+  font:12px var(--sans);
+  color:var(--dim);
+  background:var(--panel-hi);
+  border:1px solid var(--border);
+  border-radius:6px;
+  padding:4px 10px;
+  cursor:pointer;
+}
+button.controlButton:hover {
+  color:var(--text);
+  border-color:var(--border-hi);
+}
+button.controlButton:disabled {
+  opacity:.4;
+  cursor:default;
+}
+input.controlField, textarea.controlField {
+  background:var(--bg);
+  color:var(--text);
+  border:1px solid var(--border);
+  border-radius:6px;
+  font:12px var(--sans);
+}
+input.controlField::placeholder, textarea.controlField::placeholder {
+  color:var(--muted);
+  opacity:1;
+}
+input.controlField:focus, textarea.controlField:focus {
+  outline:none;
+  border-color:var(--border-hi);
+}
+textarea.controlField {
+  margin-top:0;
+  min-height:0;
+}
+
+/* The app shell gives the workspace the remaining flex space; the canvas
+   itself then owns the measured frame used by the pane tree. */
+.canvas {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}

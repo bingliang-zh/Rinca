@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Example — Slack-style three-pane shell</title>
+<style>
+  :root {
+    --bg:#0c0c0c; --panel:#111; --panel-hi:#161616; --border:#242424; --border-hi:#3a3a3a;
+    --text:#e6e6e6; --dim:#b5b5b5; --muted:#6a6a6a; --ok:#5fbf6a; --warning:#c28b23; --error:#ff5a5a;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,"Cascadia Mono","Ubuntu Mono","DejaVu Sans Mono","Liberation Mono",monospace; --sans:"SF Pro Text",-apple-system,"Segoe UI","Ubuntu","Noto Sans","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Roboto,"Helvetica Neue",Arial,sans-serif;
+  }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--text); font:12px/1.5 var(--sans); height:100vh; display:flex; flex-direction:column; }
+  a.back { color:var(--dim); text-decoration:none; font-size:11px; }
+  header.app { display:flex; align-items:center; gap:10px; padding:8px 14px; border-bottom:1px solid var(--border); }
+  header.app h1 { font-size:14px; font-weight:600; }
+  .shell { flex:1; display:grid; grid-template-columns:170px 250px 1fr; min-height:0; }
+  .devices { border-right:1px solid var(--border); padding:10px 8px; overflow-y:auto; }
+  .pane-title { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; padding:2px 6px 8px; }
+  .dev { display:flex; align-items:center; gap:7px; padding:5px 8px; border-radius:6px; cursor:pointer; }
+  .dev:hover { background:var(--panel-hi); }
+  .dev .dot { width:7px; height:7px; border-radius:50%; }
+  .dev .dot.on { background:var(--ok); } .dev .dot.off { background:var(--muted); }
+  .sessions { border-right:1px solid var(--border); padding:10px 6px; overflow-y:auto; }
+  .grp-head { display:flex; align-items:center; gap:6px; padding:6px 8px 3px; color:var(--dim); font-weight:600; cursor:pointer; user-select:none; }
+  .grp-head .chev { font-family:var(--mono); color:var(--muted); }
+  .grp.closed .grp-items { display:none; }
+  .sess { display:flex; align-items:center; gap:8px; padding:5px 8px; border-radius:6px; cursor:pointer; color:var(--dim); }
+  .sess:hover { background:var(--panel-hi); }
+  .sess.active { background:var(--panel-hi); color:var(--text); }
+  .sess .st { margin-left:auto; font-size:10px; }
+  .st.running { color:var(--text); } .st.blocked { color:var(--warning); } .st.idle { color:var(--muted); }
+  .st.completed { color:var(--ok); } .st.failed { color:var(--error); }
+  main { display:flex; flex-direction:column; min-width:0; }
+  .tabs { display:flex; gap:2px; padding:8px 12px; border-bottom:1px solid var(--border); }
+  .tab { padding:4px 12px; border-radius:6px; color:var(--dim); cursor:pointer; }
+  .tab:hover { background:var(--panel-hi); }
+  .tab.active { background:var(--panel-hi); color:var(--text); font-weight:600; }
+  .view { flex:1; min-height:0; display:none; }
+  .view.active { display:flex; flex-direction:column; }
+  /* board view (compact reuse) */
+  .board { flex:1; display:grid; grid-template-columns:120px 1fr 1fr 1fr; overflow-y:auto; }
+  .railhead { padding:8px; }
+  .colhead { padding:8px; font-weight:600; color:var(--dim); border-left:1px solid var(--border); }
+  .rail, .cell { border-bottom:1px solid var(--border); }
+  .rail { padding:7px 8px; display:flex; align-items:flex-start; gap:6px; }
+  .cell { padding:7px 8px; display:flex; flex-direction:column; gap:6px; border-left:1px solid var(--border); min-height:40px; }
+  .card { background:var(--panel-hi); border:1px solid var(--border); border-radius:6px; padding:6px 9px; cursor:grab; }
+  .card .t { font-weight:500; }
+  .card .m { display:flex; gap:6px; margin-top:4px; font-size:10px; color:var(--muted); }
+  .tag { padding:0 6px; border-radius:3px; font-size:10px; line-height:16px; }
+  .tag.running { background:rgba(242,242,242,.09); color:var(--text); }
+  .tag.blocked { background:rgba(194,139,35,.15); color:var(--warning); }
+  .tag.idle { border:1px solid var(--border); color:var(--muted); }
+  .tag.completed { background:rgba(95,191,106,.13); color:var(--ok); }
+  .tag.failed { background:rgba(255,90,90,.13); color:var(--error); }
+  .sortable-drag { opacity:.5; } .sortable-ghost { opacity:.25; }
+  /* session view */
+  .log { flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:12px; }
+  .msg .who { font-size:11px; color:var(--muted); margin-bottom:2px; }
+  .msg .bubble { border-radius:8px; padding:8px 12px; white-space:pre-wrap; max-width:640px; }
+  .msg.user .bubble { background:var(--panel-hi); }
+  .msg.assistant .bubble { background:rgba(242,242,242,.06); }
+  .msg.system { color:var(--muted); font-size:11px; text-align:center; font-family:var(--mono); }
+  .composer { border-top:1px solid var(--border); padding:10px 14px; }
+  .composer textarea { width:100%; background:var(--panel-hi); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 12px; font:12px var(--sans); resize:none; height:40px; }
+  .composer textarea:focus { outline:none; border-color:var(--border-hi); }
+</style>
+</head>
+<body>
+<header class="app">
+  <a class="back" href="/index.html">←</a>
+  <h1>Hub Agent</h1>
+  <span style="color:var(--muted); font-size:11px">three-pane shell — devices · sessions · board/session</span>
+</header>
+<div class="shell">
+  <nav class="devices">
+    <div class="pane-title">Devices</div>
+    <div class="dev" data-dev="riko"><span class="dot on"></span>riko</div>
+    <div class="dev" data-dev="spark"><span class="dot on"></span>spark</div>
+    <div class="dev" data-dev="hub-docker"><span class="dot on"></span>hub-docker</div>
+  </nav>
+  <aside class="sessions" id="sessions"></aside>
+  <main>
+    <div class="tabs">
+      <span class="tab active" data-view="board">Board</span>
+      <span class="tab" data-view="session" id="tabSession">Session</span>
+    </div>
+    <div class="view active" id="view-board">
+      <div class="board" id="kanban"></div>
+    </div>
+    <div class="view" id="view-session">
+      <div class="log" id="log"></div>
+      <div class="composer"><textarea id="input" placeholder="Ask the agent…  ( / for commands )"></textarea></div>
+    </div>
+  </main>
+</div>
+<script src="/vendor/sortable.min.js"></script>
+<script>
+const STATUS_COLUMN = { idle:'todo', stopped:'todo', running:'progress', paused:'progress', blocked:'progress', limited:'progress', completed:'done', failed:'done' };
+const DEVICES = ['riko','spark','hub-docker'];
+const SESSIONS = [
+  { id:'s1', device:'riko', title:'Refactor harness gateway auth', status:'running', model:'qwen3.8-flash-next' },
+  { id:'s2', device:'riko', title:'Fix SearXNG proxy route', status:'blocked', model:'gpt-6.1-sol' },
+  { id:'s5', device:'riko', title:'One-click setup script', status:'completed', model:'GLM-5.3-Flash-EXL3' },
+  { id:'s3', device:'spark', title:'Migrate sessions store to DB', status:'running', model:'DeepSeek-V4-Pro' },
+  { id:'s6', device:'spark', title:'Kanban dashboard', status:'idle', model:'qwen3.8-flash-next' },
+  { id:'s4', device:'hub-docker', title:'Write spec 63', status:'completed', model:'gpt-6.1-terra' },
+  { id:'s7', device:'hub-docker', title:'frp STCP hardening', status:'failed', model:'grok-4.7' },
+];
+let current = null;
+const $ = s => document.querySelector(s);
+const byId = Object.fromEntries(SESSIONS.map(s => [s.id, s]));
+
+// ── session list grouped by device, collapsible ──
+function renderSessions() {
+  const el = $('#sessions'); el.innerHTML = '<div class="pane-title">Sessions</div>';
+  for (const dev of DEVICES) {
+    const items = SESSIONS.filter(s => s.device === dev);
+    const grp = document.createElement('div');
+    grp.className = 'grp'; grp.dataset.dev = dev;
+    const head = document.createElement('div');
+    head.className = 'grp-head';
+    head.innerHTML = `<span class="chev">▾</span>${dev} <span style="color:var(--muted)">${items.length}</span>`;
+    head.onclick = () => { grp.classList.toggle('closed'); head.querySelector('.chev').textContent = grp.classList.contains('closed') ? '▸' : '▾'; };
+    const list = document.createElement('div');
+    list.className = 'grp-items';
+    for (const s of items) {
+      const row = document.createElement('div');
+      row.className = 'sess' + (current === s.id ? ' active' : '');
+      row.innerHTML = `<span>${s.title}</span><span class="st ${s.status}">${s.status}</span>`;
+      row.onclick = () => openSession(s.id);
+      list.append(row);
+    }
+    grp.append(head, list);
+    el.append(grp);
+  }
+}
+// ── views ──
+function switchView(v) {
+  for (const t of document.querySelectorAll('.tab')) t.classList.toggle('active', t.dataset.view === v);
+  $('#view-board').classList.toggle('active', v === 'board');
+  $('#view-session').classList.toggle('active', v === 'session');
+  if (v === 'board') renderBoard();
+}
+function openSession(id) {
+  current = id;
+  $('#tabSession').textContent = byId[id].title;
+  renderSessions(); switchView('session');
+  $('#log').innerHTML = '';
+  add('system', `&nbsp;device: ${byId[id].device} · type <b>/</b> for commands`);
+}
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchView(t.dataset.view));
+
+// ── session chat (mock) ──
+function add(role, html, text) {
+  const el = document.createElement('div');
+  el.className = 'msg ' + role;
+  if (role === 'system') el.innerHTML = html;
+  else { el.innerHTML = `<div class="who">${role}</div><div class="bubble"></div>`; el.querySelector('.bubble').textContent = text; }
+  $('#log').append(el); $('#log').scrollTop = 1e6;
+}
+const COMMANDS = [
+  { cmd:'/model', desc:'Switch model' }, { cmd:'/think', desc:'Thinking level' },
+  { cmd:'/device', desc:'Switch device' }, { cmd:'/new', desc:'New session' },
+  { cmd:'/compact', desc:'Compact context' }, { cmd:'/status', desc:'pi rpc get_state' },
+];
+const replies = ['Done — the route is registered and returns 200.', 'Tests pass: 8/8 unit, 6/6 e2e.', 'Spec updated; devices are per-owner now.'];
+let ri = 0, busy = false;
+$('#input').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.shiftKey) return;
+  e.preventDefault();
+  const text = $('#input').value.trim(); if (!text || busy) return;
+  $('#input').value = '';
+  if (text.startsWith('/')) {
+    const c = COMMANDS.find(x => x.cmd === text.split(' ')[0]);
+    add('system', `&nbsp;${text.split(' ')[0]} — ${c ? c.desc.toLowerCase() : ''}`);
+    if (text.startsWith('/status')) add('system', '&nbsp;{ isStreaming: false, pendingMessageCount: 0 }');
+    return;
+  }
+  add('user', null, text);
+  busy = true;
+  const th = add('system', '&nbsp;working…');
+  setTimeout(() => { th.remove(); busy = false; add('assistant', null, replies[ri++ % replies.length]); }, 1200);
+});
+
+// ── board (compact grid, drag works) ──
+function renderBoard() {
+  const b = $('#kanban'); b.innerHTML = '<div class="railhead"></div><div class="colhead">Todo</div><div class="colhead">In Progress</div><div class="colhead">Done</div>';
+  for (const dev of DEVICES) {
+    const rail = document.createElement('div');
+    rail.className = 'rail'; rail.innerHTML = dev;
+    b.append(rail);
+    for (const col of ['todo', 'progress', 'done']) {
+      const cell = document.createElement('div');
+      cell.className = 'cell'; cell.dataset.col = col;
+      for (const s of SESSIONS.filter(x => x.device === dev && STATUS_COLUMN[x.status] === col)) {
+        const el = document.createElement('div');
+        el.className = 'card'; el.dataset.id = s.id;
+        const spin = s.status === 'running' ? '◌ ' : '';
+        el.innerHTML = `<div class="t">${spin}${s.title}</div><div class="m"><span class="tag ${s.status}">${s.status}</span><span style="font-family:var(--mono)">${s.model}</span></div>`;
+        el.onclick = () => openSession(s.id);
+        cell.append(el);
+      }
+      b.append(cell);
+    }
+  }
+  for (const row of b.children) {
+    if (!row.classList?.contains?.('mrow')) continue;
+  }
+  // per-device groups: a session can only move within its own machine row
+  const rows = [];
+  const children = [...b.children];
+  for (let i = 0; i < children.length; i++) {
+    if (children[i].classList.contains('rail')) {
+      rows.push({ dev: children[i].textContent.trim(), cells: [children[i+1], children[i+2], children[i+3]] });
+    }
+  }
+  for (const { dev, cells } of rows) {
+    for (const cell of cells) {
+      new Sortable(cell, { group: { name: 'cards-' + dev }, animation: 150,
+        onEnd: () => setTimeout(() => { if ($('#view-board').classList.contains('active')) renderBoard(); }, 50) });
+    }
+  }
+}
+renderSessions(); renderBoard();
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# Keep repository and working-tree text files on LF across platforms.
+* text=auto eol=lf
+
+# Shell scripts must remain LF for Linux containers and WSL.
+*.sh text eol=lf

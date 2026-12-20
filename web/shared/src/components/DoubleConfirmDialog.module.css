@@ -1,0 +1,10 @@
+.paper.paper {
+  padding: 10px;
+  width: 224px;
+  max-width: calc(100vw - 24px);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.content { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.actions { display: flex; justify-content: flex-end; }

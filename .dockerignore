@@ -1,0 +1,18 @@
+# .dockerignore — keep the image lean and avoid copying host state/secrets
+**/node_modules
+**/dist
+server/data
+.runtime
+public
+.git
+.gitignore
+.gitattributes
+docs
+.env
+.vscode
+.idea
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+deploy.sh
