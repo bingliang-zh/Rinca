@@ -5,6 +5,7 @@ import { isTailnetIpv4 } from './tailnet';
 import type { Request, Response } from 'express';
 import { getDb } from './db';
 import { clearSelfHostEndpointCatalog } from './providerCatalog';
+import { fleetConnections } from './fleetConnections';
 import { engineEndpointId } from './engineEndpointId';
 import { engineInstanceConfig, engineLinkOrigin } from './engineInstance';
 import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } from './engineAdmission';
@@ -45,7 +46,7 @@ export function listEngineEnrollments(): (Enrollment & { expiresAt: number })[] 
     SELECT id, name_hint AS nameHint, device_name AS deviceName, created_at AS createdAt,
       used_at AS usedAt, device_profile AS profile,
       CASE WHEN device_profile = 'rebecca' AND used_at IS NOT NULL AND revoked_at IS NULL
-        AND hardware_hub_id IS NOT NULL AND registration_token_hash IS NOT NULL
+        AND hardware_hub_id IS NOT NULL AND device_token_hash IS NOT NULL
         AND hardware_origin IS NOT NULL AND monitor_token IS NOT NULL AND control_token IS NULL THEN 1 ELSE 0 END AS canEnableControl
     FROM engine_enrollments ORDER BY created_at DESC
   `).all() as unknown as Enrollment[];
@@ -221,6 +222,11 @@ export async function revokeEngineEnrollment(id: string): Promise<boolean> {
     return found;
   });
   if (!row) return false;
+  // A revoked device loses its dial credential immediately: any live
+  // connection on the shared device-connection surface is kicked now, and a
+  // later reconnect authenticates against the retired row and self-clears
+  // with an authoritative 401 (spec 63).
+  fleetConnections.closeDevice(id);
   if (row.used_at !== null) clearSelfHostEndpointCatalog(engineEndpointId(id));
   // A failed remote cleanup leaves a correctly fenced row for an Admin retry.
   if (typeof row.tailnet_key_id === 'string') {
@@ -304,10 +310,9 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     res.status(403).json({ error: 'invalid_tailnet_continuation' }); return;
   }
   if (pending.tailnet_recovering !== null) { res.status(409).json({ error: 'tailnet_admission_busy' }); return; }
-  const registrationReceipt: unknown = req.body.registrationReceipt;
-  if (registrationReceipt !== undefined && (!monitorToken || typeof registrationReceipt !== 'string'
-    || !/^[A-Za-z0-9_-]{43}$/.test(registrationReceipt)
-    || [token, dataToken, monitorToken, controlToken, continuation].includes(registrationReceipt))) {
+  // The client-provided registration receipt retired with the enroll retry
+  // ceremony; a device token is always Hub-generated (spec 63).
+  if (req.body?.registrationReceipt !== undefined) {
     res.status(400).json({ error: 'invalid_registration_receipt' }); return;
   }
   const monitorOnly = req.body?.monitorOnly === true;
@@ -318,16 +323,17 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     try { await verifyEngineReadiness(link ? engineLinkOrigin(link.hubId, baseUrl) : baseUrl, monitorToken, controlToken, monitorOnly); }
     catch { res.status(502).json({ error: 'device_readiness_failed' }); return; }
   }
-  const registrationToken = typeof registrationReceipt === 'string'
-    ? registrationReceipt : crypto.randomBytes(32).toString('base64url');
+  // The device token is Hub-generated, returned once, and stored hashed only
+  // (spec 63); the same credential authenticates the dialed connection.
+  const deviceToken = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
   const id = transaction((db) => {
     const enrollment = db.prepare(`UPDATE engine_enrollments
-      SET used_at = ?, device_name = ?, device_profile = ?, registration_token_hash = ?, monitor_token = ?, control_token = ?, hardware_origin = ?, hardware_hub_id = ?,
+      SET used_at = ?, device_name = ?, device_profile = ?, device_token_hash = ?, monitor_token = ?, control_token = ?, hardware_origin = ?, hardware_hub_id = ?,
         continuation_token_hash = NULL, tailnet_key_box = NULL, tailnet_key_expires_at = NULL
       WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND tailnet_key_id IS ?
         AND tailnet_recovering IS NULL AND created_at > ? RETURNING id`)
-      .get(now, name, profile, hash(registrationToken), monitorToken, controlToken, monitorToken ? baseUrl : null, link?.hubId ?? null,
+      .get(now, name, profile, hash(deviceToken), monitorToken, controlToken, monitorToken ? baseUrl : null, link?.hubId ?? null,
         hash(token), pending.tailnet_key_id, now - TTL);
     if (typeof enrollment?.id !== 'string') return null;
     if (!monitorOnly) db.prepare(`INSERT INTO self_host_endpoints (id, name, base_url, api_key, enabled, created_at, updated_at)
@@ -338,14 +344,14 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   clearSelfHostEndpointCatalog(engineEndpointId(id));
   publishEnrollments();
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ registration_token: registrationToken });
+  res.json({ device_token: deviceToken });
 }
 
 export function engineEnrollmentStatusHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
   const registered = token && getDb().prepare(`SELECT 1 FROM engine_enrollments
-    WHERE registration_token_hash = ? AND used_at IS NOT NULL AND revoked_at IS NULL`).get(hash(token));
+    WHERE device_token_hash = ? AND used_at IS NOT NULL AND revoked_at IS NULL`).get(hash(token));
   res.sendStatus(registered ? 204 : 401);
 }
 

@@ -1,5 +1,5 @@
 import { onApiKeyChange } from './auth';
-import { authenticateFleetDevice } from './fleetDevices';
+import { authenticateDeviceConnection } from './fleetDevices';
 import { fleetConnections, type FleetConnection } from './fleetConnections';
 import { createFleetPiRpc } from './fleetPiRpc';
 import { notifyFleetNotice } from './fleetBrowserEvents';
@@ -16,7 +16,7 @@ export function attachFleetDevice(
   const rpc = createFleetPiRpc(send);
   let closed = false;
   const unsubscribe = onApiKeyChange(ownerId, () => {
-    if (!authenticateFleetDevice(token) && fleetConnections.get(deviceId) === tracked) tracked.close();
+    if (!authenticateDeviceConnection(token) && fleetConnections.get(deviceId) === tracked) tracked.close();
   });
   const { receive, close, ...operations } = rpc;
   const tracked: FleetConnection = {

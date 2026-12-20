@@ -56,7 +56,7 @@ it('keeps same-host Hub registrations independent without creating a Fleet devic
     const credentials = await Promise.all([one, two].map(async ({ token }) => {
       const response = await enroll(token);
       expect(response.status).toBe(200);
-      return (await response.json()).registration_token as string;
+      return (await response.json()).device_token as string;
     }));
     expect((await enroll(one.token)).status).toBe(401);
     expect(getDb().prepare('SELECT id FROM fleet_devices').all()).toEqual([]);
@@ -226,14 +226,17 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
       expect((await enroll(token, 'http://100.64.0.1:8192')).status).toBe(409);
       const monitorToken = 'm'.repeat(64);
       const controlToken = 'c'.repeat(64);
-      const registrationReceipt = 'r'.repeat(43);
       const complete = (control = controlToken) => fetch(`${origin}/engine/enroll`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ token, hostname: 'Fresh Spark', platform: 'Linux', profile: 'spark',
           dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) },
-          hardware: { monitorToken, controlToken: control }, registrationReceipt }),
+          hardware: { monitorToken, controlToken: control } }),
       });
       expect((await complete(monitorToken)).status).toBe(400);
+      expect((await fetch(`${origin}/engine/enroll`, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token, hostname: 'Fresh Spark', platform: 'Linux', profile: 'spark',
+          dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) },
+          hardware: { monitorToken, controlToken }, registrationReceipt: 'r'.repeat(43) }) })).status).toBe(400);
       expect(verifyEngineReadiness).not.toHaveBeenCalled();
       vi.mocked(verifyEngineReadiness).mockRejectedValueOnce(new Error('monitor failed'));
       expect((await complete()).status).toBe(502);
@@ -241,10 +244,11 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
       expect(listEngineEnrollments()[0].usedAt).toBeNull();
       const accepted = await complete();
       expect(accepted.status).toBe(200);
-      expect(await accepted.json()).toEqual({ registration_token: registrationReceipt });
+      const { device_token: deviceToken } = await accepted.json();
+      expect(deviceToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
       expect((await complete()).status).toBe(401);
-      expect((await fetch(`${origin}/engine/status`, { headers: { Authorization: `Bearer ${registrationReceipt}` } })).status).toBe(204);
-      expect(JSON.stringify(listEngineEnrollments())).not.toContain(registrationReceipt);
+      expect((await fetch(`${origin}/engine/status`, { headers: { Authorization: `Bearer ${deviceToken}` } })).status).toBe(204);
+      expect(JSON.stringify(listEngineEnrollments())).not.toContain(deviceToken);
       expect(verifyEngineReadiness).toHaveBeenLastCalledWith("http://100.64.0.9:8192", monitorToken, controlToken, false);
       expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: `compat-${id}`, label: 'Fresh Spark' })]);
       expect(getHardwareTopology().endpoints).toEqual([expect.objectContaining({ id: `engine:${id}`, targetIds: [`compat-${id}`] })]);

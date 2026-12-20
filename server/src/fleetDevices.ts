@@ -319,36 +319,65 @@ fleetDeviceRouter.delete(paths.fleet.devicesById, (req, res) => {
   res.sendStatus(204);
 });
 
-export function authenticateFleetDevice(token: string): { deviceId: string; ownerId: string } | null {
+/**
+ * Joint device-token dispatch across the two enrollment surfaces (spec 63):
+ * a token resolves to exactly one device row, either kind. `ownerId` is the
+ * fleet key id or the Hub-global engine device id; `notify` is the owner the
+ * live-connection registry should notify (fleet keys only).
+ */
+export function authenticateDeviceConnection(token: string): DeviceConnectionAuth | null {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const db = getDb();
-  const device = db.prepare('SELECT id, api_key_id FROM fleet_devices WHERE token_hash = ?').get(hash(token)) as { id: string; api_key_id: string } | undefined;
-  if (!device) return null;
-  const valid = device.api_key_id === TRUSTED_LAN_API_KEY_ID
-    ? isTrustedLanMode()
-    : Boolean(db.prepare('SELECT 1 FROM api_keys WHERE id = ? AND enabled = 1').get(device.api_key_id));
-  return valid ? { deviceId: device.id, ownerId: device.api_key_id } : null;
+  const device = db.prepare('SELECT id, api_key_id FROM fleet_devices WHERE token_hash = ?')
+    .get(hash(token)) as { id: string; api_key_id: string } | undefined;
+  if (device) {
+    const valid = device.api_key_id === TRUSTED_LAN_API_KEY_ID
+      ? isTrustedLanMode()
+      : Boolean(db.prepare('SELECT 1 FROM api_keys WHERE id = ? AND enabled = 1').get(device.api_key_id));
+    return valid ? { kind: 'fleet', deviceId: device.id, ownerId: device.api_key_id } : null;
+  }
+  const engine = db.prepare('SELECT id FROM engine_enrollments WHERE device_token_hash = ? AND used_at IS NOT NULL AND revoked_at IS NULL')
+    .get(hash(token)) as { id: string } | undefined;
+  return engine ? { kind: 'engine', deviceId: engine.id, ownerId: engine.id } : null;
+}
+
+export type DeviceConnectionAuth = { kind: 'fleet' | 'engine'; deviceId: string; ownerId: string };
+
+/** @deprecated transitional alias while fleet-only callers migrate. */
+export function authenticateFleetDevice(token: string): { deviceId: string; ownerId: string } | null {
+  const auth = authenticateDeviceConnection(token);
+  return auth && auth.kind === 'fleet' ? { deviceId: auth.deviceId, ownerId: auth.ownerId } : null;
 }
 
 export function fleetDeviceAuth(req: Request, res: Response, next: NextFunction): void {
   const token = fleetTokenFromAuthorization(req.headers.authorization);
-  const device = token ? authenticateFleetDevice(token) : null;
+  const device = token ? authenticateDeviceConnection(token) : null;
   if (!device) { res.sendStatus(401); return; }
-  res.locals.fleetDevice = device;
+  res.locals.deviceConnection = device;
   next();
 }
 
 fleetPublicDeviceRouter.post(paths.fleet.device.revoke, (_req, res) => {
-  const { deviceId } = res.locals.fleetDevice as { deviceId: string; ownerId: string };
-  getDb().prepare('UPDATE fleet_devices SET token_hash = NULL WHERE id = ?').run(deviceId);
+  const { kind, deviceId } = res.locals.deviceConnection as DeviceConnectionAuth;
+  if (kind === 'fleet') getDb().prepare('UPDATE fleet_devices SET token_hash = NULL WHERE id = ?').run(deviceId);
+  else getDb().prepare('UPDATE engine_enrollments SET device_token_hash = NULL WHERE id = ?').run(deviceId);
   fleetConnections.closeDevice(deviceId);
   res.sendStatus(204);
 });
 
-fleetPublicDeviceRouter.post(paths.fleet.device.unregister, (_req, res) => {
-  const { deviceId, ownerId } = res.locals.fleetDevice as { deviceId: string; ownerId: string };
-  getDb().prepare('DELETE FROM fleet_devices WHERE id = ?').run(deviceId);
-  if (!fleetConnections.closeDevice(deviceId)) notifyFleetNotice(ownerId, { kind: 'devices' });
+fleetPublicDeviceRouter.post(paths.fleet.device.unenroll, async (req, res) => {
+  const { kind, deviceId, ownerId } = res.locals.deviceConnection as DeviceConnectionAuth;
+  if (kind === 'fleet') {
+    getDb().prepare('DELETE FROM fleet_devices WHERE id = ?').run(deviceId);
+    if (!fleetConnections.closeDevice(deviceId)) notifyFleetNotice(ownerId, { kind: 'devices' });
+    res.sendStatus(204); return;
+  }
+  // Engine unenroll follows the same lifecycle as an Admin enrollment revoke:
+  // endpoint removal plus tailnet cleanup, then the row retires.
+  const { revokeEngineEnrollment } = await import('./engineEnroll');
+  try {
+    if (!await revokeEngineEnrollment(deviceId)) { res.sendStatus(404); return; }
+  } catch { res.status(503).json({ error: 'headscale_unavailable' }); return; }
   res.sendStatus(204);
 });
 

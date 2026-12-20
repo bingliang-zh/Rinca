@@ -1,7 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { paths } from './paths';
-import { authenticateFleetDevice, fleetTokenFromAuthorization } from './fleetDevices';
+import { authenticateDeviceConnection, fleetTokenFromAuthorization } from './fleetDevices';
 import { attachFleetDevice, FLEET_MAX_MESSAGE_BYTES } from './fleetDeviceConnection';
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const activeClients = new Set<WebSocket>();
@@ -27,7 +27,7 @@ export function registerFleetWebSocketUpgrade(server: HttpServer): void {
     const pathname = new URL(req.url ?? '/', 'http://fleet.invalid').pathname;
     if (pathname !== route) return;
     const token = fleetTokenFromAuthorization(req.headers.authorization);
-    const auth = token ? authenticateFleetDevice(token) : null;
+    const auth = token ? authenticateDeviceConnection(token) : null;
     if (!auth || !token) {
       socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       return;

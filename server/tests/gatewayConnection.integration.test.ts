@@ -47,7 +47,9 @@ for (const protocol of ['websocket', 'quic'] as const) {
         const port = (server.address() as { port: number }).port;
         const base = `http://localhost:${port}`;
         const key = createKey('gateway').key;
-        await ensureDeviceCredential(gatewayDir, base, key);
+        const mint = await fetch(`${base}/api/fleet/enrollments`, { method: 'POST', headers: { authorization: `Bearer ${key}` } });
+        const { token: enrollmentToken } = await mint.json();
+        await ensureDeviceCredential(gatewayDir, base, enrollmentToken);
         const tcpUpgrade = vi.fn();
         if (protocol === 'quic') {
           const cert = join(dir, 'cert.pem');

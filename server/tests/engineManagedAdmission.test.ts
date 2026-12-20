@@ -67,11 +67,14 @@ it('replays a saved grant, repairs only an orphaned node, fences a raced commit 
     expect(await (await claim('persisted')).json()).toEqual({ state: 'joined', addresses: ['100.64.0.8'] });
     expect(removed).toEqual([]);
 
-    const receipt = 'r'.repeat(43);
+    let receipt = '';
     const enroll = (ip: string) => fetch(`${origin}/engine/enroll`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Compat-Continuation': proof },
-      body: JSON.stringify({ token, hostname: 'Spark', platform: 'Linux', profile: 'spark', hubInstanceId: hubId, registrationReceipt: receipt,
+      body: JSON.stringify({ token, hostname: 'Spark', platform: 'Linux', profile: 'spark', hubInstanceId: hubId,
         hardware: { monitorToken: 'm'.repeat(43) }, dataPlane: { baseUrl: `http://${ip}:8192`, token: 'd'.repeat(43) } }),
+    }).then(async (response) => {
+      if (response.ok) receipt = (await response.clone().json()).device_token;
+      return response;
     });
     let release: () => void = () => undefined;
     let entered: () => void = () => undefined;

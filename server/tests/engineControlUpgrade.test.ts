@@ -25,7 +25,7 @@ it('verifies a Rebecca control grant once without replacing the existing pairing
   const credential = secret();
   const address = 'http://100.64.0.19:8192';
   const db = getDb();
-  db.prepare(`INSERT INTO engine_enrollments (id, token_hash, created_at, used_at, registration_token_hash,
+  db.prepare(`INSERT INTO engine_enrollments (id, token_hash, created_at, used_at, device_token_hash,
     device_name, device_profile, monitor_token, hardware_origin, hardware_hub_id, tailnet_key_id)
     VALUES (?, ?, 10, 20, ?, 'Rebecca', 'rebecca', ?, ?, ?, '41')`).run(id, hash(secret()), hash(receipt), secret(), address, hub.hubId);
   db.prepare('INSERT INTO self_host_endpoints (id,name,base_url,api_key,created_at,updated_at) VALUES (?,?,?,?,11,22)')

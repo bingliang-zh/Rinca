@@ -17,7 +17,7 @@ export function mintControlUpgrade(id: string): string | null {
   const token = randomBytes(32).toString('base64url');
   const changed = getDb().prepare(`UPDATE engine_enrollments SET control_grant_hash = ?, control_grant_created_at = ?
     WHERE id = ? AND used_at IS NOT NULL AND revoked_at IS NULL AND hardware_hub_id IS NOT NULL
-      AND registration_token_hash IS NOT NULL AND hardware_origin IS NOT NULL AND monitor_token IS NOT NULL
+      AND device_token_hash IS NOT NULL AND hardware_origin IS NOT NULL AND monitor_token IS NOT NULL
       AND device_profile = 'rebecca' AND control_token IS NULL`).run(hash(token), Date.now(), id);
   return changed.changes === 1 ? token : null;
 }
@@ -49,7 +49,7 @@ export async function engineControlUpgradeHandler(req: Request, res: Response) {
     || new Set([receipt, grant, credential]).size !== 3) { res.sendStatus(400); return; }
   const db = getDb();
   const row = db.prepare(`SELECT id, hardware_hub_id, hardware_origin, control_token, monitor_token, control_grant_hash, control_grant_created_at
-    FROM engine_enrollments WHERE registration_token_hash = ? AND revoked_at IS NULL AND used_at IS NOT NULL
+    FROM engine_enrollments WHERE device_token_hash = ? AND revoked_at IS NULL AND used_at IS NOT NULL
       AND hardware_hub_id IS NOT NULL AND device_profile = 'rebecca'`).get(hash(receipt));
   if (!row || row.id !== req.body.enrollmentId || row.hardware_hub_id !== req.body.hubInstanceId) { res.sendStatus(403); return; }
   if (row.control_token === credential) { res.sendStatus(204); return; }
@@ -63,7 +63,7 @@ export async function engineControlUpgradeHandler(req: Request, res: Response) {
     if (!['basalt-comfyui', 'basalt', 'tensorfold', 'strata'].every(mode => modes.includes(mode))) throw new Error('missing modes');
   } catch { res.status(502).json({ error: 'device_control_not_ready' }); return; }
   const saved = db.prepare(`UPDATE engine_enrollments SET control_token = ?, control_grant_hash = NULL, control_grant_created_at = NULL
-    WHERE id = ? AND hardware_hub_id = ? AND hardware_origin = ? AND registration_token_hash = ?
+    WHERE id = ? AND hardware_hub_id = ? AND hardware_origin = ? AND device_token_hash = ?
       AND control_grant_hash = ? AND control_grant_created_at > ? AND revoked_at IS NULL AND control_token IS NULL
       AND EXISTS (SELECT 1 FROM self_host_endpoints WHERE id = ? AND api_key = ?)`)
     .run(credential, row.id!, row.hardware_hub_id!, row.hardware_origin!, hash(receipt), hash(grant), Date.now() - GRANT_TTL, endpointId, data.api_key!);

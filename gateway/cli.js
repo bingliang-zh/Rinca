@@ -13,7 +13,7 @@ async function main() {
     let key = '';
     if (!process.stdin.isTTY) { for await (const chunk of process.stdin) key += chunk; }
     await ensureDeviceCredential(dir, url, key.trim());
-    console.log('Device onboarded. Add the Hub URL to config.yaml.');
+    console.log('Device enrolled. Add the Hub URL to config.yaml.');
   } else if (command === 'run' && !url) {
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
     const pidfile = path.join(dir, 'gateway.pid');
@@ -23,6 +23,6 @@ async function main() {
     const keepAlive = setInterval(() => {}, 60_000);
     process.on('SIGHUP', () => gateway.reload().catch(() => console.error('Configuration reload failed')));
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { clearInterval(keepAlive); gateway.stop(); void fs.readFile(pidfile, 'utf8').then(value => value === String(process.pid) ? fs.rm(pidfile, { force: true }) : undefined).catch(() => {}); });
-  } else throw Error('Usage: hub-gateway onboard <hub-url> (API key on stdin) | hub-gateway run');
+  } else throw Error('Usage: hub-gateway onboard <hub-url> (enrollment token on stdin) | hub-gateway run');
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

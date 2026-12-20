@@ -1,5 +1,5 @@
 import { paths } from './paths';
-import { authenticateFleetDevice, fleetTokenFromAuthorization } from './fleetDevices';
+import { authenticateDeviceConnection, fleetTokenFromAuthorization } from './fleetDevices';
 import { attachFleetDevice, FLEET_MAX_MESSAGE_BYTES } from './fleetDeviceConnection';
 import { setFleetHttp3Ready } from './fleetTransports';
 
@@ -32,7 +32,7 @@ export function createFleetHttp3Handlers() {
     webSocket(socket: Http3Socket): boolean {
       if (socket.path !== paths.fleet.device.connect) return false;
       const token = fleetTokenFromAuthorization(socket.headers.get('authorization'));
-      const auth = token ? authenticateFleetDevice(token) : null;
+      const auth = token ? authenticateDeviceConnection(token) : null;
       if (!auth || !token) return false;
       let queuedBytes = 0;
       const connection = attachFleetDevice(auth, token, message => {

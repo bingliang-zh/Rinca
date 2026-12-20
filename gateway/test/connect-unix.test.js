@@ -34,7 +34,7 @@ async function hubFixture(t, home) {
   const deviceToken = 'a'.repeat(43);
   const server = http.createServer((req, res) => {
     const json = (body) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
-    if (req.method === 'POST' && req.url === '/api/fleet/onboard') return json({ device_token: deviceToken });
+    if (req.method === 'POST' && req.url === '/api/fleet/enroll') return json({ device_token: deviceToken });
     if (req.method === 'POST' && req.url === '/api/fleet/device/unregister') return json({ ok: true });
     if (req.method === 'GET' && req.url === '/api/fleet/device/transports') return json({ transports: [] });
     const name = new URL(req.url, 'http://127.0.0.1').pathname.split('/').pop();

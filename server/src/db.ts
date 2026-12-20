@@ -272,7 +272,7 @@ function createStructuredTables(): void {
       device_id  TEXT,
       device_profile TEXT,
       device_name TEXT,
-      registration_token_hash TEXT,
+      device_token_hash TEXT,
       tailnet_key_id TEXT,
       monitor_token TEXT,
       control_token TEXT,
@@ -824,8 +824,8 @@ export function getDb(): DatabaseSync {
         SELECT name FROM fleet_devices WHERE fleet_devices.id = engine_enrollments.device_id
       ) WHERE device_id IS NOT NULL;`);
   }
-  if (!columnNames('engine_enrollments').has('registration_token_hash')) {
-    db!.exec('ALTER TABLE engine_enrollments ADD COLUMN registration_token_hash TEXT');
+  if (!columnNames('engine_enrollments').has('device_token_hash')) {
+    db!.exec('ALTER TABLE engine_enrollments ADD COLUMN device_token_hash TEXT');
   }
   if (!columnNames('hardware_sample').has('cpu_power_milli')) {
     db!.exec('ALTER TABLE hardware_sample ADD COLUMN cpu_power_milli INTEGER');
@@ -842,8 +842,8 @@ export function getDb(): DatabaseSync {
   if (!columnNames('engine_enrollments').has('tailnet_key_id')) {
     db!.exec('ALTER TABLE engine_enrollments ADD COLUMN tailnet_key_id TEXT');
   }
-  db!.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_device_compat_registration_token
-    ON engine_enrollments(registration_token_hash) WHERE registration_token_hash IS NOT NULL`);
+  db!.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_engine_device_token
+    ON engine_enrollments(device_token_hash) WHERE device_token_hash IS NOT NULL`);
   ensureFleetWorkspacePositionSchema();
   ensureFleetStorage(db);
   db.exec(`

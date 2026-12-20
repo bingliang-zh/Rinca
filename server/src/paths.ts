@@ -190,7 +190,7 @@ export const paths = {
       connect:    `${pathBase.fleetDevice}/connect`,
       revoke:     `${pathBase.fleetDevice}/revoke`,
       transports: `${pathBase.fleetDevice}/transports`,
-      unregister: `${pathBase.fleetDevice}/unregister`,
+      unenroll:   `${pathBase.fleetDevice}/unenroll`,
     },
     devices:                                    `${pathBase.fleet}/devices`,
     devicesById:                                `${pathBase.fleet}/devices/:id`,
