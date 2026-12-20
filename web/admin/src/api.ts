@@ -636,7 +636,7 @@ async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
   return r.json();
 }
 
-async function send<T>(method: 'POST' | 'DELETE' | 'PATCH', url: string, body?: unknown): Promise<T> {
+async function send<T>(method: 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, body?: unknown): Promise<T> {
   const token = await ensureCsrf();
   const r = await fetch(url, {
     method,

@@ -367,7 +367,7 @@ fleetPublicDeviceRouter.post(paths.fleet.device.revoke, (_req, res) => {
   res.sendStatus(204);
 });
 
-fleetPublicDeviceRouter.post(paths.fleet.device.unenroll, async (req, res) => {
+fleetPublicDeviceRouter.post(paths.fleet.device.unenroll, async (_req, res) => {
   const { kind, deviceId, ownerId } = res.locals.deviceConnection as DeviceConnectionAuth;
   if (kind === 'fleet') {
     getDb().prepare('DELETE FROM fleet_devices WHERE id = ?').run(deviceId);
