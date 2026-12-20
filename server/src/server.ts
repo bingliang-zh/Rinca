@@ -208,6 +208,9 @@ app.use(adminSessionMiddleware);
 app.post(paths.engineEnroll, engineEnrollHandler);
 app.get(paths.engineEnrollSh, engineEnrollScriptHandler);
 app.get(paths.engineBinary, engineBinaryHandler);
+// Post-redeem device polls obey the mode binding (spec 63): only the
+// bootstrap surface above stays plain-reachable in both modes.
+app.use(paths.engineStatus, deviceNetworkGate);
 app.get(paths.engineStatus, engineEnrollmentStatusHandler);
 app.post(paths.engineTailnetKey, engineTailnetKeyHandler);
 app.use(adminRouter);

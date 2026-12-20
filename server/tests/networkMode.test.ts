@@ -278,6 +278,22 @@ describe('device surface and redeem over HTTP (mode binding end to end)', () => 
     expect(await response.json()).toMatchObject({ error: 'tailnet_required' });
   });
 
+  it('refuses an authenticated engine status poll arriving over the plain network', async () => {
+    // Post-redeem device requests obey the mode binding even with a real
+    // credential: the gate is the arrival network, evaluated before auth.
+    await startHub();
+    const { getDb } = await import('../src/db');
+    getDb().prepare(`INSERT INTO engine_enrollments (id, token_hash, created_at, used_at, revoked_at)
+      VALUES ('enr-poll', 'aabb', 1, 1, NULL)`).run();
+    getDb().prepare(`INSERT INTO engine_devices (id, enrollment_id, name, platform, token_hash)
+      VALUES ('dev-poll', 'enr-poll', 'spark', 'Linux', 'aabb')`).run();
+    const response = await fetch(`${baseUrl}/engine/status`, {
+      headers: { Authorization: 'Bearer ' + 'A'.repeat(43) },
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: 'tailnet_required' });
+  });
+
   it('serves transports over a plain listener on an auth-off Hub', async () => {
     await startHub({ TRUSTED_LAN_MODE: '1' });
     const response = await fetch(`${baseUrl}/api/fleet/device/transports`, {

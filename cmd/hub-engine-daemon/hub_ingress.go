@@ -46,6 +46,7 @@ type ingressConfig struct {
 	certFile    string
 	keyFile     string
 	linkBind    string // optional loopback engine-link listener, host:port
+	linkFault   string // when this file exists the link refuses (lab hook)
 }
 
 var ingressUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -61,6 +62,7 @@ func ingressConfigFromEnv() (ingressConfig, error) {
 		certFile:    os.Getenv("HUB_INGRESS_CERT_FILE"),
 		keyFile:     os.Getenv("HUB_INGRESS_KEY_FILE"),
 		linkBind:    os.Getenv("HUB_ENGINE_LINK_BIND"),
+		linkFault:   os.Getenv("HUB_ENGINE_LINK_FAULT_FILE"),
 	}
 	if !filepath.IsAbs(config.stateDir) || config.controlURL == "" || config.upstream == "" ||
 		config.certFile == "" || config.keyFile == "" || !ingressUUID.MatchString(config.instanceID) {
@@ -191,7 +193,18 @@ func serveHubIngress(ctx context.Context, config ingressConfig, certificate tls.
 			return err
 		}
 		defer linkListener.Close()
-		linkServer := &http.Server{Handler: hubLinkHandler(config.instanceID, node.DialCompat), ReadHeaderTimeout: 10 * time.Second}
+		linkHandler := hubLinkHandler(config.instanceID, node.DialCompat)
+		if config.linkFault != "" {
+			faulty, target := linkHandler, config.linkFault
+			linkHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if _, err := os.Stat(target); err == nil {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				faulty.ServeHTTP(w, r)
+			})
+		}
+		linkServer := &http.Server{Handler: linkHandler, ReadHeaderTimeout: 10 * time.Second}
 		defer linkServer.Close()
 		go func() { _ = linkServer.Serve(linkListener) }()
 		log.Printf("hub-ingress: engine link on %s", config.linkBind)
