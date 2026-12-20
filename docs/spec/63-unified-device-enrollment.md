@@ -172,6 +172,14 @@ identity independently of the network layer.
   the live connection, and logs the Headscale node out; orphaned
   `tag:fleet-<hash>` tags disappear from the regenerated policy with the
   last device of that key.
+- On authoritative credential invalidation (an authentication 401 for the
+  stored device token against an otherwise healthy Hub connection — not
+  transient DNS/TLS/network/timeout failures), each device agent clears that
+  Hub's stored pairing credential locally, stops dialing it, logs one
+  plain-language `enroll again from the Hub` hint, and otherwise stays idle.
+  The agent service, its tailscale node identity, and other Hub pairings are
+  untouched; a fresh enrollment re-pairs without reinstalling. Transient
+  failures keep the existing backoff-and-retry behavior unchanged.
 - Per-key quotas (anti-DoS on the tailnet and the policy document):
   `HUB_MAX_DEVICES_PER_KEY` default 20 and
   `HUB_MAX_PENDING_ENROLLMENTS_PER_KEY` default 5, enforced per fleet owner

@@ -349,7 +349,12 @@ backoff on successful connection. On device-token authentication failure, write
 the failure to the Gateway log without exposing credentials and keep retrying
 under the same policy. Do not require an interactive re-enrollment prompt. A reload
 or Gateway restart triggers an immediate connection attempt using the current
-valid configuration; shutdown stops retries.
+valid configuration; shutdown stops retries. An authentication 401 from an
+otherwise healthy Hub connection is authoritative credential invalidation, not
+a transient failure: the Gateway then removes that Hub's stored device token,
+stops dialing it, and logs one plain-language hint to enroll again from the
+Hub (63); other Hub pairings are unaffected, and the URL stays configured so
+`hub-fleet-gateway enroll` can re-pair directly.
 
 On first connection, the user supplies the enrollment token minted in the
 Fleet UI, or no token for an auth-off Hub. The Gateway obtains a device
@@ -389,9 +394,9 @@ the Gateway is stopped the change applies on start.
 
 Deleting a device in Hub revokes its device token on that Hub and disconnects
 the device. It does not affect the Gateway's connections to other Hubs or Pi
-provider credentials. Subsequent authentication failures follow the existing
-logging and retry policy.
-To reconnect a deleted device, the user must enroll it again with a fresh
+provider credentials. On the next authentication attempt the authoritative 401
+retires the local credential for that Hub as above (63). To reconnect a
+deleted device, the user must enroll it again with a fresh
 enrollment token and obtain a new device token.
 
 An auth-off Hub does not authenticate the initial enrollment; a later device

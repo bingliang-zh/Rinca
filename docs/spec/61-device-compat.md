@@ -309,9 +309,13 @@ fingerprint. Do not log any bearer values.
 An expired or revoked enrollment token never permits continuation, admission
 rotation, or resource creation. On revocation the Hub fences further admission
 and enrollment commits, removes only its owned Headscale node, and removes
-only its pairing-owned records. A running daemon stops the paired listener and
-retires its private pairing state upon authoritative unenrollment;
-transient DNS, TLS, network and timeout failures are not proof of revocation.
+only its pairing-owned records. A running daemon stops the paired listener,
+drops that Hub's stored device token, and retires its private pairing state
+upon authoritative unenrollment — an authentication 401 from an otherwise
+healthy Hub connection (63) — logging one enroll-again hint while keeping the
+service and its node identity for a future re-enrollment;
+transient DNS, TLS, network and timeout failures are not proof of revocation
+and keep retrying unchanged.
 A partial failure in cleanup must be safely retryable without reopening an
 already revoked admission.
 
