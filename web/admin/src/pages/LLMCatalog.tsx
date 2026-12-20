@@ -68,7 +68,7 @@ export function LLMCatalog({ active = true }: { active?: boolean }) {
   const visible = allProviderDiagnostics(providers);
   const knownSettings = settings && LLM_PROVIDERS.find(id => id === settings.id);
   return <>
-    <div className={`${adminUI.sectionHeader} ${adminUI.providerDetailHeader}`}>
+    <div className={`${adminUI.sectionHeaderBase} ${adminUI.sectionHeader} ${adminUI.providerDetailHeader}`}>
       <div className={adminUI.defaultModelControl} data-default-model-control>
         <select aria-label="Default LLM model" disabled={!services || defaultModelBusy}
           value={defaultModel} onChange={(event) => setDefaultModel(event.target.value)}>
@@ -76,7 +76,7 @@ export function LLMCatalog({ active = true }: { active?: boolean }) {
           {defaultModelOptions.map((id) => <option key={id} value={id}>{id}</option>)}
         </select>
         <Button variant="outline" size="sm" onClick={() => void saveDefaultModel()}
-          disabled={!services || defaultModelBusy || defaultModel === savedDefault}>{defaultModelBusy ? 'Saving…' : 'Save default'}</Button>
+          disabled={!services || defaultModelBusy || defaultModel === savedDefault}>{defaultModelBusy ? 'Saving…' : 'Apply'}</Button>
       </div>
       <div className={adminUI.sectionActions}><ReadIndicator label="Provider diagnostics" state={readState}
         tooltipText={`Updated: ${readState.checkedAt ? formatLocalDateTime24(readState.checkedAt) : '—'}`} />

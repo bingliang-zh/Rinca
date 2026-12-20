@@ -256,7 +256,7 @@ describe('default LLM model selector', () => {
     const select = await screen.findByRole('combobox', { name: 'Default LLM model' });
     await waitFor(() => expect((select as HTMLSelectElement).value).toBe('gemma-3'));
     fireEvent.change(select, { target: { value: 'shared-model' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save default' }));
+    fireEvent.click(screen.getByRole('button', { name: "Apply" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ defaultLlmModel: 'shared-model' }));
     await waitFor(() => expect((select as HTMLSelectElement).value).toBe('shared-model'));
   });
@@ -278,7 +278,7 @@ describe('default LLM model selector', () => {
     const select = await screen.findByRole('combobox', { name: 'Default LLM model' });
     await waitFor(() => expect((select as HTMLSelectElement).value).toBe('gemma-3'));
     fireEvent.change(select, { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save default' }));
+    fireEvent.click(screen.getByRole('button', { name: "Apply" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ defaultLlmModel: '' }));
     await waitFor(() => expect((select as HTMLSelectElement).value).toBe(''));
   });
@@ -290,7 +290,7 @@ describe('default LLM model selector', () => {
     render(<ApiKeyNameVisibilityProvider><LLMCatalog /></ApiKeyNameVisibilityProvider>);
     const select = await screen.findByRole('combobox', { name: 'Default LLM model' });
     fireEvent.change(select, { target: { value: 'gemma-3' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save default' }));
+    fireEvent.click(screen.getByRole('button', { name: "Apply" }));
     await screen.findByText(/not present in any provider catalog/);
   });
 });

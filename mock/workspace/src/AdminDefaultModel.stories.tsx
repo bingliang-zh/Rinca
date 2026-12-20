@@ -90,8 +90,8 @@ export const HeaderSelector = {
       await within(document.body).findByRole('combobox', { name: 'Default LLM model' }),
       'gemma-3',
     );
-    await userEvent.click(within(document.body).getByRole('button', { name: 'Save default' }));
-    await within(document.body).findByRole('button', { name: 'Save default' });
+    await userEvent.click(within(document.body).getByRole('button', { name: "Apply" }));
+    await within(document.body).findByRole('button', { name: "Apply" });
     await settle();
     (document.activeElement as HTMLElement | null)?.blur();
     await captureInRunner(header(), 'default-model-saved');

@@ -157,11 +157,14 @@
   .extraFormWide > .providerConfigBlock { grid-template-columns: minmax(0, 1fr); }
   .extraFormWide > .providerConfigBlock > label, .extraFormWide > .providerConfigBlock > .mutedSmall, .extraFormWide > .providerConfigBlock > .servicePingResult, .extraFormWide > .providerConfigBlock > [data-provider-ping-results], .extraFormWide > .providerConfigBlock > .extraSectionHead { grid-column: 1; }
 }
-.providerDetailHeader { align-items: flex-start; }
+.providerDetailHeader { align-items: center; }
 .providerDetailHeader > div:first-child { flex: 1 1 220px; min-width: 0; }
+/* One tool row: the default-model select and Apply share the select's box
+   height so their frames sit on the same baseline as the diagnostics LED and
+   Ping on the right. */
 .defaultModelControl { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
-.defaultModelControl select { min-width: 160px; max-width: 280px; font-family: var(--mono); font-size: var(--font-meta); }
-.defaultModelControl :global([data-ui-button]) { margin-top: 0; min-height: 22px; padding: 0 8px; }
+.defaultModelControl select { height: 32px; margin: 0; flex: 1 1 120px; min-width: 140px; max-width: 280px; font-family: var(--mono); font-size: var(--font-meta); }
+.defaultModelControl :global([data-ui-button]) { margin-top: 0; min-height: 32px; padding: 0 12px; flex: 0 0 auto; }
 
 @media (max-width: 768px) {
   .sectionHeaderBase { flex-wrap: wrap; gap: 8px; }
