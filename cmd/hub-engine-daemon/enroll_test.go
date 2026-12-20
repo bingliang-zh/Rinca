@@ -175,7 +175,7 @@ func TestEnrollPersistsThePublishedDialAddressAndUsesItForDeviceTraffic(t *testi
 		case "/engine/enroll":
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]string{
-				"device_token": deviceToken, "dial_url": "https://100.64.9.9:55555",
+				"device_token": deviceToken, "dial_url": "http://100.64.9.9:55555",
 			})
 		default:
 			t.Errorf("post-enrollment traffic must not use the bootstrap URL: %s", r.URL.Path)

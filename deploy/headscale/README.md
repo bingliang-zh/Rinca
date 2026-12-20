@@ -84,7 +84,7 @@ bash deploy/tests/fleet-device-auth-off.test.sh
 Use a disposable Linux Docker VM with private cgroup namespaces: the Ubuntu
 fixture needs `--privileged --cgroupns=private` to run real systemd and reboot.
 No ports are published and the lab never joins a host Tailnet. The script runs
-one real Hub (with its tailnet ingress node and a loopback TLS terminator) and
+one real Hub (with its tailnet ingress node splicing plain-HTTP device traffic over loopback) and
 one real Headscale instance on an internal network, tagged `tag:hub` and
 `tag:engine` as above. The device starts with a loopback TensorFold **wire
 fixture**, not GPU inference. It obtains real Admin-issued commands, gets a

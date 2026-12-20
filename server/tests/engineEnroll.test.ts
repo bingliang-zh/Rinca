@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.stubEnv('HUB_HEADSCALE_TOKEN_FILE', join(dir, 'headscale.token'));
   vi.stubEnv('HUB_HEADSCALE_USER_ID', '7');
   vi.stubEnv('HUB_HEADSCALE_TAG', 'tag:preview-compat');
-  vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.9');
+  vi.stubEnv('HUB_TAILNET_DIAL_URL', 'http://100.64.9.9');
   // Admission issuance and node ownership default to the healthy shape; the
   // one test that inspects the raw Headscale wire protocol overrides these
   // with its own upstream and its own spies.
@@ -318,7 +318,7 @@ it('issues one private Headscale key per admission, binds enrollment to its node
       expect(accepted.status).toBe(200);
       const issued = await accepted.json() as { device_token: string; dial_url: string };
       expect(issued.device_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-      expect(issued.dial_url).toBe('https://100.64.9.9');
+      expect(issued.dial_url).toBe('http://100.64.9.9');
       // Auth-on redeems seal the token to the continuation holder: a lost
       // reply replays the same device token and dial address (spec 63).
       const replay = await redeem({}, proof);

@@ -54,9 +54,9 @@ export function assertNetworkModeConfig(): void {
 
 function normalizeOverride(value: string): string {
   const url = new URL(value);
-  if (url.protocol !== 'https:' || !isTailnetIpv4(url.hostname) || url.username || url.password
+  if (url.protocol !== 'http:' || !isTailnetIpv4(url.hostname) || url.username || url.password
     || url.pathname !== '/' || url.search || url.hash) {
-    throw new Error('invalid_network_mode_config: HUB_TAILNET_DIAL_URL must be an HTTPS origin with a literal tailnet IPv4 address');
+    throw new Error('invalid_network_mode_config: HUB_TAILNET_DIAL_URL must be an HTTP origin with a literal tailnet IPv4 address');
   }
   return url.origin;
 }
@@ -69,9 +69,9 @@ function normalizeOverride(value: string): string {
  */
 export function hubTailnetDevicePort(): number {
   const override = process.env.HUB_TAILNET_DIAL_URL?.trim();
-  const dialPort = override ? Number(new URL(normalizeOverride(override)).port || 443) : null;
+  const dialPort = override ? Number(new URL(normalizeOverride(override)).port || 80) : null;
   const configured = process.env.HUB_INGRESS_TAILNET_PORT?.trim();
-  const port = configured ? Number(configured) : (dialPort ?? 443);
+  const port = configured ? Number(configured) : (dialPort ?? 80);
   if ((configured && !/^\d+$/.test(configured)) || !Number.isInteger(port) || port < 1 || port > 65535
     || (dialPort !== null && port !== dialPort)) throw new Error('invalid_tailnet_device_port');
   return port;
@@ -108,7 +108,7 @@ export async function resolveHubDialUrl(): Promise<string | null> {
       .find((candidate): candidate is string => typeof candidate === 'string' && isTailnetIpv4(candidate));
     if (address) {
       const port = hubTailnetDevicePort();
-      return port === 443 ? `https://${address}` : `https://${address}:${port}`;
+      return port === 80 ? `http://${address}` : `http://${address}:${port}`;
     }
   }
   return null;

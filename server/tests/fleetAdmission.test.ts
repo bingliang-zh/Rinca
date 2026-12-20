@@ -96,7 +96,7 @@ async function withHeadscale(tags: string[], run: (origin: string, headscale: Re
   // The Hub's own tailnet node is fixture scenery here (spec 63 publishes
   // the dial address on every auth-on redeem); pin it via the override so
   // the mutable node table stays about device admissions only.
-  vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.9');
+  vi.stubEnv('HUB_TAILNET_DIAL_URL', 'http://100.64.9.9');
   const app = appWith('key-a');
   try {
     await new Promise<void>(resolve => app.once('listening', resolve));
@@ -157,7 +157,7 @@ it('mints the per-owner tagged key, replays it, and redeems only for the joined 
     const reply = await enrolled.json();
     expect(reply).toMatchObject({
       device_token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
-      dial_url: 'https://100.64.9.9',
+      dial_url: 'http://100.64.9.9',
     });
     expect((await confirmFleetDevice(origin, reply.device_token, device)).status).toBe(204);
     // The sealed admission box is consumed with the token; the key id stays
@@ -232,7 +232,7 @@ it('checks the device limit after concurrent dial discovery and preserves the re
     const wait = Promise.withResolvers<string>();
     let waiting = 0;
     const dial = vi.spyOn(networkMode, 'resolveHubDialUrl').mockImplementation(() => {
-      if (++waiting === 2) wait.resolve('https://100.64.9.9');
+      if (++waiting === 2) wait.resolve('http://100.64.9.9');
       return wait.promise;
     });
     try {

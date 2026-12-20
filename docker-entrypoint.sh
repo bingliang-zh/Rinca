@@ -49,8 +49,8 @@ if [ -n "${HUB_DEVICE_LISTEN_PORT:-}" ]; then
   esac
   ingress_data=${AI_PROXY_HUB_DATA_DIR:-/app/server/data}
   ingress_binary="$ingress_data/hub-engine-daemon/hub-engine-daemon-linux-$ingress_arch"
-  if [ ! -x "$ingress_binary" ] || [ -z "${HUB_HEADSCALE_LOGIN_URL:-}" ] || [ -z "${HUB_INGRESS_UPSTREAM:-}" ]     || [ -z "${HUB_INGRESS_CERT_FILE:-}" ] || [ -z "${HUB_INGRESS_KEY_FILE:-}" ]; then
-    echo >&2 '[hub-ingress] missing executable, Headscale origin, upstream, or TLS keypair'; exit 1
+  if [ ! -x "$ingress_binary" ] || [ -z "${HUB_HEADSCALE_LOGIN_URL:-}" ] || [ -z "${HUB_INGRESS_UPSTREAM:-}" ]; then
+    echo >&2 '[hub-ingress] missing executable, Headscale origin, or upstream'; exit 1
   fi
   export HUB_ENGINE_INSTANCE_ID_FILE=${HUB_ENGINE_INSTANCE_ID_FILE:-"$ingress_data/hub-engine-daemon/hub-instance-id"}
   export HUB_INGRESS_STATE_DIR=${HUB_INGRESS_STATE_DIR:-"$ingress_data/hub-engine-daemon/hub-ingress-state"}
@@ -58,7 +58,6 @@ if [ -n "${HUB_DEVICE_LISTEN_PORT:-}" ]; then
   # configured, the ingress also carries the Hub→engine link on the same
   # node, and no separate hub-link process starts above.
   [ -n "${HUB_ENGINE_LINK_PORT:-}" ] && export HUB_ENGINE_LINK_BIND="127.0.0.1:$HUB_ENGINE_LINK_PORT"
-  [ -n "${HUB_INGRESS_CA_FILE:-}" ] && export SSL_CERT_FILE="$HUB_INGRESS_CA_FILE"
   (
     while :; do
       if [ -n "${HUB_INGRESS_JOIN_KEY_FILE:-}" ] && [ ! -f "$HUB_INGRESS_JOIN_KEY_FILE" ]; then

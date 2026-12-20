@@ -36,7 +36,7 @@ beforeEach(async () => {
   vi.stubEnv('HUB_HEADSCALE_TAG', 'tag:engine');
   // The Hub's own tailnet node is fixture scenery (spec 63 publishes the
   // dial address on auth-on redeems); pin it via the override.
-  vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.9');
+  vi.stubEnv('HUB_TAILNET_DIAL_URL', 'http://100.64.9.9');
 });
 afterEach(async () => {
   await new Promise<void>(resolve => server.close(() => resolve()));

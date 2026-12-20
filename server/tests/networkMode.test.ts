@@ -119,7 +119,7 @@ describe('hub tailnet dial address publication', () => {
   it('resolves the tag:hub node address to an https dial URL', async () => {
     hubNodes.push({ id: '9', tags: ['tag:hub'], ipAddresses: ['100.64.9.9'], registered: true, loggedOut: false });
     const { resolveHubDialUrl } = await import('../src/networkMode');
-    await expect(resolveHubDialUrl()).resolves.toBe('https://100.64.9.9');
+    await expect(resolveHubDialUrl()).resolves.toBe('http://100.64.9.9');
   });
 
   it('resolves a 0.29-shaped node that carries no registration flags', async () => {
@@ -127,14 +127,14 @@ describe('hub tailnet dial address publication', () => {
     // all: the assigned tailnet address is the registration proof.
     hubNodes.push({ id: '9', tags: ['tag:hub'], ipAddresses: ['100.64.9.9'] });
     const { resolveHubDialUrl } = await import('../src/networkMode');
-    await expect(resolveHubDialUrl()).resolves.toBe('https://100.64.9.9');
+    await expect(resolveHubDialUrl()).resolves.toBe('http://100.64.9.9');
   });
 
   it('prefers the operator override over node resolution', async () => {
-    vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.10:8443');
+    vi.stubEnv('HUB_TAILNET_DIAL_URL', 'http://100.64.9.10:8443');
     hubNodes.push({ id: '9', tags: ['tag:hub'], ipAddresses: ['100.64.9.9'], registered: true, loggedOut: false });
     const { resolveHubDialUrl } = await import('../src/networkMode');
-    await expect(resolveHubDialUrl()).resolves.toBe('https://100.64.9.10:8443');
+    await expect(resolveHubDialUrl()).resolves.toBe('http://100.64.9.10:8443');
   });
 
   it('rejects hostname overrides at startup rather than enrolling undialable devices', async () => {
@@ -151,7 +151,7 @@ describe('hub tailnet dial address publication', () => {
 
   it('is null on an auth-off Hub, which publishes no dial address', async () => {
     vi.stubEnv('TRUSTED_LAN_MODE', '1');
-    vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://leftover.example.test');
+    vi.stubEnv('HUB_TAILNET_DIAL_URL', 'http://leftover.example.test');
     const { resolveHubDialUrl } = await import('../src/networkMode');
     await expect(resolveHubDialUrl()).resolves.toBeNull();
   });
@@ -341,7 +341,7 @@ describe('device surface and redeem over HTTP (mode binding end to end)', () => 
     expect(response.status).toBe(200);
     const body = await response.json() as { device_token: string; dial_url: string };
     expect(body.device_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(body.dial_url).toBe('https://100.64.9.9');
+    expect(body.dial_url).toBe('http://100.64.9.9');
     const { confirmFleetDevice } = await import('./helpers/confirmFleetDevice');
     expect((await confirmFleetDevice(baseUrl, body.device_token)).status).toBe(403);
     expect(getDb().prepare('SELECT used_at FROM fleet_enrollments').get()).toEqual({ used_at: null });

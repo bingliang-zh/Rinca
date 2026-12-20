@@ -102,7 +102,7 @@ func TestUnenrollManagedPairingRoutesThroughItsNode(t *testing.T) {
 	node := &unenrollNodeRoute{forward: hubSurface}
 	var routed bool
 	status, err := unenrollPairing(context.Background(), plainSurface.URL,
-		&Pairing{DeviceToken: unenrollDeviceToken, DialURL: "https://100.64.9.9"},
+		&Pairing{DeviceToken: unenrollDeviceToken, DialURL: "http://100.64.9.9"},
 		unenrollDeviceTransport{transport: node, called: &routed})
 	if err != nil {
 		t.Fatalf("unenrollPairing: %v", err)
@@ -129,7 +129,7 @@ func TestUnenrollManagedPairingWithoutARouteFails(t *testing.T) {
 	// it must fail rather than fall back to the plain URL that answers 403.
 	plainSurface, plainHits := countingSurface(t, http.StatusForbidden)
 	_, err := unenrollPairing(context.Background(), plainSurface.URL,
-		&Pairing{DeviceToken: unenrollDeviceToken, DialURL: "https://100.64.9.9"},
+		&Pairing{DeviceToken: unenrollDeviceToken, DialURL: "http://100.64.9.9"},
 		unenrollDeviceTransport{transport: nil})
 	if err == nil {
 		t.Fatal("a managed pairing with no node route must fail, not use the plain URL")
