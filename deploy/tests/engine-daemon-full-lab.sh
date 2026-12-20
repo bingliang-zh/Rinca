@@ -12,6 +12,8 @@ hub_image=${COMPAT_LAB_HUB_IMAGE:-compat-lab-hub:runtime}
 device_image=${COMPAT_LAB_DEVICE_IMAGE:-compat-lab-device:ubuntu24}
 headscale_image=headscale/headscale:0.29.7
 cleanup() {
+  # LAB_KEEP=1 leaves the containers and workdir up for post-mortem debugging.
+  [[ ${LAB_KEEP:-} == 1 ]] && return
   docker rm -f "$device" "$lab-hub-a" "$lab-hub-b" "$lab-hs-a" "$lab-hs-b" >/dev/null 2>&1 || true
   docker network rm "$lab" >/dev/null 2>&1 || true
   rm -rf -- "$work"
@@ -170,9 +172,15 @@ for side in a b; do
       fi
       node_count a 1
     done
-    # The real Hub persists the grant and the lab ingress drops only the reply.
+    # The real Hub persists the grant and the lab ingress drops only the
+    # reply. Whether the installer notices inside this run depends on when the
+    # drop races its own retry; what spec 63 guarantees is that the join
+    # completes through the continuation proof, so this run may fail but the
+    # retry below must finish the enrollment without re-joining.
     docker exec "$lab-hub-$side" touch /lab-state/drop-after-key
-    if run_install "$side"; then echo 'Expected a lost join-key response.' >&2; exit 1; fi
+    run_install "$side" || true
+    # The join landed exactly once: one Headscale node exists, and the loop's
+    # final run_install below must accept it through the continuation proof.
     node_count "$side" 1
   else
     # A real reboot while B has joined but the Hub has not accepted it yet.

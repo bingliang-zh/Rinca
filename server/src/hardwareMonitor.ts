@@ -423,9 +423,9 @@ function config(): HardwareMonitorConfig {
   const manual = configCache ??= loadConfig();
   const managed = engineHardwareView();
   if (!managed.length) return manual;
-  const targets = managed.map(({ cardId, label, baseUrl, requestBaseUrl, endpointId, id, override }): ConfiguredHardwareTarget => ({
+  const targets = managed.map(({ cardId, label, baseUrl, requestBaseUrl, endpointId, deviceId, override }): ConfiguredHardwareTarget => ({
     ...(override ?? { id: cardId, label, groupId: cardId, filesystems: [] }),
-    baseUrl, requestBaseUrl, token: '', endpoints: [endpointId], pairingEndpointId: endpointId, hardwareDeviceId: id,
+    baseUrl, requestBaseUrl, token: '', endpoints: [endpointId], pairingEndpointId: endpointId, hardwareDeviceId: deviceId,
   }));
   return {
     enabled: true,

@@ -175,11 +175,11 @@ function managedControlView() {
   const pairings = engineHardwareView();
   return {
     overridden: new Set(pairings.filter(row => row.override).map(row => row.cardId)),
-    targets: pairings.flatMap(({ cardId, id, label, requestBaseUrl, controlEnabled, override }): HardwareControlTargetConfig[] =>
+    targets: pairings.flatMap(({ cardId, deviceId, label, requestBaseUrl, controlEnabled, override }): HardwareControlTargetConfig[] =>
       // Control rides the dialed frame plane and is gated by the scope bit on
       // the device row (spec 63); the control token is retired.
       controlEnabled
-        ? [{ id: cardId, baseUrl: requestBaseUrl ?? '', token: '', hardwareDeviceId: id,
+        ? [{ id: cardId, baseUrl: requestBaseUrl ?? '', token: '', hardwareDeviceId: deviceId,
             managedLabel: override?.label ?? label }]
         : []),
   };
