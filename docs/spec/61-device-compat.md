@@ -29,11 +29,14 @@ Engine traffic stays on loopback (Strata and Basalt on 8080, Rebecca
 TensorFold on 8889, Spark TensorFold on 8080). Engine-device enrollment does
 not register a Fleet device and does not install a fleet gateway.
 
-The served installer requires a Tailscale IPv4 address from the default CGNAT
-range, binds only that address, and advertises the same address. There is no
-fallback to a LAN address. Manual service configuration defaults to loopback;
+On an auth-on Hub, the served installer requires an address from the default
+CGNAT range for the data plane, the daemon binds only that address, and
+advertises the same address; there is no fallback to a LAN address. On an
+auth-off (trusted-LAN) Hub the daemon instead binds and advertises a
+reachable LAN IPv4 address, and nothing installs, starts, or requires
+Tailscale (63). Manual service configuration defaults to loopback;
 remote access requires an explicit bind and transport configuration. Use an
-HTTPS Hub or a trusted, encrypted tailnet for bootstrap. The Hub operator
+HTTPS Hub for bootstrap on an auth-on Hub; an auth-off Hub trusts the LAN. The Hub operator
 places the release's binaries in its data directory under
 `hub-engine-daemon/`. Both Hub images include the script.
 
@@ -42,7 +45,7 @@ flowchart LR
   Admin -->|mint or revoke enrollment token| Hub
   Installer -->|script, binary, then enroll| Hub
   Daemon[hub-engine-daemon] -->|persistent outbound connection: monitor, control, events| Hub
-  Hub -->|inference HTTP over tailnet :8192| Daemon
+  Hub -->|"inference HTTP over the mode network: tailnet or LAN, :8192"| Daemon
   Daemon -->|loopback| Engine
   Hub --> DB[(Engine enrollment, device, and endpoint records)]
 ```
@@ -79,11 +82,16 @@ and does not appear in History. The Hub's existing Admin session and CSRF
 checks govern token issuance and revocation in authenticated mode; Trusted LAN
 uses its existing Admin policy. In both modes, the administrator mints a
 24-hour single-use enrollment token without selecting an API key or entering
-a name. The generated installation command is profile-neutral. On a managed
-Headscale Hub it also performs tailnet admission (63) before starting the
-daemon. The installer never disconnects a device already on a Tailnet; start
-with a logged-out Tailscale client for a clean managed installation. Hubs that
-do not manage Headscale still require a device that is already on the Tailnet.
+a name. The generated installation command is profile-neutral. On an auth-on
+Hub it also performs tailnet admission (63) before starting the daemon; the
+join runs in the daemon's embedded per-Hub tailnet node, so no system
+Tailscale installation or login is required and the host's Tailscale client,
+if present, is never disconnected or reconfigured. On an auth-off
+(trusted-LAN) Hub the installer runs zero tailnet: no admission step, no
+tailnet node, and the data plane uses a LAN address. The installer never
+asks a human to install or log into Tailscale. Hubs that
+do not manage Headscale must run auth-off (trusted-LAN); an authenticated
+Hub without a managed Headscale is a configuration error (63).
 
 On the device,
 the installer asks the operator to select `rebecca` or `spark` independently of
@@ -100,7 +108,9 @@ The device sends its configured profile in `POST /engine/enroll`; the
 Hub records the reported ID for display only, not for configuring the device.
 The Hub mints the single device token and the pairing's provider API key and
 returns the device token once for the daemon's credentials file; the daemon
-dials the Hub immediately to open its persistent connection. Tailnet
+dials the Hub immediately to open its persistent connection — at the Hub's
+published tailnet dial address on an auth-on Hub, at the configured URL on an
+auth-off Hub (63). Tailnet
 admission is verified at completion as below.
 Existing installations are not overwritten by the one-line installer; they are
 replaced (63 hard cut).
@@ -132,11 +142,11 @@ installed host uses the explicit CLI.
 
 ## Single-Hub implementation
 
-The managed installer can bootstrap the system Tailscale package on Ubuntu
-22.04/24.04 and Debian 12/13 through the signed package repository, start its
-daemon and set up reboot recovery. It still requires a logged-out system
-Tailscale client; existing logins are left alone. The initial command needs
-Bash and curl. Unmanaged enrollment continues to use an existing Tailnet.
+The managed installer no longer bootstraps or queries the system Tailscale
+package on any platform: the daemon embeds its own tailnet node per Hub
+pairing (63). The initial command needs Bash and curl. Unmanaged enrollment
+continues to use the embedded node and never touches the host's Tailscale
+client.
 
 Managed registration verifies models and inference telemetry locally, and
 probes whether mode control is operable, before committing the registration
@@ -203,8 +213,11 @@ first dial onward the Hub re-validates fresh, contract-conformant snapshots on
 the device-initiated connection — a device that cannot deliver them simply
 reads as offline. The installer reports completion when the Hub accepts the
 enrollment and returns the device token. The flow never triggers a mode
-switch. An explicitly selected monitor-only worker has no inference endpoint:
-its authenticated, fresh hardware snapshot is required, and model and inference
+switch. An explicitly selected monitor-only worker has no inference endpoint
+and no data plane on any network: it declares no base URL and no data token,
+so it neither needs a tailnet-capable network nor serves a LAN listener — the
+mode binding never forces a data plane on it. Its authenticated, fresh
+hardware snapshot is required, and model and inference
 metrics probes are omitted. It must not publish a self-host inference endpoint
 or control capability. Persist this choice across retries and additional Hub
 pairings; failed or ambiguous engine discovery must not silently select it.

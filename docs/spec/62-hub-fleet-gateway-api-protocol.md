@@ -25,14 +25,14 @@ sequenceDiagram
 
 下文路径均相对于配置的 Hub base URL。JSON 使用 UTF-8；接收方忽略不认识的可选字段。v1 使用整数和不透明字符串，不使用文件系统路径或进程 ID 作为公开身份。
 
-允许在可信局域网使用 HTTP，包括使用 auth-off；安装器和 Gateway 不得仅因 HTTP 或 auth-off 而阻止连接。HTTP 明文传输 device token 和 session 内容，能够截获网络流量的人可能读取这些信息；auth-off 的首次注册不验证身份，能访问注册接口的人可能发起注册。跨公网使用时建议开启认证并使用 HTTPS；配置 Headscale 时 Gateway 经 tailnet 连接（63）。浏览器不得获取 device token；该凭据仅用于 Gateway 与 Hub 之间的认证。
+允许在可信局域网使用 HTTP，仅限 auth-off（可信 LAN 部署）；安装器和 Gateway 不得仅因 HTTP 或 auth-off 而阻止连接。HTTP 明文传输 device token 和 session 内容，能够截获网络流量的人可能读取这些信息；auth-off 的首次注册不验证身份，能访问注册接口的人可能发起注册。auth-on Hub 必须托管 Headscale，注册完成后设备与 Hub 的全部流量只走 tailnet，普通网络仅承载注册 bootstrap（安装命令、脚本与二进制下载、admission、redeem 与重新注册），设备面请求走普通网络到达时返回 403 `tailnet_required`；tailnet 故障按离线退避处理，不得回退公网（见[统一设备注册](63-unified-device-enrollment.md)的网络模式绑定）。浏览器不得获取 device token；该凭据仅用于 Gateway 与 Hub 之间的认证。
 
 ## 注册与设备管理
 
-- `POST /api/fleet/enroll`：首次连接前调用。Hub 开启认证时携带 Hub 在 Fleet UI 签发的一次性 enrollment token（24 小时、单次使用，见[统一设备注册](63-unified-device-enrollment.md)）；auth-off 时无需凭据。请求体示例：`{ "hostname": "riko", "platform": "macOS" }`；Hub 托管 Headscale 时必须另带 `"tailnetAddress"`（设备经 admission key 加入后取得的 tailnet IPv4）。
-  - 成功响应仅返回一次 `{ "device_token": "<opaque-secret>" }`。Hub 保存 token 校验值和设备记录，并在注册行中记忆所属 API key（owner 绑定由服务端数据库保存）；Gateway 在凭据文件中按 Hub URL 保存 token，**不保存 device ID，也不保存 enrollment token**。
+- `POST /api/fleet/enroll`：首次连接前调用。Hub 开启认证时携带 Hub 在 Fleet UI 签发的一次性 enrollment token（24 小时、单次使用，见[统一设备注册](63-unified-device-enrollment.md)）；auth-off 时无需凭据。请求体示例：`{ "hostname": "riko", "platform": "macOS" }`；auth-on Hub 必须另带 `"tailnetAddress"`（设备的 per-Hub 内嵌 tailnet 节点经 admission key 加入后取得的 tailnet IPv4）。
+  - 成功响应仅返回一次 `{ "device_token": "<opaque-secret>", "dial_url": "https://100.x.y.z:port" }`；`dial_url` 仅 auth-on Hub 返回，为该 Hub 自身的 tailnet 拨号地址，Gateway 将其与 device token 一同按 Hub URL 持久化，注册完成后的全部设备请求（含 `transports`/`connect`/`revoke`/`unenroll`）只使用该地址；配置的 Hub 公网 URL 自此仅作 bootstrap 与重新注册地址。Hub 保存 token 校验值和设备记录，并在注册行中记忆所属 API key（owner 绑定由服务端数据库保存）；Gateway 在凭据文件中按 Hub URL 保存 token，**不保存 device ID，也不保存 enrollment token**。
   - 提供的 enrollment token 无效或过期时不得当作 auth-off 接受。`platform` 为 `macOS`、`Linux` 或 `Windows`；主机名只用作初始显示名，不是身份标识。
-  - `POST /api/fleet/enroll/tailnet-key`（Bearer enrollment token）：tailnet admission（63）。Hub 托管 Headscale 时返回 `{ "login_url": "...", "key": "<single-use PreAuthKey>" }` ——单次使用、有效期 ≤10 分钟、在服务端携带该注册行的 per-owner tag（`tag:fleet-<hash>`），设备不得声明或更改 tag；key 密封给 enrollment token 的持有者，回复丢失时重取重放同一 key（已加入未注册或 key 过期时回收旧节点后重发）。Hub 未配置 Headscale 时返回 404，auth-off / trusted-LAN 注册不经 admission。注册时 Hub 校验带期望 tag 的节点确实拥有 `tailnetAddress`，否则以 `tailnet_registration_unverified`（409）拒绝且不消费 token。
+  - `POST /api/fleet/enroll/tailnet-key`（Bearer enrollment token）：tailnet admission（63）。auth-on Hub 必提供，返回 `{ "login_url": "...", "key": "<single-use PreAuthKey>" }` ——单次使用、有效期 ≤10 分钟、在服务端携带该注册行的 per-owner tag（`tag:fleet-<hash>`），设备不得声明或更改 tag；key 密封给 enrollment token 的持有者，回复丢失时重取重放同一 key（已加入未注册或 key 过期时回收旧节点后重发）。auth-off Hub 运行零 tailnet，该路由返回 404，Gateway 不创建任何 tailnet 节点。注册时 Hub 校验带期望 tag 的节点确实拥有 `tailnetAddress`，否则以 `tailnet_registration_unverified`（409）拒绝且不消费 token。tailnet 成员身份是 Gateway 内嵌的 per-Hub 节点（独立状态目录与节点身份）：不依赖、不触碰主机上的 Tailscale 客户端，多个 Hub 配对即多个同时存活的独立身份。
   - 注册响应丢失且 token 已被消费时，Hub Fleet 中的孤立设备记录可由用户清理后重新注册。
 - Hub 侧经过用户认证的设备 API：
   - `GET /api/fleet/devices`：列出用户有权访问的设备。
@@ -46,7 +46,7 @@ sequenceDiagram
 
 ### 设备管理实现契约
 
-设备按注册行记录的 owner API key ID 隔离，同一用户的不同 key 也不可互相访问；配置 Headscale 时同一 owner key 的设备还以服务端指派的 `tag:fleet-<hash>` 在 tailnet 层隔离（63）。auth-off 使用现有 trusted-LAN 共享身份。设备 token 使用 32 字节密码学安全随机数和 base64url 编码，仅保存 SHA-256 校验值，由 Hub 在注册时生成。后续请求只使用 device token，Gateway 不保存或提交注册用的 enrollment token；这不意味着权限独立于所属 key：Hub 仍检查该 key 存在且启用，禁用或删除后拒绝设备认证。删除 key 时清理其设备、token、Fleet workspace、布局及相关状态，不影响其他 key；删除设备只清理该设备并保留布局。连接层实现后，撤销、删除设备或删除 key 时关闭相关连接。
+设备按注册行记录的 owner API key ID 隔离，同一用户的不同 key 也不可互相访问；auth-on Hub 上同一 owner key 的设备还以服务端指派的 `tag:fleet-<hash>` 在 tailnet 层隔离（63），fleet 与 engine 设备共存于同一 tailnet、仅靠 tag 分区。auth-off 运行零 tailnet，使用现有 trusted-LAN 共享身份。设备 token 使用 32 字节密码学安全随机数和 base64url 编码，仅保存 SHA-256 校验值，由 Hub 在注册时生成。后续请求只使用 device token，Gateway 不保存或提交注册用的 enrollment token；这不意味着权限独立于所属 key：Hub 仍检查该 key 存在且启用，禁用或删除后拒绝设备认证。删除 key 时清理其设备、token、Fleet workspace、布局及相关状态，不影响其他 key；删除设备只清理该设备并保留布局。连接层实现后，撤销、删除设备或删除 key 时关闭相关连接。
 
 设备列表返回 `{ "devices": [{ "id", "name", "platform" }] }`；注册时的 hostname、改名的 name 为去除首尾空白后的非空字符串，最多 128 个字符，platform 为指定枚举。无效输入返回 400，跨 key 或不存在的设备返回 404；改名返回更新后的设备，删除和撤销返回 204。撤销只使 token 失效，保留设备记录。token 生成及校验均不得写入日志。
 
@@ -62,13 +62,13 @@ Fleet HTTP 和连接端点遵循服务端统一路径约定；WebSocket 与 HTTP
 
 Gateway 使用公开标准协议库协商和切换：
 
-- 自动协商时，按 **WebSocket → QUIC/HTTP3** 选择双方都支持的第一个协议。Gateway 的 QUIC 客户端需要 Node.js 24+；较旧的 Gateway Node 运行时只支持 WebSocket。
+- 自动协商时，按 **WebSocket → QUIC/HTTP3** 选择双方都支持的第一个协议。Gateway 为 Go 程序，两种传输由其标准库与标准 QUIC 库原生支持，不依赖宿主 Node 运行时。
 - 每个 Hub 可显式配置一种协议；不支持或连接失败时本次失败，**不自动回退**到另一协议。
 - 下次连接按当前配置重新协商；各 Hub 的重连相互独立。
 - 认证失败或协议版本不兼容不构成降级理由。
 
 - **WebSocket**：`GET /api/fleet/device/connect` 使用标准 RFC 6455 WebSocket upgrade、Bearer device token，不使用自定义 WebSocket 子协议；根据 URL 使用 TCP 或 TLS。
-- **QUIC / HTTP/3**：对 `/api/fleet/device/connect` 使用标准 [RFC 9220 extended CONNECT](https://www.rfc-editor.org/rfc/rfc9220.html)（`:protocol: websocket`）、Bearer device token，不使用自定义 WebSocket 子协议或 QUIC datagram。双方复用 WebSocket 传输的 Fleet 操作、请求应答、会话事件和关闭语义。Hub UDP/TLS 证书通过 `FLEET_HTTP3_CERT_FILE` 和 `FLEET_HTTP3_KEY_FILE` 配置；`FLEET_HTTP3_PUBLIC_HOST` 和 `FLEET_HTTP3_PUBLIC_PORT` 声明 Gateway 应连接的 UDP 目标，端口缺省为 4433。Gateway 使用配置的 Hub URL 主机名校验证书，而不是使用 UDP 转发目标作为证书身份；macOS/Linux 原生客户端默认使用 Gateway 的 Node TLS 信任。Windows 或需要使用 WASM 客户端时，设置 `FLEET_QUIC_CA_FILE` 为受信任的单个 PEM CA（Windows 也可使用 `NODE_EXTRA_CA_CERTS`）；此配置属于设备服务环境。TLS 通过后才发送 device token，不使用 0-RTT。默认 Compose 不发布 UDP 端口；需要 QUIC 的实例使用显式 `docker-compose.quic.yml`，其 host 端口映射到 `FLEET_HTTP3_PORT`（默认 4433）指定的容器端口。
+- **QUIC / HTTP/3**：对 `/api/fleet/device/connect` 使用标准 [RFC 9220 extended CONNECT](https://www.rfc-editor.org/rfc/rfc9220.html)（`:protocol: websocket`）、Bearer device token，不使用自定义 WebSocket 子协议或 QUIC datagram。双方复用 WebSocket 传输的 Fleet 操作、请求应答、会话事件和关闭语义。Hub UDP/TLS 证书通过 `FLEET_HTTP3_CERT_FILE` 和 `FLEET_HTTP3_KEY_FILE` 配置；`FLEET_HTTP3_PUBLIC_HOST` 和 `FLEET_HTTP3_PUBLIC_PORT` 声明 Gateway 应连接的 UDP 目标，端口缺省为 4433。Gateway 使用配置的 Hub URL 主机名校验证书，而不是使用 UDP 转发目标作为证书身份；macOS/Linux 原生客户端默认使用系统信任链。需要自签 CA 时，设置 `FLEET_QUIC_CA_FILE` 为受信任的单个 PEM CA，该配置属于设备服务环境。TLS 通过后才发送 device token，不使用 0-RTT。默认 Compose 不发布 UDP 端口；需要 QUIC 的实例使用显式 `docker-compose.quic.yml`，其 host 端口映射到 `FLEET_HTTP3_PORT`（默认 4433）指定的容器端口。
 
 Hub 在完成 device token 认证后才接受任一传输，并将连接绑定到设备记录。同一设备的新连接替换旧连接；失效的旧连接不得继续将设备标记为在线。应用消息上限为 1 MiB。标准 WebSocket 每 30 秒 ping，下一周期未收到 pong 则关闭；HTTP/3 使用 WebSocket ping/pong 保活和 HTTP/3 流控。Gateway 对 Hub 连接（WebSocket 与 QUIC 两种传输）每 10 秒发送 WebSocket ping，下一周期仍未收到 pong 即视为链路已静默失效（代理/NAT 丢弃而无 TCP 复位），强制断开并重连，避免本地 socket 长期保持 OPEN 的僵尸连接。撤销 token、删除设备或禁用/删除所属 key 时关闭现有连接。
 
@@ -186,7 +186,7 @@ flowchart LR
 
 ### Gateway revision reporting
 
-每个 Gateway 维护一个发布布局摘要（gateway revision，算法标识 `sha256-layout-v1`）：对 Hub 发布并安装的同一组清单成员——`hub-fleet-gateway/fleet-gateway-manifest.js` 列出的全部 `app/` 程序文件、Gateway 程序（`hub-fleet-gateway`、`service.js`、`control.js`）与安装器脚本（`connect.sh`、`connect.ps1`），按归档内路径排序——计算 `SHA-256(name) || ':' || SHA-256(content)` 的拼接再整体 SHA-256。任一成员缺失时摘要为 `null`。摘要描述整个发布布局，与 node_modules 和 Pi 安装无关；Hub 对其自行服务的同一布局计算最新摘要（即 manifest 中的 `revision`），两边使用相同算法与同一清单，因此 Hub 判定的“可升级”与设备实际安装的文件集不会不一致。摘要算法版本随 manifest 的 `algorithm` 字段发布。
+每个 Gateway 维护一个发布布局摘要（gateway revision，算法标识 `sha256-layout-v1`）：对 Hub 发布并安装的同一组清单成员——Gateway 发布清单列出的全部成员：各平台 Gateway Go 二进制、Node Pi worker sidecar 程序文件、服务/控制入口与安装器脚本（`connect.sh`、`connect.ps1`）——按归档内路径排序，计算 `SHA-256(name) || ':' || SHA-256(content)` 的拼接再整体 SHA-256。任一成员缺失时摘要为 `null`。摘要描述整个发布布局，与 Pi 安装无关；Hub 对其自行服务的同一布局计算最新摘要（即 manifest 中的 `revision`），两边使用相同算法与同一清单，因此 Hub 判定的“可升级”与设备实际安装的文件集不会不一致。摘要算法版本随 manifest 的 `algorithm` 字段发布。
 
 Gateway 在每次传输连接建立后立即向每个 Hub 发送 `{"v":1,"type":"event","op":"gateway.revision","revision":"<64位十六进制>|null"}`。Hub 校验格式后在内存中记录该设备的当前摘要并触发 `devices` 失效通知；摘要不落库，随连接生命周期失效。`GET /api/fleet/devices` 对每个设备附加 `gatewayUpgradable`：仅当设备在线、Hub 能计算出最新摘要、且设备摘要与最新摘要不同（含从未上报的旧版 Gateway）时为 `true`；离线设备不标记。前端在设备卡片上展示“可更新”标记（提示布局不一致，非必有新版本；字段名仍为 gatewayUpgradable），点击后复用连接弹框给出升级命令（见 spec 64）。
 

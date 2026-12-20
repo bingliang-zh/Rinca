@@ -21,6 +21,8 @@ joining is shared.
 | Join action (both) | **enroll** | The words `onboard` and `pair` are retired. |
 | One-time bootstrap secret (both) | **enrollment token** | 24 h, single-use, minted by the Hub. |
 | Tailnet join | **tailnet admission** | Single-use tagged Headscale PreAuthKey, ≤10 min. |
+| Network mode | **auth-on / auth-off** | A Hub runs exactly one mode, derived from its configuration: auth-on Hubs must manage a Headscale and move every post-enrollment device exchange onto the tailnet; auth-off (trusted-LAN) Hubs run zero tailnet and everything stays on the plain network (see Network mode and transport binding). |
+| Tailnet membership | **embedded per-Hub node** | Each Hub pairing embeds its own tailnet node inside the agent (tsnet), with private state and its own node identity. Agents never use or touch the host's Tailscale client, so a user-installed client coexists untouched. |
 | Long-term device credential (both) | **device token** | Exactly one per device per Hub enrollment (a device enrolled with several Hubs holds one token per Hub, as gateway credentials already map Hub URL → token today). Minted by the Hub at enroll, returned once, stored hashed. |
 | Inference credential (engine devices only) | **provider API key** | The `self_host_endpoints` credential used by the Hub target router and by explicitly allowed direct clients. Separate trust domain; not a device credential. |
 | Isolation unit on the tailnet | **tag** | `tag:engine` for engine devices; `tag:fleet-<key>` for one owner key's fleet devices. |
@@ -42,18 +44,23 @@ joining is shared.
    (`curl … | bash` style for both kinds). The token is a password-class
    secret for its 24 h lifetime.
 3. On the device, the agent redeems the enrollment token once:
-   - tailnet admission: the Hub mints a single-use PreAuthKey carrying the
-     DB-recorded tag; the agent joins the Hub-managed Headscale;
+   - tailnet admission (auth-on Hubs only): the Hub mints a single-use
+     PreAuthKey carrying the DB-recorded tag; the agent's embedded per-Hub
+     node joins the Hub-managed Headscale;
    - device registration: the Hub generates the 32-byte device token
      (base64url, 43 chars), persists only `sha256(token)`, and returns the
-     token once for the agent to store in its credentials file.
+     token once for the agent to store in its credentials file. In auth-on
+     mode the response also carries the Hub's tailnet dial address.
 4. The agent dials the Hub and keeps a persistent device-initiated
-   connection (see Connection direction). The configured Hub URL is retained
-   as the dial address; the tailnet name is an optimization, not a
-   requirement — the connection succeeds whether or not DNS resolves over
-   the tailnet.
-5. The Hub verifies at completion that the Headscale node carries the
-   expected tag and address before consuming the enrollment token.
+   connection (see Connection direction). In auth-on mode the dial address is
+   the Hub's own tailnet address — published in the redeem response,
+   persisted by the agent beside the device token, and used for every later
+   device request; the configured public Hub URL is retained only as the
+   bootstrap and re-enrollment address. In auth-off mode the configured LAN
+   URL is the dial address.
+5. On auth-on Hubs, the Hub verifies at completion that the Headscale node
+   carries the expected tag and address before consuming the enrollment
+   token.
 
 Fleet enrollment no longer accepts a Hub API key from the device. The
 key↔device binding is remembered server-side in the `enrollments` row.
@@ -61,9 +68,54 @@ Trusted-LAN/auth-off keeps its zero-token direct join as the existing special
 case.
 
 Multi-Hub keeps the current device-side model: enrollment is per Hub, the
-device stores `Hub URL → device token` credentials and dials each enrolled
-Hub with that Hub's token; tailnet admission is per Hub's Headscale and
-transport/routing stays isolated per Hub pairing.
+device stores `Hub URL → device token + dial address` credentials and dials
+each enrolled Hub with that Hub's token. Tailnet membership is embedded per
+pairing (Network mode and transport binding): a device paired with several
+auth-on Hubs holds that many simultaneous, independent node identities, and
+transport/routing stays isolated per Hub pairing. The host's Tailscale client
+is never involved.
+
+## Network mode and transport binding
+
+A Hub runs exactly one network mode, derived from its configuration and never
+negotiated per device or per connection:
+
+- **auth-on** (authenticated Hub, the default): the Hub must manage a
+  Headscale — the `HUB_HEADSCALE_*` settings are required, and starting an
+  authenticated Hub without them is a configuration error. From the moment
+  enrollment completes, every device↔Hub exchange travels the tailnet and
+  only the tailnet: the shared device surface (`transports`, `connect`,
+  device `revoke`/`unenroll`) and the engine inference and metrics
+  forwarding. The plain network carries enrollment bootstrap alone — the
+  minted install command, script and binary download, tailnet admission
+  itself, the redeem, and any later re-enrollment.
+- **auth-off** (trusted-LAN mode): the Hub runs zero tailnet. Agents must not
+  install, start, or require Tailscale or any tailnet membership: enrollment,
+  device connections, and the engine data plane all stay on the plain/LAN
+  network, where LAN reachability is the deployment's trust boundary, exactly
+  like client access to the Hub itself.
+
+Consequences of the binding:
+
+- No fallback across modes. On an auth-on Hub a tailnet outage is handled by
+  the existing backoff-and-retry against the persisted dial address; agents
+  must never downgrade a live device session to the public URL, and the Hub
+  rejects device-surface requests that arrive over the plain network with
+  403 `tailnet_required`. Bootstrap endpoints stay plain-reachable in both
+  modes.
+- The Hub resolves its own tailnet dial address from its `tag:hub` node
+  through its Headscale (an optional `HUB_TAILNET_DIAL_URL` overrides); an
+  auth-on Hub that cannot determine it is misconfigured and must say so at
+  enrollment rather than hand out an unusable enrollment.
+- One daemon or gateway holds one embedded tailnet node per auth-on Hub
+  pairing under that pairing's private state directory — its own identity,
+  joined with the Hub-issued tagged PreAuthKey, logged out at unenroll.
+  Memberships are independent and simultaneous; the host's Tailscale client,
+  if present, keeps its own identity and networks untouched.
+- Engine devices on an auth-off Hub declare a LAN data-plane address instead
+  of a tailnet address, and there is nothing to verify against a Headscale:
+  the Hub checks the address shape and the data token, and LAN reachability
+  carries the trust.
 
 ## Connection direction (control, monitor, events)
 
@@ -112,17 +164,21 @@ disambiguate for users.
 LLM traffic does not ride the device-initiated connection. Enrolled engine
 devices remain ordinary self-host provider endpoints in the target router
 (`12-target-provider-routing.md` unchanged): the Hub forwards standard
-OpenAI-compatible HTTP/SSE to the device's tailnet address using the
-**provider API key**, stored and used exactly like every other provider key
-(plaintext in `self_host_endpoints`).
+OpenAI-compatible HTTP/SSE to the device's data-plane address — the tailnet
+address on an auth-on Hub, the declared LAN address on an auth-off Hub —
+using the **provider API key**, stored and used exactly like every other
+provider key (plaintext in `self_host_endpoints`).
 
 - The provider API key is a distinct trust domain from the device token.
   It may be rotated and revoked independently of device enrollment.
-- Direct client access to a device is opt-in per deployment via tailnet ACL;
-  the default keeps `:8192` reachable only from the Hub.
-- A device that cannot serve a routable data-plane address on the tailnet
-  enrolls as monitor-only (existing `monitorOnly` notion); no reverse HTTP
-  tunnel is built.
+- Direct client access to a device is opt-in per deployment via tailnet ACL
+  (on an auth-off Hub, LAN binding and local firewall); the default keeps
+  `:8192` reachable only from the Hub.
+- A device that runs no inference service (or cannot serve a routable
+  data-plane address on whichever network the mode dictates) enrolls as
+  monitor-only: `monitorOnly` omits the data plane entirely — no base URL,
+  no data token, no self-host endpoint — while still dialing and reporting
+  telemetry. No reverse HTTP tunnel is built.
 - Rationale for not tunneling inference over the device connection: SSE would
   need re-framing and flow control, an extra store-and-forward hop, and a
   message-size regime incompatible with the 1 MiB control frame budget, in
@@ -130,7 +186,8 @@ OpenAI-compatible HTTP/SSE to the device's tailnet address using the
 
 ## Tailnet isolation and trust chain
 
-All enrolled devices join the Hub-managed Headscale. Tags are assigned
+All enrolled devices of an auth-on Hub join that Hub's Headscale through
+their embedded node. Tags are assigned
 server-side inside the PreAuthKey (`aclTags`); the device has no channel to
 assert or alter its tag. The hostname/platform the device submits are display
 metadata only.
@@ -163,7 +220,9 @@ per-key tenancy, matching the Hub-global engine device table.
 
 Properties: fleet devices under one owner key reach each other and the Hub;
 they cannot reach other keys' fleet devices or engine devices; engine devices
-reach the Hub and each other. A leaked enrollment token is the only way to join the
+reach the Hub and each other; fleet and engine devices coexist on one tailnet
+per Hub, the tag partition being the isolation, never separate networks. A
+leaked enrollment token is the only way to join the
 wrong group (24 h, single use). Defense in depth: the tailnet ACL enforces
 reachability; the device-token-authenticated connection enforces device
 identity independently of the network layer.
@@ -195,9 +254,10 @@ identity independently of the network layer.
   authenticated connection, never by a device field in the request body.
 - Same-key devices are mutually reachable without further authorization by
   design: the API key is the isolation boundary.
-- When Headscale is not configured (auth-off / trusted-LAN deployments),
-  devices dial the Hub without tailnet admission and network-layer isolation
-  does not apply; only application-layer scoping remains.
+- In auth-off (trusted-LAN) deployments there is no tailnet at all: agents
+  run no tailnet node, network-layer isolation does not apply, and only
+  application-layer scoping plus the LAN boundary remain (Network mode and
+  transport binding).
 
 ## Credential storage
 
@@ -226,6 +286,12 @@ by re-enrolling is a hard cut:
 - `DEVICE_COMPAT_MONITOR_TOKEN_FILE`, `DEVICE_COMPAT_CONTROL_TOKEN_FILE`, and
   the multi-token env split collapse into a single device-token credential.
 - New tables; no data migration of enrollment/token rows.
+- The system Tailscale client dependency is retired: agents embed one
+  tailnet node per Hub pairing (tsnet); every existing install re-enrolls,
+  and installers neither install nor query Tailscale.
+- The fleet gateway becomes a single Go program with an unchanged Node Pi
+  worker sidecar; Node remains a prerequisite for Pi itself, not for the
+  gateway.
 - Hub and agents exchange `protocol_version: 1` at enroll/connect; mismatch
   rejects with "upgrade the agent and re-enroll".
 - `/api/fleet/onboard` and the `compat` route families are renamed to the
@@ -255,20 +321,20 @@ flow diagrams and adds nothing to them. Code anchors for cross-checking:
 `server/src/engineHardwareFrames.ts`, `hub-fleet-gateway/tailnet.js`,
 `cmd/hub-engine-daemon/dial.go`.
 
-### The two independent gates that shape a redeem
+### One mode decides everything (the redeem path and the transport)
 
-Two orthogonal configuration gates decide how an enrollment redeems; they
-are frequently conflated and are not the same switch:
+One deployment decision — the network mode — decides both the enrollment
+path and the steady-state transport. Earlier drafts kept two independent
+gates (a Headscale-configuration gate and a trusted-LAN token gate), and the
+freedom to combine them is exactly what let deployments drift into a
+half-tailnet state: an authenticated Hub without Headscale whose engine
+installer still demanded a Tailscale nobody had configured. The mode binding
+collapses the gates:
 
-| Gate | Decided by | Controls |
+| Mode | Decided by | Consequences |
 | --- | --- | --- |
-| Tailnet admission | the five `HUB_HEADSCALE_*` envs — all set or none (a partial set is a config error) | whether redeem requires a joined tailnet address verified server-side (step 5 above) |
-| Zero-token join | `TRUSTED_LAN_MODE` (trusted-LAN / auth-off) | whether redeem may omit the enrollment token entirely |
-
-A public HTTPS Hub with authentication and no Headscale therefore redeems
-with an enrollment token and *no* admission; a trusted-LAN join carries zero
-tokens and is exempt from admission even when Headscale is configured (that
-path predates any admission).
+| auth-on | authenticated Hub (the default): `HUB_HEADSCALE_*` required, enforced at startup | enrollment runs admission; from redeem onward the device dials the Hub's published tailnet address only, and the Hub refuses device-surface requests arriving over the plain network |
+| auth-off | trusted-LAN mode: zero tailnet | no admission, no tailnet node anywhere; the enrollment token is optional (the zero-token join stays as the special case); everything stays on the LAN, where LAN reachability is the trust boundary |
 
 ```mermaid
 flowchart TB
@@ -300,9 +366,9 @@ sequenceDiagram
     alt Headscale configured
         Hub->>HS: mint single-use PreAuthKey, TTL at most 10 min, aclTags = the row's tag
         Hub-->>GW: login_url + key, sealed to the enrollment-token holder, a lost reply replays, a joined-but-unredeemed or expired key is retired with its node and reissued
-        GW->>GW: tailscale up with the issued key, a client logged into a different tailnet blocks enrollment and is never disconnected
-    else no Headscale configured
-        Hub-->>GW: 404, enroll plain, no tailscale involvement
+        GW->>GW: the embedded per-Hub node joins with the issued key, the host Tailscale client is never touched
+    else auth-off Hub
+        Hub-->>GW: no admission exists, the agent runs no tailnet node and dials the LAN URL
     end
 
     GW->>Hub: POST /api/fleet/enroll with hostname, platform and tailnetAddress
@@ -311,7 +377,7 @@ sequenceDiagram
         Hub-->>GW: 409 tailnet_registration_unverified, token not consumed
     else verified
         Hub->>Hub: consume the token, insert fleet_devices, store only the device-token hash
-        Hub-->>GW: device_token, returned exactly once
+        Hub-->>GW: device_token plus the Hub tailnet dial address (auth-on), returned exactly once
         GW->>GW: store it under the Hub URL in credentials.yaml, neither the enrollment token nor any device id is stored
     end
 ```
@@ -334,11 +400,11 @@ sequenceDiagram
     alt Headscale configured
         Hub->>HS: mint single-use PreAuthKey with the deployment engine tag
         Hub-->>DA: the key, managed pairings seal it to a continuation proof so an interrupted join recovers
-    else no Headscale configured
-        Hub-->>DA: no admission available, continue plain
+    else auth-off Hub
+        Hub-->>DA: no admission exists, the daemon will bind and declare a LAN data-plane address
     end
-    DA->>DA: tailscale up with the issued key, then local readiness: the engine and telemetry are proven up before the Hub enrollment is consumed
-    DA->>Hub: POST /engine/enroll declaring the data-plane tailnet baseUrl plus data token, or monitorOnly, managed installs add hubInstanceId and the continuation proof
+    DA->>DA: the embedded per-Hub node joins with the issued key (auth-on only), then local readiness: the engine and telemetry are proven up before the Hub enrollment is consumed
+    DA->>Hub: POST /engine/enroll declaring the data-plane address (tailnet on auth-on, LAN on auth-off) plus data token, or monitorOnly omitting the data plane entirely, managed installs add hubInstanceId and the continuation proof
     Hub->>HS: verify the admission key's node owns the declared data-plane address
     alt verification fails
         Hub-->>DA: refused without consuming the enrollment token
@@ -368,8 +434,10 @@ flowchart LR
 Default deny plus exactly three allowances, rendered and uploaded by the Hub
 alone; `autoApprovers` stay empty so no device can advertise routes or act
 as an exit node. Fleet devices listen on nothing: the Hub has no inbound
-rule toward them. With no Headscale configured this whole plane does not
-exist and only application-layer scoping remains.
+rule toward them. Fleet and engine share this one tailnet; only their tags
+separate them. On an auth-off Hub this whole plane does not exist — agents
+embed no tailnet node — and only application-layer scoping plus the LAN
+boundary remain.
 
 ```mermaid
 flowchart TB
@@ -423,7 +491,7 @@ flowchart TB
 stateDiagram-v2
     [*] --> Pending: browser mints the enrollment token, tag fixed
     Pending --> Joined: admission issued, device joined the Hub tailnet
-    Pending --> Registered: plain redeem without Headscale, or trusted-LAN zero-token join
+    Pending --> Registered: auth-off redeem, LAN address, zero tailnet ever involved (token or zero-token trusted-LAN join)
     Joined --> Pending: key expired or reply lost, Hub retires the node and reissues
     Joined --> Registered: redeem verified tag and address, token consumed, device row created
     Registered --> Online: device dials transports and connect with its device token
@@ -447,11 +515,26 @@ Resolved decisions (previously open):
   `hub-fleet-gateway` (from `hub-gateway`), both under the `hub-` prefix.
 - Two structurally identical device tables during the transition; single
   table later.
-- auth-off / trusted-LAN deployments may enroll without tailnet admission
-  (no Headscale required); such deployments have no network-layer isolation.
+- auth-off / trusted-LAN deployments run zero tailnet — no admission, no
+  tailnet node, LAN addresses everywhere — and have no network-layer
+  isolation; superseded by the mode binding above, which also makes a
+  managed Headscale mandatory for every auth-on Hub rather than optional.
 - Engine inference is Hub-global shared capacity gated by the existing
   per-key self-host access toggle.
 - Device display names are admin-only; user catalogs expose provider + model
   id only; duplicate model ids resolve by provider priority.
 - Per-key quotas 20 devices / 5 pending enrollment tokens, env-overridable
   only.
+- Network mode is bound to authentication: auth-on requires a managed
+  Headscale and strictly tailnet-only device traffic after enrollment, with
+  the plain network reserved for enrollment bootstrap and re-enrollment;
+  auth-off runs zero tailnet, LAN addresses everywhere (decided).
+- Tailnet membership is an embedded per-Hub node (tsnet) inside each agent,
+  never the host's Tailscale client; N auth-on pairings mean N simultaneous
+  independent identities (decided).
+- A tailnet outage on an auth-on Hub means offline device sessions — the
+  agent backs off; there is deliberately no public-network fallback
+  (decided).
+- The fleet gateway is rewritten as one Go binary plus the existing Node Pi
+  worker sidecar, whose files and in-process Pi API usage stay unchanged
+  (decided).
