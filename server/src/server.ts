@@ -19,6 +19,7 @@ import { fleetDeviceRouter, fleetPublicDeviceRouter, fleetDeviceAuth } from './f
 import { fleetEnrollHandler, fleetEnrollTailnetKeyHandler, fleetEnrollmentsRouter } from './fleetEnrollments';
 import { engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineBinaryHandler, engineTailnetKeyHandler } from './engineEnroll';
 import { closeFleetWebSockets, registerFleetWebSocketUpgrade } from './fleetWebsocket';
+import { assertNetworkModeConfig, deviceNetworkGate } from './networkMode';
 import { closeFleetBrowserSockets, issueFleetBrowserTicket, registerFleetBrowserUpgrade } from './fleetBrowserWebsocket';
 import { startFleetHttp3, stopFleetHttp3 } from './fleetHttp3';
 import { closeUpgradedSockets } from './upgradedConnections';
@@ -978,6 +979,10 @@ app.use([paths.fleet.devicesByIdSessionsBySessionTerminal, paths.fleet.devicesBy
 app.use(pathBase.fleet, fleetLimiter);
 app.post(paths.fleet.enroll, fleetEnrollHandler);
 app.post(paths.fleet.enrollTailnetKey, fleetEnrollTailnetKeyHandler);
+// Spec 63 mode binding: the device surface is tailnet-only on auth-on Hubs;
+// the arrival-network gate is the outermost device-surface middleware and
+// ignores forwarded headers entirely.
+app.use(pathBase.fleetDevice, deviceNetworkGate);
 app.use(pathBase.fleetDevice, fleetDeviceAuth);
 app.use(fleetPublicDeviceRouter);
 app.use(pathBase.fleetDevice, (_req, res) => { res.sendStatus(404); });
@@ -1037,6 +1042,10 @@ export function createRuntimeServer(): HttpServer {
 }
 
 export function startServer(): void {
+  // Spec 63: the network mode is fixed at startup — auth-on requires a
+  // managed Headscale, auth-off forbids one. A mis-bound Hub must fail here,
+  // not serve a half-tailnet state.
+  assertNetworkModeConfig();
   recoverInterruptedAdminPreflightJob();
   startComfyUIJobMonitor();
   startHardwareMonitorSampler();

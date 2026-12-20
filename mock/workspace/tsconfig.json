@@ -16,5 +16,5 @@
     "allowImportingTsExtensions": true,
     "checkJs": false
   },
-  "include": ["src/*.tsx", "src/acceptance.ts", "src/acceptance/**/*.tsx"]
+  "include": ["src/*.tsx", "src/acceptance.ts", "src/acceptance/**/*.tsx", "../../server/src/express.d.ts"]
 }

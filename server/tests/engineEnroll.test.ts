@@ -211,6 +211,7 @@ it('issues one private Headscale key, binds enrollment to its node and revokes o
     vi.stubEnv('HUB_HEADSCALE_TOKEN_FILE', secretFile);
     vi.stubEnv('HUB_HEADSCALE_USER_ID', '7');
     vi.stubEnv('HUB_HEADSCALE_TAG', 'tag:preview-compat');
+    vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.9');
     await withEnroll(async (enroll, origin) => {
       const { id, token } = createEngineEnrollment('device');
       const script = await (await fetch(`${origin}/engine/enroll.sh?token=${token}`)).text();
@@ -300,6 +301,7 @@ it('enrolls a monitor-only device without probing models or metrics', async () =
   vi.stubEnv('HUB_HEADSCALE_TOKEN_FILE', join(dir, 'headscale.token'));
   vi.stubEnv('HUB_HEADSCALE_USER_ID', '7');
   vi.stubEnv('HUB_HEADSCALE_TAG', 'tag:preview-compat');
+    vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.9');
   writeFileSync(join(dir, 'headscale.token'), 'secret\n', { mode: 0o600 });
   vi.spyOn(engineHeadscale, 'admissionKeyOwnsAddress').mockResolvedValue(true);
   const pending = createEngineEnrollment('worker');

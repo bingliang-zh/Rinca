@@ -1,0 +1,124 @@
+/**
+ * Spec 63 "Network mode and transport binding": a Hub runs exactly one
+ * network mode derived from its configuration, never negotiated per device.
+ * auth-on (the default) requires a managed Headscale and serves the device
+ * surface over the tailnet only; auth-off (TRUSTED_LAN_MODE=1) runs zero
+ * tailnet and rejects leftover Headscale settings. The mode gate is the
+ * arrival network — the listener address the request reached or the peer
+ * address it came from — never a forwarded header.
+ */
+import type { NextFunction, Request, Response } from 'express';
+import type { IncomingMessage } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { engineHeadscaleConfig } from './engineHeadscale';
+import { isTailnetIpv4 } from './tailnet';
+import { isTrustedLanMode } from './trustedLanMode';
+
+export type HubNetworkMode = 'auth-on' | 'auth-off';
+
+/** The mode this Hub configuration runs in (spec 63 mode table). */
+export function hubNetworkMode(): HubNetworkMode {
+  return isTrustedLanMode() ? 'auth-off' : 'auth-on';
+}
+
+function headscaleEnvPresent(): boolean {
+  return Boolean(process.env.HUB_HEADSCALE_LOGIN_URL || process.env.HUB_HEADSCALE_API_URL
+    || process.env.HUB_HEADSCALE_TOKEN_FILE || process.env.HUB_HEADSCALE_USER_ID
+    || process.env.HUB_HEADSCALE_TAG);
+}
+
+/**
+ * Startup validation of the mode binding. auth-on must manage a complete,
+ * valid Headscale; auth-off must run zero tailnet, so any leftover
+ * HUB_HEADSCALE_* setting is a configuration error (no auto-disable, spec
+ * 63 compatibility policy). Called from startServer; createApp stays
+ * validation-free so test fixtures can drive either mode.
+ */
+export function assertNetworkModeConfig(): void {
+  if (hubNetworkMode() === 'auth-off') {
+    if (headscaleEnvPresent()) {
+      throw new Error('invalid_network_mode_config: trusted-LAN mode runs zero tailnet; remove the HUB_HEADSCALE_* settings');
+    }
+    return;
+  }
+  if (!headscaleEnvPresent()) {
+    throw new Error('invalid_network_mode_config: an authenticated Hub must manage a Headscale (set HUB_HEADSCALE_*)');
+  }
+  try {
+    engineHeadscaleConfig();
+  } catch {
+    throw new Error('invalid_network_mode_config: HUB_HEADSCALE_* settings are incomplete or invalid');
+  }
+}
+
+function normalizeOverride(value: string): string {
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || !url.hostname) throw new Error('invalid_network_mode_config: HUB_TAILNET_DIAL_URL must be an https origin');
+  return url.origin;
+}
+
+/**
+ * The Hub's own tailnet dial address, published in auth-on redeem
+ * responses. An operator override wins; otherwise the registered,
+ * non-logged-out node carrying the Hub tag resolves through Headscale.
+ * auth-off runs zero tailnet and publishes nothing.
+ */
+export async function resolveHubDialUrl(): Promise<string | null> {
+  if (hubNetworkMode() === 'auth-off') return null;
+  const override = process.env.HUB_TAILNET_DIAL_URL?.trim();
+  if (override) return normalizeOverride(override);
+  let config: ReturnType<typeof engineHeadscaleConfig>;
+  try { config = engineHeadscaleConfig(); } catch { return null; }
+  if (!config) return null;
+  const response = await fetch(`${config.apiOrigin}/api/v1/node`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${readFileSync(config.tokenFile, 'utf8').trim()}`, 'Content-Type': 'application/json' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(5_000),
+  }).catch(() => null);
+  if (!response?.ok) return null;
+  const body = await response.json().catch(() => null) as { nodes?: unknown } | null;
+  if (!body || !Array.isArray(body.nodes)) return null;
+  // Deferred like fleetEnrollments' websocket import: the tag getter lives
+  // in the policy module, and a static edge would drag the policy surface
+  // into every consumer graph that only needs the mode helpers.
+  const { hubTailnetTag } = await import('./tailnetPolicySync');
+  const hubTag = hubTailnetTag();
+  for (const node of body.nodes as Array<Record<string, unknown>>) {
+    if (node.loggedOut === true || node.registered !== true) continue;
+    if (!Array.isArray(node.tags) || !node.tags.includes(hubTag)) continue;
+    const address = (Array.isArray(node.ipAddresses) ? node.ipAddresses : [])
+      .find((candidate): candidate is string => typeof candidate === 'string' && isTailnetIpv4(candidate));
+    if (address) return `https://${address}`;
+  }
+  return null;
+}
+
+function mappedIpv4(address: string | undefined): string | undefined {
+  if (!address) return undefined;
+  return address.startsWith('::ffff:') ? address.slice('::ffff:'.length) : address;
+}
+
+/**
+ * The arrival-network check (spec 63: never a header). A request counts as
+ * arriving over the tailnet when the listener it reached or the peer it
+ * came from is a tailnet address. auth-off Hubs are inert. An auth-on Hub
+ * without a usable Headscale configuration cannot serve the device surface
+ * for real (startup rejects that configuration); createApp-based tests of
+ * the legacy shape keep flowing rather than being mode-gated.
+ */
+export function deviceArrivalAllowed(req: Pick<IncomingMessage, 'socket'>): boolean {
+  if (hubNetworkMode() === 'auth-off') return true;
+  let config: ReturnType<typeof engineHeadscaleConfig>;
+  try { config = engineHeadscaleConfig(); } catch { config = null; }
+  if (!config) return true;
+  const local = mappedIpv4(req.socket.localAddress);
+  const remote = mappedIpv4(req.socket.remoteAddress);
+  return isTailnetIpv4(local ?? '') || (remote !== undefined && isTailnetIpv4(remote));
+}
+
+/** Express middleware refusing plain-network device-surface arrivals. */
+export function deviceNetworkGate(req: Request, res: Response, next: NextFunction): void {
+  if (deviceArrivalAllowed(req)) { next(); return; }
+  res.status(403).json({ error: 'tailnet_required' });
+}

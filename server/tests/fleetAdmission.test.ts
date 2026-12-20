@@ -78,6 +78,10 @@ async function withHeadscale(tags: string[], run: (origin: string, headscale: Re
   vi.stubEnv('HUB_HEADSCALE_TOKEN_FILE', join(dir, 'headscale-token'));
   vi.stubEnv('HUB_HEADSCALE_USER_ID', '7');
   vi.stubEnv('HUB_HEADSCALE_TAG', 'tag:engine');
+  // The Hub's own tailnet node is fixture scenery here (spec 63 publishes
+  // the dial address on every auth-on redeem); pin it via the override so
+  // the mutable node table stays about device admissions only.
+  vi.stubEnv('HUB_TAILNET_DIAL_URL', 'https://100.64.9.9');
   const app = appWith('key-a');
   try {
     await new Promise<void>(resolve => app.once('listening', resolve));
@@ -133,7 +137,12 @@ it('mints the per-owner tagged key, replays it, and redeems only for the joined 
     expect((await redeem(origin, token, { ...device, tailnetAddress: '100.64.0.8' })).status).toBe(409);
     const enrolled = await redeem(origin, token, { ...device, tailnetAddress: '100.64.0.9' });
     expect(enrolled.status).toBe(200);
-    expect((await enrolled.json()).device_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // Spec 63 mode binding: the auth-on redeem response also carries the
+    // Hub's tailnet dial address beside the device token.
+    expect(await enrolled.json()).toMatchObject({
+      device_token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+      dial_url: 'https://100.64.9.9',
+    });
     // The sealed admission box is consumed with the token; the key id stays
     // on the enrollment row as the unenroll logout handle.
     const row = getDb().prepare('SELECT used_at, device_id, tailnet_key_id, tailnet_key_box, tailnet_key_expires_at FROM fleet_enrollments WHERE id = ?').get(id) as Record<string, unknown>;

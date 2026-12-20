@@ -10,6 +10,7 @@ import { engineEndpointId } from './engineEndpointId';
 import { engineInstanceConfig } from './engineInstance';
 import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } from './engineAdmission';
 import { engineHardwareControlReady } from './engineHardwareFrames';
+import { hubNetworkMode, resolveHubDialUrl } from './networkMode';
 import { syncTailnetPolicy } from './tailnetPolicySync';
 import { engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, revokeAdmissionKey, type EngineHeadscaleConfig } from './engineHeadscale';
 
@@ -309,7 +310,11 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     } catch { replayed = null; }
     if (!replayed) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ device_token: replayed });
+    // The replay returns the same credential; the dial address rides along
+    // unchanged so a daemon that lost the first reply still learns it (63).
+    let replayDial: string | null = null;
+    try { replayDial = await resolveHubDialUrl(); } catch { replayDial = null; }
+    res.json(replayDial ? { device_token: replayed, dial_url: replayDial } : { device_token: replayed });
     return;
   }
   const name = typeof req.body?.hostname === 'string' ? req.body.hostname.trim().slice(0, 120) : '';
@@ -340,6 +345,23 @@ export async function engineEnrollHandler(req: Request, res: Response) {
       if (!pending.tailnet_key_id || !await admissionKeyOwnsAddress(config, pending.tailnet_key_id, new URL(baseUrl).hostname)) {
         res.status(409).json({ error: 'tailnet_registration_unverified' }); return;
       }
+    }
+  } catch {
+    res.status(503).json({ error: 'headscale_unavailable' }); return;
+  }
+  // Spec 63 mode binding: the engine redeem response publishes the Hub's
+  // tailnet dial address beside the device token on auth-on Hubs that manage
+  // a Headscale. An auth-on Hub whose own dial address cannot be resolved is
+  // misconfigured: say so before consuming the enrollment, exactly like the
+  // fleet surface. auth-off publishes nothing.
+  const publishesDial = hubNetworkMode() === 'auth-on';
+  let hubDialAddress: string | null = null;
+  try {
+    hubDialAddress = await resolveHubDialUrl();
+  } catch { hubDialAddress = null; }
+  try {
+    if (publishesDial && engineHeadscaleConfig() && !hubDialAddress) {
+      res.status(503).json({ error: 'hub_dial_address_unavailable' }); return;
     }
   } catch {
     res.status(503).json({ error: 'headscale_unavailable' }); return;
@@ -403,7 +425,7 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   publishEnrollments();
   await syncTailnetPolicy().catch(() => undefined);
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ device_token: deviceToken });
+  res.json(hubDialAddress ? { device_token: deviceToken, dial_url: hubDialAddress } : { device_token: deviceToken });
 }
 
 export function engineEnrollmentStatusHandler(req: Request, res: Response) {
