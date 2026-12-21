@@ -595,6 +595,9 @@ or installs it in the user's npm prefix, with the same default Pi packages.
 The Windows installer does not alter Pi's existing web-search settings. If
 multiple Node or npm applications are discoverable, each probe and invocation
 uses the first application in PowerShell's lookup order, not a combined path.
+The one-time enrollment token is sent over stdin as ASCII without a BOM,
+independent of PowerShell's ambient output encoding. It is never passed as a
+native process argument.
 
 Gateway state lives in `%LOCALAPPDATA%\HubGateway`. Before installing or
 enrollment, check that the state directory belongs to the current user, is not a
