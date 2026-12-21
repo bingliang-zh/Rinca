@@ -4,10 +4,11 @@
 // read-only attribute, so directories report 0777 and files 0666 regardless
 // of the real ACL; a mode comparison can never hold and would brick every
 // state directory on Windows. Instead the check reads the security
-// descriptor: the DACL must be protected so no inherited grants leak in, and
-// every allowing ACE must belong to the current user or the machine's
-// SYSTEM / Local Service / Administrators identities — exactly the set the
-// installer's ACL work grants. Denying ACEs only narrow access and pass.
+// descriptor: every allowing ACE, inherited or explicit, must belong to the
+// current user or the machine's SYSTEM / Local Service / Administrators
+// identities — exactly the set the installer's ACL work grants. Any other
+// trustee (a shared Users group, a sandbox identity) fails closed. Denying
+// ACEs only narrow access and pass.
 package privatefs
 
 import (
@@ -25,10 +26,9 @@ func PrivatePath(path string) bool {
 	if err != nil {
 		return false
 	}
-	control, _, err := sd.Control()
-	if err != nil || control&windows.SE_DACL_PROTECTED == 0 {
-		return false
-	}
+	// A state directory may inherit its grants from the private gateway home
+	// the installer created; what matters is that every allowing ACE, inherited
+	// or explicit, belongs to an identity that is this machine's own.
 	dacl, defaulted, err := sd.DACL()
 	if err != nil || defaulted || dacl == nil {
 		return false
@@ -50,9 +50,6 @@ func PrivatePath(path string) bool {
 			continue
 		case windows.ACCESS_ALLOWED_ACE_TYPE:
 		default:
-			return false
-		}
-		if ace.Header.AceFlags&windows.INHERITED_ACE != 0 {
 			return false
 		}
 		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
