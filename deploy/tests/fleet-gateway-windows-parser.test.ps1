@@ -44,6 +44,21 @@ if ($nodeCommand) {
     } finally { Remove-Item -LiteralPath $jsonFile -Force }
 }
 
+$findApplication = $ast.Find({ param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Find-GatewayApplication'
+}, $true)
+if (!$findApplication) { throw 'Missing first-match application lookup in the Windows connector.' }
+& {
+    . ([scriptblock]::Create($findApplication.Extent.Text))
+    function Get-Command($Name, $CommandType, $ErrorAction) {
+        [pscustomobject]@{ Source = "C:\runner\$Name" }, [pscustomobject]@{ Source = "C:\system\$Name" }
+    }
+    foreach ($name in @('node.exe', 'npm.cmd')) {
+        $result = Find-GatewayApplication $name
+        if ($result -cne "C:\runner\$name") { throw "Multiple PATH hits must pick the first $name, not concatenate paths." }
+    }
+}
+
 # A bare `return` at the top level of the connector script block ends the
 # whole installer there: one once printed only "False" on Windows. Every
 # early exit must sit inside a control block.

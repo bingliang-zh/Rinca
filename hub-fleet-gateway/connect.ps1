@@ -287,8 +287,12 @@ try {
         $ErrorActionPreference = $previous
         return $true
     }
+    function Find-GatewayApplication([string]$Name) {
+        $command = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($command) { return $command.Source }
+    }
     function Test-GatewayTool([string]$Name, [string]$Advice) {
-        if (-not (Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue)) {
+        if (-not (Find-GatewayApplication $Name)) {
             Add-GatewayProbeFailure "$Name is required: $Advice (original error: $Name was not found on PATH)"
             return $false
         }
@@ -305,8 +309,8 @@ try {
     }
 
     if (!$uninstall) {
-        $nodeCommand = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
-        if ($nodeCommand) { $node = $nodeCommand.Source } else {
+        $node = Find-GatewayApplication node.exe
+        if (!$node) {
             Add-GatewayProbeFailure 'node.exe is required: the Gateway launches the Pi worker sidecar through Node.js 22 or newer (original error: node.exe was not found on PATH) - install Node.js 22+ from https://nodejs.org/ and open a new PowerShell window.'
         }
         if (!$OriginBase64 -or !$OriginBase64.Trim()) {
@@ -326,7 +330,7 @@ try {
             }
         }
         if (Test-GatewayTool npm.cmd 'Pi and its packages are installed through npm, which ships with Node.js (original error: npm.cmd was not found on PATH)') {
-            $npm = (Get-Command npm.cmd -CommandType Application).Source
+            $npm = Find-GatewayApplication npm.cmd
             $prefix = $null
             $previous = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'

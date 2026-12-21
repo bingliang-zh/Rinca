@@ -592,7 +592,9 @@ installer installs like the Unix installer does; the Gateway binary itself
 needs no runtime. It uses the originating Hub and
 current Windows user without elevation. It uses an existing npm-installed Pi
 or installs it in the user's npm prefix, with the same default Pi packages.
-The Windows installer does not alter Pi's existing web-search settings.
+The Windows installer does not alter Pi's existing web-search settings. If
+multiple Node or npm applications are discoverable, each probe and invocation
+uses the first application in PowerShell's lookup order, not a combined path.
 
 Gateway state lives in `%LOCALAPPDATA%\HubGateway`. Before installing or
 enrollment, check that the state directory belongs to the current user, is not a
