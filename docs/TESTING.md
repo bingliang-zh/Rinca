@@ -59,6 +59,16 @@ not just any installer failure. The deployment shard frees disk before
 building its lab images, prunes unneeded build layers afterward, and pulls
 both runtime images the isolated tailnet fixture inspects locally.
 
+To diagnose a GitHub failure, use `gh run view RUN_ID --log-failed` and look
+for `[FAIL] <suite>` in the failing shard's `pnpm test:ci` step. For a focused
+local reproduction, run `pnpm test:ci --only '<suite>'` with that shard's
+prerequisites. For a transient runner failure, `gh run rerun RUN_ID --failed`
+reuses the same commit and avoids rebuilding successful shards. Push a new
+commit instead when verifying a code or workflow fix. The Windows job runs
+on the nightly schedule or manual dispatch, not on a normal `main` push.
+If `HUB_REAL_DEVICE_TARGETS` is unset, the real-device matrix reports a skip;
+a green workflow in that case does not certify physical devices.
+
 ## Prerequisites for `pnpm test:all`
 
 Go, Buf, Python, a running Docker engine, and browsers for the two host
