@@ -97,6 +97,14 @@ jobs:
             -t compat-lab-device:ubuntu24 deploy/tests/fixtures/compat-lab
           docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.fleet-device \
             -t compat-lab-fleet-device:ubuntu24 deploy/tests/fixtures/compat-lab
+      # The runner's 14 GB disk must survive five image builds, the pnpm
+      # store and two Playwright browsers: drop the build caches and any
+      # dangling layers the tagged lab images no longer need.
+      - name: Reclaim runner disk
+        run: |
+          docker builder prune -af
+          docker image prune -f
+          df -h / /home/runner | tail -3
       - name: Fail fast on a missing AI key
         run: test -n "$STORYBOOK_AI_API_KEY" || { echo '::error::STORYBOOK_AI_API_KEY secret is not configured'; exit 1; }
       - run: pnpm test:all
