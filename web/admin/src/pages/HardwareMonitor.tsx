@@ -745,7 +745,6 @@ export function HardwareMonitor() {
       id: row.id, name: row.deviceName || row.nameHint || row.id, profile: row.profile,
       status: row.usedAt !== null ? 'enrolled' : row.expiresAt <= Date.now() ? 'expired' : 'pending',
       createdAt: row.usedAt ?? row.createdAt,
-      controlEnabled: row.controlEnabled,
     })));
   }, []);
 
@@ -778,20 +777,6 @@ export function HardwareMonitor() {
       return;
     }
     await refreshEnrollments().catch(() => setEnrollError('Could not load enrollment status.'));
-  }, [refreshEnrollments]);
-
-  // Control is a scope bit on the device row (spec 63); granting requires a
-  // live device connection, so a refusal surfaces as an error, not a command.
-  const toggleControl = useCallback(async (id: string, enabled: boolean) => {
-    setEnrollError('');
-    try {
-      await api.setEngineControlScope(id, enabled);
-    } catch {
-      setEnrollError(enabled
-        ? 'Could not grant mode control. The device must be online with control available.'
-        : 'Could not revoke mode control. Refresh the enrollments and try again.');
-    }
-    await refreshEnrollments().catch(() => undefined);
   }, [refreshEnrollments]);
 
   const unenroll = useCallback(async (id: string) => {
@@ -971,7 +956,6 @@ export function HardwareMonitor() {
         </div>
       </PageBody>
       <EngineEnrollDialog
-        onToggleControl={(id, enabled) => void toggleControl(id, enabled)}
         open={enrollOpen}
         onClose={() => setEnrollOpen(false)}
         enabled={enrollEnabled}

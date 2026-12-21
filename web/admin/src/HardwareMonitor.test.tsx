@@ -293,7 +293,7 @@ describe('Hardware Monitor UI', () => {
 
   it('mints a profile-neutral command, shows the device-reported profile, and restores a failed revoke', async () => {
     mocks.engineEnrollments.mockResolvedValue({ enabled: true, enrollments: [
-      { id: 'registered-id', nameHint: '', deviceName: 'Rack Spark', profile: 'spark', usedAt: 120, createdAt: 100, expiresAt: 200 },
+      { id: 'registered-id', nameHint: '', deviceName: 'Rack Spark', profile: 'spark', usedAt: 120, createdAt: 100, expiresAt: 200, controlEnabled: true },
       { id: 'expired-id', nameHint: 'Old token', deviceName: null, profile: null, usedAt: null, createdAt: 100, expiresAt: 200 },
     ] });
     mocks.createEngineEnrollment.mockResolvedValue({ id: 'new-id', command: 'fixture installer | bash' });
@@ -306,6 +306,7 @@ describe('Hardware Monitor UI', () => {
     await dialog.findByText('Rack Spark');
     expect(dialog.getByText('spark')).toBeTruthy();
     expect(dialog.getByText('Expired')).toBeTruthy();
+    expect(dialog.queryByRole('button', { name: /(?:grant|revoke) mode control/i })).toBeNull();
     expect(dialog.queryByRole('combobox', { name: 'Device profile' })).toBeNull();
     expect(dialog.queryByRole('textbox')).toBeNull();
     fireEvent.click(dialog.getByRole('button', { name: 'Create enrollment token' }));

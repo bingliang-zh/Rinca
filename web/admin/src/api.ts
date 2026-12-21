@@ -743,9 +743,6 @@ export const api = {
   createEngineEnrollment: () => send<{ id: string; command: string }>(
     'POST', '/admin/api/engine/enrollments',
   ),
-  setEngineControlScope: (id: string, enabled: boolean) => send<{ ok: true }>(
-    'PUT', `/admin/api/engine/enrollments/${encodeURIComponent(id)}/control-scope`, { enabled },
-  ),
   engineEnrollments: () => get<EngineEnrollmentsSnapshot>(
     '/admin/api/engine/enrollments',
   ),
