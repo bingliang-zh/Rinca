@@ -1,0 +1,67 @@
+# Parse the served connector without executing it, then exercise its task
+# template helper without installing anything or touching Task Scheduler.
+$ErrorActionPreference = 'Stop'
+$repo = Join-Path $PSScriptRoot '../..'
+$source = Get-Content -Raw -LiteralPath (Join-Path $repo 'hub-fleet-gateway/connect.ps1')
+$prefix = @'
+$HubFleetGatewayOriginBase64='aHR0cHM6Ly9odWIuZXhhbXBsZQ=='
+$HubFleetGatewayEnrollmentTokenBase64='Zml4dHVyZQ=='
+'@
+
+function Get-ParsedScript([string]$Text) {
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errors)
+    if ($errors.Count) {
+        $messages = $errors | ForEach-Object { "Line $($_.Extent.StartLineNumber): $($_.Message)" }
+        throw ($messages -join "`n")
+    }
+    return $ast
+}
+
+$ast = Get-ParsedScript ($prefix + "`n" + $source)
+$helper = $ast.Find({ param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-GatewayTask'
+}, $true)
+if (!$helper) { throw 'Missing Invoke-GatewayTask in the Windows connector.' }
+. ([scriptblock]::Create($helper.Extent.Text))
+function Invoke-GatewayPowerShell([string]$Script) { return $Script }
+
+$taskName = 'Test & Gateway'
+$root = "C:\Users\O'Neil & Co\Gateway"
+$launcherFile = "$root\launcher.vbs"
+$programPath = "$root\bin\hub-fleet-gateway.exe"
+$registered = Invoke-GatewayTask @'
+@('__TASK__', '__LAUNCHER__', '__PROGRAM__', '__ROOT__')
+'@ $programPath
+$null = Get-ParsedScript $registered
+$values = & ([scriptblock]::Create($registered))
+$expected = @($taskName, $launcherFile, $programPath, $root)
+if ($values.Count -ne $expected.Count) { throw 'Gateway task template has the wrong argument count.' }
+for ($index = 0; $index -lt $expected.Count; $index++) {
+    if ($values[$index] -cne $expected[$index]) { throw "Incorrect quoting for Gateway task argument $index." }
+}
+foreach ($name in @('stopTaskScript', 'startTaskScript', 'removeTaskScript', 'registerTaskScript')) {
+    $assignment = $ast.Find({ param($node)
+        $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+            $node.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
+            $node.Left.VariablePath.UserPath -eq $name
+    }, $true)
+    if (!$assignment) { throw "Missing Gateway task template: $name" }
+    $template = $assignment.Right.Find({ param($node)
+        $node -is [System.Management.Automation.Language.StringConstantExpressionAst]
+    }, $true).Value
+    if ($name -eq 'registerTaskScript') {
+        $rendered = Invoke-GatewayTask $template $programPath
+        if ($rendered -notmatch "'wscript\.exe'" -or $rendered -notmatch ' -Execute \$wscript ') {
+            throw 'The task must launch the Windows Script Host executable.'
+        }
+    } else {
+        # Stop/start/remove do not supply an executable path.
+        $rendered = Invoke-GatewayTask $template
+    }
+    if ($rendered -cmatch '__[A-Z]+__') { throw "Unresolved Gateway task template placeholder: $($Matches[0])" }
+    $null = Get-ParsedScript $rendered
+}
+
+Write-Output "Windows Gateway connector parses and task substitutions pass (PowerShell $($PSVersionTable.PSVersion))."

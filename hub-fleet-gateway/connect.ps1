@@ -75,7 +75,8 @@ $launcherLines = @(
   'WScript.Quit rc'
 )
 Set-Content -LiteralPath '__LAUNCHER__' -Encoding ASCII -Value $launcherLines
-$action = New-ScheduledTaskAction -Execute '__WSCRIPT__' -Argument '//B //Nologo "__LAUNCHER__" "__PROGRAM__" run' -WorkingDirectory '__ROOT__'
+$wscript = Join-Path (Join-Path $env:SystemRoot 'System32') 'wscript.exe'
+$action = New-ScheduledTaskAction -Execute $wscript -Argument '//B //Nologo "__LAUNCHER__" "__PROGRAM__" run' -WorkingDirectory '__ROOT__'
 $trigger = New-ScheduledTaskTrigger -AtLogOn
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
@@ -214,9 +215,15 @@ try {
     }
 
     function Invoke-GatewayTask([string]$Script, [string]$ProgramPath = '') {
-        $quoted = { param($value) ($value -replace "'", "''") }
-        $filled = $Script.Replace('__TASK__', & $quoted $taskName).Replace('__LAUNCHER__', & $quoted $launcherFile)
-        $filled = $filled.Replace('__PROGRAM__', & $quoted $ProgramPath).Replace('__ROOT__', & $quoted $root)
+        # Task templates use single-quoted PowerShell literals. Escape the
+        # values before calling .NET methods (PowerShell command syntax is
+        # not valid as a bare method argument).
+        $taskLiteral = $taskName.Replace("'", "''")
+        $launcherLiteral = $launcherFile.Replace("'", "''")
+        $programLiteral = $ProgramPath.Replace("'", "''")
+        $rootLiteral = $root.Replace("'", "''")
+        $filled = $Script.Replace('__TASK__', $taskLiteral).Replace('__LAUNCHER__', $launcherLiteral)
+        $filled = $filled.Replace('__PROGRAM__', $programLiteral).Replace('__ROOT__', $rootLiteral)
         return Invoke-GatewayPowerShell $filled
     }
 
