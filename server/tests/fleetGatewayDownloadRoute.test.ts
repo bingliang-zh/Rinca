@@ -319,7 +319,7 @@ describe('Gateway program downloads', () => {
   it('runs the Windows installer Node helpers through stdin with real release arguments', async () => {
     await startApp();
     const source = await (await realFetch(`${baseUrl}/connect.ps1`)).text();
-    expect(source).toContain('$Script | & $node - @ScriptArguments');
+    expect(source).toContain('$source | & $node - @ScriptArguments');
     const release = /\$installReleaseScript = @'\r?\n([\s\S]*?)\r?\n'@/.exec(source)?.[1];
     const configure = /\$writeConfigScript = @'\r?\n([\s\S]*?)\r?\n'@/.exec(source)?.[1];
     expect(release).toBeTruthy();

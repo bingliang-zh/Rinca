@@ -208,8 +208,12 @@ try {
   throw error;
 }
 '@
-    function Invoke-GatewayNode([string]$Script, [string[]]$ScriptArguments) {
-        $output = $Script | & $node - @ScriptArguments
+    # Node step sources arrive through PowerShell scriptblocks. Passing the
+    # -e source on PowerShell's native pipe corrupts quotes on downlevel
+    # consoles, so sources always ride the stdin channel ("node -").
+    function Invoke-GatewayNode([object]$Script, [string[]]$ScriptArguments) {
+        $source = if ($Script -is [scriptblock]) { $Script.ToString() } else { [string]$Script }
+        $output = $source | & $node - @ScriptArguments
         if ($LASTEXITCODE -ne 0) { throw "Gateway Node step failed (exit $LASTEXITCODE)." }
         return ($output | Out-String).Trim()
     }
@@ -264,6 +268,8 @@ try {
     }
 
     $node = (Get-Command node.exe -CommandType Application).Source
+    # Inline -e sources here stay free of double quotes: Windows PowerShell
+    # 5.1 strips unescaped double quotes from native command arguments.
     & $node -e 'process.exit(parseInt(process.versions.node, 10) < 22 ? 1 : 0)'
     if ($LASTEXITCODE -ne 0) { throw 'Node.js 22 or newer is required to connect Gateway.' }
     if (!$upgradingOnly) {
@@ -308,17 +314,23 @@ try {
         $null = New-Item -Path $work -ItemType Directory
         $resumePreviousTask = $false
         try {
-            $goarch = & $node -e 'process.stdout.write(({x64:"amd64",arm64:"arm64"})[process.arch] ?? process.arch)'
-            if ($LASTEXITCODE -ne 0 -or $goarch -ne 'amd64') { throw 'The Hub publishes only the Windows x64 Gateway. Use x64 Node.js on a supported Windows host.' }
-            $platform = "windows-$goarch"
+            # The installer runs as a 64-bit process on every supported host;
+            # PowerShell reports the OS architecture without a Node round-trip
+            # (PowerShell 7.4 renamed the Is64Bit helpers, so avoid them).
+            $osArch = [Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE')
+            if ($osArch -ne 'AMD64') { throw 'The Hub publishes only the Windows x64 Gateway. Use a supported Windows x64 host.' }
+            $gatewayArchitecture = 'amd64'
+            $platform = "windows-$gatewayArchitecture"
             # Fetch only the matching Windows Gateway plus shared Pi assets.
             $manifestFile = Join-Path $work 'manifest.json'
             Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -MaximumRedirection 0 `
                 -Uri "$hubUrl/downloads/fleet-gateway/manifest.json?platform=$platform" -OutFile $manifestFile
-            $unavailable = & $node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).unavailable ? "yes" : "no")' $manifestFile
+            # Stdin-channel sources see `node - <args>`, so user arguments
+            # start at argv[2] (with -e they started at argv[1]).
+            $unavailable = Invoke-GatewayNode 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8")).unavailable ? "yes" : "no")' @($manifestFile)
             if ($LASTEXITCODE -ne 0) { throw 'This Hub publishes an unreadable Gateway manifest.' }
             if ($unavailable -eq 'yes') { throw 'This Hub publishes no Gateway release; nothing was installed.' }
-            $archiveDownload = & $node -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).archive?.download ?? ""))' $manifestFile
+            $archiveDownload = Invoke-GatewayNode 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8")).archive?.download ?? ""))' @($manifestFile)
             if ($LASTEXITCODE -ne 0 -or $archiveDownload -ne "/downloads/fleet-gateway/hub-fleet-gateway.tar.gz?platform=$platform") { throw 'Unexpected Gateway archive target.' }
             $archiveFile = Join-Path $work 'hub-fleet-gateway.tar.gz'
             [IO.File]::WriteAllBytes($archiveFile, [byte[]]@())

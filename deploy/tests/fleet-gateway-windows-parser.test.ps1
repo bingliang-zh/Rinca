@@ -20,6 +20,30 @@ function Get-ParsedScript([string]$Text) {
 }
 
 $ast = Get-ParsedScript ($prefix + "`n" + $source)
+
+# Windows PowerShell 5.1 strips unescaped double quotes from native command
+# arguments, so every inline `node -e` source must be double-quote free and
+# structured Node steps must pipe their source to node via stdin.
+foreach ($match in [regex]::Matches($source, "-e\s+'[^']*'")) {
+    if ($match.Value.Contains('"')) { throw "Inline node -e source contains double quotes (Windows PowerShell strips them): $($match.Value)" }
+}
+if ($source -notmatch '\| & \$node - ') { throw 'Structured Node steps must pipe their source to node via stdin.' }
+$invokeNode = $ast.Find({ param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-GatewayNode'
+}, $true)
+if (!$invokeNode) { throw 'Missing Invoke-GatewayNode in the Windows connector.' }
+. ([scriptblock]::Create($invokeNode.Extent.Text))
+$nodeCommand = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($nodeCommand) {
+    $node = $nodeCommand.Source
+    $jsonFile = Join-Path ([IO.Path]::GetTempPath()) ("gateway-manifest-" + [Guid]::NewGuid().ToString('N') + '.json')
+    '{"archive":{"download":"/downloads/fleet-gateway/hub-fleet-gateway.tar.gz"}}' | Set-Content -LiteralPath $jsonFile
+    try {
+        $found = Invoke-GatewayNode 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8")).archive.download)' @($jsonFile)
+        if ($found -cne '/downloads/fleet-gateway/hub-fleet-gateway.tar.gz') { throw 'Invoke-GatewayNode did not run the stdin source.' }
+    } finally { Remove-Item -LiteralPath $jsonFile -Force }
+}
+
 $helper = $ast.Find({ param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-GatewayTask'
 }, $true)
