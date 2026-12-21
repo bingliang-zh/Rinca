@@ -53,6 +53,7 @@ for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64; d
     -o "$work/gateway/bin/hub-fleet-gateway-$target$suffix" ./cmd/hub-fleet-gateway)
   chmod 0755 "$work/gateway/bin/hub-fleet-gateway-$target$suffix"
 done
+chmod -R a+rX "$work/gateway"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Fleet Device Auth-Off Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1

@@ -30,7 +30,8 @@ if [[ ! -f "$ROOT/server/dist/server.js" ]]; then echo 'Run pnpm build first.' >
 for image in "$hub_image" "$device_image"; do docker image inspect "$image" >/dev/null; done
 case "$(docker info --format '{{.Architecture}}')" in aarch64|arm64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; *) exit 1 ;; esac
 start_seconds=$SECONDS
-mkdir "$work/public" "$work/dev" "$work/hub" "$work/hub-data"
+# Keep the daemon link's parent runner-owned for cleanup after Docker exits.
+mkdir -p "$work/public" "$work/dev" "$work/hub" "$work/hub-data/hub-engine-daemon"
 chmod 0777 "$work/dev"
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$work/public/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
 chmod 0755 "$work/public/hub-engine-daemon-linux-$arch"
