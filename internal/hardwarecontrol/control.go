@@ -551,11 +551,18 @@ func (c *Controller) observedStrata(ctx context.Context) (*controlv1.ObservedSta
 		return c.observedBasalt(ctx)
 	}
 
+	// A missing or unreadable Strata config is not an error: the host may
+	// never have had one (the modes file owns the facts, the engine describes
+	// itself), and the reading then just loses the reserve signal.
 	config, err := c.strataConfig()
-	if err != nil {
+	hasConfig := err == nil
+	if err != nil && CodeOf(err) != CodeConfigMissing && CodeOf(err) != CodeConfigInvalid {
 		return nil, err
 	}
-	reserve, hasReserve := reserveFromConfig(config)
+	reserve, hasReserve := uint32(0), false
+	if hasConfig {
+		reserve, hasReserve = reserveFromConfig(config)
+	}
 	comfy, err := c.containerRunning(ctx)
 	if err != nil {
 		return nil, err
@@ -681,7 +688,10 @@ func (c *Controller) observedBasalt(ctx context.Context) (*controlv1.ObservedSta
 	}
 	state, err := c.basaltConfigState()
 	if err != nil {
-		return nil, err
+		// A missing or unreadable Basalt config degrades the reading to mixed
+		// rather than failing: the engine may not be deployed yet, and the hub
+		// still needs the live unit and health states.
+		state = basaltConfig{}
 	}
 	mode := ""
 	for _, candidate := range modes {

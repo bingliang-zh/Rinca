@@ -124,12 +124,12 @@ func defaultModes() []ConfiguredMode {
 		Stop:  stopBasalt,
 		Start: qwenStart,
 	}
-	// The compat profile is the in-process layer's own table entry, which
-	// advertises mistral-5-nano facts; the legacy script deployments name the
-	// "basalt" profile in their modes file instead.
+	// Model facts ride the "basalt" profile: the compatibility layer reads
+	// them from the running engine's own model rows, so one profile serves
+	// every pack and no per-alias entry is compiled.
 	basaltMistral := ConfiguredMode{
 		ID: "basalt-mistral-5-nano", Label: "Mistral 5 nano", ServesPack: BasaltMistralPack,
-		ReadyProbe: "inference", CompatProfile: "basalt-mistral-5-nano",
+		ReadyProbe: "inference", CompatProfile: "basalt",
 		Stop:  stopBasalt,
 		Start: mistralStart,
 	}

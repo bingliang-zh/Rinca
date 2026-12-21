@@ -126,9 +126,10 @@ strata_config=${HUB_ENGINE_STRATA_CONFIG:-$HOME/Services/strata/strata-nvfp4-coe
 static_profile=${HUB_ENGINE_STATIC_PROFILE:-}
 case "$profile" in
   rebecca)
-    role=rebecca; memory=host-only; breeze=1
-    [[ $monitor_only == 1 || -n "$static_profile" || ( -f "$strata_config" && -r "$strata_config" ) ]] \
-      || fail "Strata config missing: $strata_config (set HUB_ENGINE_STRATA_CONFIG)." ;;
+    # No config file is required at enrollment: the mode catalog lives in the
+    # modes file (HUB_ENGINE_MODES_FILE, optional), the Basalt facts follow
+    # the running engine, and the controller tolerates absent files.
+    role=rebecca; memory=host-only; breeze=1 ;;
   spark)
     role=spark-head; memory=unified; breeze=0
     [[ $monitor_only == 1 ]] || command -v sudo >/dev/null || fail 'Spark control requires sudo.' ;;
@@ -265,6 +266,8 @@ HUB_ENGINE_ENROLL_STATE_FILE=$install_dir/enrollment.json
 HARDWARE_CONTROL_ROLE=$role
 HARDWARE_CONTROL_STATE_FILE=$install_dir/state/operation.json
 HARDWARE_CONTROL_STRATA_CONFIG=$strata_config
+HARDWARE_CONTROL_BASALT_CONFIG=${HUB_ENGINE_BASALT_CONFIG:-$HOME/Services/basalt/basalt_config.json}
+HARDWARE_CONTROL_MODES_FILE=${HUB_ENGINE_MODES_FILE:-$install_dir/modes.json}
 HARDWARE_CONTROL_MANAGE_BREEZE_TTS=$breeze
 HARDWARE_MEMORY_ARCHITECTURE=$memory
 ENV

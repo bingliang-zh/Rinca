@@ -64,6 +64,13 @@ func BuildOpenApiDocument(profile *CompatProfile) Json {
 
 // PatchModelsPayload adds the metadata the hub requires, then applies id
 // rewrites.
+//
+// Model facts come from the running provider wherever it describes itself:
+// the context window is the row's meta.n_ctx (Basalt) or max_model_len
+// (vLLM-shaped engines), and image input follows the row's input_modalities
+// when present. The profile's static tables are only the fallback for rows
+// the engine does not self-describe, so a new pack or alias is a fact the
+// engine owns, not one this layer compiles.
 func PatchModelsPayload(profile *CompatProfile, payload Json) (Json, error) {
 	rows, _ := payload["data"].([]any)
 	served := profile.servedEndpoints()
@@ -79,23 +86,46 @@ func PatchModelsPayload(profile *CompatProfile, payload Json) (Json, error) {
 		if rewritten, ok := profile.ModelIDRewrites[upstreamID]; ok {
 			advertisedID = rewritten
 		}
-		context, ok := profile.ContextLengths[advertisedID]
-		if !ok {
-			context, ok = profile.ContextLengths[upstreamID]
+		meta, _ := isObject(clone["meta"])
+		// The provider's own self-description wins: Basalt reports the effective
+		// runtime context in the model entry, and vLLM-shaped engines report
+		// max_model_len. The profile value is a fallback (and an upper bound
+		// when both exist) for engines that do not self-describe.
+		context := 0
+		if declared, ok := profile.ContextLengths[advertisedID]; ok {
+			context = declared
+		} else if declared, ok = profile.ContextLengths[upstreamID]; ok {
+			context = declared
 		}
-		if !ok {
-			return nil, fmt.Errorf("undeclared context length for model %q", advertisedID)
-		}
-		// Basalt reports the effective runtime context in the model entry.
-		// The profile value is the model's maximum, not the active engine
-		// configuration. Never advertise more than either bound.
-		if strings.HasPrefix(profile.ID, "basalt") {
-			meta, _ := isObject(clone["meta"])
-			if active := positiveCount(meta["n_ctx"]); active != nil && *active < int64(context) {
-				context = int(*active)
+		if reported := positiveCount(meta["n_ctx"]); reported != nil {
+			if context == 0 || *reported < int64(context) {
+				context = int(*reported)
 			}
 		}
-		images := profile.ImageInputModelIDs[advertisedID]
+		if reported := positiveCount(clone["max_model_len"]); reported != nil {
+			if context == 0 || *reported < int64(context) {
+				context = int(*reported)
+			}
+		}
+		if context <= 0 {
+			return nil, fmt.Errorf("no context length for model %q: neither the profile nor the engine row declares one", advertisedID)
+		}
+		images, imagesDeclared := profile.ImageInputModelIDs[advertisedID]
+		if !imagesDeclared {
+			images, imagesDeclared = profile.ImageInputModelIDs[upstreamID]
+		}
+		if modalities, ok := clone["input_modalities"].([]any); ok {
+			// The row's own modalities are authoritative when it carries them.
+			images = false
+			for _, modality := range modalities {
+				if m, _ := modality.(string); m == "image" {
+					images = true
+					break
+				}
+			}
+		} else if !imagesDeclared {
+			return nil, fmt.Errorf("no image-input fact for model %q: neither the profile nor the engine row declares one", advertisedID)
+		}
 		clone["id"] = advertisedID
 		clone["max_model_len"] = json.Number(itoa(context))
 		modalities := []any{"text"}

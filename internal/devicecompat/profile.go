@@ -132,23 +132,6 @@ var hostProfiles = map[string]map[string]*CompatProfile{
 			ImageInputModelIDs: map[string]bool{"qwen3.8-flash-next": true},
 			ModelIDRewrites:    map[string]string{"Qwen3.8-Flash-Next NVIDIA-NVFP4": "qwen3.8-flash-next"},
 		},
-		"basalt-mistral-5-nano": {
-			ID:    "basalt-mistral-5-nano",
-			Title: "Basalt Mistral 5 Nano (engine compatibility layer)",
-			Mode:  ModeStrata,
-			Endpoints: map[EndpointPath][]string{
-				EndpointResponses:       {offTier, "low", "medium", "xhigh"},
-				EndpointChatCompletions: {offTier, "low", "medium", "xhigh"},
-				EndpointMessages:        {offTier, "low", "medium", "xhigh"},
-			},
-			RequestHeaders: map[EndpointPath]map[string]string{
-				EndpointMessages: {"anthropic-version": "2023-06-01"},
-			},
-			UpstreamPort:       8080,
-			ContextLengths:     map[string]int{"mistral-5-nano": 262144},
-			ImageInputModelIDs: map[string]bool{"mistral-5-nano": true},
-			ModelIDRewrites:    map[string]string{},
-		},
 	},
 	"spark": {
 		"tensorfold-dsv41": {

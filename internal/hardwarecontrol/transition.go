@@ -43,10 +43,16 @@ func (c *Controller) finish(operation *Operation, mode Mode) {
 	var err error
 	switch c.Role {
 	case controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA:
+		// Config files are snapshotted when present and restored when
+		// captured: a host that never had one (the modes file owns the facts,
+		// the engine describes itself) still switches.
 		config, readErr := os.ReadFile(c.StrataConfig)
-		if readErr != nil {
+		if readErr != nil && !os.IsNotExist(readErr) {
 			err = fail(CodeConfigMissing)
 			break
+		}
+		if readErr != nil {
+			config = nil
 		}
 		comfy, comfyErr := c.containerRunning(ctx)
 		if comfyErr != nil {
@@ -65,10 +71,15 @@ func (c *Controller) finish(operation *Operation, mode Mode) {
 		}
 		// The Basalt config is snapshotted with the rest of the host: the pack
 		// modes rewrite it, so a rollback must put back the pack that ran.
+		// A host without one tolerates the absence; the jq rewrite step fails
+		// loudly if the file is genuinely needed and missing.
 		basaltConfig, basaltConfigErr := os.ReadFile(c.basaltConfig())
-		if basaltConfigErr != nil {
+		if basaltConfigErr != nil && !os.IsNotExist(basaltConfigErr) {
 			err = fail(CodeConfigMissing)
 			break
+		}
+		if basaltConfigErr != nil {
+			basaltConfig = nil
 		}
 		snapshot := &hostState{Config: config, BasaltConfig: basaltConfig, ComfyUI: comfy, TensorFold: tensorFold, Basalt: basalt}
 		if c.ManageBreezeTTS {

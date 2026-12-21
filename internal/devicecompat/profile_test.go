@@ -35,12 +35,14 @@ func TestHostProfileTables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"strata", "tensorfold-qwen38", "basalt", "basalt-mistral-5-nano"} {
+	for _, id := range []string{"strata", "tensorfold-qwen38", "basalt"} {
 		if _, ok := rebecca[id]; !ok {
 			t.Errorf("rebecca missing %q", id)
 		}
 	}
-	if len(rebecca) != 4 {
+	// Model facts ride the basalt profile and follow the running engine; no
+	// per-alias profile entry is compiled.
+	if len(rebecca) != 3 {
 		t.Errorf("rebecca has %d profiles", len(rebecca))
 	}
 	spark, err := ResolveHost(HostSpark)
