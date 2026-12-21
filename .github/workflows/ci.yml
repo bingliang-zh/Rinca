@@ -59,9 +59,19 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       # Chromium for the host-side Playwright layers (Fleet E2E, browser and
-        # admin regressions); the pinned versions come from the lockfile.
+      # admin regressions); the pinned versions come from the lockfile.
+      # The runner's background apt timers can hold the dpkg/lists locks when
+      # the job starts, and --with-deps is an apt install: wait them out.
       - name: Install Playwright browsers
-        run: pnpm --filter agent-workspace-mock --filter @hub/e2e --filter @hub/admin exec playwright install --with-deps chromium
+        run: |
+          for try in 1 2 3 4 5 6; do
+            pnpm --filter agent-workspace-mock --filter @hub/e2e --filter @hub/admin exec playwright install --with-deps chromium && exit 0
+            echo "playwright install failed (attempt $try); retrying after apt settles"
+            sudo systemctl stop unattended-upgrades apt-daily.service apt-daily-upgrade.service 2>/dev/null || true
+            sudo fuser -kw /var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/lib/dpkg/lock-frontend 2>/dev/null || true
+            sleep 15
+          done
+          exit 1
       - name: Fail fast on a missing AI key
         run: test -n "$STORYBOOK_AI_API_KEY" || { echo '::error::STORYBOOK_AI_API_KEY secret is not configured'; exit 1; }
       - run: pnpm test:all
