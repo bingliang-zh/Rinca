@@ -117,6 +117,7 @@ function ensureDeviceRowSchema(): void {
     device_profile TEXT,
     token_hash TEXT UNIQUE,
     control_enabled INTEGER NOT NULL DEFAULT 0,
+    control_grant_revoked INTEGER NOT NULL DEFAULT 0,
     hardware_origin TEXT,
     hardware_hub_id TEXT
   )`);
@@ -322,6 +323,7 @@ function createStructuredTables(): void {
       device_profile TEXT,
       token_hash TEXT UNIQUE,
       control_enabled INTEGER NOT NULL DEFAULT 0,
+      control_grant_revoked INTEGER NOT NULL DEFAULT 0,
       hardware_origin TEXT,
       hardware_hub_id TEXT
     );
@@ -869,6 +871,9 @@ export function getDb(): DatabaseSync {
     if (!engineColumns.has(column)) db.exec(`ALTER TABLE engine_enrollments ADD COLUMN ${column} ${type}`);
   }
   ensureDeviceRowSchema();
+  if (tableExists('engine_devices') && !columnNames('engine_devices').has('control_grant_revoked')) {
+    db!.exec('ALTER TABLE engine_devices ADD COLUMN control_grant_revoked INTEGER NOT NULL DEFAULT 0');
+  }
   // Fleet tailnet admission (spec 63): the enrollment row holds the minted
   // PreAuthKey id plus the key sealed to the enrollment-token holder, so a
   // lost admission reply replays and the join stays verifiable.

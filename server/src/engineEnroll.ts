@@ -71,11 +71,12 @@ export function engineEnrollmentSnapshot() {
  */
 export function setEngineControlScope(id: string, enabled: boolean): boolean {
   if (enabled && !engineHardwareControlReady(id)) return false;
-  const changed = getDb().prepare(`UPDATE engine_devices SET control_enabled = ?
+  const changed = getDb().prepare(`UPDATE engine_devices
+    SET control_enabled = ?, control_grant_revoked = ?
     WHERE enrollment_id = ? AND token_hash IS NOT NULL
       AND EXISTS (SELECT 1 FROM engine_enrollments e WHERE e.id = engine_devices.enrollment_id
         AND e.used_at IS NOT NULL AND e.revoked_at IS NULL)`)
-    .run(enabled ? 1 : 0, id);
+    .run(enabled ? 1 : 0, enabled ? 0 : 1, id);
   if (changed.changes === 1) publishEnrollments();
   return changed.changes === 1;
 }

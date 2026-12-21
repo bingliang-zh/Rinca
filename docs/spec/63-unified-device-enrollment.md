@@ -421,8 +421,9 @@ identity independently of the network layer.
   Provider API keys keep their existing plaintext storage as a provider
   credential class, unchanged.
 - Device tokens carry no scopes; per-device capability (control enabled or
-  not) lives only on the device row, so a leaked device token never
-  silently grants control.
+  not) lives only on the device row. After an authenticated enrolled device
+  announces a usable control surface, the Hub auto-grants that capability;
+  Admin revocation is sticky across reconnects until explicit re-grant.
 - Transport-level confidentiality and integrity are provided by the
   WireGuard tailscale protocol (hybrid KEM by default), not by a
   device-plane TLS terminator or by hash selection.
@@ -589,7 +590,7 @@ flowchart LR
     AUTH{"authenticateDeviceConnection: token hash resolves against exactly one device table"}
     AUTH -->|"fleet_devices row"| S1["fleet session: op frames for Pi sessions, kanban, images"]
     AUTH -->|"engine_devices row"| S2["engine frame plane: hub.hardware.* proto frames as JSON, connection announces monitor and control capability"]
-    S2 --> C["control_enabled scope bit on the device row: Admin may grant only while the device is dialled in and announced control; revoking is always allowed"]
+    S2 --> C["control_enabled scope bit on the device row: auto-granted after the authenticated device announces control; Admin revocation is sticky and explicit re-grant requires the device to be online"]
 ```
 
 ### Steady-state tailnet posture
@@ -620,7 +621,7 @@ flowchart TB
         FA -.->|"cross-key unreachable"| FB
     end
     CALLER["inference callers"] -->|"OpenAI-compatible HTTP/SSE"| HUB
-    ADM["Admin UI"] -->|"control-scope grant, device must be dialled in"| HUB
+    ADM["Admin UI"] -->|"revoke control; explicit re-grant requires the device to be dialled in"| HUB
     HUB -.->|"inference and metrics forwarding, authenticated by the provider API key, a trust domain independent of the device token"| EN
 ```
 
