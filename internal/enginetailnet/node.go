@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bingliangWithBots/ai-proxy-hub/internal/privatefs"
 	"net"
 	"net/netip"
 	"net/url"
@@ -167,7 +168,7 @@ func HasPersistentLogin(dir string, identity Identity) (bool, error) {
 	if os.IsNotExist(err) {
 		return false, nil
 	}
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() > 1024*1024 {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 1024*1024 || !privatefs.PrivatePath(path) {
 		return false, ErrIdentity
 	}
 	body, err := os.ReadFile(path)
@@ -285,14 +286,19 @@ func pin(dir string, identity Identity) error {
 	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
 		return err
 	}
+	// Windows reports simulated Unix perm bits (0777/0666 regardless of the
+	// real ACL), so privacy is checked through the security descriptor there.
+	if !privatefs.PrivatePath(dir) {
+		return errors.New("Tailnet node state needs a private directory")
+	}
 	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+	if err != nil || !info.IsDir() {
 		return errors.New("Tailnet node state needs a private directory")
 	}
 	path := filepath.Join(dir, "compat-identity.json")
 	info, err = os.Lstat(path)
 	if err == nil {
-		if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() > 4096 {
+		if !info.Mode().IsRegular() || info.Size() > 4096 || !privatefs.PrivatePath(path) {
 			return ErrIdentity
 		}
 		body, err := os.ReadFile(path)
