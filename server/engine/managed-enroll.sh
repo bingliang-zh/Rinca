@@ -18,7 +18,7 @@ binary_url="$HUB_ENGINE_HUB_URL/engine/binary?arch=$arch&token=$HUB_ENGINE_ENROL
 if ! enrollment_status=$(curl --proto '=https' --silent --show-error --location --head \
   --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 60 --max-time 15 \
   --output /dev/null --write-out '%{http_code}' "$binary_url"); then
-  fail 'Could not reach the original Hub to verify enrollment. No enrollment was finalized; retry this same command when connectivity returns.'
+  fail 'Could not reach the original Hub to verify enrollment. This check is read-only and does not consume the token; retry this same command when connectivity returns.'
 fi
 [[ $enrollment_status == 2?? ]] || fail 'The enrollment is expired, revoked, or not recoverable. Check Hub connectivity and retry this same command; if the Hub confirms rejection, request a fresh enrollment.'
 root="$HOME/.hub-engine-daemon-managed"

@@ -95,6 +95,6 @@ if CUT=expired bash "$ROOT/server/engine/managed-enroll.sh"; then exit 1; fi
 export HOME="$TMP/transport"
 mkdir "$HOME"
 if CUT=transport bash "$ROOT/server/engine/managed-enroll.sh" >"$HOME/output" 2>&1; then exit 1; fi
-grep -q 'No enrollment was finalized; retry this same command' "$HOME/output"
+grep -q 'This check is read-only and does not consume the token; retry this same command' "$HOME/output"
 [[ ! -e "$HOME/.hub-engine-daemon-managed" ]]
 printf 'Managed engine-daemon installer interruption orchestration passed\n'
