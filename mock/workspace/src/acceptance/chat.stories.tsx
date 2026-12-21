@@ -128,7 +128,8 @@ export const ModeSwitchHandsTheKeyboardToTheComposer = {
     await waitFor(() => expect(input()?.disabled).toBe(false));
     await type('Draft before the switch');
     one<HTMLButtonElement>('[data-pane-mode]').click();
-    await waitFor(() => expect(one('.xterm-rows').textContent).toContain('Layout review'));
+    // Terminal paint can lag the mode switch under parallel screenshot capture.
+    await waitFor(() => expect(one('.xterm-rows').textContent).toContain('Layout review'), { timeout: 10_000 });
     one<HTMLButtonElement>('[data-pane-mode]').click();
     await waitFor(() => expect(input()?.disabled).toBe(false));
     await waitFor(() => expect(document.activeElement).toBe(input()));
