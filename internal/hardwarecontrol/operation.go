@@ -334,11 +334,12 @@ func (c *Controller) backupPath() string {
 }
 
 type hostState struct {
-	Config     []byte `json:"config"`
-	ComfyUI    bool   `json:"comfyui"`
-	TensorFold bool   `json:"tensorfold,omitempty"`
-	Basalt     bool   `json:"basalt,omitempty"`
-	BreezeTTS  *bool  `json:"breezeTts,omitempty"`
+	Config       []byte `json:"config"`
+	BasaltConfig []byte `json:"basaltConfig,omitempty"`
+	ComfyUI      bool   `json:"comfyui"`
+	TensorFold   bool   `json:"tensorfold,omitempty"`
+	Basalt       bool   `json:"basalt,omitempty"`
+	BreezeTTS    *bool  `json:"breezeTts,omitempty"`
 }
 
 func (c *Controller) saveBackup(state *hostState) error {

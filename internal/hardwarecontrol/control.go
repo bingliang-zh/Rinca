@@ -53,6 +53,15 @@ const TensorFoldUnit = "tensorfold-qwen38.service"
 // BasaltUnit is the Rebecca user unit for the Basalt recipe (the Strata fork).
 const BasaltUnit = "basalt.service"
 
+// BasaltConfigPath is the Rebecca Basalt server config the pack modes rewrite
+// to select which pack the engine serves. The observed reading uses it to name
+// the active mode; the rewrite itself is a shell step from the modes file.
+const BasaltConfigPath = "/home/bl/Services/basalt/basalt_config.json"
+
+// DefaultModesFile is where the client's mode catalog lives when the env does
+// not name another path.
+const DefaultModesFile = "/home/bl/.device-compat-managed/modes.json"
+
 // Strata VRAM reserve values, in MiB. Exclusive mode leaves headroom for background
 // GPU services; the Basalt hybrid leaves room for ComfyUI through Basalt's
 // own fixed memory budget.
@@ -143,6 +152,10 @@ type Controller struct {
 	StrataUnit      string
 	TensorFoldUnit  string
 	BasaltUnit      string
+	BasaltConfig    string
+	// ModesFile is the client's modes.json path; empty means the deployed
+	// default location.
+	ModesFile string
 	// TensorFoldPrepareCommand downloads/builds the TensorFold image and
 	// checkpoint before the unit is started. It is idempotent.
 	TensorFoldPrepareCommand string
@@ -158,6 +171,13 @@ type Controller struct {
 	Endpoints           Endpoints
 
 	mu sync.Mutex
+
+	// modesMu guards the modes-file cache alone. It is separate from mu
+	// because the catalog is read on paths that already hold mu (SetMode's
+	// validation, Observed under a pending operation), and re-locking mu
+	// there would deadlock.
+	modesMu    sync.Mutex
+	modesCache *modesFileState
 }
 
 func (c *Controller) endpoints() Endpoints { return c.Endpoints.withDefaults() }
@@ -209,32 +229,26 @@ func OtherSparkProfile(name string) string {
 	}
 }
 
-// Modes lists the profiles this controller's role accepts, in contract order.
-func (c *Controller) Modes() []Mode {
-	if c.Role == controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA {
-		return []Mode{
-			ModeBasaltComfyUI,
-			ModeBasalt,
-			ModeTensorFold,
-			ModeStrata,
-		}
+// basaltConfig returns the deployed Rebecca Basalt config path while allowing
+// tests to point at a stand-in file.
+func (c *Controller) basaltConfig() string {
+	if c.BasaltConfig != "" {
+		return c.BasaltConfig
 	}
-	return []Mode{
-		ModeGLM,
-		ModeDSV41,
-		ModeDSV411214,
-	}
+	return BasaltConfigPath
 }
 
-// ModeCatalog returns the contract entries for this role's modes, in display
-// order; the hub renders it without knowing the mode families.
-func (c *Controller) ModeCatalog() []*controlv1.ModeCatalogEntry {
-	var out []*controlv1.ModeCatalogEntry
-	for _, mode := range c.Modes() {
-		out = append(out, &controlv1.ModeCatalogEntry{Id: string(mode), Label: ModeLabel(mode)})
+// modesFilePath returns the configured modes file path while allowing tests
+// to point at a stand-in file.
+func (c *Controller) modesFilePath() string {
+	if c.ModesFile != "" {
+		return c.ModesFile
 	}
-	return out
+	return DefaultModesFile
 }
+
+// Modes lists the profiles this controller's role accepts: the modes file's
+// catalog (modes.go), so editing the file re-offers modes without a rebuild.
 
 // active reports whether one systemd unit is active. Rebecca's units are user
 // units; Spark's are system units.
@@ -452,11 +466,11 @@ func (c *Controller) ReconcileCompat(ctx context.Context) error {
 	if observed.GetClassification() != controlv1.ModeClassification_MODE_CLASSIFICATION_SINGLE_PROFILE {
 		return nil
 	}
-	profile, ok := CompatProfileOf(observed.GetModeId())
+	spec, ok := c.configuredMode(Mode(observed.GetModeId()))
 	if !ok {
 		return nil
 	}
-	return c.notifyCompat(ctx, profile)
+	return c.notifyCompat(ctx, spec.CompatProfile)
 }
 
 func (c *Controller) tensorFoldReady(ctx context.Context) bool {
@@ -500,7 +514,7 @@ func (c *Controller) Observed(ctx context.Context) (*controlv1.ObservedState, er
 			service = controlv1.ServiceState_SERVICE_STATE_ACTIVE
 		}
 		observed.Services["breeze-tts"] = service
-		if !breezeMatches(state, modeWantsBreeze(observed.GetModeId())) {
+		if !breezeMatches(state, c.modeWantsBreeze(observed.GetModeId())) {
 			observed.Mode = controlv1.HardwareMode_HARDWARE_MODE_UNSPECIFIED
 			observed.ModeId = ""
 			observed.Classification = controlv1.ModeClassification_MODE_CLASSIFICATION_MIXED
@@ -619,15 +633,62 @@ func (c *Controller) basaltUnit() string {
 	return BasaltUnit
 }
 
+// basaltConfigState reads the Basalt server config's served pack and alias.
+// The config is version-2 shaped: {"models": [{"model": ..., "alias": ...}], ...}.
+func (c *Controller) basaltConfigState() (basaltConfig, error) {
+	data, err := os.ReadFile(c.basaltConfig())
+	if err != nil {
+		return basaltConfig{}, fail(CodeConfigMissing)
+	}
+	var value struct {
+		Models []struct {
+			Model string `json:"model"`
+			Alias string `json:"alias"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(data, &value); err != nil || len(value.Models) == 0 {
+		return basaltConfig{}, fail(CodeConfigInvalid)
+	}
+	return basaltConfig{Model: value.Models[0].Model, Alias: value.Models[0].Alias}, nil
+}
+
+// basaltConfig is the Basalt server config's served pack and alias.
+type basaltConfig struct {
+	Model string
+	Alias string
+}
+
 // observedBasalt reports a Basalt-only profile. Basalt shares Strata's upstream
-// port and health shape, so readiness uses the same probe. With ComfyUI up the
-// host is the Basalt hybrid, which keeps Basalt's configuration untouched.
+// port and health shape, so readiness uses the same probe. Which Basalt mode is
+// active follows the pack the config names, matched against the modes file's
+// servesPack entries; with ComfyUI up the host is the pack's hybrid when the
+// catalog declares one, otherwise the reading is mixed.
 func (c *Controller) observedBasalt(ctx context.Context) (*controlv1.ObservedState, error) {
 	comfy, err := c.containerRunning(ctx)
 	if err != nil {
 		return nil, err
 	}
+	modes, err := c.configuredModes()
+	if err != nil {
+		return nil, err
+	}
+	state, err := c.basaltConfigState()
+	if err != nil {
+		return nil, err
+	}
+	mode := ""
+	for _, candidate := range modes {
+		if candidate.ServesPack == state.Model && candidate.Hybrid == comfy {
+			mode = candidate.ID
+			break
+		}
+	}
 	ready := c.strataReady(ctx)
+	// The contract keeps mode_id empty unless the classification is single:
+	// a not-yet-loaded engine must not advertise a profile it cannot serve.
+	if !ready {
+		mode = ""
+	}
 	basaltState := controlv1.ServiceState_SERVICE_STATE_ACTIVE
 	if ready {
 		basaltState = controlv1.ServiceState_SERVICE_STATE_READY
@@ -637,12 +698,8 @@ func (c *Controller) observedBasalt(ctx context.Context) (*controlv1.ObservedSta
 		comfyState = controlv1.ServiceState_SERVICE_STATE_ACTIVE
 	}
 	classification := controlv1.ModeClassification_MODE_CLASSIFICATION_MIXED
-	mode := ""
-	switch {
-	case !comfy && ready:
-		mode, classification = string(ModeBasalt), controlv1.ModeClassification_MODE_CLASSIFICATION_SINGLE_PROFILE
-	case comfy && ready:
-		mode, classification = string(ModeBasaltComfyUI), controlv1.ModeClassification_MODE_CLASSIFICATION_SINGLE_PROFILE
+	if mode != "" && ready {
+		classification = controlv1.ModeClassification_MODE_CLASSIFICATION_SINGLE_PROFILE
 	}
 	return &controlv1.ObservedState{
 		Mode: LegacyMode(Mode(mode)), ModeId: mode, Classification: classification, Ready: ready,

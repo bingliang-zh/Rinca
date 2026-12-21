@@ -17,9 +17,15 @@ import (
 // Hub and the previous agent used.
 func TestOperationRecordPersistsPrivatelyWithContractKeys(t *testing.T) {
 	h := newHost(t, controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA)
-	h.set(true, true, false)
+	h.set(true, false, false)
+	h.basaltActive = true
+	// The host reads as the hybrid while ComfyUI runs, so the request is a
+	// real switch rather than an already-active answer.
+	h.mu.Lock()
+	h.comfyRunning = true
+	h.mu.Unlock()
 	record, alreadyActive, err := h.controller.SetMode(context.Background(),
-		ModeStrata)
+		ModeBasalt)
 	if err != nil || alreadyActive {
 		t.Fatalf("SetMode = %v/%v", alreadyActive, err)
 	}
@@ -167,23 +173,33 @@ func ptrString(value string) *string { return &value }
 func TestPendingRecordBlocksUntilClosed(t *testing.T) {
 	h := newHost(t, controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA)
 	h.writeConfig(StrataExclusiveReserveMiB)
-	h.set(true, true, false)
+	h.set(true, false, false)
+	h.basaltActive = true
 	if err := h.controller.saveOperation(&Operation{
-		ID: "op-4", Mode: "strata", State: "pending", Phase: "queued", StartedAt: time.Now().UnixMilli(),
+		ID: "op-4", Mode: "basalt", State: "pending", Phase: "queued", StartedAt: time.Now().UnixMilli(),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := h.controller.SetMode(context.Background(),
-		ModeStrata); CodeOf(err) != CodeOperationPending {
+		ModeBasalt); CodeOf(err) != CodeOperationPending {
 		t.Fatalf("error = %v, want %s", err, CodeOperationPending)
 	}
 	if err := h.controller.saveOperation(&Operation{
-		ID: "op-5", Mode: "strata", State: "complete", Phase: "verified", StartedAt: 1,
+		ID: "op-5", Mode: "basalt", State: "complete", Phase: "verified", StartedAt: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// The pending request above never changed the host, so ComfyUI still runs
+	// and the reading is the hybrid; the completed record must not block, and
+	// the switch itself is what makes the next reading exclusive.
+	h.mu.Lock()
+	h.comfyRunning = true
+	h.mu.Unlock()
 	if _, alreadyActive, err := h.controller.SetMode(context.Background(),
-		ModeStrata); err != nil || !alreadyActive {
+		ModeBasalt); err != nil || alreadyActive {
 		t.Errorf("a completed record must not block: %v/%v", alreadyActive, err)
+	}
+	if record := h.finishedRecord(t); record.State != "complete" {
+		t.Errorf("record = %+v, want complete", *record)
 	}
 }

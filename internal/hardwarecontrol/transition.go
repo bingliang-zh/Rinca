@@ -63,7 +63,14 @@ func (c *Controller) finish(operation *Operation, mode Mode) {
 			err = basaltErr
 			break
 		}
-		snapshot := &hostState{Config: config, ComfyUI: comfy, TensorFold: tensorFold, Basalt: basalt}
+		// The Basalt config is snapshotted with the rest of the host: the pack
+		// modes rewrite it, so a rollback must put back the pack that ran.
+		basaltConfig, basaltConfigErr := os.ReadFile(c.basaltConfig())
+		if basaltConfigErr != nil {
+			err = fail(CodeConfigMissing)
+			break
+		}
+		snapshot := &hostState{Config: config, BasaltConfig: basaltConfig, ComfyUI: comfy, TensorFold: tensorFold, Basalt: basalt}
 		if c.ManageBreezeTTS {
 			state, stateErr := c.breezeState(ctx)
 			if stateErr != nil {
@@ -146,166 +153,36 @@ func (c *Controller) stopBasalt(ctx context.Context) error {
 	}, CodeServiceNotReady)
 }
 
-// transitionStrata moves Rebecca between exclusive inference and coexist mode.
-// Order matters: exclusive mode stops ComfyUI before lowering the reserve so the
-// inference server can load, and coexist mode raises the reserve before starting
-// ComfyUI so neither workload is starved.
+// transitionStrata moves Rebecca between the profiles its modes file lists.
+// The switch runs the outgoing mode's stop steps (best effort: a rival that
+// was already down is not an error) and then the incoming mode's start steps,
+// where the first failure aborts into the snapshot rollback. The steps are
+// shell lines from the modes file, so reshaping a mode is a file edit; the
+// only code-side behavior is the readiness probe and the Breeze coordination,
+// both driven by the mode's hybrid flag and probe name.
 func (c *Controller) transitionStrata(ctx context.Context, mode Mode) error {
-	if mode == ModeStrata || mode == ModeTensorFold || mode == ModeBasalt {
+	spec, ok := c.configuredMode(mode)
+	if !ok {
+		return fail(CodeModeInvalid)
+	}
+	if !spec.Hybrid {
 		if err := c.setBreeze(ctx, false); err != nil {
 			return err
 		}
 	}
-	switch mode {
-	case ModeStrata:
-		if err := c.stopTensorFold(ctx); err != nil {
-			return err
-		}
-		if err := c.stopBasalt(ctx); err != nil {
-			return err
-		}
-		if _, err := c.run(ctx, 45*time.Second, c.endpoints().Docker, "stop", "--time", "20", c.ComfyContainer); err != nil {
-			// A container that is already stopped is not an error here.
-			_ = err
-		}
-		if err := waitFor(ctx, 90*time.Second, func() bool {
-			running, err := c.containerRunning(ctx)
-			return err == nil && !running
-		}, CodeComfyStopTimeout); err != nil {
-			return err
-		}
-		if err := c.writeReserve(StrataExclusiveReserveMiB); err != nil {
-			return err
-		}
-		if _, err := c.run(ctx, 60*time.Second, c.endpoints().Systemctl, "--user", "restart", c.StrataUnit); err != nil {
-			return err
-		}
-		if err := waitFor(ctx, StrataReadyTimeout, func() bool { return c.strataReady(ctx) }, CodeStrataNotReady); err != nil {
-			return err
-		}
-		if err := c.switchLegacyCompat(ctx, "strata"); err != nil {
-			return err
-		}
-	case ModeBasaltComfyUI:
-		// Basalt owns a fixed memory budget from its own config, which this
-		// transition deliberately never rewrites: the coexisting workloads fit
-		// in what the current configuration already leaves free. Strata is
-		// stopped first because the two engines share the upstream port, and
-		// Basalt loads before ComfyUI so the engine never competes with a
-		// container that is already holding memory.
-		if err := c.stopTensorFold(ctx); err != nil {
-			return err
-		}
-		if _, err := c.run(ctx, 60*time.Second, c.endpoints().Systemctl, "--user", "stop", c.StrataUnit); err != nil {
-			// Strata may already be inactive when Basalt owns the card.
-			_ = err
-		}
-		if err := waitFor(ctx, 90*time.Second, func() bool {
-			active, err := c.active(ctx, c.StrataUnit)
-			return err == nil && !active
-		}, CodeServiceNotReady); err != nil {
-			return err
-		}
-		if active, err := c.active(ctx, c.basaltUnit()); err != nil {
-			return err
-		} else if !active {
-			if _, err := c.run(ctx, 90*time.Second, c.endpoints().Systemctl, "--user", "start", c.basaltUnit()); err != nil {
-				return err
-			}
-		}
-		if err := waitFor(ctx, StrataReadyTimeout, func() bool { return c.strataReady(ctx) }, CodeStrataNotReady); err != nil {
-			return err
-		}
-		if err := c.switchLegacyCompat(ctx, "basalt"); err != nil {
-			return err
-		}
-		if _, err := c.run(ctx, 90*time.Second, c.endpoints().Docker, "start", c.ComfyContainer); err != nil {
-			return err
-		}
-		if err := waitFor(ctx, 120*time.Second, func() bool {
-			running, err := c.containerRunning(ctx)
-			return err == nil && running
-		}, CodeComfyStartTimed); err != nil {
-			return err
-		}
+	if err := c.runSteps(ctx, spec.Stop, true); err != nil {
+		return err
+	}
+	if err := c.runSteps(ctx, spec.Start, false); err != nil {
+		return err
+	}
+	if err := c.awaitReady(ctx, spec.ReadyProbe); err != nil {
+		return err
+	}
+	if spec.Hybrid {
 		if err := c.setBreeze(ctx, true); err != nil {
 			return err
 		}
-	case ModeTensorFold:
-		if _, err := c.run(ctx, 45*time.Second, c.endpoints().Docker, "stop", "--time", "20", c.ComfyContainer); err != nil {
-			// A container that is already stopped is not an error here.
-			_ = err
-		}
-		if err := waitFor(ctx, 90*time.Second, func() bool {
-			running, err := c.containerRunning(ctx)
-			return err == nil && !running
-		}, CodeComfyStopTimeout); err != nil {
-			return err
-		}
-		if _, err := c.run(ctx, 60*time.Second, c.endpoints().Systemctl, "--user", "stop", c.StrataUnit); err != nil {
-			// Strata may already be inactive when TensorFold owns the card.
-			_ = err
-		}
-		if err := waitFor(ctx, 90*time.Second, func() bool {
-			active, err := c.active(ctx, c.StrataUnit)
-			return err == nil && !active
-		}, CodeServiceNotReady); err != nil {
-			return err
-		}
-		if err := c.stopBasalt(ctx); err != nil {
-			return err
-		}
-		// Preparation can download the image and checkpoint; keep it out of
-		// the oneshot service start so systemd start uses its default bound.
-		if _, err := c.run(ctx, TensorFoldPrepareTimeout, c.tensorFoldPrepareCommand()); err != nil {
-			return err
-		}
-		if _, err := c.run(ctx, TensorFoldStartTimeout, c.endpoints().Systemctl, "--user", "start", c.tensorFoldUnit()); err != nil {
-			return err
-		}
-		if err := waitFor(ctx, TensorFoldReadyTimeout, func() bool {
-			return c.tensorFoldReady(ctx)
-		}, CodeServiceNotReady); err != nil {
-			return err
-		}
-		if err := c.switchLegacyCompat(ctx, "tensorfold-qwen38"); err != nil {
-			return err
-		}
-	case ModeBasalt:
-		if _, err := c.run(ctx, 45*time.Second, c.endpoints().Docker, "stop", "--time", "20", c.ComfyContainer); err != nil {
-			// A container that is already stopped is not an error here.
-			_ = err
-		}
-		if err := waitFor(ctx, 90*time.Second, func() bool {
-			running, err := c.containerRunning(ctx)
-			return err == nil && !running
-		}, CodeComfyStopTimeout); err != nil {
-			return err
-		}
-		if err := c.stopTensorFold(ctx); err != nil {
-			return err
-		}
-		if _, err := c.run(ctx, 60*time.Second, c.endpoints().Systemctl, "--user", "stop", c.StrataUnit); err != nil {
-			// Strata may already be inactive when Basalt owns the card.
-			_ = err
-		}
-		if err := waitFor(ctx, 90*time.Second, func() bool {
-			active, err := c.active(ctx, c.StrataUnit)
-			return err == nil && !active
-		}, CodeServiceNotReady); err != nil {
-			return err
-		}
-		if _, err := c.run(ctx, 90*time.Second, c.endpoints().Systemctl, "--user", "start", c.basaltUnit()); err != nil {
-			return err
-		}
-		if err := waitFor(ctx, StrataReadyTimeout, func() bool { return c.strataReady(ctx) }, CodeStrataNotReady); err != nil {
-			return err
-		}
-		if err := c.switchLegacyCompat(ctx, "basalt"); err != nil {
-			return err
-		}
-	default:
-		return fail(CodeModeInvalid)
 	}
 	observed, err := c.Observed(ctx)
 	if err != nil {
@@ -314,7 +191,45 @@ func (c *Controller) transitionStrata(ctx context.Context, mode Mode) error {
 	if observed.GetModeId() != string(mode) {
 		return fail(CodeVerification)
 	}
-	return c.notifyMergedCompat(mode)
+	return c.notifyCompat(ctx, spec.CompatProfile)
+}
+
+// runSteps executes one step list through sh -c. Stop steps are best effort
+// (each already spells its tolerance with || true); a failed start step
+// aborts the switch into the rollback. Every step is bounded: the step's own
+// timeoutSeconds when it names one, DefaultStepTimeout otherwise.
+func (c *Controller) runSteps(ctx context.Context, steps []Step, bestEffort bool) error {
+	for _, step := range steps {
+		timeout := DefaultStepTimeout
+		if step.TimeoutSeconds > 0 {
+			timeout = time.Duration(step.TimeoutSeconds) * time.Second
+		}
+		if _, err := c.run(ctx, timeout, "sh", "-c", step.Cmd); err != nil {
+			if bestEffort {
+				continue
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// awaitReady polls the health endpoint the mode's probe names. The Basalt and
+// Strata engines share the upstream port and the health shape, so both use
+// the inference probe; TensorFold has its own.
+func (c *Controller) awaitReady(ctx context.Context, probe string) error {
+	switch probe {
+	case "inference":
+		return waitFor(ctx, StrataReadyTimeout, func() bool { return c.strataReady(ctx) }, CodeStrataNotReady)
+	case "tensorfold":
+		return waitFor(ctx, TensorFoldReadyTimeout, func() bool {
+			return c.tensorFoldReady(ctx)
+		}, CodeServiceNotReady)
+	default:
+		// A mode with no probe is trusted to its steps; the Observed
+		// verification below still gates the record.
+		return nil
+	}
 }
 
 // disableSparkRival retires the profile being replaced and waits until systemd
@@ -414,15 +329,32 @@ func (c *Controller) rollbackStrata(ctx context.Context, previous *hostState) er
 	if err == nil {
 		mode = info.Mode().Perm()
 	}
-	temporary := c.StrataConfig + ".rollback"
-	if err := os.WriteFile(temporary, previous.Config, mode); err != nil {
+	tempFile := c.StrataConfig + ".rollback"
+	if err := os.WriteFile(tempFile, previous.Config, mode); err != nil {
 		return fail(CodeCommandFailed)
 	}
-	if err := os.Chmod(temporary, mode); err != nil {
+	if err := os.Chmod(tempFile, mode); err != nil {
 		return fail(CodeCommandFailed)
 	}
-	if err := os.Rename(temporary, c.StrataConfig); err != nil {
+	if err := os.Rename(tempFile, c.StrataConfig); err != nil {
 		return fail(CodeCommandFailed)
+	}
+	if len(previous.BasaltConfig) > 0 {
+		binfo, berr := os.Stat(c.basaltConfig())
+		bmode := os.FileMode(0o644)
+		if berr == nil {
+			bmode = binfo.Mode().Perm()
+		}
+		btemporary := c.basaltConfig() + ".rollback"
+		if err := os.WriteFile(btemporary, previous.BasaltConfig, bmode); err != nil {
+			return fail(CodeCommandFailed)
+		}
+		if err := os.Chmod(btemporary, bmode); err != nil {
+			return fail(CodeCommandFailed)
+		}
+		if err := os.Rename(btemporary, c.basaltConfig()); err != nil {
+			return fail(CodeCommandFailed)
+		}
 	}
 	if previous.BreezeTTS != nil {
 		return c.restoreRebeccaProfile(ctx, previous)
@@ -431,7 +363,9 @@ func (c *Controller) rollbackStrata(ctx context.Context, previous *hostState) er
 	// recover the host, and the record already says the switch failed.
 	if previous.Basalt {
 		_, _ = c.run(ctx, 60*time.Second, c.endpoints().Systemctl, "--user", "stop", c.StrataUnit)
-		_, _ = c.run(ctx, 90*time.Second, c.endpoints().Systemctl, "--user", "start", c.basaltUnit())
+		// The restored config may name a different pack than the running
+		// engine loaded, so the restart is unconditional.
+		_, _ = c.run(ctx, 90*time.Second, c.endpoints().Systemctl, "--user", "restart", c.basaltUnit())
 		if err := c.switchLegacyCompat(ctx, "basalt"); err != nil {
 			_ = err
 		}
