@@ -138,6 +138,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # pnpm build regenerates the proto contracts, which needs buf.
+      - uses: bufbuild/buf-setup-action@v1.50.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
       # GitHub's Windows runners ship a Windows-container docker daemon and
       # no Docker Desktop; the lab Hub, Headscale and ingress are Linux
       # images. Install Docker Desktop and bring up its Linux engine (the
