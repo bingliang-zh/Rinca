@@ -8,29 +8,39 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 : "${HUB_HEADSCALE_LOGIN_URL:?Missing Headscale origin}"
 : "${HUB_ENGINE_ENROLL_TOKEN:?Missing installation token}"
 [[ $(uname -s) == Linux ]] || fail 'Linux is required.'
-for tool in curl gzip systemctl loginctl flock; do command -v "$tool" >/dev/null || fail "$tool is required."; done
+for tool in curl gzip sha256sum systemctl loginctl flock; do command -v "$tool" >/dev/null || fail "$tool is required."; done
 case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) fail 'Unsupported architecture.' ;; esac
 [[ $HUB_ENGINE_HUB_INSTANCE_ID =~ ^[a-f0-9-]{36}$ && $HUB_ENGINE_ENROLLMENT_ID =~ ^[a-f0-9-]{36}$ ]] || fail 'Invalid managed pairing identity.'
 binary_url="$HUB_ENGINE_HUB_URL/engine/binary?arch=$arch&token=$HUB_ENGINE_ENROLL_TOKEN"
 # Recheck with the original Hub before modifying local files. This read-only
 # check does not redeem the enrollment. Retry transient transport failures; they
 # must not be reported as a consumed or unauthorized enrollment.
-if ! enrollment_status=$(curl --proto '=https' --silent --show-error --location --head \
+if ! preflight=$(curl --proto '=https' --silent --show-error --location --head \
   --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 60 --max-time 15 \
-  --output /dev/null --write-out '%{http_code}' "$binary_url"); then
+  --dump-header - --output /dev/null --write-out '%{http_code}' "$binary_url"); then
   fail 'Could not reach the original Hub to verify enrollment. This check is read-only and does not consume the token; retry this same command when connectivity returns.'
 fi
+enrollment_status=${preflight##*$'\n'}
 case "$enrollment_status" in
   2??) ;;
   401|403) fail 'The Hub rejected this enrollment. Check whether it expired or was revoked.' ;;
   *) fail "The Hub could not verify enrollment (HTTP $enrollment_status). Retry this same command; this check does not consume the token." ;;
 esac
+# Reset on each HTTP response (redirects, proxy CONNECT, or retries).
+artifact_sha=$(awk '{ sub(/\r$/, "") }
+  /^HTTP\// { digest = "" }
+  tolower($1) == "x-engine-artifact-sha256:" { digest = $2 }
+  END { print digest }' <<<"$preflight")
+[[ $artifact_sha =~ ^[0-9a-f]{64}$ ]] || fail 'The Hub did not publish a valid daemon download digest.'
 root="$HOME/.hub-engine-daemon-managed"
 pairings="$root/pairings"
 binary="$root/hub-engine-daemon"
+binary_revision="$root/daemon-artifact-sha256"
+restart_pending="$root/daemon-restart-pending"
 unit_dir="$HOME/.config/systemd/user"
 unit="$unit_dir/hub-engine-daemon-managed.service"
-[[ ! -L $root && ! -L $pairings && ! -L $unit ]] || fail 'Unexpected symlink in the managed daemon installation.'
+[[ ! -L $root && ! -L $pairings && ! -L $unit && ! -L $binary && ! -L $binary_revision && ! -L $restart_pending ]] \
+  || fail 'Unexpected symlink in the managed daemon installation.'
 mkdir -p "$root" "$pairings"
 exec 9>"$root/install.lock"
 flock -x 9
@@ -40,7 +50,9 @@ done
 if [[ $(systemctl --user show --property=LoadState --value hub-engine-daemon.service) == loaded ]]; then
   fail 'Stop and retire the legacy device-compat service before installing the managed shared runtime.'
 fi
-if [[ ! -f $binary ]]; then
+installed_sha=
+if [[ -f $binary_revision ]]; then IFS= read -r installed_sha < "$binary_revision" || true; fi
+if [[ ! -x $binary || $installed_sha != "$artifact_sha" ]]; then
   printf 'Fetching hub-engine-daemon for %s...\n' "$arch"
   scratch=$(mktemp "$root/.binary.XXXXXXXX")
   trap 'rm -f -- "$scratch" "${unpacked:-}"' EXIT
@@ -56,6 +68,8 @@ if [[ ! -f $binary ]]; then
       --retry-delay 2 --max-time 600 --continue-at - \
       "$binary_url" --output "$scratch"
   fi
+  downloaded_sha=$(sha256sum < "$scratch")
+  [[ ${downloaded_sha%% *} == "$artifact_sha" ]] || fail 'The daemon download changed or is corrupt; retry the same enrollment command.'
   unpacked=$(mktemp "$root/.binary.XXXXXXXX")
   if [[ $(od -An -N2 -tx1 "$scratch" | tr -d '[:space:]') == 1f8b ]]; then
     gzip -dc "$scratch" > "$unpacked"
@@ -65,8 +79,16 @@ if [[ ! -f $binary ]]; then
     rm -f -- "$unpacked"
   fi
   chmod 0700 "$scratch"
+  # Record the restart before swapping so an interrupted installer cannot
+  # mistake a still-running old process for the newly installed binary.
+  if [[ -f $binary ]]; then touch "$restart_pending"; fi
   mv -f -- "$scratch" "$binary"
+  revision_tmp=$(mktemp "$root/.binary.XXXXXXXX")
+  printf '%s\n' "$artifact_sha" > "$revision_tmp"
+  mv -f -- "$revision_tmp" "$binary_revision"
   trap - EXIT
+else
+  printf 'Using the hub-engine-daemon already installed for this release.\n'
 fi
 
 can_root() {
@@ -186,4 +208,8 @@ export HUB_ENGINE_DEVICE_NAME="${HUB_ENGINE_DEVICE_NAME:-$(hostname -s)}"
 systemctl --user daemon-reload
 # --now starts an inactive service but does not restart an already active one.
 systemctl --user enable --now hub-engine-daemon-managed.service
+if [[ -f $restart_pending ]]; then
+  systemctl --user restart hub-engine-daemon-managed.service
+  rm -f -- "$restart_pending"
+fi
 "$binary" managed-enroll

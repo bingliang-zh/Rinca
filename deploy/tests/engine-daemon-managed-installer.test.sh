@@ -27,7 +27,12 @@ case "${0##*/}" in
   curl)
     if [[ $* == *--head* ]]; then
       if [[ ${CUT:-} == transport ]]; then echo 'curl: transient transport failure' >&2; exit 7; fi
-      case ${CUT:-} in expired) printf 403 ;; busy) printf 503 ;; *) printf 200 ;; esac
+      digest=$(sha256sum < "$FAKE_AGENT")
+      case ${CUT:-} in
+        expired) printf 403 ;;
+        busy) printf 503 ;;
+        *) printf 'HTTP/2 200\r\nX-Engine-Artifact-SHA256: %s\r\n\r\n200' "${digest%% *}" ;;
+      esac
       exit
     fi
     printf '%s\n' download >> "$HOME/downloads"
@@ -35,7 +40,7 @@ case "${0##*/}" in
       printf 'partial' > "${@: -1}"
       touch "$HOME/dropped"; kill -KILL "$PPID"; exit 1
     fi
-    cp "$FAKE_AGENT" "${@: -1}" ;;
+    if [[ ${CUT:-} == digest ]]; then printf 'wrong release' > "${@: -1}"; else cp "$FAKE_AGENT" "${@: -1}"; fi ;;
 esac
 SH
 chmod +x "$TMP/bin/fake"
@@ -102,4 +107,21 @@ mkdir "$HOME"
 if CUT=busy bash "$ROOT/server/engine/managed-enroll.sh" >"$HOME/output" 2>&1; then exit 1; fi
 grep -q 'HTTP 503).*Retry this same command' "$HOME/output"
 [[ ! -e "$HOME/.hub-engine-daemon-managed" ]]
+
+export HOME="$TMP/upgrade"
+mkdir "$HOME"
+bash "$ROOT/server/engine/managed-enroll.sh"
+root="$HOME/.hub-engine-daemon-managed"
+bash "$ROOT/server/engine/managed-enroll.sh"
+[[ $(wc -l < "$HOME/downloads") == 1 ]]
+! grep -q '^--user restart ' "$HOME/systemctl.log"
+printf '\n# new release\n' >> "$FAKE_AGENT"
+if CUT=digest bash "$ROOT/server/engine/managed-enroll.sh" >"$HOME/output" 2>&1; then exit 1; fi
+grep -q 'daemon download changed or is corrupt' "$HOME/output"
+! cmp -s "$FAKE_AGENT" "$root/hub-engine-daemon"
+! grep -q '^--user restart ' "$HOME/systemctl.log"
+bash "$ROOT/server/engine/managed-enroll.sh"
+cmp -s "$FAKE_AGENT" "$root/hub-engine-daemon"
+[[ $(grep -c '^--user restart hub-engine-daemon-managed.service$' "$HOME/systemctl.log") == 1 ]]
+[[ ! -e "$root/daemon-restart-pending" ]]
 printf 'Managed engine-daemon installer interruption orchestration passed\n'

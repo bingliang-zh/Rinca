@@ -548,6 +548,10 @@ export function engineEnrollScriptHandler(req: Request, res: Response) {
     + fs.readFileSync(pairingFlow ? managedScriptPath : scriptPath, 'utf8'));
 }
 
+// The installer compares the digest of the published representation (gzip
+// when available). Cache by file identity so HEAD does not rehash on each run.
+const engineArtifactDigests = new Map<string, { identity: string; sha256: string }>();
+
 export function engineBinaryHandler(req: Request, res: Response) {
   const token = typeof req.query.token === 'string' ? req.query.token : '';
   if (!installerEnrollment(token)) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
@@ -559,7 +563,19 @@ export function engineBinaryHandler(req: Request, res: Response) {
   // timed-out transfer without retransmitting the bytes already received.
   const compressed = `${base}.gz`;
   const binary = fs.existsSync(compressed) ? compressed : base;
-  if (!fs.existsSync(binary)) { res.status(503).json({ error: 'binary_unavailable' }); return; }
+  try {
+    const stat = fs.statSync(binary, { bigint: true });
+    if (!stat.isFile()) { res.status(503).json({ error: 'binary_unavailable' }); return; }
+    const identity = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+    let artifact = engineArtifactDigests.get(binary);
+    if (artifact?.identity !== identity) {
+      artifact = { identity, sha256: crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex') };
+      engineArtifactDigests.set(binary, artifact);
+    }
+    res.setHeader('X-Engine-Artifact-SHA256', artifact.sha256);
+  } catch {
+    res.status(503).json({ error: 'binary_unavailable' }); return;
+  }
   res.setHeader('Cache-Control', 'no-store');
   res.type(binary === compressed ? 'application/gzip' : 'application/octet-stream').sendFile(binary);
 }

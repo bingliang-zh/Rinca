@@ -591,6 +591,12 @@ Managed installs also revalidate their already-joined Tailnet node. Trusted-LAN
 installs retain their prepared service and local enrollment inputs until replay can
 complete. Revoked, expired, or non-recoverable enrollments remain rejected.
 
+When a managed installer is run, it compares the Hub's architecture-specific
+artifact digest with the locally installed release. A changed artifact is
+verified before replacing the shared daemon and restarting its service. An
+unchanged artifact is not downloaded; a Hub deploy does not itself trigger
+updates on devices.
+
 ### Shared connection surface and joint dispatch
 
 ```mermaid
@@ -631,7 +637,7 @@ flowchart TB
         FA -.->|"cross-key unreachable"| FB
     end
     CALLER["inference callers"] -->|"OpenAI-compatible HTTP/SSE"| HUB
-    ADM["Admin UI"] -->|"revoke control; explicit re-grant requires the device to be dialled in"| HUB
+    ADM["Admin API"] -->|"revoke control; explicit re-grant requires the device to be dialled in"| HUB
     HUB -.->|"inference and metrics forwarding, authenticated by the provider API key, a trust domain independent of the device token"| EN
 ```
 

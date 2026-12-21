@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -228,13 +229,23 @@ it('serves the compressed daemon artifact and supports resumable byte ranges', a
   await withEnroll(async (_enroll, origin) => {
     const { token } = createEngineEnrollment('device');
     const url = `${origin}/engine/binary?arch=amd64&token=${token}`;
+    const head = await fetch(url, { method: 'HEAD' });
+    expect(head.status).toBe(200);
     const response = await fetch(url);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('application/gzip');
-    expect(gunzipSync(Buffer.from(await response.arrayBuffer()))).toEqual(artifact);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    expect(gunzipSync(bytes)).toEqual(artifact);
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    expect(head.headers.get('x-engine-artifact-sha256')).toBe(digest);
+    expect(response.headers.get('x-engine-artifact-sha256')).toBe(digest);
     const partial = await fetch(url, { headers: { Range: 'bytes=0-9' } });
     expect(partial.status).toBe(206);
     expect((await partial.arrayBuffer()).byteLength).toBe(10);
+    const update = gzipSync(Buffer.from('different release'));
+    writeFileSync(`${binaryPath}.gz`, update);
+    const updated = await fetch(url, { method: 'HEAD' });
+    expect(updated.headers.get('x-engine-artifact-sha256')).toBe(createHash('sha256').update(update).digest('hex'));
   });
 });
 
