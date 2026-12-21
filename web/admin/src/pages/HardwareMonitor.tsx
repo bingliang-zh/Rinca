@@ -639,6 +639,7 @@ export function HardwareMonitor() {
   const [enrollError, setEnrollError] = useState('');
   const [stagedRevokes, setStagedRevokes] = useState<string[]>([]);
   const enrollSnapshotVersion = useRef(0);
+  const enrollDialogSession = useRef(0);
   const statusAbort = useRef<AbortController | null>(null);
   const metricsSequence = useRef(0);
   const metricsAbort = useRef<AbortController | null>(null);
@@ -767,16 +768,27 @@ export function HardwareMonitor() {
     };
   }, [enrollOpen, refreshEnrollments, acceptEnrollments]);
 
+  const closeEnrollment = useCallback(() => {
+    enrollDialogSession.current++;
+    setEnrollGenerated(null);
+    setEnrollError('');
+    setEnrollOpen(false);
+  }, []);
+
   const createEnrollment = useCallback(async () => {
+    const session = enrollDialogSession.current;
     setEnrollError('');
     try {
       const created = await api.createEngineEnrollment();
-      setEnrollGenerated(created);
+      // The token command belongs only to the dialog that requested it.
+      if (session === enrollDialogSession.current) setEnrollGenerated(created);
     } catch {
-      setEnrollError('Could not create the enrollment token.');
+      if (session === enrollDialogSession.current) setEnrollError('Could not create the enrollment token.');
       return;
     }
-    await refreshEnrollments().catch(() => setEnrollError('Could not load enrollment status.'));
+    await refreshEnrollments().catch(() => {
+      if (session === enrollDialogSession.current) setEnrollError('Could not load enrollment status.');
+    });
   }, [refreshEnrollments]);
 
   const unenroll = useCallback(async (id: string) => {
@@ -957,7 +969,7 @@ export function HardwareMonitor() {
       </PageBody>
       <EngineEnrollDialog
         open={enrollOpen}
-        onClose={() => setEnrollOpen(false)}
+        onClose={closeEnrollment}
         enabled={enrollEnabled}
         error={enrollError}
         generated={enrollGenerated}

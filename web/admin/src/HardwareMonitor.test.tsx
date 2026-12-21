@@ -328,6 +328,51 @@ describe('Hardware Monitor UI', () => {
     expect(dialog.queryByText('Rack Spark')).toBeNull();
   });
 
+  it('shows Step 2 only until the enrollment dialog closes, even while the enrollment is pending', async () => {
+    mocks.createEngineEnrollment.mockResolvedValue({ id: 'new-id', command: 'fixture installer | bash' });
+    render(<MemoryRouter><HardwareMonitor /></MemoryRouter>);
+    const open = await screen.findByRole('button', { name: 'Engine enrollment' });
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Engine enrollment' }));
+    fireEvent.click(await dialog.findByRole('button', { name: 'Create enrollment token' }));
+    expect(await dialog.findByRole('textbox', { name: 'Enrollment command' })).toBeTruthy();
+    mocks.engineEnrollments.mockResolvedValue({ enabled: true, enrollments: [
+      { id: 'new-id', nameHint: 'Pending device', deviceName: null, profile: null,
+        createdAt: Date.now(), expiresAt: Date.now() + 60_000, usedAt: null },
+    ] });
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Engine enrollment' })).toBeNull();
+    fireEvent.click(open);
+    const reopened = within(await screen.findByRole('dialog', { name: 'Engine enrollment' }));
+    expect(await reopened.findByText('Pending device')).toBeTruthy();
+    expect(reopened.queryByText('2 · Run this once on the device')).toBeNull();
+    expect(reopened.queryByRole('textbox', { name: 'Enrollment command' })).toBeNull();
+    expect(mocks.revokeEngineEnrollment).not.toHaveBeenCalled();
+  });
+
+  it('does not show a token returned after closing and reopening the enrollment dialog', async () => {
+    let finish!: (created: { id: string; command: string }) => void;
+    const pending = new Promise<{ id: string; command: string }>((resolve) => { finish = resolve; });
+    mocks.createEngineEnrollment.mockReturnValueOnce(pending);
+    render(<MemoryRouter><HardwareMonitor /></MemoryRouter>);
+    const open = await screen.findByRole('button', { name: 'Engine enrollment' });
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Engine enrollment' }));
+    fireEvent.click(await dialog.findByRole('button', { name: 'Create enrollment token' }));
+    expect(mocks.createEngineEnrollment).toHaveBeenCalledOnce();
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    fireEvent.click(open);
+    const reopened = within(await screen.findByRole('dialog', { name: 'Engine enrollment' }));
+    await act(async () => { finish({ id: 'late-id', command: 'late fixture installer | bash' }); await pending; });
+    expect(reopened.queryByRole('textbox', { name: 'Enrollment command' })).toBeNull();
+
+    mocks.createEngineEnrollment.mockResolvedValueOnce({ id: 'current-id', command: 'current fixture installer | bash' });
+    fireEvent.click(reopened.getByRole('button', { name: 'Create enrollment token' }));
+    expect((await reopened.findByRole<HTMLTextAreaElement>('textbox', { name: 'Enrollment command' })).value)
+      .toBe('current fixture installer | bash');
+  });
+
   it('keeps the lower inference area fixed-height and internally scrollable even when unbound', async () => {
     render(<MemoryRouter><HardwareMonitor /></MemoryRouter>);
     const cards = await screen.findAllByRole('article', { name: / device$/ });
