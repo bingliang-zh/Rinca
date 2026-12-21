@@ -168,26 +168,75 @@ fi
 upgrading_only=0
 if [[ "${1:-}" == '--upgrade-fleet-gateway' ]]; then upgrading_only=1; fi
 [[ ( $# -eq 0 || ( $# -eq 1 && "${1:-}" == '--upgrade-fleet-gateway' ) ) && -n "${HUB_FLEET_GATEWAY_ORIGIN_B64:-}" ]] || { echo 'Use the connect.sh command supplied by the Hub.' >&2; exit 1; }
-if [[ "$upgrading_only" == 0 ]]; then
-  [[ -r /dev/tty && -w /dev/tty ]] || { echo 'An interactive terminal is required.' >&2; exit 1; }
-fi
 case "$(uname -s)" in Darwin|Linux) ;; *) echo 'macOS or Linux is required.' >&2; exit 1 ;; esac
-hub_url="$(node -e 'process.stdout.write(Buffer.from(process.argv[1], "base64").toString())' "$HUB_FLEET_GATEWAY_ORIGIN_B64")" 2>/dev/null || {
-  echo 'Node.js is required; install Node.js 22 or newer and retry.' >&2; exit 1; }
-
+# Preflight probes run before any download, install or service change and
+# report every unmet prerequisite at once, each with the original error and a
+# concrete fix.
+probe_failures=''
+probe_add() { probe_failures+="$1"$'\n'; }
+probe_run() { # probe_run <label> <advice> <command...>
+  local label=$1 advice=$2 output status
+  shift 2
+  output=$("$@" 2>&1) && return 0
+  status=$?
+  probe_add "$label: $advice (original error: ${output:-command exited with status $status})"
+}
+probe_tool() { # probe_tool <tool> <advice>
+  local tool=$1 advice=$2 path
+  path=$(command -v "$tool" 2>&1) || probe_add "$tool is required: $advice (original error: ${path:-$tool not found on PATH})"
+}
+probe_report() {
+  [[ -z $probe_failures ]] && return 0
+  local line
+  printf '%s\n' 'The Gateway connector stopped before downloading or changing anything. Unmet prerequisites:' >&2
+  while IFS= read -r line; do
+    [[ -n $line ]] && printf '  - %s\n' "$line" >&2
+  done <<<"$probe_failures"
+  exit 1
+}
+if [[ "$upgrading_only" == 0 ]] && ! { : </dev/tty; } 2>/dev/null; then
+  probe_add 'interactive terminal: pairing questions are asked on the controlling terminal (original error: /dev/tty is not openable from this session) - run the connect command from a normal terminal window, not from a scheduled task or a fully redirected pipe.'
+fi
+if command -v brew >/dev/null && [[ "$(uname -s)" == Darwin ]]; then node_upgrade='brew install node@22 (or brew upgrade node)'
+elif command -v apt-get >/dev/null; then node_upgrade='install Node.js 22+ from NodeSource or your distribution (e.g. curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs)'
+else node_upgrade='install Node.js 22 or newer with your system package manager'; fi
+probe_tool node "the Gateway launches the Pi worker sidecar through Node.js; $node_upgrade"
+if [[ -z ${HUB_FLEET_GATEWAY_ORIGIN_B64:-} ]]; then
+  probe_add 'Hub origin: the connect command from the Hub page supplies it (original error: HUB_FLEET_GATEWAY_ORIGIN_B64 is empty) — copy the full command again from the Hub device page.'
+elif command -v node >/dev/null 2>&1; then
+  probe_run 'Hub origin' 'the origin the Hub embedded in this command must decode — copy the full connect command again from the Hub device page' node -e 'const url = Buffer.from(process.argv[1], "base64").toString("utf8"); if (!/^https?:\/\/[^\s]+$/.test(url)) { console.error(`decoded origin is not an http(s) URL: ${url}`); process.exit(1); }' "$HUB_FLEET_GATEWAY_ORIGIN_B64"
+fi
 if command -v node >/dev/null; then
-  if command -v brew >/dev/null && [[ "$(uname -s)" == Darwin ]]; then node_upgrade='brew upgrade node'
+  probe_run "Node.js $(node --version 2>/dev/null || echo unknown)" "Pi requires Node.js 22 or newer; $node_upgrade" node -e 'if (Number(process.versions.node.split(".")[0]) < 22) { console.error("found " + process.versions.node + ", need >= 22"); process.exit(1); }'
+fi
+probe_tool npm 'Pi and its packages are installed through npm (it ships with Node.js; if missing, reinstall Node.js)'
+probe_tool curl 'install the curl package (apt/dnf install curl, brew install curl) to reach the Hub'
+probe_tool tar 'install the GNU or bsdtar package to unpack the published Gateway release'
+case "$(uname -s)" in
+  Darwin)
+    probe_tool launchctl 'macOS runs the Gateway as a launchd agent managed through launchctl' ;;
+  Linux)
+    probe_tool systemctl 'install systemd; the Gateway runs as a systemd user service'
+    probe_tool loginctl 'install systemd-logind to keep the Gateway running after reboot'
+    if [[ ${HUB_FLEET_GATEWAY_ASSUME_SYSTEMD:-} != 1 ]]; then
+      probe_run 'systemd user session' 'a running systemd user manager is required; check echo "$XDG_RUNTIME_DIR", restart the login session, or after reboot run: loginctl enable-linger $(id -un)' systemctl --user show-environment
+      if [[ $EUID -ne 0 && ! -x /run/systemd/system && ! -d ${XDG_RUNTIME_DIR:-}/system && ! -d /run/user/$(id -u)/systemd ]]; then
+        probe_add 'systemd is not running on this machine: the Gateway needs a systemd system or user manager (original error: no /run/systemd/system directory and no user manager socket) — on WSL2 enable systemd in /etc/wsl.conf ([boot] systemd=true), or run the Gateway on a host with systemd'
+      fi
+    fi ;;
+esac
+probe_report
+[[ -n ${HUB_FLEET_GATEWAY_ORIGIN_B64:-} ]] || exit 1
+hub_url="$(node -e 'process.stdout.write(Buffer.from(process.argv[1], "base64").toString())' "$HUB_FLEET_GATEWAY_ORIGIN_B64")"
+if command -v node >/dev/null; then
+  if [[ "$upgrading_only" == 0 ]] && ! { : </dev/tty; } 2>/dev/null; then
+  probe_add 'interactive terminal: pairing questions are asked on the controlling terminal (original error: /dev/tty is not openable from this session) - run the connect command from a normal terminal window, not from a scheduled task or a fully redirected pipe.'
+fi
+if command -v brew >/dev/null && [[ "$(uname -s)" == Darwin ]]; then node_upgrade='brew upgrade node'
   elif command -v apt-get >/dev/null; then node_upgrade='sudo apt-get install --only-upgrade nodejs'
   else node_upgrade='use your system package manager to upgrade nodejs'; fi
   echo "Node.js $(node --version) is installed; to upgrade run: $node_upgrade"
-else
-  echo 'Node.js is required; install Node.js 22 or newer and retry.' >&2
-  exit 1
 fi
-node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)' || { echo 'Node.js 22 or newer is required; upgrade using your system package manager and retry.' >&2; exit 1; }
-command -v npm >/dev/null || { echo 'npm is required; install npm and retry.' >&2; exit 1; }
-command -v curl >/dev/null || { echo 'curl is required; install curl and retry.' >&2; exit 1; }
-command -v tar >/dev/null || { echo 'tar is required; install tar and retry.' >&2; exit 1; }
 
 original_path="$PATH"
 npm_global_bin="$(npm prefix -g)/bin"

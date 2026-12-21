@@ -140,9 +140,13 @@ def validate_data_dir(data_dir: Path, expected: str) -> None:
             if not {'key_id', 'tag', 'not_before'} <= retirements:
                 fail(f"hub.db has incomplete tailnet retirement storage for data version {expected}")
         if migrations_dir == default_migrations_dir and tuple(map(int, expected.split('.'))) >= (20260702, 11):
-            fleet = {row[1] for row in con.execute('PRAGMA table_info(fleet_devices)')}
-            if 'removing_at' not in fleet:
-                fail(f"hub.db has incomplete Fleet device removal storage for data version {expected}")
+            # Fixture databases may predate fleet_devices entirely (the .8/.9/.11
+            # steps carry the same allowance): no table, nothing to require.
+            existing = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if 'fleet_devices' in existing:
+                fleet = {row[1] for row in con.execute('PRAGMA table_info(fleet_devices)')}
+                if 'removing_at' not in fleet:
+                    fail(f"hub.db has incomplete Fleet device removal storage for data version {expected}")
         if migrations_dir == default_migrations_dir and tuple(map(int, expected.split('.'))) >= (20260702, 12):
             fleet = {row[1] for row in con.execute('PRAGMA table_info(fleet_enrollments)')}
             indexes = {row[1] for row in con.execute('PRAGMA index_list(fleet_enrollments)')}

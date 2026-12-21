@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { userEvent, waitFor, within } from 'storybook/test';
 import { TooltipLayer } from '../../../web/shared/src/components/TooltipLayer';
 import { InferenceDeviceCard } from '../../../web/admin/src/components/InferenceDeviceCard';
-import { EngineEnrollDialog } from '../../../web/admin/src/components/EngineEnrollDialog';
 import hardwareStyles from '../../../web/admin/src/pages/HardwareMonitor.module.css';
 import '../../../web/admin/src/index.module.css';
 import { captureInRunner } from './acceptance';
@@ -114,26 +113,8 @@ export const EngineEnrollment = {
   },
 };
 
-// Mode control is a scope bit (spec 63): granting needs a live control-capable
-// frame connection, and the dialog reflects the toggled state, not a command.
-function ControlScopePreview() {
-  const [granted, setGranted] = useState(false);
-  return <EngineEnrollDialog open enabled onClose={() => undefined} onCreateToken={() => undefined}
-    onUnenroll={() => undefined} onToggleControl={(_id, enabled) => setGranted(enabled)}
-    enrollments={[{ id: 'rebecca', name: 'Rebecca', profile: 'rebecca', status: 'enrolled',
-      createdAt: Date.UTC(2026, 11, 12, 12), controlEnabled: granted }]} />;
-}
-
-export const ToggleControlScope = {
-  render: () => <ControlScopePreview />,
-  tags: ['test'],
-  play: async () => {
-    const dialog = await within(document.body).findByRole('dialog', { name: 'Engine enrollment' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Grant mode control' }));
-    await within(dialog).findByRole('button', { name: 'Revoke mode control' });
-    await captureInRunner(dialog, 'toggle-control-scope');
-  },
-};
+// Mode control grants moved out of the enrollment dialog (6d6bebcf): the
+// dialog is tokens and the device list only.
 
 // Interactive preview of a signed-in Hub Admin. The engine device dials the
 // Hub on its own, so this dialog does not ask for a Fleet or inference API key.

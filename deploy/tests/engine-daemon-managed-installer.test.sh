@@ -144,4 +144,20 @@ grep -qx 'HUB_ENGINE_MONITOR_ONLY=1' "$root/runtime.env"
 HUB_ENGINE_HOST= HUB_ENGINE_STATIC_PROFILE= HUB_ENGINE_MONITOR_ONLY= EXPECTED_MONITOR_ONLY=1 \
   python3 -c 'import os, sys; os.setsid(); os.execvp("bash", ["bash", sys.argv[1]])' "$ROOT/server/engine/managed-enroll.sh"
 [[ $(wc -l < "$HOME/downloads") == 1 && ! -e "$HOME/discovery.log" ]]
+
+# Preflight: a missing tool must stop the installer before it downloads or
+# creates anything, reporting the dependency with the original error and a fix.
+export HOME="$TMP/preflight"
+mkdir "$HOME"
+missing_bin="$TMP/preflight-bin"
+mkdir "$missing_bin"
+ln -s "$(command -v bash)" "$missing_bin/bash"
+for cmd in uname hostname flock loginctl systemctl curl gzip; do ln -s "$TMP/bin/fake" "$missing_bin/$cmd"; done
+if output=$(PATH="$missing_bin" HUB_ENGINE_ASSUME_SYSTEMD=1 EXPECTED_MONITOR_ONLY=0 bash "$ROOT/server/engine/managed-enroll.sh" 2>&1); then exit 1; fi
+grep -q 'stopped before downloading' <<<"$output"
+grep -q 'sha256sum is required' <<<"$output"
+grep -q 'original error' <<<"$output"
+[[ ! -e "$HOME/.hub-engine-daemon-managed" ]]
+[[ ! -e "$HOME/downloads" ]]
+
 printf 'Managed engine-daemon installer interruption orchestration passed\n'

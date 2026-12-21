@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Nightly: the Windows device suite owns the runner's hosts file and
+    # tailnet; scheduled runs keep it off the PR critical path.
+    - cron: '30 18 * * *'
   workflow_dispatch:
 
 # A newer push revalidates the whole gate; an older in-flight run adds nothing.
@@ -16,36 +20,46 @@ permissions:
 jobs:
   # No secret may ever live in this repository's history (spec 63 hygiene):
   # the OSS scanner audits every commit of every branch, not just the diff.
+  # Allowlisting a finding requires hand verification that it is a fixture,
+  # a placeholder or a public identifier (.gitleaks.toml).
   secret-audit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      # Pinned OSS scanner (MIT): v8 needs no license key; the image keeps
-      # the runner clean and the version reproducible.
+      # Pinned OSS scanner: the image keeps the runner clean and the version
+      # reproducible; local audits must use the same version.
       - name: gitleaks full-history audit
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
             git /repo --redact --no-banner -f json -r /repo/gitleaks-report.json || {
-            echo '--- redacted findings (file, rule, line) ---'
-            python3 -c "import json; [print(f['File'], f['RuleID'], f.get('Line')) for f in json.load(open('gitleaks-report.json'))]"
+            echo '--- redacted findings (file, rule) ---'
+            python3 -c "import json; [print(f['File'], f['RuleID']) for f in json.load(open('gitleaks-report.json'))]"
             exit 1
           }
 
   # The single guard: the whole repository gate runs as one command chain.
+  # ubuntu-24.04 is pinned: the lockfile's Playwright has no ubuntu-26 build.
   test-all:
     needs: secret-audit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
       # The Storybook AI review talks to the self-hosted inference endpoint;
       # the key is a repository secret, never committed, masked in logs and
       # unavailable to fork PRs.
       STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
+      # The proto contract gate refuses to run in CI without the pre-change
+      # commit to diff the wire format against: the previous push tip, the PR
+      # base, or (workflow_dispatch) the checked-out commit itself.
+      PROTO_BREAKING_BASE: ${{ github.event.before != '' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || (github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The breaking baseline is an older commit; it must be fetchable.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -58,10 +72,86 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
+      # Some suites run the built artefacts directly (deploy tests execute
+      # server/dist/server.js, storybook serves the compiled workspace).
+      - run: pnpm build
       # Chromium for the host-side Playwright layers (Fleet E2E, browser and
-        # admin regressions); the pinned versions come from the lockfile.
+      # admin regressions); the pinned versions come from the lockfile. The
+      # runner's background apt timers keep grabbing the dpkg locks the
+      # moment they are released, so stop the timers first, wait for the
+      # in-flight apt to finish, install OS deps once, then fetch browsers
+      # per pinned version without touching apt again.
       - name: Install Playwright browsers
-        run: pnpm --filter agent-workspace-mock --filter @hub/e2e --filter @hub/admin exec playwright install --with-deps chromium
+        run: |
+          sudo systemctl stop apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
+          timeout 300 sh -c 'while sudo fuser /var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done'
+          pnpm --filter @hub/e2e exec playwright install-deps chromium
+          pnpm --filter agent-workspace-mock --filter @hub/e2e --filter @hub/admin exec playwright install chromium
+      # The engine/fleet device suites drive a real Hub, device and Pi
+      # fixture as containers (deploy/headscale/README.md recipe); the
+      # headscale image pulls when the suites start.
+      - name: Build compat-lab images
+        run: |
+          docker build --target runtime -t compat-lab-hub:runtime .
+          docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.device \
+            -t compat-lab-device:ubuntu24 deploy/tests/fixtures/compat-lab
+          docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.fleet-device \
+            -t compat-lab-fleet-device:ubuntu24 deploy/tests/fixtures/compat-lab
       - name: Fail fast on a missing AI key
         run: test -n "$STORYBOOK_AI_API_KEY" || { echo '::error::STORYBOOK_AI_API_KEY secret is not configured'; exit 1; }
       - run: pnpm test:all
+      # Pixel/AI failures are only diagnosable from the recorded diffs.
+      - name: Upload test artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-screenshots
+          path: |
+            mock/workspace/.runtime/storybook-ui/
+            mock/workspace/__visual__/linux/__diffs__/
+            mock/workspace/__visual__/linux/__results__/
+          if-no-files-found: ignore
+          retention-days: 7
+  # Plan B for Windows: the Hub and Headscale run as Linux containers on the
+  # runner's Docker Desktop, while the device under test IS the Windows host:
+  # PowerShell 5.1 runs the served connect.ps1, the Go gateway joins its own
+  # tailnet node over NTFS, and the gateway lives in a real scheduled task.
+  # This is where the Windows-only regressives (simulated Go perm bits, NTFS
+  # directory fsync, ScheduledTasks phantom exit codes, irm|iex console
+  # probes) fail closed. Scheduled nightly plus on demand; the device suites
+  # own the tailnet and the hosts file, so they never run concurrently.
+  fleet-windows:
+    needs: secret-audit
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    concurrency:
+      group: fleet-windows
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Windows fleet-device suite
+        shell: bash
+        run: |
+          docker build --target runtime -t compat-lab-hub:runtime .
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm run test:e2e:deploy:fleet-device-windows
+      - name: Upload connector logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fleet-windows-logs
+          path: |
+            /tmp/fleet-win.*/
+            C:/Users/runneradmin/AppData/Local/Temp/fleet-win.*/
+          if-no-files-found: ignore
+          retention-days: 7
