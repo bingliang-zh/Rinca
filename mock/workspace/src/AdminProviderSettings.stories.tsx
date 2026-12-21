@@ -8,10 +8,10 @@ import { ProvidersCatalog } from '../../../web/admin/src/pages/ProvidersCatalog'
 import '../../../web/admin/src/index.module.css';
 
 /* One story per LLM provider settings surface, grouped under
- * Admin/Provider Settings. Every story drives its real flow through play()
+ * Admin/Providers/Settings. Every story drives its real flow through play()
  * and captures screenshot goldens of each meaningful state. All data below
  * is mocked through a fetch stub shaped like the real /admin/api. */
-export default { title: 'Admin/Providers/Settings' };
+export default { title: 'Admin/Providers/Settings', id: 'admin-provider-settings' };
 
 const selfHostEndpoint = {
   id: 'e-mock', name: 'Qwen local', baseUrl: 'http://qwen.test:8080/v1',

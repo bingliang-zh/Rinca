@@ -196,15 +196,14 @@ jobs:
           STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
           STORYBOOK_AI_ENDPOINT: ${{ secrets.STORYBOOK_AI_ENDPOINT }}
         run: pnpm test:ci --only "${{ matrix.shard.suites }}"
-      # Pixel/AI failures are only diagnosable from the recorded diffs.
-      - name: Upload test artifacts
-        if: failure()
+      # The screenshot container exports its page captures and pixel diffs here.
+      - name: Upload Storybook screenshots
+        if: ${{ failure() && matrix.shard.name == 'storybook' }}
         uses: actions/upload-artifact@v4
         with:
           name: test-artifacts-${{ matrix.shard.name }}
-          path: |
-            .runtime/storybook-ui/
-            mock/workspace/__visual__/linux/__results__/
+          path: .runtime/storybook-ui/*/**/*.png
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
 
