@@ -60,7 +60,9 @@ Invoke-Expression ([IO.File]::ReadAllText($InstallerPath))
 }
 
 describe.skipIf(!runtimeAvailable)('PowerShell installer runtime (requires pwsh or PWSH_BIN)', () => {
-  it.each(['absent', 'empty'])('installs shortcuts into an %s shell profile', (state) => {
+  // A 60s budget like the siblings below: a runner's pwsh cold start alone
+  // can eat the vitest default of 5s.
+  it.each(['absent', 'empty'])('installs shortcuts into an %s shell profile', { timeout: 60_000 }, (state) => {
     const home = mkdtempSync(join(tmpdir(), 'hub-pwsh-'));
     try {
       const profile = join(home, 'shell', 'profile.ps1');
