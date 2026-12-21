@@ -194,8 +194,23 @@ it('keeps installer and binary retries available after a recoverable managed fin
     expect(await downloaded.text()).toContain(`HUB_ENGINE_HUB_URL='${origin}'`);
     expect(await (await fetch(binary)).text()).toBe('binary fixture');
     expect((await enroll(token)).status).toBe(200);
-    // The installer can be rerun after a lost finalize reply. Only the local
-    // continuation proof can recover the sealed device token.
+    // The installer can be rerun after a lost finalize reply. Its persisted
+    // continuation proof still verifies the already-joined Tailnet node.
+    const resumed = await fetch(`${origin}/engine/tailnet-key`, {
+      method: 'POST', headers: {
+        Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
+        'X-Engine-Continuation': 'c'.repeat(43),
+      }, body: JSON.stringify({ hubInstanceId: hubInstanceIdentity(), localNode: 'persisted' }),
+    });
+    expect(resumed.status).toBe(200);
+    expect(await resumed.json()).toMatchObject({ state: 'joined', addresses: ['100.64.0.9'] });
+    const stranger = await fetch(`${origin}/engine/tailnet-key`, {
+      method: 'POST', headers: {
+        Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
+        'X-Engine-Continuation': 'z'.repeat(43),
+      }, body: JSON.stringify({ hubInstanceId: hubInstanceIdentity(), localNode: 'persisted' }),
+    });
+    expect(stranger.status).toBe(403);
     expect((await fetch(script)).status).toBe(200);
     expect((await fetch(binary)).status).toBe(200);
     await revokeEngineEnrollment(id);

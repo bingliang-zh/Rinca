@@ -125,10 +125,10 @@ function pendingEnrollment(token: string): PendingEnrollment | undefined {
     .get(hash(token), Date.now() - TTL) as unknown as PendingEnrollment | undefined;
 }
 
-// finalizeEnrollment also returns a used row: a device whose finalize reply
-// was lost on the wire must be able to replay it inside the enrollment TTL
-// (spec 63). Every consumer other than the finalize handler keeps using the
-// pending-only lookup.
+// finalizeEnrollment also returns a used row while the original enrollment
+// TTL is live. Managed continuation and installer reads use it to recover a
+// committed finalize after a lost reply; ordinary one-shot operations keep
+// using the pending-only lookup.
 function finalizeEnrollment(token: string): PendingEnrollment | undefined {
   if (!TOKEN.test(token)) return undefined;
   return getDb().prepare(`SELECT id, created_at, used_at, tailnet_key_id, continuation_token_hash,
@@ -150,11 +150,13 @@ export async function engineTailnetKeyHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
   const pending = token && pendingEnrollment(token);
-  if (!pending || pending.used_at !== null) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
-  if (issuingTailnetKeys.has(pending.id)) {
+  const finalized = token && !pending ? finalizeEnrollment(token) : undefined;
+  const enrollment = pending ?? (finalized?.used_at !== null ? finalized : undefined);
+  if (!token || !enrollment) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+  if (issuingTailnetKeys.has(enrollment.id)) {
     res.status(409).json({ error: 'tailnet_admission_busy' }); return;
   }
-  issuingTailnetKeys.add(pending.id);
+  issuingTailnetKeys.add(enrollment.id);
   try {
     // Spec 63: an auth-off Hub runs zero tailnet, so no admission exists to
     // mint — the mode is authoritative even over leftover configuration.
@@ -164,12 +166,12 @@ export async function engineTailnetKeyHandler(req: Request, res: Response) {
     // protocol, whether or not this Hub also runs a local bridge. One
     // protocol, one recovery story; the legacy plaintext one-shot mint is
     // retired.
-    await managedAdmission(req, res, token, pending, config, hubInstanceIdentity());
+    await managedAdmission(req, res, token, enrollment, config, hubInstanceIdentity());
     return;
   } catch {
     res.status(503).json({ error: 'headscale_unavailable' });
   } finally {
-    issuingTailnetKeys.delete(pending.id);
+    issuingTailnetKeys.delete(enrollment.id);
   }
 }
 
@@ -186,6 +188,25 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
   const now = () => Date.now() - TTL;
   const pendingError = () => res.status(409).json({ error: 'tailnet_admission_changed' });
   const aad = (keyId: string) => `${hubId}:${pending.id}:${keyId}`;
+  if (pending.used_at !== null) {
+    // A managed finalize may have committed before its response was lost. The
+    // same continuation proof can resume only an already-persisted Tailnet
+    // node and only while it decrypts to this device's stored credential.
+    let recoveredToken: string | null = null;
+    try {
+      if (pending.finalize_token_box) recoveredToken = openAdmission(pending.finalize_token_box, proof, pending.id);
+    } catch { recoveredToken = null; }
+    const stored = db.prepare('SELECT token_hash FROM engine_devices WHERE id = ?').get(pending.id) as { token_hash?: string } | undefined;
+    if (!recoveredToken || !stored?.token_hash || hash(recoveredToken) !== stored.token_hash) {
+      res.status(403).json({ error: 'invalid_tailnet_continuation' }); return;
+    }
+    if (localNode !== 'persisted') { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+    if (!pending.tailnet_key_id) { pendingError(); return; }
+    const addresses = await admissionKeyNodeAddresses(config, pending.tailnet_key_id);
+    if (!addresses || pending.tailnet_recovering !== null) { pendingError(); return; }
+    res.json({ state: 'joined', addresses });
+    return;
+  }
   if (!pending.continuation_token_hash) {
     if (localNode !== 'unregistered' || pending.tailnet_key_id) { pendingError(); return; }
     const claimed = db.prepare(`UPDATE engine_enrollments SET continuation_token_hash = ?

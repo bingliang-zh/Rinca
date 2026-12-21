@@ -586,8 +586,8 @@ Installer-script and binary requests are read-only. A transport timeout during
 those checks does not consume or invalidate the enrollment. If managed finalize
 committed but its reply was lost, the same command can be fetched again during
 the enrollment TTL; the device's persisted continuation proof recovers the
-sealed device token. Revoked, expired, or non-recoverable enrollments remain
-rejected.
+sealed device token and revalidates its already-joined Tailnet node. Revoked,
+expired, or non-recoverable enrollments remain rejected.
 
 ### Shared connection surface and joint dispatch
 
