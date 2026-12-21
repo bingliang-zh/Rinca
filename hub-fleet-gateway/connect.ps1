@@ -314,18 +314,11 @@ try {
                 $found = (& $node -e 'process.stdout.write(process.versions.node)' 2>&1 | Out-String).Trim()
                 Add-GatewayProbeFailure "Node.js is too old: Pi requires Node.js 22 or newer (original error: $((($versionProbe | Out-String) -replace "\s+", " ").Trim()); found ${found}) - upgrade Node.js from https://nodejs.org/ and open a new PowerShell window."
             }
-            # The tty probe must use inline -e: on the stdin channel node's
-            # stdin is the piped script source, never a TTY. This source has
-            # no double quotes, so Windows PowerShell 5.1 keeps it intact.
-            $previous = $ErrorActionPreference
-            $ErrorActionPreference = 'Continue'
-            $ttyProbe = & $node -e 'process.exit(process.stdin.isTTY ? 0 : 1)' 2>&1
-            $ttyStatus = $LASTEXITCODE
-            $ErrorActionPreference = $previous
-            if ($ttyStatus -ne 0) {
-                $ttyText = (($ttyProbe | Out-String) -replace '\s+', ' ').Trim()
-                if (!$ttyText) { $ttyText = 'node reported stdin is not an interactive terminal' }
-                Add-GatewayProbeFailure "interactive terminal: pairing questions are asked in this console (original error: $ttyText) - run the connect command from a normal PowerShell window, not from a scheduled task or a redirected pipe."
+            # Ask PowerShell itself, not node: with irm | iex the pipeline
+            # only feeds the script text, and the console input stays a real
+            # keyboard, which node's inherited stdio does not always reflect.
+            if ($env:HUB_FLEET_GATEWAY_ASSUME_CONSOLE -ne '1' -and [Console]::IsInputRedirected) {
+                Add-GatewayProbeFailure 'interactive terminal: pairing questions are asked in this console (original error: [Console]::IsInputRedirected reported stdin is redirected, not a keyboard) - run the connect command from a normal PowerShell window, not from a scheduled task or a redirected pipe.'
             }
         }
         if (Test-GatewayTool npm.cmd 'Pi and its packages are installed through npm, which ships with Node.js (original error: npm.cmd was not found on PATH)') {
