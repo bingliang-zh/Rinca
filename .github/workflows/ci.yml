@@ -140,6 +140,11 @@ jobs:
           go-version-file: go.mod
       - name: Windows fleet-device suite
         shell: bash
+        env:
+          # The Dockerfile's cross-build stage needs BuildKit; the runner's
+          # docker CLI otherwise falls back to the legacy builder, which
+          # cannot resolve $BUILDPLATFORM.
+          DOCKER_BUILDKIT: '1'
         run: |
           docker build --target runtime -t compat-lab-hub:runtime .
           pnpm install --frozen-lockfile
