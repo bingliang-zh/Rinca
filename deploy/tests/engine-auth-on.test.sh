@@ -96,7 +96,8 @@ run_install() {
   # Docker command line. Its internal pipeline keeps job diagnostics redacted.
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["command"])' "$work/enrollment.json" \
     | docker exec -i --user fixture "$device" env XDG_RUNTIME_DIR=/run/user/1000 \
-      CURL_CA_BUNDLE=/lab-public/ca.pem SSL_CERT_FILE=/lab-public/ca.pem HUB_ENGINE_HOST=spark "$@" \
+      CURL_CA_BUNDLE=/lab-public/ca.pem SSL_CERT_FILE=/lab-public/ca.pem \
+      HUB_ENGINE_HOST=spark HUB_ENGINE_MONITOR_ONLY=0 "$@" \
       bash -o pipefail -s
 }
 reboot_device() {
@@ -245,8 +246,12 @@ grep -q tailnet_required "$work/dev/gate.json" || { cat "$work/dev/gate.json" >&
 # the enrollment without re-joining.
 hub_request /admin/api/engine/enrollments -H 'Content-Type: application/json' -d '{}' > "$work/enrollment.json"
 for boundary in binary host-ready; do
-  if run_install BASH_ENV=/lab-fixtures/installer-fault.sh "COMPAT_LAB_CUT=$boundary"; then
-    echo "Expected a real installer kill at $boundary." >&2; exit 1
+  status=0
+  run_install BASH_ENV=/lab-fixtures/installer-fault.sh "COMPAT_LAB_CUT=$boundary" \
+    2>"$work/install-cut.log" || status=$?
+  if [[ $status != 137 ]]; then
+    sed -E 's/(token=)[[:alnum:]_-]+/\1[redacted]/g' "$work/install-cut.log" >&2
+    echo "Expected SIGKILL at $boundary (exit 137); got exit $status." >&2; exit 1
   fi
   # The kill landed before the pairing joined: no engine node may exist.
   node_count 0

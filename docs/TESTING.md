@@ -53,6 +53,9 @@ workspace to install system packages, so Playwright processes never contend
 for apt's locks. The AI shard needs the review endpoint and a Storybook index,
 not a Chromium installation. The separate Windows job exercises the served
 connector against the Linux runtime image, without compiling the Hub on Windows.
+Linux engine-device tests pass the engine mode explicitly because the runner
+has no controlling terminal. The interrupted-install check requires SIGKILL,
+not just any installer failure.
 
 ## Prerequisites for `pnpm test:all`
 

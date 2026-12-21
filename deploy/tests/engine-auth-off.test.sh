@@ -119,7 +119,7 @@ gate=$(act_as_device curl -sS -o /dev/null -w '%{http_code}' -X DELETE 'https://
 printf '%s\n' "$command" \
   | docker exec -i --user fixture "$device" env XDG_RUNTIME_DIR=/run/user/1000 \
     CURL_CA_BUNDLE=/lab-public/ca.pem SSL_CERT_FILE=/lab-public/ca.pem \
-    HUB_ENGINE_HOST=spark HUB_ENGINE_LAN_ADDRESS="$device_ip" \
+    HUB_ENGINE_HOST=spark HUB_ENGINE_MONITOR_ONLY=0 HUB_ENGINE_LAN_ADDRESS="$device_ip" \
     bash -o pipefail -s > "$work/install.log" 2>&1 \
   || { tail -30 "$work/install.log" >&2; echo 'auth-off install failed.' >&2; exit 1; }
 grep -qiE 'tailscale|headscale' "$work/install.log" \
