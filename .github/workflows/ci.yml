@@ -61,6 +61,9 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
+      # Some suites run the built artefacts directly (deploy tests execute
+      # server/dist/server.js, storybook serves the compiled workspace).
+      - run: pnpm build
       # Chromium for the host-side Playwright layers (Fleet E2E, browser and
       # admin regressions); the pinned versions come from the lockfile. The
       # runner's background apt timers keep grabbing the dpkg locks the
