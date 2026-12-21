@@ -138,20 +138,32 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # The runner's Docker Desktop defaults to the Windows container daemon
-      # (windowsfilter); the lab Hub, Headscale and ingress are Linux images.
-      # The device under test does not care: it talks to loopback ports.
-      - name: Switch Docker Desktop to the Linux engine
+      # GitHub's Windows runners ship a Windows-container docker daemon and
+      # no Docker Desktop; the lab Hub, Headscale and ingress are Linux
+      # images. Install Docker Desktop and bring up its Linux engine (the
+      # WSL2 backend takes minutes to provision on a fresh runner). The
+      # device under test does not care: it talks to loopback ports.
+      - name: Bring up Docker Desktop on the Linux engine
         shell: pwsh
         run: |
+          choco install docker-desktop --no-progress -y
+          if (-not (Test-Path "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe")) {
+            throw 'Docker Desktop did not install'
+          }
+          # The image's Windows-daemon docker CLI would otherwise keep
+          # talking to the old service.
           & "$env:ProgramFiles\Docker\Docker\DockerCli.exe" -SwitchLinuxEngine
-          $deadline = (Get-Date).AddMinutes(5)
-          while ((Get-Date) -lt $deadline) {
-            $os = docker info --format '{{.OSType}}' 2>$null
-            if ($LASTEXITCODE -eq 0 -and $os -eq 'linux') { exit 0 }
+          Start-Process -FilePath "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"
+          $ok = $false
+          for ($i = 0; $i -lt 90; $i++) {
+            try {
+              $ostype = docker info --format '{{.OSType}}' 2>$null
+              if ($ostype -eq 'linux') { $ok = $true; break }
+            } catch { }
             Start-Sleep -Seconds 5
           }
-          Write-Error 'Docker Desktop did not come up on the Linux engine'
+          if (-not $ok) { docker info; throw 'Docker Desktop Linux engine did not come up in ~8min' }
+          docker version
       # The runner's docker CLI carries no buildx plugin; the cross-build
       # stage needs real BuildKit (cache mounts, $BUILDPLATFORM).
       - uses: docker/setup-buildx-action@v3
