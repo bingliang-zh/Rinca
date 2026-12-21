@@ -41,10 +41,14 @@
         # COM failures with a completely empty error stream. Wrap the script
         # so the first terminating error always prints a TASK-ERROR line, and
         # keep the exit code; the connector then reports the real cause.
+        # The exit code must come from this wrapper alone: the ScheduledTasks
+        # cmdlets leave the process status at 1 when a swallowed (SilentlyContinue)
+        # error occurs, e.g. a missing task, with no message at all.
         $wrapped = @'
 $ErrorActionPreference = 'Stop'
 try {
 __SCRIPT__
+  exit 0
 } catch {
   $position = ''
   if ($_.InvocationInfo -and $_.InvocationInfo.Line) { $position = ' at: ' + $_.InvocationInfo.Line.Trim() }
