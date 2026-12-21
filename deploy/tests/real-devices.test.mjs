@@ -27,6 +27,14 @@ const work = mkdtempSync(join(tmpdir(), 'rinca-native-'));
 const installer = join(work, `connect.${windows ? 'ps1' : 'sh'}`);
 const cwd = join(work, 'cwd');
 const env = { ...process.env };
+// The runner starts this harness from PowerShell 7, but the served connector
+// must run in Windows PowerShell 5.1. Let 5.1 rebuild its native module path
+// instead of attempting to load PowerShell 7 modules such as Set-Acl.
+if (windows) {
+  for (const name of Object.keys(env)) {
+    if (name.toLowerCase() === 'psmodulepath') delete env[name];
+  }
+}
 const output = { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 };
 let hub, model, origin, token, apiKey, phase = 'setup', ranInstaller = false;
 let answerRequests = 0, wroteModels = false;
