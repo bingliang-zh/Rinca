@@ -1,0 +1,55 @@
+name: Regold storybook pixels
+on:
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: 'vitest story filter (blank = every story)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+# The goldens are only valid when recorded on real linux/x86-64 (the pixel
+# suite's own policy, scripts/storybook-ui-container.sh). This machine IS that
+# environment, so a dispatch here re-records the affected baselines natively —
+# Rosetta emulation on Apple Silicon is explicitly not an approved recorder.
+jobs:
+  regold:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: bufbuild/buf-setup-action@v1.50.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Re-record pixel baselines
+        working-directory: mock/workspace
+        run: |
+          if [[ -n '${{ inputs.filter }}' ]]; then
+            pnpm test:sb:ui --update-vis '${{ inputs.filter }}'
+          else
+            pnpm test:sb:ui --update-vis
+          fi
+      - name: Commit updated baselines
+        run: |
+          if git diff --quiet -- mock/workspace/__visual__ && git diff --cached --quiet -- mock/workspace/__visual__ \
+            && [[ -z "$(git status --porcelain -- mock/workspace/__visual__)" ]]; then
+            echo 'no baseline changes'; exit 0
+          fi
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add mock/workspace/__visual__
+          git commit -m "test(storybook): regold the Linux pixel baselines on a native amd64 runner"
+          git pull --rebase origin main
+          git push origin HEAD:main
