@@ -26,6 +26,7 @@
     "test:e2e:deploy": "pnpm run test:e2e:deploy:scripts && pnpm run test:e2e:deploy:engine-device && pnpm run test:e2e:deploy:fleet-device",
     "test:e2e:deploy:engine-device": "bash deploy/tests/engine-auth-on.test.sh && bash deploy/tests/engine-auth-off.test.sh && bash deploy/tests/engine-daemon-tailnet.test.sh",
     "test:e2e:deploy:fleet-device": "bash deploy/tests/fleet-device-auth-on.test.sh && bash deploy/tests/fleet-device-auth-off.test.sh",
+    "test:e2e:deploy:fleet-device-windows": "bash deploy/tests/fleet-device-windows.test.sh",
     "test:e2e:deploy:scripts": "bash deploy/tests/deploy-scripts.test.sh",
     "test:e2e:integration": "pnpm --filter @hub/server test:integration && go test ./cmd/... ./internal/...",
     "test:e2e:irl": "bash deploy/tests/real-devices.test.sh",

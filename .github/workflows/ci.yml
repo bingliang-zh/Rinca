@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Nightly: the Windows device suite owns the runner's hosts file and
+    # tailnet; scheduled runs keep it off the PR critical path.
+    - cron: '30 18 * * *'
   workflow_dispatch:
 
 # A newer push revalidates the whole gate; an older in-flight run adds nothing.
@@ -106,5 +110,48 @@ jobs:
             mock/workspace/.runtime/storybook-ui/
             mock/workspace/__visual__/linux/__diffs__/
             mock/workspace/__visual__/linux/__results__/
+          if-no-files-found: ignore
+          retention-days: 7
+  # Plan B for Windows: the Hub and Headscale run as Linux containers on the
+  # runner's Docker Desktop, while the device under test IS the Windows host:
+  # PowerShell 5.1 runs the served connect.ps1, the Go gateway joins its own
+  # tailnet node over NTFS, and the gateway lives in a real scheduled task.
+  # This is where the Windows-only regressives (simulated Go perm bits, NTFS
+  # directory fsync, ScheduledTasks phantom exit codes, irm|iex console
+  # probes) fail closed. Scheduled nightly plus on demand; the device suites
+  # own the tailnet and the hosts file, so they never run concurrently.
+  fleet-windows:
+    needs: secret-audit
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    concurrency:
+      group: fleet-windows
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Windows fleet-device suite
+        shell: bash
+        run: |
+          docker build --target runtime -t compat-lab-hub:runtime .
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm run test:e2e:deploy:fleet-device-windows
+      - name: Upload connector logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fleet-windows-logs
+          path: |
+            /tmp/fleet-win.*/
+            C:/Users/runneradmin/AppData/Local/Temp/fleet-win.*/
           if-no-files-found: ignore
           retention-days: 7
