@@ -247,6 +247,13 @@ func (c *Controller) modesFilePath() string {
 	return DefaultModesFile
 }
 
+// ConfiguredCompatProfile returns the compatibility profile one catalog mode
+// rides on, consulting the modes file rather than the compiled registry.
+func (c *Controller) ConfiguredCompatProfile(mode string) (string, bool) {
+	spec, ok := c.configuredMode(Mode(mode))
+	return spec.CompatProfile, ok
+}
+
 // Modes lists the profiles this controller's role accepts: the modes file's
 // catalog (modes.go), so editing the file re-offers modes without a rebuild.
 
