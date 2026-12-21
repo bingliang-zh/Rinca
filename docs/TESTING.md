@@ -55,7 +55,9 @@ not a Chromium installation. The separate Windows job exercises the served
 connector against the Linux runtime image, without compiling the Hub on Windows.
 Linux engine-device tests pass the engine mode explicitly because the runner
 has no controlling terminal. The interrupted-install check requires SIGKILL,
-not just any installer failure.
+not just any installer failure. The deployment shard frees disk before
+building its lab images, prunes unneeded build layers afterward, and pulls
+both runtime images the isolated tailnet fixture inspects locally.
 
 ## Prerequisites for `pnpm test:all`
 

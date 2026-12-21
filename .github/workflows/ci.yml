@@ -100,6 +100,13 @@ jobs:
         env:
           STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
         run: test -n "$STORYBOOK_AI_API_KEY" || { echo '::error::STORYBOOK_AI_API_KEY secret is not configured'; exit 1; }
+      # Leave room for the peak during the Docker builds, not just the test run.
+      - name: Free disk before building the deployment lab
+        if: ${{ matrix.shard.name == 'deploy' }}
+        run: |
+          df -h / /var/lib/docker
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h / /var/lib/docker
       - uses: actions/setup-go@v5
         if: ${{ matrix.shard.name != 'storybook' && matrix.shard.name != 'ai-review' }}
         with:
@@ -133,13 +140,17 @@ jobs:
             pnpm --filter @hub/e2e exec playwright install --only-shell chromium
           fi
       # The engine/fleet device suites drive a real Hub, device and Pi
-      # fixture as containers (deploy/headscale/README.md recipe); the
-      # headscale image is pre-pulled because the suites fail closed on a
-      # missing image instead of pulling lazily.
-      - name: Build compat-lab images
+      # fixture as containers (deploy/headscale/README.md recipe). The
+      # isolated tailnet suite requires both tags to exist in the Docker
+      # daemon; a Dockerfile base layer does not create a local image tag.
+      - name: Pull deployment lab runtime images
         if: ${{ matrix.shard.name == 'deploy' }}
         run: |
           docker pull headscale/headscale:0.29.7
+          docker pull node:22-bookworm
+      - name: Build compat-lab images
+        if: ${{ matrix.shard.name == 'deploy' }}
+        run: |
           docker build --target runtime -t compat-lab-hub:runtime .
           docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.device \
             -t compat-lab-device:ubuntu24 deploy/tests/fixtures/compat-lab

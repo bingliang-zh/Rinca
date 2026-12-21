@@ -4,11 +4,11 @@ package enginetailnet
 // TestIndependentHeadscaleTransport (which proves the transport works on an
 // open policy), this installs the real renderer output and checks the exact
 // port-scoped reachability matrix it promises: devices reach the Hub only on
-// its configured device port :443, the Hub reaches engines only on the
+// its default HTTP device port :80, the Hub reaches engines only on the
 // inference port :8192, engine↔engine stays open inside the shared
 // Hub-global trust domain, and everything else is denied — for both the
 // CGNAT (IPv4) and ULA (IPv6) families. Run via
-// deploy/tests/engine-daemon-tailnet-lab.sh.
+// deploy/tests/engine-daemon-tailnet.test.sh.
 
 import (
 	"context"
@@ -57,7 +57,8 @@ func TestRenderedPolicyIsolation(t *testing.T) {
 			t.Fatal("every joined node must report an online Tailnet link")
 		}
 	}
-	// Serve :443 (Hub device port) and :8192 (engine data plane) on every
+	const hubPort = 80 // Keep this as an independent assertion of the rendered default.
+	// Serve :80 (Hub device port) and :8192 (engine data plane) on every
 	// tailnet address (v4 and v6), so each expectation is port-scoped.
 	for _, node := range []*Node{engineA, engineB, fleetA, hubA} {
 		listen := func(node *Node) {
@@ -74,7 +75,7 @@ func TestRenderedPolicyIsolation(t *testing.T) {
 				t.Fatalf("%s needs both a v4 and a v6 tailnet address, got %v", "node", status.Self.TailscaleIPs)
 			}
 			for _, address := range status.Self.TailscaleIPs {
-				for _, port := range []uint16{443, 8192} {
+				for _, port := range []uint16{hubPort, 8192} {
 					listener, err := node.server.Listen("tcp", netip.AddrPortFrom(address, port).String())
 					if err != nil {
 						t.Fatalf("listen %s:%d: %v", address, port, err)
@@ -151,13 +152,13 @@ func TestRenderedPolicyIsolation(t *testing.T) {
 	}{{"v4", v4}, {"v6", v6}} {
 		require("engine→engine :8192 "+family.name, engineA, engineB, 8192, family.want, true)
 		require("hub→engine :8192 "+family.name, hubA, engineA, 8192, family.want, true)
-		require("hub→engine :443 is denied "+family.name, hubA, engineA, 443, family.want, false)
+		require("hub→engine :80 is denied "+family.name, hubA, engineA, hubPort, family.want, false)
 		require("hub→fleet :8192 is denied "+family.name, hubA, fleetA, 8192, family.want, false)
-		require("engine→hub :443 "+family.name, engineA, hubA, 443, family.want, true)
+		require("engine→hub :80 "+family.name, engineA, hubA, hubPort, family.want, true)
 		require("engine→hub :8192 is denied "+family.name, engineA, hubA, 8192, family.want, false)
 		require("engine→fleet is denied "+family.name, engineA, fleetA, 8192, family.want, false)
 		require("fleet→engine is denied "+family.name, fleetA, engineA, 8192, family.want, false)
-		require("fleet→hub :443 "+family.name, fleetA, hubA, 443, family.want, true)
+		require("fleet→hub :80 "+family.name, fleetA, hubA, hubPort, family.want, true)
 		require("fleet→hub :8192 is denied "+family.name, fleetA, hubA, 8192, family.want, false)
 	}
 }

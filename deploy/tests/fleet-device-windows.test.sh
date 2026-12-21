@@ -40,7 +40,7 @@ cleanup() {
 trap cleanup EXIT
 docker image inspect "$hub_image" >/dev/null
 docker image inspect "$headscale_image" >/dev/null
-node --version >/dev/null; npm --version >/dev/null; curl --version >/dev/null
+curl --version >/dev/null
 mkdir -p "$work/public" "$work/dev" "$work/hub" "$work/hub-data" "$work/hs"
 chmod 0777 "$work/dev" 2>/dev/null || true
 # The ingress node runs the same linux engine daemon the device suites build;
