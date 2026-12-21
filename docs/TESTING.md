@@ -1,6 +1,6 @@
 # Testing
 
-All commands run from the repository root. There are five entry points, and
+All commands run from the repository root. There are several entry points, and
 every sub-suite lives in the namespace of the one that owns it:
 
 | Command | Purpose |
@@ -12,6 +12,7 @@ every sub-suite lives in the namespace of the one that owns it:
 | `pnpm test:e2e` | Business chain: real-boundary integration, Docker E2E, deployment scripts. |
 | `pnpm test` | The quick gate for editing: `pnpm lint` + `pnpm test:compile` + the fast workspace subset. |
 | `pnpm test:all` | Every suite above, including Docker, Go, browsers, and AI review. Reports failures after running the remaining suites. |
+| `pnpm test:ci` | Same full suite plan; GitHub Actions partitions it with `--only 'Suite;Suite'`. An empty or unknown selection fails. |
 
 Each tier lists its parts, so a single suite can be run on its own:
 
@@ -45,6 +46,13 @@ The runner reports each suite's duration, per-queue duration and the total
 wall time; overlapping durations should not be added together. Pixel logs
 also break down image build, container run, artifact copy, story discovery,
 interaction snapshots, page capture, and comparison or golden updates.
+
+GitHub Actions keeps each suite in exactly one Linux shard. Install Chromium
+only where tests launch it: Storybook browser/Admin and Docker E2E. Use one
+workspace to install system packages, so Playwright processes never contend
+for apt's locks. The AI shard needs the review endpoint and a Storybook index,
+not a Chromium installation. The separate Windows job exercises the served
+connector against the Linux runtime image, without compiling the Hub on Windows.
 
 ## Prerequisites for `pnpm test:all`
 

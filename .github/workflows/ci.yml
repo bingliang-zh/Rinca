@@ -41,7 +41,7 @@ jobs:
           }
 
   # The repository gate, sharded across parallel runners. Every suite in the
-  # plan still runs — `pnpm test:all` remains the complete local command —
+  # plan still runs — `pnpm test:ci` is an alias of the complete local command —
   # but CI partitions the same suite names through `--only` so each shard
   # installs and caches only what it needs. Keeping the shard definitions in
   # one matrix keeps the setup steps single-sourced.
@@ -95,29 +95,43 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - name: Fail fast on a missing AI key
+        if: ${{ matrix.shard.name == 'ai-review' }}
+        env:
+          STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
+        run: test -n "$STORYBOOK_AI_API_KEY" || { echo '::error::STORYBOOK_AI_API_KEY secret is not configured'; exit 1; }
       - uses: actions/setup-go@v5
+        if: ${{ matrix.shard.name != 'storybook' && matrix.shard.name != 'ai-review' }}
         with:
           go-version-file: go.mod
-      # pnpm build regenerates the proto contracts, which needs buf.
       - uses: bufbuild/buf-setup-action@v1.50.0
+        if: ${{ matrix.shard.name == 'core' || matrix.shard.name == 'deploy' }}
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
-      # Some suites run the built artefacts directly (deploy tests execute
-      # server/dist/server.js, storybook serves the compiled workspace).
+      # Core validates the whole build; the Linux deployment lab mounts server/dist.
+      # E2E builds its own web bundle and Storybook/Admin serve sources via Vite.
       - run: pnpm build
+        if: ${{ matrix.shard.name == 'core' }}
+      - run: pnpm --filter @hub/server build
+        if: ${{ matrix.shard.name == 'deploy' }}
       # Chromium for the host-side Playwright layers. The runner's background
       # apt timers keep grabbing the dpkg locks the moment they are released,
       # so stop the timers first, wait for the in-flight apt to finish,
       # install OS deps once, then fetch browsers per pinned version without
       # touching apt again.
       - name: Install Playwright browsers
-        if: ${{ matrix.shard.name == 'storybook' || matrix.shard.name == 'ai-review' }}
+        if: ${{ matrix.shard.name == 'storybook' || matrix.shard.name == 'e2e' }}
         run: |
           sudo systemctl stop apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
           timeout 300 sh -c 'while sudo fuser /var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done'
-          pnpm --filter agent-workspace-mock --filter @hub/e2e --filter @hub/admin exec playwright install-deps chromium
-          pnpm --filter agent-workspace-mock --filter @hub/e2e --filter @hub/admin exec playwright install chromium
+          pnpm --filter @hub/admin exec playwright install-deps chromium
+          if [[ '${{ matrix.shard.name }}' == 'storybook' ]]; then
+            pnpm --filter agent-workspace-mock exec playwright install --only-shell chromium
+            pnpm --filter @hub/admin exec playwright install chromium
+          else
+            pnpm --filter @hub/e2e exec playwright install --only-shell chromium
+          fi
       # The engine/fleet device suites drive a real Hub, device and Pi
       # fixture as containers (deploy/headscale/README.md recipe); the
       # headscale image is pre-pulled because the suites fail closed on a
@@ -131,18 +145,19 @@ jobs:
             -t compat-lab-device:ubuntu24 deploy/tests/fixtures/compat-lab
           docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.fleet-device \
             -t compat-lab-fleet-device:ubuntu24 deploy/tests/fixtures/compat-lab
-      - name: Fail fast on a missing AI key
-        if: ${{ matrix.shard.name == 'ai-review' }}
-        env:
-          STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
-        run: test -n "$STORYBOOK_AI_API_KEY" || { echo '::error::STORYBOOK_AI_API_KEY secret is not configured'; exit 1; }
-      - name: pnpm test:all (${{ matrix.shard.name }})
+      - name: Reclaim deploy runner disk
+        if: ${{ matrix.shard.name == 'deploy' }}
+        run: |
+          docker builder prune -af
+          docker image prune -f
+          df -h / /home/runner
+      - name: pnpm test:ci (${{ matrix.shard.name }})
         env:
           # The Storybook AI review talks to the self-hosted inference endpoint;
           # the key is a repository secret, never committed, masked in logs and
           # unavailable to fork PRs.
           STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
-        run: pnpm test:all --only "${{ matrix.shard.suites }}"
+        run: pnpm test:ci --only "${{ matrix.shard.suites }}"
       # Pixel/AI failures are only diagnosable from the recorded diffs.
       - name: Upload test artifacts
         if: failure()
@@ -174,18 +189,9 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # pnpm build regenerates the proto contracts, which needs buf.
-      - uses: bufbuild/buf-setup-action@v1.50.0
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
       # GitHub's Windows runners ship a Windows-container docker daemon and
       # no Docker Desktop; the lab Hub, Headscale and ingress are Linux
       # images. Install Docker Desktop and bring up its Linux engine (the
@@ -218,10 +224,9 @@ jobs:
       - name: Windows fleet-device suite
         shell: bash
         run: |
+          docker pull headscale/headscale:0.29.7
           docker build --target runtime -t compat-lab-hub:runtime .
-          pnpm install --frozen-lockfile
-          pnpm build
-          pnpm run test:e2e:deploy:fleet-device-windows
+          bash deploy/tests/fleet-device-windows.test.sh
       - name: Upload connector logs
         if: failure()
         uses: actions/upload-artifact@v4

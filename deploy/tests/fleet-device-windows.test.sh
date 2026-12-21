@@ -38,7 +38,6 @@ cleanup() {
   rm -rf -- "$work"
 }
 trap cleanup EXIT
-if [[ ! -f "$ROOT/server/dist/server.js" ]]; then echo 'Run pnpm build first.' >&2; exit 1; fi
 docker image inspect "$hub_image" >/dev/null
 docker image inspect "$headscale_image" >/dev/null
 node --version >/dev/null; npm --version >/dev/null; curl --version >/dev/null
@@ -188,15 +187,12 @@ PY
 printf '127.0.0.1 compat-hub.test\n127.0.0.1 compat-headscale.test\n' | \
   powershell -NoProfile -Command "Add-Content -Path C:\Windows\System32\drivers\etc\hosts -Value \$input"
 
-# The compat-lab Hub image bundles every published Gateway platform binary
-# (Dockerfile fleet-gateway-build stage), so /downloads/fleet-gateway/*
-# serves the real release this host will install, digest-checked end to end.
+# Use the Hub and Gateway binaries from the same Linux runtime image, not
+# Windows-built host files. The connector digest-checks the served release.
 docker run -d --name "$hub" --network win-fleet --network-alias compat-hub.test --user 0 \
   -p 127.0.0.1:4443:4443 \
   -v "$win_work\\hub:/lab-hub:ro" -v "$win_work\\public:/lab-public:ro" -v "$win_work\\hub-data:/lab-state/data" \
   -v "$win_work\\dev:/lab-work" \
-  -v "$(cygpath -w "$ROOT")\\server\\dist:/app/server/dist:ro" \
-  -v "$(cygpath -w "$ROOT")\\server\\engine:/app/server/engine:ro" \
   -v "$(cygpath -w "$fixtures"):/lab-fixtures:ro" \
   -e AI_PROXY_HUB_DATA_DIR=/lab-state/data \
   -e HUB_DEVICE_LISTEN_PORT=4100 -e HUB_ENGINE_INSTANCE_ID_FILE=/lab-hub/hub-id \

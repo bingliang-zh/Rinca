@@ -16,6 +16,7 @@
     "storybook": "pnpm --filter agent-workspace-mock storybook",
     "test": "node scripts/test-suites.cjs quick",
     "test:all": "node scripts/test-suites.cjs all",
+    "test:ci": "node scripts/test-suites.cjs all",
     "test:compile": "pnpm run test:compile:types && pnpm run test:compile:proto && pnpm run test:compile:generated && pnpm run test:compile:go",
     "test:compile:generated": "pnpm --filter @hub/proto test",
     "test:compile:go": "go vet ./cmd/... ./internal/... && go build ./cmd/... ./internal/...",
