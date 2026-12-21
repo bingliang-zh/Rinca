@@ -37,7 +37,19 @@
     $stopTaskScript = @'
 $ErrorActionPreference = 'Stop'
 $existing = Get-ScheduledTask -TaskName '__TASK__' -ErrorAction SilentlyContinue
-if ($existing -and $existing.State -eq 'Running') { Stop-ScheduledTask -TaskName '__TASK__' }
+if ($existing -and $existing.State -eq 'Running') {
+  Stop-ScheduledTask -TaskName '__TASK__'
+  $deadline = [DateTime]::UtcNow.AddSeconds(15)
+  while ((Get-ScheduledTask -TaskName '__TASK__').State -eq 'Running') {
+    if ([DateTime]::UtcNow -ge $deadline) { throw 'Gateway task did not stop.' }
+    Start-Sleep -Milliseconds 200
+  }
+  Write-Output 'stopped'
+}
+'@
+    $startTaskScript = @'
+$ErrorActionPreference = 'Stop'
+Start-ScheduledTask -TaskName '__TASK__'
 '@
     $removeTaskScript = @'
 $ErrorActionPreference = 'Stop'
@@ -89,7 +101,7 @@ const { createHash } = require('node:crypto');
 const { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require('node:fs');
 const { basename, dirname, join } = require('node:path');
 const zlib = require('node:zlib');
-const [manifestFile, archiveFile, root] = process.argv.slice(2);
+const [manifestFile, archiveFile, root, phase] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
 if (manifest.version !== 1 || manifest.algorithm !== 'sha256-layout-v1') {
   throw new Error(`Unsupported Gateway manifest (${manifest.algorithm} version ${manifest.version})`);
@@ -156,15 +168,19 @@ if (JSON.stringify([...included].sort()) !== JSON.stringify(expected)) throw new
 if (!included.some(name => basename(name) === program)) {
   throw new Error(`the Hub publishes no ${goos}/${goarch} Gateway program`);
 }
-for (const name of included) {
-  const target = join(root, name);
-  mkdirSync(dirname(target), { recursive: true });
-  const temporary = `${target}.connect.tmp`;
-  rmSync(temporary, { force: true });
-  writeFileSync(temporary, files.get(name));
-  renameSync(temporary, target);
+if (phase === 'install') {
+  for (const name of included) {
+    const target = join(root, name);
+    mkdirSync(dirname(target), { recursive: true });
+    const temporary = `${target}.connect.tmp`;
+    rmSync(temporary, { force: true });
+    writeFileSync(temporary, files.get(name));
+    renameSync(temporary, target);
+  }
+  writeFileSync(join(root, 'release-revision'), `${manifest.revision}\n`, { mode: 0o600 });
+} else if (phase !== 'verify') {
+  throw new Error('Unknown Gateway installation phase');
 }
-writeFileSync(join(root, 'release-revision'), `${manifest.revision}\n`, { mode: 0o600 });
 process.stdout.write(`${program}\t${manifest.revision}\n`);
 '@
     # The operator configuration is the Go gateway's config.json: the working
@@ -192,15 +208,15 @@ try {
 }
 '@
     function Invoke-GatewayNode([string]$Script, [string[]]$ScriptArguments) {
-        $stdin = $Script | & $node @ScriptArguments
-        if ($LASTEXITCODE -ne 0) { throw ($stdin | Out-String).Trim() }
-        return ($stdin | Out-String).Trim()
+        $output = $Script | & $node - @ScriptArguments
+        if ($LASTEXITCODE -ne 0) { throw "Gateway Node step failed (exit $LASTEXITCODE)." }
+        return ($output | Out-String).Trim()
     }
 
-    function Invoke-GatewayTask([string]$Script) {
+    function Invoke-GatewayTask([string]$Script, [string]$ProgramPath = '') {
         $quoted = { param($value) ($value -replace "'", "''") }
         $filled = $Script.Replace('__TASK__', & $quoted $taskName).Replace('__LAUNCHER__', & $quoted $launcherFile)
-        $filled = $filled.Replace('__PROGRAM__', & $quoted $args[0]).Replace('__ROOT__', & $quoted $root)
+        $filled = $filled.Replace('__PROGRAM__', & $quoted $ProgramPath).Replace('__ROOT__', & $quoted $root)
         return Invoke-GatewayPowerShell $filled
     }
 
@@ -281,12 +297,12 @@ try {
             throw 'The Windows Gateway directory is not private.'
         }
 
-        $work = Join-Path $root '.connect'
-        if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+        $work = Join-Path $root ('.connect.' + [Guid]::NewGuid().ToString('N'))
         $null = New-Item -Path $work -ItemType Directory
+        $resumePreviousTask = $false
         try {
             $goarch = & $node -e 'process.stdout.write(({x64:"amd64",arm64:"arm64"})[process.arch] ?? process.arch)'
-            if ($LASTEXITCODE -ne 0 -or $goarch -notin @('amd64', 'arm64')) { throw 'Unsupported Windows Gateway architecture.' }
+            if ($LASTEXITCODE -ne 0 -or $goarch -ne 'amd64') { throw 'The Hub publishes only the Windows x64 Gateway. Use x64 Node.js on a supported Windows host.' }
             $platform = "windows-$goarch"
             # Fetch only the matching Windows Gateway plus shared Pi assets.
             $manifestFile = Join-Path $work 'manifest.json'
@@ -304,15 +320,12 @@ try {
                 --max-time 600 --continue-at - --progress-bar --output $archiveFile "$hubUrl$archiveDownload"
             if ($LASTEXITCODE -ne 0) { throw 'Gateway download failed.' }
 
-            $installed = Invoke-GatewayNode $installReleaseScript @('-e', $manifestFile, $archiveFile, $root)
-            if ($installed -notmatch "^(hub-fleet-gateway-windows-[a-z0-9_]+\.exe)\t([0-9a-f]{64})$") {
+            $verified = Invoke-GatewayNode $installReleaseScript @($manifestFile, $archiveFile, $root, 'verify')
+            if ($verified -notmatch "^(hub-fleet-gateway-windows-[a-z0-9_]+\.exe)\t([0-9a-f]{64})$") {
                 throw 'The Gateway release could not be verified and installed.'
             }
             $programName = $Matches[1]
             Write-Host "Verified the Gateway release $($Matches[2])."
-            $program = Join-Path (Join-Path $root 'bin') $programName
-            if (!(Test-Path -LiteralPath $program -PathType Leaf)) { throw "The installed Gateway program is missing: $program" }
-
             if (!$upgradingOnly) {
                 $workingDirectory = Read-Host "Pi working directory [$HOME]"
                 if (!$workingDirectory) { $workingDirectory = $HOME }
@@ -334,8 +347,17 @@ try {
                 $configurePi = Read-Host 'Configure this Hub for local Pi? [y/N]'
                 $piKey = ''
                 if ($configurePi -match '^[yY]') { $piKey = Read-Host "Hub API key for $hubUrl (Pi model access only, not the enrollment token)" }
+            }
 
-                Invoke-GatewayNode $writeConfigScript @('-e', (Join-Path $root 'config.json'), $workingDirectory) | Out-Null
+            # Stop only after verification and prompts, before Windows replaces
+            # the executable. If setup fails, try to restart the prior task.
+            $resumePreviousTask = (Invoke-GatewayTask $stopTaskScript) -eq 'stopped'
+            $null = Invoke-GatewayNode $installReleaseScript @($manifestFile, $archiveFile, $root, 'install')
+            $program = Join-Path (Join-Path $root 'bin') $programName
+            if (!(Test-Path -LiteralPath $program -PathType Leaf)) { throw "The installed Gateway program is missing: $program" }
+
+            if (!$upgradingOnly) {
+                Invoke-GatewayNode $writeConfigScript @((Join-Path $root 'config.json'), $workingDirectory) | Out-Null
 
                 # Pairing happens before the task is registered: a Hub this Gateway
                 # cannot enroll with leaves the installed files in place but never
@@ -345,8 +367,8 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw "Gateway enrollment with $hubUrl failed (exit $LASTEXITCODE)." }
             }
 
-            $null = Invoke-GatewayTask $stopTaskScript $program
             $null = Invoke-GatewayTask $registerTaskScript $program
+            $resumePreviousTask = $false
 
             if (!$upgradingOnly -and $configurePi -match '^[yY]' -and $piKey) {
                 # Local Pi provider setup is the installer's Node step: it imports the
@@ -357,21 +379,13 @@ try {
                 } catch { Write-Warning "Local Pi setup failed; continuing with Gateway startup: $($_.Exception.Message)" }
             }
 
-            # The Gateway logs the moment a Hub connection is accepted; that is the
-            # connection confirmation this installer reports, from the log the task
-            # itself writes.
-            $connected = $false
-            if (!$upgradingOnly) {
-                for ($attempt = 0; $attempt -lt 60; $attempt++) {
-                    if ((Test-Path -LiteralPath $gatewayLog -PathType Leaf) -and
-                        (Select-String -LiteralPath $gatewayLog -Pattern 'hub connected' -Quiet)) { $connected = $true; break }
-                    Start-Sleep -Seconds 1
-                }
-            }
-            if ($connected) { Write-Host "Gateway is running and connected to $hubUrl." }
-            else { Write-Warning "Gateway task is registered; it will keep trying to connect. Inspect $gatewayLog." }
+            Write-Host "Gateway task started. Check this device's connection status in the Hub, or inspect $gatewayLog."
             Write-Host "Gateway commands: upgrade with & '$program' upgrade; uninstall by running the installed connect.ps1 with --uninstall."
         } finally {
+            if ($resumePreviousTask) {
+                try { $null = Invoke-GatewayTask $startTaskScript }
+                catch { Write-Warning "Could not restart the previous Gateway task: $($_.Exception.Message)" }
+            }
             if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
         }
     } finally { $env:Path = $originalPath }

@@ -10,7 +10,7 @@ fail() { echo "$*" >&2; exit 1; }
 : "${HUB_ENGINE_HUB_URL:?Use the enrollment command supplied by the Hub.}"
 : "${HUB_ENGINE_ENROLL_TOKEN:?Use the enrollment command supplied by the Hub.}"
 [[ "$(uname -s)" == Linux ]] || fail 'Linux is required.'
-for tool in curl systemctl loginctl openssl; do
+for tool in curl gzip systemctl loginctl openssl; do
   command -v "$tool" >/dev/null || fail "$tool is required."
 done
 case "$(uname -m)" in
@@ -33,6 +33,32 @@ prompt_on_terminal() {
 install_dir="$HOME/.hub-engine-daemon"
 unit_dir="$HOME/.config/systemd/user"
 unit_path="$unit_dir/hub-engine-daemon.service"
+checkpoint="$install_dir/enrollment.pending"
+proof_file="$install_dir/enrollment-proof"
+fingerprint=$(printf '%s\n%s\n' "$HUB_ENGINE_HUB_URL" "$HUB_ENGINE_ENROLL_TOKEN" | openssl dgst -sha256)
+
+finish_enrollment() {
+  if ! HUB_ENGINE_HUB_URL="$HUB_ENGINE_HUB_URL" HUB_ENGINE_ENROLL_TOKEN="$HUB_ENGINE_ENROLL_TOKEN" \
+    HUB_ENGINE_DEVICE_NAME="$device_name" HUB_ENGINE_HOST="$profile" \
+    HUB_ENGINE_MONITOR_ONLY="$monitor_only" HUB_ENGINE_PUBLIC_URL="$data_plane" \
+    HUB_ENGINE_ENROLL_PROOF_FILE="$proof_file" HUB_ENGINE_TOKEN_FILE="$install_dir/data-token" \
+    HUB_ENGINE_ENROLL_STATE_FILE="$install_dir/enrollment.json" "$install_dir/hub-engine-daemon" enroll; then
+    fail 'Enrollment did not finish locally. Retry the original command on this host; keep the local enrollment state.'
+  fi
+  rm -f -- "$checkpoint" "$proof_file"
+}
+
+if [[ ! -L $install_dir && -f $checkpoint && ! -L $checkpoint && ! -L $proof_file && -s $proof_file && -x $install_dir/hub-engine-daemon && ! -L $unit_path && -f $unit_path ]]; then
+  {
+    IFS= read -r previous_fingerprint && IFS= read -r profile && IFS= read -r monitor_only &&
+      IFS= read -r device_name && IFS= read -r data_plane
+  } < "$checkpoint" || fail 'Invalid pending enrollment checkpoint.'
+  [[ $previous_fingerprint == "$fingerprint" ]] || fail 'A LAN enrollment is pending; retry its original Hub command.'
+  systemctl --user enable --now hub-engine-daemon.service
+  finish_enrollment
+  printf 'hub-engine-daemon LAN enrollment completed.\n'
+  exit 0
+fi
 
 profile=${HUB_ENGINE_HOST:-}
 if [[ -z "$profile" ]]; then
@@ -117,13 +143,21 @@ cleanup() {
 trap cleanup EXIT
 
 printf 'Fetching the hub-engine-daemon binary (%s)...\n' "$goarch"
-curl -fsSL --retry 3 "$HUB_ENGINE_HUB_URL/engine/binary?arch=$goarch&token=$HUB_ENGINE_ENROLL_TOKEN" \
-  -o "$install_dir/hub-engine-daemon"
+curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --max-time 600 \
+  "$HUB_ENGINE_HUB_URL/engine/binary?arch=$goarch&token=$HUB_ENGINE_ENROLL_TOKEN" -o "$install_dir/download"
+# Detect gzip by its header, not by successful decompression: a damaged gzip
+# must fail installation instead of being marked executable as a raw binary.
+if [[ $(od -An -N2 -tx1 "$install_dir/download" | tr -d '[:space:]') == 1f8b ]]; then
+  gzip -dc "$install_dir/download" > "$install_dir/hub-engine-daemon"
+  rm -f -- "$install_dir/download"
+else
+  mv -- "$install_dir/download" "$install_dir/hub-engine-daemon"
+fi
 chmod 0700 "$install_dir/hub-engine-daemon"
 # Probe local control capability with the fresh binary. The Spark probes check
 # the commands they need without using cached sudo authorization and never
-# change a mode during onboarding. Control is a scope the Admin grants on the
-# Hub (spec 63); the probe only reports capability.
+# change a mode during onboarding. The Hub enables mode control only when
+# the enrolled daemon reports the capability (spec 63).
 if [[ $monitor_only != 1 ]]; then
   if [[ $profile == spark && -z $static_profile ]]; then
     control_available=yes
@@ -220,27 +254,18 @@ if [[ "$ready" != 1 ]]; then
   fail 'The hub-engine-daemon listener or engine profile did not become ready; enrollment was not submitted.'
 fi
 
-# The single redeem runs last: there is no tailnet admission to resume, so a
-# failed call is a clean retry of the whole command.
-if [[ $monitor_only == 1 ]]; then
-  HUB_ENGINE_HUB_URL="$HUB_ENGINE_HUB_URL" HUB_ENGINE_ENROLL_TOKEN="$HUB_ENGINE_ENROLL_TOKEN" \
-    HUB_ENGINE_DEVICE_NAME="$device_name" HUB_ENGINE_HOST="$profile" \
-    HUB_ENGINE_MONITOR_ONLY=1 \
-    HUB_ENGINE_ENROLL_STATE_FILE="$install_dir/enrollment.json" \
-    "$install_dir/hub-engine-daemon" enroll
-else
-  HUB_ENGINE_HUB_URL="$HUB_ENGINE_HUB_URL" HUB_ENGINE_ENROLL_TOKEN="$HUB_ENGINE_ENROLL_TOKEN" \
-    HUB_ENGINE_DEVICE_NAME="$device_name" HUB_ENGINE_HOST="$profile" \
-    HUB_ENGINE_MONITOR_ONLY=0 HUB_ENGINE_PUBLIC_URL="$data_plane" \
-    HUB_ENGINE_TOKEN_FILE="$install_dir/data-token" HUB_ENGINE_ENROLL_STATE_FILE="$install_dir/enrollment.json" \
-    "$install_dir/hub-engine-daemon" enroll
-fi
+# Do not remove the installation after submitting the redeem: the Hub may
+# commit even if the reply is lost. Save the exact inputs before the request.
+openssl rand -base64 32 | tr '/+' '_-' | tr -d '=' > "$proof_file"
+printf '%s\n' "$fingerprint" "$profile" "$monitor_only" "$device_name" "$data_plane" > "$checkpoint.tmp"
+mv -- "$checkpoint.tmp" "$checkpoint"
 trap - EXIT
+finish_enrollment
 if [[ $monitor_only == 1 ]]; then
   printf 'hub-engine-daemon is enrolled on the LAN as a monitor-only device.\n'
 else
   printf 'hub-engine-daemon is enrolled and running on %s.\n' "$data_plane"
 fi
 if [[ -n $control_available ]]; then
-  printf 'Mode control is available; grant it to this device in the Hub Admin UI.\n'
+  printf 'Mode control is available once the daemon connects to the Hub.\n'
 fi

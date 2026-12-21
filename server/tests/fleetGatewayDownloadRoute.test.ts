@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -314,6 +314,42 @@ describe('Gateway program downloads', () => {
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(manifest.archive.sha256);
     const extracted = expandTar(await import('node:zlib').then(zlib => zlib.gunzipSync(bytes)));
     expect([...extracted.keys()].sort()).toEqual(expected.map(member => member.tar).sort());
+  });
+
+  it('runs the Windows installer Node helpers through stdin with real release arguments', async () => {
+    await startApp();
+    const source = await (await realFetch(`${baseUrl}/connect.ps1`)).text();
+    expect(source).toContain('$Script | & $node - @ScriptArguments');
+    const release = /\$installReleaseScript = @'\r?\n([\s\S]*?)\r?\n'@/.exec(source)?.[1];
+    const configure = /\$writeConfigScript = @'\r?\n([\s\S]*?)\r?\n'@/.exec(source)?.[1];
+    expect(release).toBeTruthy();
+    expect(configure).toBeTruthy();
+    const response = await realFetch(`${baseUrl}/downloads/fleet-gateway/manifest.json?platform=windows-amd64`);
+    expect(response.status).toBe(200);
+    const manifest = await response.json() as PublishedManifest;
+    const archive = await realFetch(`${baseUrl}${manifest.archive.download}`);
+    expect(archive.status).toBe(200);
+    const work = mkdtempSync(join(tmpdir(), 'gateway-windows-node-'));
+    try {
+      const manifestFile = join(work, 'manifest.json');
+      const archiveFile = join(work, 'archive.tar.gz');
+      const root = join(work, 'installed');
+      const config = join(root, 'config.json');
+      writeFileSync(manifestFile, JSON.stringify(manifest));
+      writeFileSync(archiveFile, Buffer.from(await archive.arrayBuffer()));
+      const verifyOrInstall = (phase: string) => execFileSync(process.execPath, ['-', manifestFile, archiveFile, root, phase], {
+        // Emulate the architecture of the Windows Node process on any CI host.
+        input: `Object.defineProperty(process, 'arch', { value: 'x64' });\n${release}`, encoding: 'utf8',
+      });
+      expect(verifyOrInstall('verify').trim()).toBe(`hub-fleet-gateway-windows-amd64.exe\t${manifest.revision}`);
+      expect(existsSync(root)).toBe(false);
+      verifyOrInstall('install');
+      expect(readFileSync(join(root, 'release-revision'), 'utf8').trim()).toBe(manifest.revision);
+      execFileSync(process.execPath, ['-', config, 'C:\\Users\\Gateway User'], { input: configure });
+      expect(JSON.parse(readFileSync(config, 'utf8')).defaultWorkingDirectory).toBe('C:\\Users\\Gateway User');
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   });
 
   it('exposes nothing outside the published layout as a Gateway download', async () => {

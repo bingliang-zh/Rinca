@@ -377,7 +377,7 @@ process.stdout.write(join(stagedDir, 'bin', program));
 NODE
 )"
 [[ -n "$gateway_program" && -x "$gateway_program" ]] || { echo 'The Gateway release does not carry a usable program for this platform.' >&2; exit 1; }
-echo "Verified the Gateway release $(node --input-type=module -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).revision)' "$work_dir/manifest.json")."
+echo "Verified the Gateway release $(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).revision)' "$work_dir/manifest.json")."
 
 # Install the verified members under the paths the manifest names: `app/` Node
 # programs, `bin/` Gateway programs under their published names, installer copies at
@@ -551,22 +551,10 @@ fi
 printf '%s\n' "$global_command" > "$gateway_dir/global-bin-path"
 case ":$original_path:" in *":$global_bin:"*) ;; *) echo "Add $global_bin to PATH to run hub-fleet-gateway from a new terminal." >&2 ;; esac
 
-# The Gateway logs the moment a Hub connection is accepted; that is the connection
-# confirmation this installer reports, from the log the service itself writes.
-if [[ "$upgrading_only" == 0 ]]; then
-  connected=0
-  for _ in $(seq 1 60); do
-    if grep -q 'hub connected' "$gateway_dir/gateway.log" 2>/dev/null; then connected=1; break; fi
-    service_running || { echo 'The Gateway service is not running; inspect the service log.' >&2; break; }
-    sleep 1
-  done
-  if [[ "$connected" == 1 ]]; then
-    echo "Gateway service is running and connected to ${hub_url}."
-  else
-    echo 'Gateway service is running; it will keep trying to connect. Inspect its log with: tail -f '"$gateway_dir"'/gateway.log' >&2
-  fi
+if service_running; then
+  echo "Gateway service is running. Check this device's connection status in the Hub."
 else
-  echo "Gateway service is running; it will keep trying to connect to configured Hubs."
+  echo 'Gateway service is not currently running; inspect the service status and log below.' >&2
 fi
 service_commands() {
   case "$(uname -s)" in

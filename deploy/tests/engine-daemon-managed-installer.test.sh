@@ -27,7 +27,7 @@ case "${0##*/}" in
   curl)
     if [[ $* == *--head* ]]; then
       if [[ ${CUT:-} == transport ]]; then echo 'curl: transient transport failure' >&2; exit 7; fi
-      if [[ ${CUT:-} == expired ]]; then printf 403; else printf 200; fi
+      case ${CUT:-} in expired) printf 403 ;; busy) printf 503 ;; *) printf 200 ;; esac
       exit
     fi
     printf '%s\n' download >> "$HOME/downloads"
@@ -96,5 +96,10 @@ export HOME="$TMP/transport"
 mkdir "$HOME"
 if CUT=transport bash "$ROOT/server/engine/managed-enroll.sh" >"$HOME/output" 2>&1; then exit 1; fi
 grep -q 'This check is read-only and does not consume the token; retry this same command' "$HOME/output"
+[[ ! -e "$HOME/.hub-engine-daemon-managed" ]]
+export HOME="$TMP/busy"
+mkdir "$HOME"
+if CUT=busy bash "$ROOT/server/engine/managed-enroll.sh" >"$HOME/output" 2>&1; then exit 1; fi
+grep -q 'HTTP 503).*Retry this same command' "$HOME/output"
 [[ ! -e "$HOME/.hub-engine-daemon-managed" ]]
 printf 'Managed engine-daemon installer interruption orchestration passed\n'

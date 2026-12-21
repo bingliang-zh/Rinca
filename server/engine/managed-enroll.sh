@@ -20,7 +20,11 @@ if ! enrollment_status=$(curl --proto '=https' --silent --show-error --location 
   --output /dev/null --write-out '%{http_code}' "$binary_url"); then
   fail 'Could not reach the original Hub to verify enrollment. This check is read-only and does not consume the token; retry this same command when connectivity returns.'
 fi
-[[ $enrollment_status == 2?? ]] || fail 'The enrollment is expired, revoked, or not recoverable. Check Hub connectivity and retry this same command; if the Hub confirms rejection, request a fresh enrollment.'
+case "$enrollment_status" in
+  2??) ;;
+  401|403) fail 'The Hub rejected this enrollment. Check whether it expired or was revoked.' ;;
+  *) fail "The Hub could not verify enrollment (HTTP $enrollment_status). Retry this same command; this check does not consume the token." ;;
+esac
 root="$HOME/.hub-engine-daemon-managed"
 pairings="$root/pairings"
 binary="$root/hub-engine-daemon"
@@ -53,7 +57,7 @@ if [[ ! -f $binary ]]; then
       "$binary_url" --output "$scratch"
   fi
   unpacked=$(mktemp "$root/.binary.XXXXXXXX")
-  if gzip -t "$scratch" 2>/dev/null; then
+  if [[ $(od -An -N2 -tx1 "$scratch" | tr -d '[:space:]') == 1f8b ]]; then
     gzip -dc "$scratch" > "$unpacked"
     rm -f -- "$scratch"
     scratch=$unpacked

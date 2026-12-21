@@ -456,6 +456,31 @@ it('binds a LAN data plane on an auth-off Hub and rejects non-LAN shapes', async
   });
 });
 
+it('replays a committed LAN enrollment only to the installer holding its original proof', async () => {
+  vi.stubEnv('TRUSTED_LAN_MODE', '1');
+  const { id, token } = createEngineEnrollment('lan retry');
+  const proof = 'c'.repeat(43);
+  await withEnroll(async (_enroll, origin) => {
+    const submit = (continuation: string) => fetch(`${origin}/engine/enroll`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'X-Engine-Continuation': continuation },
+      body: JSON.stringify({ token, hostname: 'engine', platform: 'Linux', profile: 'rebecca',
+        dataPlane: { baseUrl: 'http://192.168.7.30:8192', token: 'a'.repeat(64) } }),
+    });
+    expect((await submit(token)).status).toBe(400);
+    const initial = await submit(proof);
+    expect(initial.status).toBe(200);
+    expect((await fetch(`${origin}/engine/enroll.sh?token=${token}`)).status).toBe(200);
+    expect((await submit('')).status).toBe(401);
+    expect((await submit('z'.repeat(43))).status).toBe(401);
+    const retry = await submit(proof);
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual(await initial.json());
+    expect(getDb().prepare('SELECT count(*) AS n FROM engine_devices').get()).toEqual({ n: 1 });
+    await revokeEngineEnrollment(id);
+    expect((await submit(proof)).status).toBe(401);
+  });
+});
+
 it('enrolls a monitor-only device on an auth-off Hub without any data plane', async () => {
   vi.stubEnv('TRUSTED_LAN_MODE', '1');
   const pending = createEngineEnrollment('lan worker');

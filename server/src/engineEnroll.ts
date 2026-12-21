@@ -457,6 +457,12 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     || !verifiesContinuation(continuation, pending.continuation_token_hash))) {
     res.status(403).json({ error: 'invalid_tailnet_continuation' }); return;
   }
+  // Trusted-LAN installers also persist a separate local proof before the
+  // redeem. Old standalone clients may omit the proof, but cannot replay.
+  const lanReplay = hubNetworkMode() === 'auth-off' && continuation !== '';
+  if (lanReplay && (!TOKEN.test(continuation) || continuation === token)) {
+    res.status(400).json({ error: 'invalid_enrollment_continuation' }); return;
+  }
   if (pending.tailnet_recovering !== null) { res.status(409).json({ error: 'tailnet_admission_busy' }); return; }
   // The client-provided registration receipt retired with the enroll retry
   // ceremony; a device token is always Hub-generated (spec 63).
@@ -471,10 +477,9 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   // (spec 63); the same credential authenticates the dialed connection.
   const deviceToken = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
-  // Auth-on installs keep the fresh token sealed to the continuation holder
-  // until the device proves it received the reply by dialing with it; a lost
-  // reply then replays instead of stranding a consumed enrollment (spec 63).
-  const finalizeTokenBox = authBound || link ? sealAdmission(deviceToken, continuation, pending.id) : null;
+  // Keep the device token sealed to the installer proof for the enrollment TTL
+  // so a lost reply does not strand a consumed enrollment (spec 63).
+  const finalizeTokenBox = authBound || link || lanReplay ? sealAdmission(deviceToken, continuation, pending.id) : null;
   const id = transaction((db) => {
     const enrollment = db.prepare(`UPDATE engine_enrollments
       SET used_at = ?, device_id = ?, continuation_token_hash = NULL, tailnet_key_box = NULL,

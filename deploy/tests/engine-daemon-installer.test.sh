@@ -36,13 +36,19 @@ case "${0##*/}" in
     exit 1 ;;
   openssl)
     if [[ $1 == dgst ]]; then shasum -a 256; exit; fi
+    if [[ $2 == -base64 ]]; then printf 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n'; exit; fi
     sequence=0
     if [[ -f "$HOME/openssl-sequence" ]]; then sequence=$(<"$HOME/openssl-sequence"); fi
     printf '%d\n' "$((sequence+1))" > "$HOME/openssl-sequence"
     printf '%064d\n' "$sequence" ;;
   curl)
     if [[ "$*" == *'/engine/binary?arch=arm64&token='* ]]; then
-      cp "$FAKE_AGENT" "${@: -1}"
+      printf 'download\n' >> "$HOME/downloads"
+      case ${FAKE_BINARY:-raw} in
+        gzip) gzip -c "$FAKE_AGENT" > "${@: -1}" ;;
+        corrupt) printf '\037\213invalid' > "${@: -1}" ;;
+        *) cp "$FAKE_AGENT" "${@: -1}" ;;
+      esac
     elif [[ "$*" == *'/engine/tailnet-key'* ]]; then
       # An auth-off Hub has no admission to mint (404).
       printf 'FAIL: auth-off installer requested a tailnet key\n' >> "$HOME/tailnet-key.log"
@@ -89,6 +95,7 @@ else
   [[ $HUB_ENGINE_PUBLIC_URL == "http://$FAKE_LAN:8192" ]]
 fi
 # The device token is the only credential the state file carries (spec 63).
+cat "$HUB_ENGINE_ENROLL_PROOF_FILE" >> "$HOME/proofs"
 if [[ ${FAKE_ENROLL_FAIL:-0} == 1 ]]; then exit 1; fi
 printf '{"device_token":"0123456789012345678901234567890123456789abc"}\n' > "$HUB_ENGINE_ENROLL_STATE_FILE"
 touch "$HOME/registered"
@@ -148,6 +155,23 @@ mkdir -p "$HOME"
 HUB_ENGINE_LAN_ADDRESS=10.1.2.3 FAKE_LAN_UNUSED=1 HUB_ENGINE_HOST=spark HUB_ENGINE_DEVICE_NAME='Pinned Spark' EXPECTED_DEVICE_NAME='Pinned Spark' \
   bash "$ROOT/server/engine/enroll.sh"
 grep -qx 'HUB_ENGINE_BIND=10.1.2.3' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
+
+# A gzip download executes normally. A redeem failure preserves the same
+# proof and does not repeat downloads or prompts on the original command.
+export HOME="$TMP/resume"
+mkdir "$HOME"
+if FAKE_BINARY=gzip FAKE_ENROLL_FAIL=1 HUB_ENGINE_HOST=spark HUB_ENGINE_DEVICE_NAME='Resume Spark' EXPECTED_DEVICE_NAME='Resume Spark' \
+  bash "$ROOT/server/engine/enroll.sh"; then exit 1; fi
+[[ -f "$HOME/.hub-engine-daemon/enrollment.pending" && ! -e "$HOME/registered" ]]
+if HUB_ENGINE_ENROLL_TOKEN=other EXPECTED_DEVICE_NAME='Resume Spark' run_without_terminal; then exit 1; fi
+HUB_ENGINE_HOST= EXPECTED_DEVICE_NAME='Resume Spark' run_without_terminal
+[[ -f "$HOME/registered" && ! -e "$HOME/.hub-engine-daemon/enrollment-proof" ]]
+[[ $(wc -l < "$HOME/downloads") == 1 && $(wc -l < "$HOME/proofs") == 2 && $(sort -u "$HOME/proofs" | wc -l) == 1 ]]
+
+export HOME="$TMP/corrupt"
+mkdir "$HOME"
+if FAKE_BINARY=corrupt HUB_ENGINE_HOST=spark bash "$ROOT/server/engine/enroll.sh"; then exit 1; fi
+[[ ! -e "$HOME/.hub-engine-daemon" && ! -e "$HOME/registered" ]]
 
 export HOME="$TMP/no-profile"
 mkdir "$HOME"
