@@ -35,12 +35,12 @@ func TestHostProfileTables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"strata", "tensorfold-qwen38", "basalt"} {
+	for _, id := range []string{"strata", "tensorfold-qwen38", "basalt", "basalt-mistral-5-nano"} {
 		if _, ok := rebecca[id]; !ok {
 			t.Errorf("rebecca missing %q", id)
 		}
 	}
-	if len(rebecca) != 3 {
+	if len(rebecca) != 4 {
 		t.Errorf("rebecca has %d profiles", len(rebecca))
 	}
 	spark, err := ResolveHost(HostSpark)

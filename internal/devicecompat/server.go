@@ -89,7 +89,7 @@ func PatchModelsPayload(profile *CompatProfile, payload Json) (Json, error) {
 		// Basalt reports the effective runtime context in the model entry.
 		// The profile value is the model's maximum, not the active engine
 		// configuration. Never advertise more than either bound.
-		if profile.ID == "basalt" {
+		if strings.HasPrefix(profile.ID, "basalt") {
 			meta, _ := isObject(clone["meta"])
 			if active := positiveCount(meta["n_ctx"]); active != nil && *active < int64(context) {
 				context = int(*active)
@@ -372,7 +372,7 @@ func (t *TelemetrySampler) sample() {
 		return
 	}
 	label := "Strata"
-	if backend == "basalt" {
+	if strings.HasPrefix(backend, "basalt") {
 		measurement.Backend, label = "basalt", "Basalt"
 	} else if mode == ModeTensorFold {
 		label = "TensorFold"

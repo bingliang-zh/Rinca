@@ -102,8 +102,8 @@ func configureController() (*hardwarecontrol.Controller, error) {
 		StrataUnit:     env("DEVICE_STRATA_UNIT", "strata.service"),
 		TensorFoldUnit: valueOr(os.Getenv("HARDWARE_CONTROL_TENSORFOLD_UNIT"), hardwarecontrol.TensorFoldUnit),
 		BasaltUnit:     env("DEVICE_BASALT_UNIT", hardwarecontrol.BasaltUnit),
-		BasaltConfig:   env("DEVICE_BASALT_CONFIG", hardwarecontrol.BasaltConfigPath),
-		ModesFile:      env("HARDWARE_CONTROL_MODES_FILE", hardwarecontrol.DefaultModesFile),
+		BasaltConfig:   valueOr(os.Getenv("HARDWARE_CONTROL_BASALT_CONFIG"), hardwarecontrol.BasaltConfigPath),
+		ModesFile:      valueOr(os.Getenv("HARDWARE_CONTROL_MODES_FILE"), hardwarecontrol.DefaultModesFile),
 		Run:            commandRunner,
 		Endpoints: hardwarecontrol.Endpoints{
 			Systemctl:           valueOr(os.Getenv("HARDWARE_CONTROL_SYSTEMCTL"), hardwarecontrol.DefaultEndpoints.Systemctl),

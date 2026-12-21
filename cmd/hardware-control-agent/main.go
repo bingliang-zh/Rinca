@@ -215,6 +215,8 @@ func configure() (*hardwarecontrol.Controller, error) {
 		ComfyContainer:           "comfyui",
 		StrataUnit:               "strata.service",
 		TensorFoldUnit:           valueOr(os.Getenv("HARDWARE_CONTROL_TENSORFOLD_UNIT"), hardwarecontrol.TensorFoldUnit),
+		BasaltConfig:             valueOr(os.Getenv("HARDWARE_CONTROL_BASALT_CONFIG"), hardwarecontrol.BasaltConfigPath),
+		ModesFile:                valueOr(os.Getenv("HARDWARE_CONTROL_MODES_FILE"), hardwarecontrol.DefaultModesFile),
 		TensorFoldPrepareCommand: strings.TrimSpace(os.Getenv("HARDWARE_CONTROL_TENSORFOLD_PREPARE_COMMAND")),
 		EngineCompatCommand:      strings.TrimSpace(os.Getenv("HARDWARE_CONTROL_ENGINE_COMPAT_COMMAND")),
 		Run:                      commandRunner,
