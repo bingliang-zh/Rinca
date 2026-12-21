@@ -51,5 +51,7 @@ jobs:
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add mock/workspace/__visual__
           git commit -m "test(storybook): regold the Linux pixel baselines on a native amd64 runner"
-          git pull --rebase origin main
+          # The suite leaves build/runtime dirt behind; autostash keeps the
+          # rebase against a possibly-advanced main from tripping over it.
+          git pull --rebase --autostash origin main
           git push origin HEAD:main
