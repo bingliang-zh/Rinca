@@ -56,6 +56,8 @@ done
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Fleet Device Auth-Off Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
+chmod 0755 "$work/public"
+chmod 0644 "$work/public/ca.pem"
 openssl req -newkey rsa:2048 -nodes -subj '/CN=compat-hub.test' -keyout "$work/hub/server.key" -out "$work/hub/request" >/dev/null 2>&1
 printf 'subjectAltName=DNS:compat-hub.test\nextendedKeyUsage=serverAuth\n' > "$work/hub/extensions"
 openssl x509 -req -days 2 -in "$work/hub/request" -CA "$work/public/ca.pem" -CAkey "$work/ca.key" \
@@ -90,16 +92,9 @@ device_json() { act_as_device cat "$@"; }
 arrived_from() { docker exec -e 'EXPECT_PORT=4443' -e "EXPECT_PEER=$1" -e 'NO_CGNAT=1' \
   "$hub" node /lab-fixtures/probe-peer.cjs >/dev/null; }
 
-# The auth-off boundary asserts itself (spec 63): TRUSTED_LAN_MODE=1 with
-# leftover HUB_HEADSCALE_* settings is a startup configuration error. Captured
-# rather than piped into `grep -q`: an early grep exit plus pipefail would
-# report the truncated writer as the failure.
-leftover=$(docker run --rm --network=none -v "$work/hub-data:/lab-state/data" \
-  -e AI_PROXY_HUB_DATA_DIR=/lab-state/data -e TRUSTED_LAN_MODE=1 \
-  -e HUB_HEADSCALE_LOGIN_URL=https://leftover.test:8443 --entrypoint node "$hub_image" \
-  --disable-warning=ExperimentalWarning dist/server.js 2>&1 | sed -n 1,40p || true)
-grep -q invalid_network_mode_config <<<"$leftover" \
-  || { echo 'TRUSTED_LAN_MODE=1 with leftover HUB_HEADSCALE_* must fail startup.' >&2; exit 1; }
+# TRUSTED_LAN_MODE=1 with leftover HUB_HEADSCALE_* settings must fail startup.
+source "$fixtures/assert-invalid-network-mode.sh"
+assert_invalid_network_mode "$hub_image" -e TRUSTED_LAN_MODE=1 -e HUB_HEADSCALE_LOGIN_URL=https://leftover.test:8443
 
 docker network create "$lab" >/dev/null
 docker run -d --name "$hub" --network "$lab" --network-alias compat-hub.test --user 0 \

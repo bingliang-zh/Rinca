@@ -42,6 +42,9 @@ chmod 0755 "$work/public/hub-engine-daemon-linux-$arch"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Engine Auth-On Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
+# Readable by the container's fixture UID even when it differs from the host UID.
+chmod 0755 "$work/public"
+chmod 0644 "$work/public/ca.pem"
 sign() {
   local dir=$1 names=$2
   mkdir "$dir"
@@ -110,21 +113,11 @@ reboot_device() {
 # HUB_HEADSCALE_* is a startup configuration error, and TRUSTED_LAN_MODE=1
 # with leftover Headscale settings is one too. These containers must refuse
 # to boot long before any tailnet exists.
-bad_env() {
-  # A Hub that starts successfully would stay in the foreground; the mode
-  # violations must exit on their own, so any other outcome is a failure.
-  docker run --rm --network=none -v "$work/hub-data:/lab-state/data" \
-    -e AI_PROXY_HUB_DATA_DIR=/lab-state/data "$@" --entrypoint node "$hub_image" \
-    --disable-warning=ExperimentalWarning dist/server.js 2>&1 | sed -n 1,40p || true
-}
-# (captured, not piped into grep -q: an early grep exit plus pipefail would
-# report the truncated writer as the failure.)
-incomplete=$(bad_env -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443 -e HUB_HEADSCALE_API_URL=https://compat-headscale.test:8443)
-grep -q invalid_network_mode_config <<<"$incomplete" \
-  || { echo 'An authenticated Hub with an incomplete HUB_HEADSCALE_* set must fail startup.' >&2; exit 1; }
-leftover=$(bad_env -e TRUSTED_LAN_MODE=1 -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443)
-grep -q invalid_network_mode_config <<<"$leftover" \
-  || { echo 'TRUSTED_LAN_MODE=1 with leftover HUB_HEADSCALE_* must fail startup.' >&2; exit 1; }
+source "$fixtures/assert-invalid-network-mode.sh"
+assert_invalid_network_mode "$hub_image" \
+  -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443 -e HUB_HEADSCALE_API_URL=https://compat-headscale.test:8443
+assert_invalid_network_mode "$hub_image" \
+  -e TRUSTED_LAN_MODE=1 -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443
 
 cat > "$work/hs/config.yaml" <<'YAML'
 server_url: https://compat-headscale.test:8443
