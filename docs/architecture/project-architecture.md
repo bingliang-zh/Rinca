@@ -100,7 +100,7 @@ flowchart TB
       hw_poller["Hardware Monitor<br/>snapshots from daemon connection"]
       hw_control["Hardware Control API<br/>Admin session + CSRF<br/>device catalog with legacy enum fallback"]
       unified_enroll["Unified device enrollment<br/>mint 24h single-use enrollment tokens (Admin + CSRF; Fleet UI for fleet)<br/>hash-only device tokens; Fleet device-surface confirmation<br/>tailnet admission in auth-on only"]
-      compat_headscale["Managed Headscale (required in auth-on, absent in LAN-only)<br/>private management API; HTTPS client control<br/>server-assigned tags; Hub-generated default-deny policy"]
+      compat_headscale["Managed Headscale (required in auth-on, absent in LAN-only)<br/>co-located profile-gated Compose service on this Hub's network<br/>private management API; HTTPS client control<br/>server-assigned tags; Hub-generated default-deny policy"]
       fleet_devices["Fleet device management<br/>/connect.sh + /connect.ps1<br/>Gateway manifest + archive, five bundled binaries<br/>/api/fleet/enroll, devices<br/>/api/fleet/device/* token auth<br/>per-key ownership + device token hashes"]
       fleet_transport["Device transports<br/>standard WebSocket over TCP<br/>per-device connection registry (fleet and engine daemon)"]
       fleet_browser["Fleet browser transport<br/>one ticket-authenticated WebSocket per Fleet tab<br/>owner-scoped topics + bounded terminal streams"]
