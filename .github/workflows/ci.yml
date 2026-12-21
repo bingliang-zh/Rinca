@@ -1,0 +1,64 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push revalidates the whole gate; an older in-flight run adds nothing.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # No secret may ever live in this repository's history (spec 63 hygiene):
+  # the OSS scanner audits every commit of every branch, not just the diff.
+  secret-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Pinned OSS scanner (MIT): v8 needs no license key; the image keeps
+      # the runner clean and the version reproducible.
+      - name: gitleaks full-history audit
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" \
+            ghcr.io/gitleaks/gitleaks:v8.23.1 \
+            git /repo --redact --no-banner
+
+  # The single guard: the whole repository gate runs as one command chain.
+  test-all:
+    needs: secret-audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      # The Storybook AI review talks to the self-hosted inference endpoint;
+      # the key is a repository secret, never committed, masked in logs and
+      # unavailable to fork PRs.
+      STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: bufbuild/buf-setup-action@v1.50.1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      # Chromium for the host-side Playwright layers (Fleet E2E, browser and
+        # admin regressions); the pinned versions come from the lockfile.
+      - name: Install Playwright browsers
+        run: pnpm --filter agent-workspace-mock --filter @hub/e2e --filter @hub/admin exec playwright install --with-deps chromium
+      - name: Fail fast on a missing AI key
+        run: test -n "$STORYBOOK_AI_API_KEY" || { echo '::error::STORYBOOK_AI_API_KEY secret is not configured'; exit 1; }
+      - run: pnpm test:all
