@@ -118,7 +118,9 @@ func verifyRebeccaObservedMode(controller *hardwarecontrol.Controller) error {
 	defer cancel()
 	observed, err := controller.Observed(ctx)
 	if err == nil && observed.GetReady() && observed.GetClassification() == controlv1.ModeClassification_MODE_CLASSIFICATION_SINGLE_PROFILE {
-		if _, known := hardwarecontrol.CompatProfileOf(observed.GetModeId()); known {
+		// The catalog decides: a mode that only exists in the modes file is
+		// just as real as one compiled into the registry.
+		if _, known := controller.ConfiguredCompatProfile(observed.GetModeId()); known {
 			return nil
 		}
 	}
