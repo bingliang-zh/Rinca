@@ -333,10 +333,5 @@ func pin(dir string, identity Identity) error {
 	if err := os.Link(file.Name(), path); err != nil {
 		return err
 	}
-	stateDir, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer stateDir.Close()
-	return stateDir.Sync()
+	return privatefs.SyncDir(dir)
 }
