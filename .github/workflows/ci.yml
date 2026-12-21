@@ -17,7 +17,7 @@ jobs:
   # No secret may ever live in this repository's history (spec 63 hygiene):
   # the OSS scanner audits every commit of every branch, not just the diff.
   secret-audit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # pinned: Playwright 1.56 has no ubuntu26 build yet
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +37,7 @@ jobs:
   # The single guard: the whole repository gate runs as one command chain.
   test-all:
     needs: secret-audit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # pinned: Playwright 1.56 has no ubuntu26 build yet
     timeout-minutes: 150
     env:
       # The Storybook AI review talks to the self-hosted inference endpoint;
