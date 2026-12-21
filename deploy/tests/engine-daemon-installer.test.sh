@@ -131,11 +131,11 @@ done
 for entered in '' 'Lab rack'; do
   export HOME="$TMP/interactive-${entered:+custom}/spark"
   mkdir -p "$HOME"
-  log=$(printf '%s\n' spark "$entered" | HUB_ENGINE_HOST= HUB_ENGINE_DEVICE_NAME= \
+  log=$(printf '%s\n' '' spark "$entered" | HUB_ENGINE_HOST= HUB_ENGINE_DEVICE_NAME= \
     EXPECTED_DEVICE_NAME="${entered:-actual-hostname}" \
     python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
     bash -c 'bash -s < "$1"' _ "$ROOT/server/engine/enroll.sh")
-  [[ "$log" == *'Device profile (rebecca or spark):'*'Device name [actual-hostname]:'* && -f "$HOME/registered" ]]
+  [[ "$log" == *'Device usage:'*'Device profile (rebecca or spark):'*'Device name [actual-hostname]:'* && -f "$HOME/registered" ]]
 done
 
 # A monitor-only device omits the data plane entirely (spec 63): no LAN
@@ -148,6 +148,17 @@ test -f "$HOME/registered"
 grep -qx 'HUB_ENGINE_MONITOR_ONLY=1' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
 grep -qx 'HUB_ENGINE_BIND=127.0.0.1' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
 [[ ! -e "$HOME/profile.ready" ]]
+
+# The unchanged piped command also works for a worker with no LAN inference
+# listener, without mode-selection environment variables.
+export HOME="$TMP/interactive-worker"
+mkdir "$HOME"
+log=$(printf '%s\n' 2 spark 'Spark worker' | HUB_ENGINE_HOST= HUB_ENGINE_MONITOR_ONLY= HUB_ENGINE_DEVICE_NAME= \
+  FAKE_READY=0 EXPECTED_DEVICE_NAME='Spark worker' \
+  python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+  bash -c 'bash -s < "$1"' _ "$ROOT/server/engine/enroll.sh")
+[[ "$log" == *'Monitor only (worker)'*'enrolled on the LAN as a monitor-only device'* ]]
+[[ -f "$HOME/registered" && ! -e "$HOME/profile.ready" ]]
 
 # A pinned LAN address wins over route discovery.
 export HOME="$TMP/pinned/spark"

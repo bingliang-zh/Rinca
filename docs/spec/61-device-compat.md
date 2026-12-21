@@ -216,7 +216,9 @@ first dial onward the Hub re-validates fresh, contract-conformant snapshots on
 the device-initiated connection — a device that cannot deliver them simply
 reads as offline. The installer reports completion when the Hub accepts the
 enrollment and returns the device token. The flow never triggers a mode
-switch. An explicitly selected monitor-only worker has no inference endpoint
+switch. First-time interactive setup asks whether to run an inference engine
+or enroll a monitor-only worker, using the same Hub-issued command in either
+case. An explicitly selected monitor-only worker has no inference endpoint
 and no data plane on any network: it declares no base URL and no
 provider API key, so it neither needs a tailnet-capable network nor serves a
 LAN listener — the mode binding never forces a data plane on it. Its

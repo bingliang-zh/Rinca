@@ -110,21 +110,34 @@ if [[ -f $runtime ]]; then
   [[ -z ${HUB_ENGINE_MONITOR_ONLY:-} || ${HUB_ENGINE_MONITOR_ONLY} == "$saved_monitor_only" ]] || fail 'This runtime already uses a different device capability.'
   export HUB_ENGINE_MONITOR_ONLY="$saved_monitor_only"
 else
+  # The installer comes through curl | bash; read choices from the terminal.
+  if [[ -z ${HUB_ENGINE_MONITOR_ONLY:-} && -z ${HUB_ENGINE_STATIC_PROFILE:-} ]]; then
+    if { true; } 3<>/dev/tty 2>/dev/null; then
+      {
+        printf 'Device usage: [1] Inference engine + monitoring  [2] Monitor only (worker) [1]: ' >&3
+        IFS= read -r -u 3 usage || fail 'Setup cancelled; enrollment was not submitted.'
+      } 3<>/dev/tty
+      case "$usage" in
+        ''|1) HUB_ENGINE_MONITOR_ONLY=0 ;;
+        2) HUB_ENGINE_MONITOR_ONLY=1 ;;
+        *) fail 'Choose 1 or 2 and retry the same enrollment command.' ;;
+      esac
+    fi
+  fi
   [[ ${HUB_ENGINE_MONITOR_ONLY:-0} == 0 || ${HUB_ENGINE_MONITOR_ONLY:-0} == 1 ]] || fail 'Invalid monitor-only selection.'
   profile=${HUB_ENGINE_HOST:-}
-  if [[ -z $profile ]]; then
-    # Both detection paths inspect only the declared loopback model listeners.
-    # An ambiguous match needs an explicit choice, never a guessed engine.
+  if [[ -z $profile && ${HUB_ENGINE_MONITOR_ONLY:-0} != 1 ]]; then
+    # Full engine setup can infer the profile from the loopback listeners.
     rebecca=$(HUB_ENGINE_HOST=rebecca "$binary" discover 2>/dev/null || true)
     spark=$(HUB_ENGINE_HOST=spark "$binary" discover 2>/dev/null || true)
     if [[ -n $rebecca && -z $spark ]]; then profile=rebecca
-    elif [[ -n $spark && -z $rebecca ]]; then profile=spark
-    else
-      {
-        printf 'Device profile (rebecca or spark): ' >&3
-        IFS= read -r -u 3 profile
-      } 3<>/dev/tty || fail 'Set HUB_ENGINE_HOST to disambiguate the local engine.'
-    fi
+    elif [[ -n $spark && -z $rebecca ]]; then profile=spark; fi
+  fi
+  if [[ -z $profile ]]; then
+    {
+      printf 'Device profile (rebecca or spark): ' >&3
+      IFS= read -r -u 3 profile
+    } 3<>/dev/tty || fail 'Choose the hardware profile on a terminal, or set HUB_ENGINE_HOST for non-interactive setup.'
   fi
   case "$profile" in
     rebecca) role=rebecca; memory=host-only ;;
@@ -155,7 +168,8 @@ else
     fi
   fi
   if [[ ${HUB_ENGINE_MONITOR_ONLY:-0} != 1 && $control == 0 && -z $static ]]; then
-    static=$(HUB_ENGINE_HOST="$profile" "$binary" discover)
+    static=$(HUB_ENGINE_HOST="$profile" "$binary" discover) \
+      || fail 'No usable inference engine found. For a worker, retry the same command and choose Monitor only.'
   fi
   export HUB_ENGINE_MONITOR_ONLY="${HUB_ENGINE_MONITOR_ONLY:-0}"
   [[ -z $static || $static =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fail 'Invalid fixed inference profile.'

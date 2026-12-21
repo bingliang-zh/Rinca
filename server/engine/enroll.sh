@@ -60,13 +60,23 @@ if [[ ! -L $install_dir && -f $checkpoint && ! -L $checkpoint && ! -L $proof_fil
   exit 0
 fi
 
+monitor_only=${HUB_ENGINE_MONITOR_ONLY:-}
+if [[ -z $monitor_only && -z ${HUB_ENGINE_STATIC_PROFILE:-} ]]; then
+  if prompt_on_terminal 'Device usage: [1] Inference engine + monitoring  [2] Monitor only (worker) [1]: ' usage; then
+    case "$usage" in
+      ''|1) monitor_only=0 ;;
+      2) monitor_only=1 ;;
+      *) fail 'Choose 1 or 2 and retry the same enrollment command.' ;;
+    esac
+  fi
+fi
+monitor_only=${monitor_only:-0}
+[[ $monitor_only == 0 || $monitor_only == 1 ]] || fail 'Invalid monitor-only selection.'
 profile=${HUB_ENGINE_HOST:-}
 if [[ -z "$profile" ]]; then
   prompt_on_terminal 'Device profile (rebecca or spark): ' profile \
     || fail 'Set HUB_ENGINE_HOST to rebecca or spark for non-interactive setup.'
 fi
-monitor_only=${HUB_ENGINE_MONITOR_ONLY:-0}
-[[ $monitor_only == 0 || $monitor_only == 1 ]] || fail 'Invalid monitor-only selection.'
 strata_config=${HUB_ENGINE_STRATA_CONFIG:-$HOME/Services/strata/strata-nvfp4-coexist.json}
 static_profile=${HUB_ENGINE_STATIC_PROFILE:-}
 case "$profile" in
@@ -76,7 +86,7 @@ case "$profile" in
       || fail "Strata config missing: $strata_config (set HUB_ENGINE_STRATA_CONFIG)." ;;
   spark)
     role=spark-head; memory=unified; breeze=0
-    command -v sudo >/dev/null || fail 'Spark control requires sudo.' ;;
+    [[ $monitor_only == 1 ]] || command -v sudo >/dev/null || fail 'Spark control requires sudo.' ;;
   *) fail 'Unsupported device profile. Choose rebecca or spark.' ;;
 esac
 
@@ -181,7 +191,8 @@ if [[ $monitor_only != 1 ]]; then
     fi
   fi
   if [[ -z $control_available && -z $static_profile ]]; then
-    static_profile=$(HUB_ENGINE_HOST="$profile" "$install_dir/hub-engine-daemon" discover)
+    static_profile=$(HUB_ENGINE_HOST="$profile" "$install_dir/hub-engine-daemon" discover) \
+      || fail 'No usable inference engine found. For a worker, retry the same command and choose Monitor only.'
   fi
   [[ -z $static_profile || $static_profile =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fail 'Invalid static inference profile.'
 fi

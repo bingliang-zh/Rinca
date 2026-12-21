@@ -51,7 +51,12 @@ set -euo pipefail
 cut() {
   if [[ ${CUT:-} == "$1" && ! -f "$HOME/dropped" ]]; then touch "$HOME/dropped"; kill -KILL "$PPID"; exit 1; fi
 }
+if [[ $1 == discover ]]; then
+  echo called >> "$HOME/discovery.log"
+  exit 1
+fi
 [[ $HUB_ENGINE_HOST == spark && $HUB_ENGINE_DEVICE_NAME == managed-spark && $HUB_ENGINE_CONTROL_AVAILABLE == 0 ]]
+[[ $HUB_ENGINE_MONITOR_ONLY == "${EXPECTED_MONITOR_ONLY:-0}" ]]
 pairing="$HUB_ENGINE_PAIRINGS_DIR/$HUB_ENGINE_HUB_INSTANCE_ID"
 case "$1" in
   managed-stage)
@@ -124,4 +129,19 @@ bash "$ROOT/server/engine/managed-enroll.sh"
 cmp -s "$FAKE_AGENT" "$root/hub-engine-daemon"
 [[ $(grep -c '^--user restart hub-engine-daemon-managed.service$' "$HOME/systemctl.log") == 1 ]]
 [[ ! -e "$root/daemon-restart-pending" ]]
+
+# Run exactly as curl | bash does: the script is on stdin, while selections
+# arrive on its controlling terminal. This host has no loopback engine.
+export HOME="$TMP/interactive-worker"
+mkdir "$HOME"
+log=$(printf '%s\n' 2 spark | HUB_ENGINE_HOST= HUB_ENGINE_STATIC_PROFILE= HUB_ENGINE_MONITOR_ONLY= EXPECTED_MONITOR_ONLY=1 \
+  python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+  bash -c 'bash -s < "$1"' _ "$ROOT/server/engine/managed-enroll.sh")
+[[ "$log" == *'Monitor only (worker)'*'Device profile (rebecca or spark):'* ]]
+root="$HOME/.hub-engine-daemon-managed"
+grep -qx 'HUB_ENGINE_MONITOR_ONLY=1' "$root/runtime.env"
+[[ ! -e "$HOME/discovery.log" && -f "$root/pairings/$HUB_ENGINE_HUB_INSTANCE_ID/enrolled" ]]
+HUB_ENGINE_HOST= HUB_ENGINE_STATIC_PROFILE= HUB_ENGINE_MONITOR_ONLY= EXPECTED_MONITOR_ONLY=1 \
+  python3 -c 'import os, sys; os.setsid(); os.execvp("bash", ["bash", sys.argv[1]])' "$ROOT/server/engine/managed-enroll.sh"
+[[ $(wc -l < "$HOME/downloads") == 1 && ! -e "$HOME/discovery.log" ]]
 printf 'Managed engine-daemon installer interruption orchestration passed\n'
