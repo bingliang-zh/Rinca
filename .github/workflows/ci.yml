@@ -27,7 +27,7 @@ jobs:
       # the runner clean and the version reproducible.
       - name: gitleaks full-history audit
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/repo" ghcr.io/gitleaks/gitleaks:v8.23.1 \
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
             git /repo --redact --no-banner -f json -r /repo/gitleaks-report.json || {
             echo '--- redacted findings (file, rule, line) ---'
             python3 -c "import json; [print(f['File'], f['RuleID'], f.get('Line')) for f in json.load(open('gitleaks-report.json'))]"

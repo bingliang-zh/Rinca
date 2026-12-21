@@ -23,6 +23,9 @@ regexes = [
   '''cpx_REPLACE_WITH_YOUR_KEY''',
   # Scripted e2e/deploy fixtures: literal filler or fixture- prefixed keys.
   '''0123456789012345678901234567890123456789abc''',
+  # Literal alphabet runs used as enrollment/redaction test filler.
+  '''abcdefghijklmnopqrstuvwxyz0123456789''',
+  '''ABCDEFGHIJKLMNOPQRSTUVWXYZ01234567''',
   '''ABCDEFGHabcdefghij0123456789''',
   '''fixture-(admission|dial-surface)-key-[0-9]+''',
   # UI mock enrollment ids in the admin Storybook stories.
