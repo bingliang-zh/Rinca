@@ -9,15 +9,58 @@ umask 077
 fail() { echo "$*" >&2; exit 1; }
 : "${HUB_ENGINE_HUB_URL:?Use the enrollment command supplied by the Hub.}"
 : "${HUB_ENGINE_ENROLL_TOKEN:?Use the enrollment command supplied by the Hub.}"
-[[ "$(uname -s)" == Linux ]] || fail 'Linux is required.'
-for tool in curl gzip systemctl loginctl openssl; do
-  command -v "$tool" >/dev/null || fail "$tool is required."
-done
+[[ "$(uname -s)" == Linux ]] || fail 'Linux is required (this is the trusted-LAN engine installer).'
 case "$(uname -m)" in
   x86_64) goarch=amd64 ;;
   aarch64|arm64) goarch=arm64 ;;
-  *) fail 'Unsupported architecture.' ;;
+  *) fail 'Unsupported architecture: the Hub publishes linux amd64 and arm64 daemons.' ;;
 esac
+
+# Preflight probes run before any download, prompt or filesystem change and
+# report every unmet prerequisite at once, each with the original error and a
+# concrete fix.
+probe_failures=''
+probe_add() { probe_failures+="$1"$'\n'; }
+probe_run() { # probe_run <label> <advice> <command...>
+  local label=$1 advice=$2 output status
+  shift 2
+  output=$("$@" 2>&1) && return 0
+  status=$?
+  probe_add "$label: $advice (original error: ${output:-command exited with status $status})"
+}
+probe_tool() { # probe_tool <tool> <advice>
+  local tool=$1 advice=$2 path
+  path=$(command -v "$tool" 2>&1) || probe_add "$tool is required: $advice (original error: ${path:-$tool not found on PATH})"
+}
+probe_report() {
+  [[ -z $probe_failures ]] && return 0
+  local line
+  printf '%s\n' 'The engine installer stopped before downloading or changing anything. Unmet prerequisites:' >&2
+  while IFS= read -r line; do
+    [[ -n $line ]] && printf '  - %s\n' "$line" >&2
+  done <<<"$probe_failures"
+  exit 1
+}
+probe_tool curl 'install the curl package (apt/dnf install curl, pacman -S curl) to reach the Hub'
+probe_tool gzip 'install the gzip package to unpack the published daemon artifact'
+probe_tool systemctl 'install systemd; the daemon runs as a systemd user service'
+probe_tool loginctl 'install systemd-logind to keep the daemon running after reboot'
+probe_tool openssl 'install the openssl package to fingerprint the enrollment for resume'
+if [[ ${HUB_ENGINE_ASSUME_SYSTEMD:-} != 1 ]]; then
+  probe_run 'systemd user session' 'a running systemd user manager is required; check echo "$XDG_RUNTIME_DIR", restart the SSH login session, or after reboot run: loginctl enable-linger $(id -un)' systemctl --user show-environment
+  login_user=$(id -un)
+  if ! loginctl show-user "$login_user" --property=Linger --value >/dev/null 2>&1; then
+    linger_error=$(loginctl show-user "$login_user" --property=Linger --value 2>&1)
+    probe_add "systemd-logind session: the daemon runs as an always-on user service that survives logout and reboot (original error: ${linger_error:-loginctl could not report Linger for $login_user}) — log in via a systemd session (not a chroot or a container without systemd), or set XDG_RUNTIME_DIR"
+  fi
+  if [[ $EUID -ne 0 && ! -x /run/systemd/system && ! -d ${XDG_RUNTIME_DIR:-}/system && ! -d /run/user/$(id -u)/systemd ]]; then
+    probe_add 'systemd is not running on this machine: the daemon needs a systemd system or user manager (original error: no /run/systemd/system directory and no user manager socket) — on WSL2 enable systemd in /etc/wsl.conf ([boot] systemd=true), or run the daemon on a host with systemd'
+  fi
+fi
+if [[ -z ${HUB_ENGINE_HOST:-} ]] && ! { : </dev/tty; } 2>/dev/null; then
+  probe_add 'interactive terminal: the device profile is chosen on the controlling terminal; run this command from a terminal, or set HUB_ENGINE_HOST (rebecca or spark) and HUB_ENGINE_MONITOR_ONLY (1 or 0) for a non-interactive retry.'
+fi
+probe_report
 
 # The installer source arrives on stdin via curl | bash; take answers from the terminal.
 prompt_on_terminal() {

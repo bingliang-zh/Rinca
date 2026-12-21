@@ -7,9 +7,55 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 : "${HUB_ENGINE_ENROLLMENT_ID:?Missing enrollment identity}"
 : "${HUB_HEADSCALE_LOGIN_URL:?Missing Headscale origin}"
 : "${HUB_ENGINE_ENROLL_TOKEN:?Missing installation token}"
-[[ $(uname -s) == Linux ]] || fail 'Linux is required.'
-for tool in curl gzip sha256sum systemctl loginctl flock; do command -v "$tool" >/dev/null || fail "$tool is required."; done
-case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) fail 'Unsupported architecture.' ;; esac
+# Preflight probes run before any download, prompt or filesystem change and
+# report every unmet prerequisite at once, each with the original error and a
+# concrete fix.
+probe_failures=''
+probe_add() { probe_failures+="$1"$'\n'; }
+probe_run() { # probe_run <label> <advice> <command...>
+  local label=$1 advice=$2 output status
+  shift 2
+  output=$("$@" 2>&1) && return 0
+  status=$?
+  probe_add "$label: $advice (original error: ${output:-command exited with status $status})"
+}
+probe_tool() { # probe_tool <tool> <advice>
+  local tool=$1 advice=$2 path
+  path=$(command -v "$tool" 2>&1) || probe_add "$tool is required: $advice (original error: ${path:-$tool not found on PATH})"
+}
+probe_report() {
+  [[ -z $probe_failures ]] && return 0
+  local line
+  printf '%s\n' 'The engine installer stopped before downloading or changing anything. Unmet prerequisites:' >&2
+  while IFS= read -r line; do
+    [[ -n $line ]] && printf '  - %s\n' "$line" >&2
+  done <<<"$probe_failures"
+  exit 1
+}
+[[ $(uname -s) == Linux ]] || fail 'Linux is required (this is the managed engine-daemon installer).'
+case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) fail 'Unsupported architecture: the Hub publishes linux amd64 and arm64 daemons.' ;; esac
+probe_tool curl 'install the curl package (apt/dnf install curl, pacman -S curl) to reach the Hub'
+probe_tool gzip 'install the gzip package to unpack the published daemon artifact'
+probe_tool sha256sum 'install the coreutils package to verify the daemon download digest'
+probe_tool od 'install the coreutils package to detect the gzip artifact header'
+probe_tool systemctl 'install systemd; the daemon runs as a systemd user service'
+probe_tool loginctl 'install systemd-logind to keep the daemon running after reboot'
+probe_tool flock 'install the util-linux package to serialize installer runs'
+if [[ ${HUB_ENGINE_ASSUME_SYSTEMD:-} != 1 ]]; then
+  probe_run 'systemd user session' 'a running systemd user manager is required; check echo "$XDG_RUNTIME_DIR", restart the SSH login session, or after reboot run: loginctl enable-linger $(id -un)' systemctl --user show-environment
+  login_user=$(id -un)
+  if ! loginctl show-user "$login_user" --property=Linger --value >/dev/null 2>&1; then
+    linger_error=$(loginctl show-user "$login_user" --property=Linger --value 2>&1)
+    probe_add "systemd-logind session: the daemon runs as an always-on user service that survives logout and reboot (original error: ${linger_error:-loginctl could not report Linger for $login_user}) — log in via a systemd session (not a chroot or a container without systemd), or set XDG_RUNTIME_DIR"
+  fi
+  if [[ $EUID -ne 0 && ! -x /run/systemd/system && ! -d ${XDG_RUNTIME_DIR:-}/system && ! -d /run/user/$(id -u)/systemd ]]; then
+    probe_add 'systemd is not running on this machine: the daemon needs a systemd system or user manager (original error: no /run/systemd/system directory and no user manager socket) — on WSL2 enable systemd in /etc/wsl.conf ([boot] systemd=true), or run the daemon on a host with systemd'
+  fi
+fi
+if [[ ! -f $HOME/.hub-engine-daemon-managed/runtime-profile && ( -z ${HUB_ENGINE_HOST:-} || ( -z ${HUB_ENGINE_MONITOR_ONLY:-} && -z ${HUB_ENGINE_STATIC_PROFILE:-} ) ) ]]; then
+  { : </dev/tty; } 2>/dev/null || probe_add 'interactive terminal: setup questions are asked on the controlling terminal; run this command from a terminal, or set HUB_ENGINE_HOST plus HUB_ENGINE_MONITOR_ONLY=1 (worker) or 0 (engine) for a non-interactive retry.'
+fi
+probe_report
 [[ $HUB_ENGINE_HUB_INSTANCE_ID =~ ^[a-f0-9-]{36}$ && $HUB_ENGINE_ENROLLMENT_ID =~ ^[a-f0-9-]{36}$ ]] || fail 'Invalid managed pairing identity.'
 binary_url="$HUB_ENGINE_HUB_URL/engine/binary?arch=$arch&token=$HUB_ENGINE_ENROLL_TOKEN"
 # Recheck with the original Hub before modifying local files. This read-only
