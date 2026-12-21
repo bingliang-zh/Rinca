@@ -17,12 +17,17 @@ case "${0##*/}" in
   hostname) echo actual-hostname ;;
   systemctl)
     printf '%s\n' "$*" >> "$HOME/systemctl.log"
-    ;;
+    # Fake systemd user manager: the preflight probes must pass silently.
+    if [[ ${2:-} == show-environment ]]; then exit 0; fi ;;
   ip)
     # ip route get <hub>: the LAN source address the Hub will reach back on.
     [[ $1 == route && $2 == get ]] || exit 1
     printf 'default via 192.168.7.1 dev eth0 src %s \n' "${FAKE_LAN:-192.168.7.30}" ;;
-  loginctl) echo no ;;
+  loginctl)
+    # Preflight reads the Linger property; later the installer only uses
+    # `sudo loginctl enable-linger`. Answer the probe, keep linger off.
+    if [[ ${2:-} == show-user ]]; then printf 'Linger=no\n'; exit 0; fi
+    echo no ;;
   journalctl|sleep) : ;;
   sudo)
     if [[ ${2:-} == loginctl ]]; then
@@ -103,7 +108,7 @@ SH
 chmod +x "$FAKE_AGENT"
 export HUB_ENGINE_HUB_URL=https://hub.example.test
 export HUB_ENGINE_ENROLL_TOKEN=fixture-enrollment
-export FAKE_LAN=192.168.7.30 FAKE_READY=1
+export FAKE_LAN=192.168.7.30 FAKE_READY=1 HUB_ENGINE_ASSUME_SYSTEMD=1
 run_without_terminal() {
   python3 -c 'import os, sys; os.setsid(); os.execvp("bash", ["bash", sys.argv[1]])' "$ROOT/server/engine/enroll.sh"
 }
@@ -186,8 +191,11 @@ if FAKE_BINARY=corrupt HUB_ENGINE_HOST=spark bash "$ROOT/server/engine/enroll.sh
 
 export HOME="$TMP/no-profile"
 mkdir "$HOME"
-if HUB_ENGINE_HOST= run_without_terminal >/dev/null 2>&1; then exit 1; fi
-if HUB_ENGINE_HOST=unknown run_without_terminal >/dev/null 2>&1; then exit 1; fi
+if output=$(HUB_ENGINE_HOST= run_without_terminal 2>&1); then exit 1; fi
+grep -q 'stopped before downloading' <<<"$output"
+grep -q 'interactive terminal' <<<"$output"
+if output=$(HUB_ENGINE_HOST=unknown run_without_terminal 2>&1); then exit 1; fi
+grep -q 'Choose rebecca or spark' <<<"$output"
 [[ ! -e "$HOME/registered" && ! -e "$HOME/.hub-engine-daemon" && ! -e "$HOME/systemctl.log" ]]
 
 export HOME="$TMP/failure" FAKE_READY=0 HUB_ENGINE_HOST=spark
@@ -207,6 +215,20 @@ export HOME="$TMP/cgnat" FAKE_LAN=100.64.0.9 HUB_ENGINE_HOST=spark
 mkdir "$HOME"
 if bash "$ROOT/server/engine/enroll.sh" >/dev/null 2>&1; then exit 1; fi
 [[ ! -e "$HOME/registered" && ! -e "$HOME/.hub-engine-daemon" ]]
+
+# Preflight: a missing tool must stop the installer before it downloads or
+# creates anything, reporting the dependency with the original error and a fix.
+export HOME="$TMP/preflight"
+mkdir "$HOME"
+missing_bin="$TMP/preflight-bin"
+mkdir "$missing_bin"
+ln -s "$(command -v bash)" "$missing_bin/bash"
+for cmd in uname hostname flock loginctl systemctl curl gzip openssl ip; do ln -s "$TMP/bin/fake" "$missing_bin/$cmd"; done
+if output=$(PATH="$missing_bin" HUB_ENGINE_HOST=spark HUB_ENGINE_DEVICE_NAME=Preflight EXPECTED_DEVICE_NAME=Preflight bash "$ROOT/server/engine/enroll.sh" 2>&1); then exit 1; fi
+grep -q 'stopped before downloading' <<<"$output"
+grep -q 'od is required' <<<"$output"
+grep -q 'original error' <<<"$output"
+[[ ! -e "$HOME/.hub-engine-daemon" && ! -e "$HOME/downloads" && ! -e "$HOME/systemctl.log" ]]
 
 # Spec 63: the whole run never touched system Tailscale or requested an
 # admission key.

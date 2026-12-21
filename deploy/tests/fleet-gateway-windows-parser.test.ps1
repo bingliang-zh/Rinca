@@ -44,6 +44,20 @@ if ($nodeCommand) {
     } finally { Remove-Item -LiteralPath $jsonFile -Force }
 }
 
+# A bare `return` at the top level of the connector script block ends the
+# whole installer there: one once printed only "False" on Windows. Every
+# early exit must sit inside a control block.
+$connector = $ast.Find({ param($node)
+    $node -is [System.Management.Automation.Language.ScriptBlockAst] -and $node.ParamBlock -and
+        $node.ParamBlock.Parameters[0].Name.VariablePath.UserPath -eq 'OriginBase64'
+}, $true)
+if (!$connector) { throw 'Missing the Windows connector script block.' }
+foreach ($statement in $connector.EndBlock.Statements) {
+    if ($statement -is [System.Management.Automation.Language.ReturnStatementAst]) {
+        throw "Top-level return at line $($statement.Extent.StartLineNumber) terminates the connector early."
+    }
+}
+
 $helper = $ast.Find({ param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-GatewayTask'
 }, $true)

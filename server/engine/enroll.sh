@@ -46,6 +46,7 @@ probe_tool gzip 'install the gzip package to unpack the published daemon artifac
 probe_tool systemctl 'install systemd; the daemon runs as a systemd user service'
 probe_tool loginctl 'install systemd-logind to keep the daemon running after reboot'
 probe_tool openssl 'install the openssl package to fingerprint the enrollment for resume'
+probe_tool od 'install the coreutils package to detect the gzip artifact header'
 if [[ ${HUB_ENGINE_ASSUME_SYSTEMD:-} != 1 ]]; then
   probe_run 'systemd user session' 'a running systemd user manager is required; check echo "$XDG_RUNTIME_DIR", restart the SSH login session, or after reboot run: loginctl enable-linger $(id -un)' systemctl --user show-environment
   login_user=$(id -un)
@@ -57,7 +58,8 @@ if [[ ${HUB_ENGINE_ASSUME_SYSTEMD:-} != 1 ]]; then
     probe_add 'systemd is not running on this machine: the daemon needs a systemd system or user manager (original error: no /run/systemd/system directory and no user manager socket) — on WSL2 enable systemd in /etc/wsl.conf ([boot] systemd=true), or run the daemon on a host with systemd'
   fi
 fi
-if [[ -z ${HUB_ENGINE_HOST:-} ]] && ! { : </dev/tty; } 2>/dev/null; then
+# A pending checkpoint replays the original answers without prompting.
+if [[ -z ${HUB_ENGINE_HOST:-} && ! -f $HOME/.hub-engine-daemon/enrollment.pending ]] && ! { : </dev/tty; } 2>/dev/null; then
   probe_add 'interactive terminal: the device profile is chosen on the controlling terminal; run this command from a terminal, or set HUB_ENGINE_HOST (rebecca or spark) and HUB_ENGINE_MONITOR_ONLY (1 or 0) for a non-interactive retry.'
 fi
 probe_report

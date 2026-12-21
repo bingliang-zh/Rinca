@@ -17,7 +17,18 @@
     # task stores no login password.
     if (!$env:USERPROFILE -or ![IO.Path]::IsPathRooted($env:USERPROFILE) -or $env:OS -ne 'Windows_NT') { throw 'Native Windows is required.' }
     $root = Join-Path $env:USERPROFILE '.hub-fleet-gateway'
-    $hubUrl = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($OriginBase64))
+    $hubUrl = ''
+    if (-not [string]::IsNullOrWhiteSpace($OriginBase64)) {
+        try {
+            $hubUrl = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($OriginBase64.Trim()))
+        } catch {
+            Write-Error "The Hub origin in this connect command is not readable (original error: $($_.Exception.Message.Trim())) - copy the full command again from the Hub device page."
+            return
+        }
+    } elseif ($args.Count -eq 0) {
+        Write-Error 'Run the connect command supplied by the Hub (it embeds the Hub origin).'
+        return
+    }
     $taskName = 'HubFleetGateway-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $launcherFile = Join-Path $root 'run-hidden.vbs'
     $gatewayLog = Join-Path $root 'gateway.log'
@@ -26,10 +37,31 @@
     # because nothing here is re-parsed by an outer shell.
     function Invoke-GatewayPowerShell([string]$Script) {
         $shell = Join-Path (Join-Path $env:SystemRoot 'System32') (Join-Path 'WindowsPowerShell' 'v1.0\powershell.exe')
-        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Script))
+        # The inner -NonInteractive PowerShell can exit non-zero from some
+        # COM failures with a completely empty error stream. Wrap the script
+        # so the first terminating error always prints a TASK-ERROR line, and
+        # keep the exit code; the connector then reports the real cause.
+        $wrapped = @'
+$ErrorActionPreference = 'Stop'
+try {
+__SCRIPT__
+} catch {
+  $position = ''
+  if ($_.InvocationInfo -and $_.InvocationInfo.Line) { $position = ' at: ' + $_.InvocationInfo.Line.Trim() }
+  Write-Output ("TASK-ERROR: " + $_.Exception.GetType().Name + ": " + $_.Exception.Message + $position)
+  exit 1
+}
+'@
+        $wrapped = $wrapped.Replace('__SCRIPT__', $Script)
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($wrapped))
         $output = & $shell -NoProfile -NonInteractive -EncodedCommand $encoded 2>&1
-        if ($LASTEXITCODE -ne 0) { throw (($output | Out-String).Trim()) }
-        return ($output | Out-String).Trim()
+        $status = $LASTEXITCODE
+        $text = ($output | Out-String).Trim()
+        if ($status -ne 0) {
+            if (!$text) { $text = "the inner PowerShell exited with status $status without reporting any error" }
+            throw "Gateway PowerShell step failed (exit $status): $text"
+        }
+        return $text
     }
 
     # Single-quoted here-strings: nothing here is interpolated by this script, so
@@ -234,11 +266,82 @@ try {
     $uninstall = $InstallerArguments.Count -eq 1 -and $InstallerArguments[0] -ceq '--uninstall'
     $upgradingOnly = $InstallerArguments.Count -eq 1 -and $InstallerArguments[0] -ceq '--upgrade-gateway'
     if ($InstallerArguments.Count -gt 0 -and !$uninstall -and !$upgradingOnly) { throw 'Unsupported Gateway installer argument.' }
+
+    # Preflight probes run before any download, prompt, service or filesystem
+    # change and report every unmet prerequisite at once, each with the
+    # original error and a concrete fix.
+    $script:ProbeFailures = @()
+    function Add-GatewayProbeFailure([string]$Message) { $script:ProbeFailures = $script:ProbeFailures + $Message }
+    function Write-GatewayProbeReport {
+        if (!$script:ProbeFailures.Count) { return $false }
+        # The connector runs with ErrorActionPreference=Stop; Write-Error would
+        # throw on the first line and hide the remaining failures.
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        Write-Error 'The Gateway connector stopped before downloading or changing anything. Unmet prerequisites:' -ErrorAction Continue
+        foreach ($failure in $script:ProbeFailures) { Write-Error $failure -ErrorAction Continue }
+        $ErrorActionPreference = $previous
+        return $true
+    }
+    function Test-GatewayTool([string]$Name, [string]$Advice) {
+        if (-not (Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue)) {
+            Add-GatewayProbeFailure "$Name is required: $Advice (original error: $Name was not found on PATH)"
+            return $false
+        }
+        return $true
+    }
+
+    $node = $null
+    $npm = $null
     if ($upgradingOnly) {
         $program = Join-Path (Join-Path $root 'bin') 'hub-fleet-gateway-windows-amd64.exe'
         & $program upgrade --origin $hubUrl
         if ($LASTEXITCODE -ne 0) { throw "Gateway upgrade failed (exit $LASTEXITCODE)." }
         return
+    }
+
+    if (!$uninstall) {
+        $nodeCommand = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
+        if ($nodeCommand) { $node = $nodeCommand.Source } else {
+            Add-GatewayProbeFailure 'node.exe is required: the Gateway launches the Pi worker sidecar through Node.js 22 or newer (original error: node.exe was not found on PATH) - install Node.js 22+ from https://nodejs.org/ and open a new PowerShell window.'
+        }
+        if (!$OriginBase64 -or !$OriginBase64.Trim()) {
+            Add-GatewayProbeFailure 'Hub origin: the connect command from the Hub page supplies it (original error: the origin argument is empty) - copy the full connect command again from the Hub device page.'
+        }
+        if ($node) {
+            $versionProbe = & $node -e 'process.exit(parseInt(process.versions.node, 10) < 22 ? 1 : 0)' 2>&1
+            if ($LASTEXITCODE -ne 0) {
+                $found = (& $node -e 'process.stdout.write(process.versions.node)' 2>&1 | Out-String).Trim()
+                Add-GatewayProbeFailure "Node.js is too old: Pi requires Node.js 22 or newer (original error: $((($versionProbe | Out-String) -replace "\s+", " ").Trim()); found ${found}) - upgrade Node.js from https://nodejs.org/ and open a new PowerShell window."
+            }
+            # The tty probe must use inline -e: on the stdin channel node's
+            # stdin is the piped script source, never a TTY. This source has
+            # no double quotes, so Windows PowerShell 5.1 keeps it intact.
+            $previous = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            $ttyProbe = & $node -e 'process.exit(process.stdin.isTTY ? 0 : 1)' 2>&1
+            $ttyStatus = $LASTEXITCODE
+            $ErrorActionPreference = $previous
+            if ($ttyStatus -ne 0) {
+                $ttyText = (($ttyProbe | Out-String) -replace '\s+', ' ').Trim()
+                if (!$ttyText) { $ttyText = 'node reported stdin is not an interactive terminal' }
+                Add-GatewayProbeFailure "interactive terminal: pairing questions are asked in this console (original error: $ttyText) - run the connect command from a normal PowerShell window, not from a scheduled task or a redirected pipe."
+            }
+        }
+        if (Test-GatewayTool npm.cmd 'Pi and its packages are installed through npm, which ships with Node.js (original error: npm.cmd was not found on PATH)') {
+            $npm = (Get-Command npm.cmd -CommandType Application).Source
+            $prefix = $null
+            $previous = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            $npmProbe = & $npm prefix -g 2>&1
+            $prefixStatus = $LASTEXITCODE
+            $ErrorActionPreference = $previous
+            if ($prefixStatus -ne 0) {
+                Add-GatewayProbeFailure "npm global prefix: npm must report its global prefix to install and locate Pi (original error: $(($npmProbe | Out-String).Trim() -replace '\s+', ' ')) - reinstall Node.js or repair npm, then retry."
+            }
+        }
+        $null = Test-GatewayTool curl.exe 'the connector downloads the Gateway release archive with the curl.exe that ships with Windows 10+ (original error: curl.exe was not found on PATH)'
+        if (Write-GatewayProbeReport) { return }
     }
 
     if ($uninstall) {
@@ -267,16 +370,9 @@ try {
         return
     }
 
-    $node = (Get-Command node.exe -CommandType Application).Source
     # Inline -e sources here stay free of double quotes: Windows PowerShell
     # 5.1 strips unescaped double quotes from native command arguments.
-    & $node -e 'process.exit(parseInt(process.versions.node, 10) < 22 ? 1 : 0)'
-    if ($LASTEXITCODE -ne 0) { throw 'Node.js 22 or newer is required to connect Gateway.' }
-    if (!$upgradingOnly) {
-        & $node -e 'process.exit(process.stdin.isTTY ? 0 : 1)'
-        if ($LASTEXITCODE -ne 0) { throw 'An interactive PowerShell terminal is required.' }
-    }
-    $npm = (Get-Command npm.cmd -CommandType Application).Source
+    # (Node, npm, curl and the interactive terminal were probed above.)
     if ($hubUrl.StartsWith('http://')) { Write-Warning 'HTTP sends your Hub API key unencrypted. Use it only on a trusted network.' }
 
     $prefix = (& $npm prefix -g | Select-Object -Last 1)
@@ -334,7 +430,6 @@ try {
             if ($LASTEXITCODE -ne 0 -or $archiveDownload -ne "/downloads/fleet-gateway/hub-fleet-gateway.tar.gz?platform=$platform") { throw 'Unexpected Gateway archive target.' }
             $archiveFile = Join-Path $work 'hub-fleet-gateway.tar.gz'
             [IO.File]::WriteAllBytes($archiveFile, [byte[]]@())
-            if (!(Get-Command curl.exe -ErrorAction SilentlyContinue)) { throw 'curl.exe is required to download the Gateway.' }
             & curl.exe --fail --show-error --location --retry 5 --retry-all-errors --retry-delay 2 `
                 --max-time 600 --continue-at - --progress-bar --output $archiveFile "$hubUrl$archiveDownload"
             if ($LASTEXITCODE -ne 0) { throw 'Gateway download failed.' }
