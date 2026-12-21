@@ -22,7 +22,7 @@ case "${0##*/}" in
   ip)
     # ip route get <hub>: the LAN source address the Hub will reach back on.
     [[ $1 == route && $2 == get ]] || exit 1
-    printf 'default via 192.168.7.1 dev eth0 src %s \n' "${FAKE_LAN:-192.168.7.30}" ;;
+    printf 'default via 192.168.7.1 dev eth0 src %s \n' "${FAKE_ROUTE_LAN:-${FAKE_LAN:-192.168.7.30}}" ;;
   loginctl)
     # Preflight reads the Linger property; later the installer only uses
     # `sudo loginctl enable-linger`. Answer the probe, keep linger off.
@@ -168,7 +168,7 @@ log=$(printf '%s\n' 2 spark 'Spark worker' | HUB_ENGINE_HOST= HUB_ENGINE_MONITOR
 # A pinned LAN address wins over route discovery.
 export HOME="$TMP/pinned/spark"
 mkdir -p "$HOME"
-HUB_ENGINE_LAN_ADDRESS=10.1.2.3 FAKE_LAN_UNUSED=1 HUB_ENGINE_HOST=spark HUB_ENGINE_DEVICE_NAME='Pinned Spark' EXPECTED_DEVICE_NAME='Pinned Spark' \
+FAKE_LAN=10.1.2.3 FAKE_ROUTE_LAN=192.168.7.30 HUB_ENGINE_LAN_ADDRESS=10.1.2.3 HUB_ENGINE_HOST=spark HUB_ENGINE_DEVICE_NAME='Pinned Spark' EXPECTED_DEVICE_NAME='Pinned Spark' \
   bash "$ROOT/server/engine/enroll.sh"
 grep -qx 'HUB_ENGINE_BIND=10.1.2.3' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
 
