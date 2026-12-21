@@ -1,0 +1,44 @@
+# Secret audit policy (CI: .github/workflows/ci.yml secret-audit job).
+#
+# The scanner runs over the FULL history of every branch. A finding is only
+# ever added here after a human has confirmed the value is a fixture, a
+# placeholder or a public identifier - never to make a real leak go away.
+# Real credentials live in deployment environments or GitHub secrets, never
+# in this repository, not even in a test.
+
+title = "Rinca secret audit"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Confirmed test fixtures, placeholders and public identifiers"
+paths = ['''\.gitleaks\.toml''']
+regexes = [
+  # Docs and curl examples with an obvious placeholder key.
+  '''(?i)your[-_]?api[-_]?key''',
+  # Hub keys minted by server/src/auth.ts use a cpx_ prefix: an obvious
+  # placeholder, and the redaction rule that scrubs real ones from output.
+  '''cpx_your_key_here''',
+  '''cpx_REPLACE_WITH_YOUR_KEY''',
+  # Scripted e2e/deploy fixtures: literal filler or fixture- prefixed keys.
+  '''0123456789012345678901234567890123456789abc''',
+  '''ABCDEFGHabcdefghij0123456789''',
+  '''fixture-(admission|dial-surface)-key-[0-9]+''',
+  # UI mock enrollment ids in the admin Storybook stories.
+  '''enr_[0-9a-f]{32}''',
+  # Fake provider keys and the standard RFC 6455 example handshake nonce
+  # used in the API tests.
+  '''sk-(1234567890abcdef(ghijklmnopqrstuv)?|xyz-0123456789abcdef|internal-test-0123456789abcdef)''',
+  '''dGhlIHNhbXBsZSBub25jZQ==''',
+  # The canonical jwt.io HS256 demo token in the redaction test.
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.''',
+  # Auth-mode sentinel words passed where a Bearer token goes.
+  '''^(trusted-lan|not-even-valid)$''',
+  # A metric name matched by the generic api-key heuristic.
+  '''peak_60_seconds''',
+  # A model id in a pane-title test.
+  '''anthropic/claude''',
+  # GitHub Copilot OAuth CLIENT id (public by design, shipped in clients).
+  '''Iv1\.b507a08c87ecfe98''',
+]
