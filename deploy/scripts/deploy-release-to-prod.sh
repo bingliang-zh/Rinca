@@ -96,8 +96,11 @@ RELEASE_VERSION="$(release_version_from_tag "$RELEASE_TAG")"
 check_disk_space() {
   local data_dir="${PROD_DIR}/server/data"
   local data_bytes=0 free_bytes=0
-  [[ -d "$data_dir" ]] && data_bytes="$(du -sk "$data_dir" 2>/dev/null | awk '{print $1 * 1024}' || echo 0)"
-  free_bytes="$(df -k "$SERVICE_ROOT" 2>/dev/null | awk 'NR==2 {print $4 * 1024}' || echo 0)"
+  # Plain decimal output, %.0f not %d: mawk prints large products in
+  # scientific notation and saturates %d at INT32_MAX, and these byte counts
+  # feed integer comparisons below.
+  [[ -d "$data_dir" ]] && data_bytes="$(du -sk "$data_dir" 2>/dev/null | awk '{printf "%.0f\n", $1 * 1024}' || echo 0)"
+  free_bytes="$(df -k "$SERVICE_ROOT" 2>/dev/null | awk 'NR==2 {printf "%.0f\n", $4 * 1024}' || echo 0)"
   local required="${DEPLOY_PRECHECK_MIN_BYTES:-$((data_bytes + 4 * 1024 * 1024 * 1024))}"
   if [[ "$free_bytes" =~ ^[0-9]+$ ]] && [[ "$free_bytes" -gt 0 ]] && [[ "$free_bytes" -lt "$required" ]]; then
     {
