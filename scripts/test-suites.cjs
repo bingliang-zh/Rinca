@@ -61,10 +61,27 @@ function executeSuite(command, args, { signal }) {
   });
 }
 
-async function runSuites(mode, { execute = executeSuite, log = console.log, controller = new AbortController() } = {}) {
+async function runSuites(mode, { execute = executeSuite, log = console.log, controller = new AbortController(), only } = {}) {
   if (!Object.hasOwn(plans, mode)) {
-    log('Usage: node scripts/test-suites.cjs quick|all');
+    log('Usage: node scripts/test-suites.cjs quick|all ["Suite;Name" --only]');
     return 2;
+  }
+  // CI shards run a named subset of the all-plan; an unknown name is a typo
+  // and must fail closed rather than silently shrink the gate.
+  let selected = plans[mode];
+  if (only !== undefined) {
+    if (mode !== 'all') {
+      log('--only is only valid for the all plan');
+      return 2;
+    }
+    const wanted = String(only).split(/[;,]/).map(name => name.trim()).filter(Boolean);
+    const known = new Set(plans.all.map(suite => suite.name));
+    const unknown = wanted.filter(name => !known.has(name));
+    if (unknown.length) {
+      log(`--only names unknown suites: ${unknown.join(', ')}`);
+      return 2;
+    }
+    selected = plans.all.filter(suite => wanted.includes(suite.name));
   }
   const started = performance.now();
   const { signal } = controller;
@@ -93,7 +110,7 @@ async function runSuites(mode, { execute = executeSuite, log = console.log, cont
     if (label) log(`[test:${mode}] ${label} wall time: ${elapsed(queueStarted)}`);
   }
 
-  if (mode === 'all') {
+  if (mode === 'all' && !only) {
     await Promise.all([
       runQueue(plans.all.filter(suite => suite !== aiReview && suite !== fleetBrowser), 'Main queue'),
       runQueue([aiReview], 'AI queue'),
@@ -101,6 +118,12 @@ async function runSuites(mode, { execute = executeSuite, log = console.log, cont
     // The host Fleet suite also starts Storybook in this checkout; don't have
     // two local Storybook servers writing the same Vite dependency cache.
     await runQueue([fleetBrowser]);
+    log(`[test:${mode}] Total wall time: ${elapsed(started)}`);
+  } else if (mode === 'all') {
+    // A CI shard: the AI review gets its own sequential queue (it starts a
+    // Storybook server), but never contends with the other shards' servers.
+    if (selected.some(suite => suite !== aiReview)) await runQueue(selected.filter(suite => suite !== aiReview));
+    if (selected.includes(aiReview)) await runQueue([aiReview]);
     log(`[test:${mode}] Total wall time: ${elapsed(started)}`);
   } else await runQueue(plans.quick);
   if (signal.aborted) {
@@ -115,12 +138,15 @@ async function runSuites(mode, { execute = executeSuite, log = console.log, cont
 }
 
 if (require.main === module) {
+  const argv = process.argv.slice(2);
+  const onlyIndex = argv.indexOf('--only');
+  const only = onlyIndex === -1 ? undefined : argv[onlyIndex + 1];
   const controller = new AbortController();
   const interrupt = () => controller.abort('SIGINT');
   const terminate = () => controller.abort('SIGTERM');
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', terminate);
-  runSuites(process.argv[2], { controller }).then(status => {
+  runSuites(argv[0], { controller, only }).then(status => {
     process.exitCode = status;
   }).catch(error => {
     console.error(error);
