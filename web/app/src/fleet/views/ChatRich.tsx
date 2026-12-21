@@ -39,6 +39,11 @@ export type ChatRendererProps = {
   context?: AgentDetail['context'];
   selection?: { modelKey?: string; thinkingLevel?: string };
   streaming?: boolean;
+  /** Reconnecting notice drawn over the transcript only, never the composer. */
+  overlay?: ReactNode;
+  /** Session stream down: typing stays, sending waits for the reconnect. */
+  sendBlocked?: boolean;
+  blockedLabel?: string;
 };
 
 /* Module-level so the memoized transcript keeps its identity across pane
@@ -50,7 +55,7 @@ const renderReplyMetadata = ({ model, thinkingLevel, e2eMs }: AgentMessage) => {
   return label ? <div className={styles.replyMetadata}>{label}</div> : null;
 };
 
-export default function ChatRichView({ session, draft, send, busy, disabled, waiting, error, notice, messages, queued, commands, runtime, hasOlder, loadOlder, pi, status, context, selection, streaming, actions, interrupt }: ChatRendererProps & { actions?: ReactNode; interrupt?: () => void }) {
+export default function ChatRichView({ session, draft, send, busy, disabled, waiting, error, notice, messages, queued, commands, runtime, hasOlder, loadOlder, pi, status, context, selection, streaming, actions, interrupt, overlay, sendBlocked, blockedLabel }: ChatRendererProps & { actions?: ReactNode; interrupt?: () => void }) {
   const t = useT(), coarse = useCoarsePointer();
   const token = authToken(), device = runtimeRequestId(runtime || runtimeId() || 'legacy-default');
   const api = useMemo(() => agentApi(token, device), [token, device]);
@@ -67,7 +72,7 @@ export default function ChatRichView({ session, draft, send, busy, disabled, wai
 
   return (
     <div data-chat-rich className={styles.cr}>
-      <ChatComposer {...{ draft, send, busy, disabled, waiting, commands, actions, interrupt,
+      <ChatComposer {...{ draft, send, busy, disabled, waiting, commands, actions, interrupt, sendBlocked, blockedLabel,
         statusBar: <ChatStatusBar busy={busy || streaming} status={status} selection={selection} context={context} pi={pi} /> }}>
         <div data-chat-log className={`${styles.log} ${chatStyles.root}`} {...scroll}>
           {error && <div className={sharedStyles.staticNotice} role="alert">{error}</div>}
@@ -93,6 +98,7 @@ export default function ChatRichView({ session, draft, send, busy, disabled, wai
           </div>}
           {notice && <div className={styles.cmdNote} role="status">{notice}</div>}
         </div>
+        {overlay}
       </ChatComposer>
     </div>
   );

@@ -43,6 +43,16 @@ button.dictationButton {
 button.dictationButton:hover {
   border-color: transparent;
 }
+/* A reconnecting stream holds the send: the button stays visible and focusable
+   (an aria-disabled button still reports its label) but dims like a disabled
+   control, so the pane reads as "typed, not sendable - yet". */
+button.dictationButton[aria-disabled='true'] {
+  opacity: .4;
+  cursor: default;
+}
+button.dictationButton[aria-disabled='true']:hover {
+  opacity: .4;
+}
 .dictationButton svg {
   width: 16px;
   height: 16px;

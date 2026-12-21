@@ -217,15 +217,27 @@ export default function ChatPane({ paneId, session, runtime, mode, disabled = fa
         .catch(cause => setSubmitError(fleetOutcomeUnknown(cause) ? 'unknown' : 'not_sent'));
     }
     : undefined;
+  const statusLabel = missing ? t('fleet.session_missing')
+    : connectionCode === 'device_unavailable' ? t('fleet.device_reconnecting')
+      : t(!connectionCode && error ? 'fleet.session_restore_failed'
+        : connection === 'disconnected' ? 'fleet.session_reconnecting' : 'fleet.session_restoring');
   const props = {
     session, runtime, draft, send: submit,
     busy: busy || (disabled && !preparing?.error),
     waiting,
-    disabled: disabled || unavailable || !!dialog,
+    // A reconnecting chat stream no longer disables the composer: rich chat
+    // keeps the field writable and holds only the send (sendBlocked below);
+    // a TUI pane keeps gating input, since its keyboard belongs to the PTY.
+    disabled: disabled || (mode !== 'rich' && unavailable) || !!dialog,
+    sendBlocked: mode === 'rich' && unavailable,
+    blockedLabel: statusLabel,
     error: preparing?.error ?? (outcomeUnknown || submitError === 'unknown' ? t('fleet.operation_outcome_unknown')
       : notForwarded || submitError === 'not_sent' ? t('fleet.operation_not_sent') : unavailable ? '' : missing ? t('fleet.session_missing') : error),
     notice, messages: detail?.messages ?? [], queued: detail?.queued, hasMessages: !!detail?.messages.length, commands, hasOlder: !!detail?.before, loadOlder, pi: detail?.pi,
     status: detail?.status, context: detail?.context, selection: detail?.state.selection, streaming,
+    // The reconnect notice covers the transcript alone, so the composer and
+    // its dictation control stay reachable while the stream is down.
+    overlay: mode === 'rich' && unavailable && !connectionLost ? <FleetStatusOverlay label={statusLabel} /> : null,
   };
   const menu = picker === 'model' ? { label: t('fleet.choose_model'), items: [
     ...piModels.map(model => ({ id: model.key, title: model.label, description: model.key,
@@ -250,10 +262,6 @@ export default function ChatPane({ paneId, session, runtime, mode, disabled = fa
       : mode === 'rich' && menu
         ? <CommandMenu {...menu} onClose={closeMenu} />
         : null;
-  const statusLabel = missing ? t('fleet.session_missing')
-    : connectionCode === 'device_unavailable' ? t('fleet.device_reconnecting')
-      : t(!connectionCode && error ? 'fleet.session_restore_failed'
-        : connection === 'disconnected' ? 'fleet.session_reconnecting' : 'fleet.session_restoring');
   return <div data-chat-area ref={area} className={styles.chatArea} onKeyDownCapture={event => {
     if (mode !== 'rich' || dialog || !menu || event.nativeEvent.isComposing || event.key !== 'Escape') return;
     event.stopPropagation();
@@ -273,6 +281,6 @@ export default function ChatPane({ paneId, session, runtime, mode, disabled = fa
           : <PiLocalDialog key={tuiPrompt.id} prompt={tuiPrompt} respond={replyToTuiDialog} error={tuiDialogError} />}
       </div>}
     </div>
-    {mode === 'rich' && unavailable && !connectionLost && <FleetStatusOverlay label={statusLabel} />}
+    {mode === 'tui' && unavailable && !connectionLost && <FleetStatusOverlay label={statusLabel} />}
   </div>;
 }

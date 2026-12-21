@@ -27,12 +27,13 @@ vi.mock('../../harness/piThinking', () => ({ piCapable: () => true, piThinkingCh
 vi.mock('../sessions', () => ({ useSessions: () => ({ updateSession }) }));
 vi.mock('./ChatRich', async () => {
   const { default: ChatComposer } = await import('./ChatComposer');
-  return { default: ({ disabled, error, notice, send, commands, actions, draft, interrupt }) => <>
+  return { default: ({ disabled, error, notice, send, commands, actions, draft, interrupt, sendBlocked, blockedLabel, overlay }) => <>
   <div role="alert">{error}</div>
   <div role="status">{notice}</div>
   <div>{commands.map(command => command.name).join(', ')}</div>
   <div data-chat-actions>{actions}</div>
-  <ChatComposer {...{ draft, send, disabled, interrupt }} />
+  {overlay}
+  <ChatComposer {...{ draft, send, disabled, interrupt, sendBlocked, blockedLabel }} />
   <button onClick={() => send('/model p:m')}>Model</button>
   <button onClick={() => send('/goal keep arguments')}>Goal</button>
   <button onClick={() => send('/login')}>Login</button>
@@ -262,14 +263,38 @@ it('relies on Escape instead of adding a picker Cancel option', async () => {
 });
 
 
-it('disables stale chat actions while keeping the transcript during reconnection', () => {
+it('keeps the composer writable but send-blocked while a rich chat reconnects', () => {
   snapshot.mockReturnValue({ state: { id: 's1' }, messages: [{ id: '1', text: 'retained' }], pi: { commands: [] } });
   connection.mockReturnValue('disconnected');
   const view = (lost: boolean) => <LangProvider><TooltipLayer /><FleetConnectionLost.Provider value={lost}>
     <ChatPane paneId="pane" session="s1" mode="rich" />
   </FleetConnectionLost.Provider></LangProvider>;
   const ui = render(view(false));
-  expect((ui.getByLabelText('Message') as HTMLTextAreaElement).disabled).toBe(true);
+  // Typing stays possible while the stream is down…
+  const field = ui.getByLabelText('Message') as HTMLTextAreaElement;
+  expect(field.disabled).toBe(false);
+  fireEvent.change(field, { target: { value: 'typed during outage' } });
+  expect((ui.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('typed during outage');
+  // …Enter and the send button are held until the stream returns live.
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(sendPi).not.toHaveBeenCalled();
+  // The desktop send button only renders where dictation is available.
+  class Recognition {
+    static current: Recognition;
+    start = vi.fn(() => { Recognition.current = this; });
+    stop = vi.fn();
+    abort = vi.fn();
+    onresult: ((event: unknown) => void) | null = null;
+    onerror: ((event: { error: string }) => void) | null = null;
+  }
+  vi.stubGlobal('SpeechRecognition', Recognition);
+  ui.rerender(view(false));
+  const send = ui.getByRole('button', { name: /^Send$/ });
+  expect(send.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(send);
+  expect(sendPi).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+  // The reconnect notice stays inside the transcript with its own label.
   const indicator = ui.getByRole('status', { name: /reconnecting/i });
   expect(ui.queryByText(/reconnecting/i)).toBeNull();
   fireEvent.focusIn(indicator);

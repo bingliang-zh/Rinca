@@ -194,6 +194,23 @@ describe('desktop send button', () => {
     expect(ui.queryByRole('button', { name: 'Cancel dictation' })).toBeNull();
   });
 
+  it('keeps a blocked send visible and dimmed while the draft still types', () => {
+    // A reconnecting chat stream holds the send but never the composer: the
+    // button stays in the DOM with its reason, Enter and clicks send nothing.
+    const send = vi.fn();
+    const ui = render(<ChatComposer draft={draftWith("hold this")} send={send} sendBlocked blockedLabel="Reconnecting session…" />);
+    const button = ui.getByRole('button', { name: 'Send' });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.getAttribute('data-tooltip')).toBe('Reconnecting session…');
+    fireEvent.click(button);
+    const field = ui.getByLabelText('Message') as HTMLTextAreaElement;
+    expect(field.disabled).toBe(false);
+    fireEvent.change(field, { target: { value: 'still typing' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(send).not.toHaveBeenCalled();
+    expect(field.value).toBe('still typing');
+  });
+
   it('is hidden on touch and while waiting, mirroring Enter being inert there', () => {
     const cleanupCoarse = () => delete (globalThis as { __fleetCoarsePointer?: unknown }).__fleetCoarsePointer;
     (globalThis as { __fleetCoarsePointer?: unknown }).__fleetCoarsePointer = true;

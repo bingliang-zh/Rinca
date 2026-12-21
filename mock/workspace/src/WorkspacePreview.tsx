@@ -18,11 +18,13 @@ export type WorkspacePreviewArgs = {
   prepare?: 'loading' | 'error', rejectSessionDeletion?: boolean, sharedOrder?: boolean, connectionAvailable?: boolean, piImagePreview?: boolean,
   replyNotification?: boolean, upgradableDevice?: boolean, flowDevices?: boolean, touchDialogs?: boolean, emptyChat?: boolean, staleGatewayPrompt?: boolean, piState?: boolean,
   statusPlan?: string[] | null,
+  /** Live socket, but the Hub ends every session stream: the pane sits in its reconnecting state. */
+  endSessionStreams?: boolean,
 };
 
 export default function WorkspacePreview({ width = 900, height = 480, view = 'sessions', sessionCount = 6,
   deviceCount = 3, flow = false, flowDevices = false, hubShell = false, lang = null, modelCount = 0, bar, workspaceId, entry = '/workspace', prepare, rejectSessionDeletion,
-  sharedOrder = false, connectionAvailable = true, piImagePreview = false, replyNotification = false, upgradableDevice = false, touchDialogs = false, emptyChat = false, staleGatewayPrompt = false, piState = false, statusPlan = null }: WorkspacePreviewArgs) {
+  sharedOrder = false, connectionAvailable = true, piImagePreview = false, replyNotification = false, upgradableDevice = false, touchDialogs = false, emptyChat = false, staleGatewayPrompt = false, piState = false, statusPlan = null, endSessionStreams = false }: WorkspacePreviewArgs) {
   const [fixtureKey, setFixtureKey] = useState('');
   const realtime = useRef<ReturnType<typeof createStoryFixture>['realtime'] | null>(null);
   const available = useRef(connectionAvailable);
@@ -66,6 +68,7 @@ export default function WorkspacePreview({ width = 900, height = 480, view = 'se
     };
   }, [key, view, sessionCount, deviceCount, flow, flowDevices, hubShell, lang, modelCount, workspaceId, entry, prepare, rejectSessionDeletion, sharedOrder, piImagePreview, replyNotification, upgradableDevice, touchDialogs, emptyChat, staleGatewayPrompt, piState, statusPlan]);
   useEffect(() => { realtime.current?.setAvailable(connectionAvailable); }, [connectionAvailable]);
+  useEffect(() => { realtime.current?.setEndSessions(endSessionStreams); }, [endSessionStreams]);
   return <LangProvider><div style={{ padding: 16, overflow: 'auto', height: '100dvh' }}>
     {hubShell ? fixtureKey === key && <>{bar}<HubShellPreview key={key} {...{ token, width, height, entry }} /></>
       : <div className="ws" style={{ width, height, maxWidth: '100%' }} data-workspace-story>
