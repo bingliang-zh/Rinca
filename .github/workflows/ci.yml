@@ -40,17 +40,47 @@ jobs:
             exit 1
           }
 
-  # The single guard: the whole repository gate runs as one command chain.
+  # The repository gate, sharded across parallel runners. Every suite in the
+  # plan still runs — `pnpm test:all` remains the complete local command —
+  # but CI partitions the same suite names through `--only` so each shard
+  # installs and caches only what it needs. Keeping the shard definitions in
+  # one matrix keeps the setup steps single-sourced.
   # ubuntu-24.04 is pinned: the lockfile's Playwright has no ubuntu-26 build.
-  test-all:
+  test-shards:
     needs: secret-audit
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          # Static gates, typechecks, contract generation, every unit tier.
+          - name: core
+            suites: 'Lint;Compile and contracts;Unit: workspace;Unit: root scripts;Unit: Go;Unit: engine-daemon installer;Unit: engine-compat'
+            timeout: 45
+          # Everything that renders the Storybook in a browser: pixel
+          # goldens in the pinned Linux container, host-side Fleet/admin runs.
+          - name: storybook
+            suites: 'Storybook pixel regression;Storybook browser regression;Admin browser regression'
+            timeout: 45
+          # The AI story review alone: one long queue of LLM verdicts against
+          # the self-hosted endpoint, isolated so endpoint blips never mask
+          # the deterministic shards.
+          - name: ai-review
+            suites: 'Storybook AI review'
+            timeout: 45
+          # Server/Go boundary tests and the Dockerized end-to-end lab.
+          - name: e2e
+            suites: 'Real-boundary integration;Docker E2E'
+            timeout: 60
+          # Deployment tier: script regressions plus the real-container
+          # engine/fleet device suites (the Windows device matrix stays
+          # nightly on the fleet-windows job).
+          - name: deploy
+            suites: 'Deployment: scripts;Deployment: engine devices;Deployment: fleet devices;Real-device matrix'
+            timeout: 90
+    name: test (${{ matrix.shard.name }})
+    timeout-minutes: ${{ matrix.shard.timeout }}
     env:
-      # The Storybook AI review talks to the self-hosted inference endpoint;
-      # the key is a repository secret, never committed, masked in logs and
-      # unavailable to fork PRs.
-      STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
       # The proto contract gate refuses to run in CI without the pre-change
       # commit to diff the wire format against: the previous push tip, the PR
       # base, or (workflow_dispatch) the checked-out commit itself.
@@ -68,6 +98,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # pnpm build regenerates the proto contracts, which needs buf.
       - uses: bufbuild/buf-setup-action@v1.50.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -75,51 +106,56 @@ jobs:
       # Some suites run the built artefacts directly (deploy tests execute
       # server/dist/server.js, storybook serves the compiled workspace).
       - run: pnpm build
-      # Chromium for the host-side Playwright layers (Fleet E2E, browser and
-      # admin regressions); the pinned versions come from the lockfile. The
-      # runner's background apt timers keep grabbing the dpkg locks the
-      # moment they are released, so stop the timers first, wait for the
-      # in-flight apt to finish, install OS deps once, then fetch browsers
-      # per pinned version without touching apt again.
+      # Chromium for the host-side Playwright layers. The runner's background
+      # apt timers keep grabbing the dpkg locks the moment they are released,
+      # so stop the timers first, wait for the in-flight apt to finish,
+      # install OS deps once, then fetch browsers per pinned version without
+      # touching apt again.
       - name: Install Playwright browsers
+        if: ${{ matrix.shard.name == 'storybook' || matrix.shard.name == 'ai-review' }}
         run: |
           sudo systemctl stop apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
           timeout 300 sh -c 'while sudo fuser /var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done'
-          pnpm --filter @hub/e2e exec playwright install-deps chromium
+          pnpm --filter agent-workspace-mock --filter @hub/e2e --filter @hub/admin exec playwright install-deps chromium
           pnpm --filter agent-workspace-mock --filter @hub/e2e --filter @hub/admin exec playwright install chromium
       # The engine/fleet device suites drive a real Hub, device and Pi
       # fixture as containers (deploy/headscale/README.md recipe); the
-      # headscale image pulls when the suites start.
+      # headscale image is pre-pulled because the suites fail closed on a
+      # missing image instead of pulling lazily.
       - name: Build compat-lab images
+        if: ${{ matrix.shard.name == 'deploy' }}
         run: |
+          docker pull headscale/headscale:0.29.7
           docker build --target runtime -t compat-lab-hub:runtime .
           docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.device \
             -t compat-lab-device:ubuntu24 deploy/tests/fixtures/compat-lab
           docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.fleet-device \
             -t compat-lab-fleet-device:ubuntu24 deploy/tests/fixtures/compat-lab
-      # The runner's 14 GB disk must survive five image builds, the pnpm
-      # store and two Playwright browsers: drop the build caches and any
-      # dangling layers the tagged lab images no longer need.
-      - name: Reclaim runner disk
-        run: |
-          docker builder prune -af
-          docker image prune -f
-          df -h / /home/runner | tail -3
       - name: Fail fast on a missing AI key
+        if: ${{ matrix.shard.name == 'ai-review' }}
+        env:
+          STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
         run: test -n "$STORYBOOK_AI_API_KEY" || { echo '::error::STORYBOOK_AI_API_KEY secret is not configured'; exit 1; }
-      - run: pnpm test:all
+      - name: pnpm test:all (${{ matrix.shard.name }})
+        env:
+          # The Storybook AI review talks to the self-hosted inference endpoint;
+          # the key is a repository secret, never committed, masked in logs and
+          # unavailable to fork PRs.
+          STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
+        run: pnpm test:all --only "${{ matrix.shard.suites }}"
       # Pixel/AI failures are only diagnosable from the recorded diffs.
       - name: Upload test artifacts
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-screenshots
+          name: test-artifacts-${{ matrix.shard.name }}
           path: |
             mock/workspace/.runtime/storybook-ui/
             mock/workspace/__visual__/linux/__diffs__/
             mock/workspace/__visual__/linux/__results__/
           if-no-files-found: ignore
           retention-days: 7
+
   # Plan B for Windows: the Hub and Headscale run as Linux containers on the
   # runner's Docker Desktop, while the device under test IS the Windows host:
   # PowerShell 5.1 runs the served connect.ps1, the Go gateway joins its own
