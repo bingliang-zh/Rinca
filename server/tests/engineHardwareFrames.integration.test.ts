@@ -27,13 +27,13 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function enrollEngineDevice(hostname: string): Promise<{ id: string; token: string }> {
+async function enrollEngineDevice(hostname: string, monitorOnly = false): Promise<{ id: string; token: string }> {
   const { createEngineEnrollment } = await import('../src/engineEnroll');
   const enrollment = createEngineEnrollment(hostname);
   const response = await fetch(`${base}/engine/enroll`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ token: enrollment.token, hostname, platform: 'Linux', profile: 'spark',
-      dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) } }),
+      ...(monitorOnly ? { monitorOnly } : { dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) } }) }),
   });
   expect(response.status).toBe(200);
   const { device_token: token } = await response.json();
@@ -117,6 +117,37 @@ it('auto-grants mode control when an enrolled device announces control and keeps
   expect(setEngineControlScope(id, true)).toBe(true);
   expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBe(true);
   reconnected.socket.close();
+});
+
+it('shows monitor-only workers on the panel without control, even with a stale grant and an older daemon', async () => {
+  const { id, token } = await enrollEngineDevice('spark-monitor-worker', true);
+  const { getDb } = await import('../src/db');
+  const { getHardwareTopology } = await import('../src/hardwareMonitor');
+  const { getHardwareControlStatus, startHardwareControlOperation } = await import('../src/hardwareControl');
+  const { setEngineControlScope } = await import('../src/engineEnroll');
+  const { engineHardwareConnection, engineHardwareControlReady, engineHardwareMonitorReady } = await import('../src/engineHardwareFrames');
+
+  getDb().prepare('UPDATE engine_devices SET control_enabled = 1 WHERE id = ?').run(id);
+  const targetId = `engine-${id}`;
+  expect(getHardwareTopology().targets).toEqual(expect.arrayContaining([expect.objectContaining({ id: targetId })]));
+  expect((await getHardwareControlStatus()).targets.map(target => target.targetId)).not.toContain(targetId);
+
+  // Older worker daemons could announce control despite registering monitorOnly.
+  const { socket, ops } = await connectDaemon(token, {
+    'hardware.get_snapshot': snapshotResult,
+    'hardware.get_status': statusResult,
+  });
+  try {
+    await expect.poll(() => engineHardwareMonitorReady(id)).toBe(true);
+    expect(engineHardwareControlReady(id)).toBe(false);
+    expect(setEngineControlScope(id, true)).toBe(false);
+    expect((await getHardwareControlStatus()).targets.map(target => target.targetId)).not.toContain(targetId);
+    await expect(startHardwareControlOperation(targetId, 'dsv41')).rejects.toMatchObject({ statusCode: 404 });
+    expect(await engineHardwareConnection(id)!.getSnapshot()).toMatchObject({ host: { bootId: 'boot-frame' } });
+    expect(ops).toEqual(['hardware.get_snapshot']);
+  } finally {
+    socket.close();
+  }
 });
 
 it('does not auto-grant mode control when an enrolled device announces no control surface', async () => {

@@ -25,8 +25,10 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"buf.build/go/protovalidate"
@@ -331,43 +333,16 @@ func main() {
 	host := devicecompat.HostID(env("HUB_ENGINE_HOST", "rebecca"))
 	port := env("HUB_ENGINE_PORT", "8192")
 
-	compat, err := devicecompat.New(host, "127.0.0.1")
-	if err != nil {
-		log.Fatal(err)
-	}
-
 	validator, err := protovalidate.New()
 	if err != nil {
 		log.Fatalf("contract validator unavailable: %v", err)
 	}
 	pairingsDir := os.Getenv("HUB_ENGINE_PAIRINGS_DIR")
-	var controlHandler http.Handler
-	if fixed := os.Getenv("HUB_ENGINE_STATIC_PROFILE"); fixed != "" {
-		if err := compat.SetProfile(fixed); err != nil {
-			log.Fatal(err)
-		}
-	} else {
-		controller, err := configureController()
-		if err != nil {
-			log.Fatal(err)
-		}
-		if (host == devicecompat.HostRebecca && controller.Role != controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA) ||
-			(host == devicecompat.HostSpark && controller.Role != controlv1.ControllerRole_CONTROLLER_ROLE_SPARK_HEAD) {
-			log.Fatal("HUB_ENGINE_HOST and HARDWARE_CONTROL_ROLE must describe the same device profile")
-		}
-		controller.CompatProfileNotifier = compat.SetProfile
-		controller.Recover()
-		controlService := &controlService{controller: controller, role: controller.Role, validator: validator}
-		_, controlHandler = controlv1connect.NewHardwareControlServiceHandler(controlService)
-		go reconcileController(compat, controller)
-	}
-	monitorConfig, err := environmentConfig()
+	monitorOnly := os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1"
+	surfaces, err := engineSurfaces(host, monitorOnly, validator)
 	if err != nil {
 		log.Fatal(err)
 	}
-	monitorService := &monitorService{collector: hardwaremonitor.NewCollector(monitorConfig), validator: validator}
-	_, monitorHandler := monitorv1connect.NewHardwareMonitorServiceHandler(monitorService)
-	surfaces := compatSurfaces{data: compat.Handler(), monitor: monitorHandler, control: controlHandler}
 	if pairingsDir != "" {
 		// The shared runtime never binds a host TCP listener in managed mode.
 		// Every pairing has its own authenticated userspace listener.
@@ -427,6 +402,14 @@ func main() {
 		}()
 	}
 
+	if monitorOnly {
+		// LAN monitor-only workers dial out and do not bind a data-plane port.
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		log.Printf("hub-engine-daemon host=%s running in monitor-only mode", host)
+		<-ctx.Done()
+		return
+	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(env("HUB_ENGINE_BIND", "127.0.0.1"), port))
 	if err != nil {
 		log.Fatalf("cannot listen on %s: %v", port, err)
@@ -436,6 +419,43 @@ func main() {
 	if err := server.Serve(listener); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func engineSurfaces(host devicecompat.HostID, monitorOnly bool, validator protovalidate.Validator) (compatSurfaces, error) {
+	monitorConfig, err := environmentConfig()
+	if err != nil {
+		return compatSurfaces{}, err
+	}
+	monitorService := &monitorService{collector: hardwaremonitor.NewCollector(monitorConfig), validator: validator}
+	_, monitorHandler := monitorv1connect.NewHardwareMonitorServiceHandler(monitorService)
+	surfaces := compatSurfaces{monitor: monitorHandler}
+	if monitorOnly {
+		// A worker must not load a controller, run its startup reconciliation,
+		// or expose inference (even if controller variables are configured).
+		return surfaces, nil
+	}
+	compat, err := devicecompat.New(host, "127.0.0.1")
+	if err != nil {
+		return compatSurfaces{}, err
+	}
+	surfaces.data = compat.Handler()
+	if fixed := os.Getenv("HUB_ENGINE_STATIC_PROFILE"); fixed != "" {
+		return surfaces, compat.SetProfile(fixed)
+	}
+	controller, err := configureController()
+	if err != nil {
+		return compatSurfaces{}, err
+	}
+	if (host == devicecompat.HostRebecca && controller.Role != controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA) ||
+		(host == devicecompat.HostSpark && controller.Role != controlv1.ControllerRole_CONTROLLER_ROLE_SPARK_HEAD) {
+		return compatSurfaces{}, errors.New("HUB_ENGINE_HOST and HARDWARE_CONTROL_ROLE must describe the same device profile")
+	}
+	controller.CompatProfileNotifier = compat.SetProfile
+	controller.Recover()
+	service := &controlService{controller: controller, role: controller.Role, validator: validator}
+	_, surfaces.control = controlv1connect.NewHardwareControlServiceHandler(service)
+	go reconcileController(compat, controller)
+	return surfaces, nil
 }
 
 func reconcileController(compat *devicecompat.Compat, controller *hardwarecontrol.Controller) {
