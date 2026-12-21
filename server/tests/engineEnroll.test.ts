@@ -181,11 +181,11 @@ it('pushes enrollment snapshots on connect and revoke without revealing secrets'
   });
 });
 
-it('serves the installer and binary only while the enrollment is usable', async () => {
+it('keeps installer and binary retries available after a recoverable managed finalize', async () => {
   mkdirSync(join(dir, 'hub-engine-daemon'));
   writeFileSync(join(dir, 'hub-engine-daemon', 'hub-engine-daemon-linux-arm64'), 'binary fixture');
   await withEnroll(async (enroll, origin) => {
-    const { token } = createEngineEnrollment('device');
+    const { id, token } = createEngineEnrollment('device');
     const script = `${origin}/engine/enroll.sh?token=${token}`;
     const binary = `${origin}/engine/binary?arch=arm64&token=${token}`;
     const downloaded = await fetch(script);
@@ -194,6 +194,11 @@ it('serves the installer and binary only while the enrollment is usable', async 
     expect(await downloaded.text()).toContain(`HUB_ENGINE_HUB_URL='${origin}'`);
     expect(await (await fetch(binary)).text()).toBe('binary fixture');
     expect((await enroll(token)).status).toBe(200);
+    // The installer can be rerun after a lost finalize reply. Only the local
+    // continuation proof can recover the sealed device token.
+    expect((await fetch(script)).status).toBe(200);
+    expect((await fetch(binary)).status).toBe(200);
+    await revokeEngineEnrollment(id);
     expect((await fetch(script)).status).toBe(403);
     expect((await fetch(binary)).status).toBe(403);
   });

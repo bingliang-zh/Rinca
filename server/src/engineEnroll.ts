@@ -137,6 +137,15 @@ function finalizeEnrollment(token: string): PendingEnrollment | undefined {
     .get(hash(token), Date.now() - TTL) as unknown as PendingEnrollment | undefined;
 }
 
+// A managed finalize can commit just before the reply is lost. Keep serving the
+// installer and public daemon artifact while the sealed finalize replay is
+// recoverable; the continuation proof, not this read-only download token,
+// remains necessary to recover the Hub-issued device credential.
+function installerEnrollment(token: string): PendingEnrollment | undefined {
+  const row = finalizeEnrollment(token);
+  return row && (row.used_at === null || row.finalize_token_box !== null) ? row : undefined;
+}
+
 export async function engineTailnetKeyHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
@@ -483,7 +492,7 @@ export function engineEnrollmentStatusHandler(req: Request, res: Response) {
 
 export function engineEnrollScriptHandler(req: Request, res: Response) {
   const token = typeof req.query.token === 'string' ? req.query.token : '';
-  const pending = pendingEnrollment(token);
+  const pending = installerEnrollment(token);
   if (!pending) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
   const origin = engineHubOrigin(req);
   if (!origin) { res.status(400).json({ error: 'invalid_origin' }); return; }
@@ -515,7 +524,7 @@ export function engineEnrollScriptHandler(req: Request, res: Response) {
 
 export function engineBinaryHandler(req: Request, res: Response) {
   const token = typeof req.query.token === 'string' ? req.query.token : '';
-  if (!pendingEnrollment(token)) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
+  if (!installerEnrollment(token)) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
   const arch = req.query.arch;
   if (arch !== 'amd64' && arch !== 'arm64') { res.status(400).json({ error: 'invalid_arch' }); return; }
   const base = path.resolve(process.env.AI_PROXY_HUB_DATA_DIR || path.join(__dirname, '..', 'data'), 'hub-engine-daemon', `hub-engine-daemon-linux-${arch}`);

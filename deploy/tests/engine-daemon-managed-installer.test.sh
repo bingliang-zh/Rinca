@@ -25,7 +25,11 @@ case "${0##*/}" in
       touch "$HOME/dropped"; kill -KILL "$PPID"
     fi ;;
   curl)
-    if [[ $* == *--head* ]]; then [[ ${CUT:-} != expired ]]; exit; fi
+    if [[ $* == *--head* ]]; then
+      if [[ ${CUT:-} == transport ]]; then echo 'curl: transient transport failure' >&2; exit 7; fi
+      if [[ ${CUT:-} == expired ]]; then printf 403; else printf 200; fi
+      exit
+    fi
     printf '%s\n' download >> "$HOME/downloads"
     if [[ ${CUT:-} == binary && ! -f "$HOME/dropped" ]]; then
       printf 'partial' > "${@: -1}"
@@ -87,5 +91,10 @@ done
 export HOME="$TMP/expired"
 mkdir "$HOME"
 if CUT=expired bash "$ROOT/server/engine/managed-enroll.sh"; then exit 1; fi
+[[ ! -e "$HOME/.hub-engine-daemon-managed" ]]
+export HOME="$TMP/transport"
+mkdir "$HOME"
+if CUT=transport bash "$ROOT/server/engine/managed-enroll.sh" >"$HOME/output" 2>&1; then exit 1; fi
+grep -q 'No enrollment was finalized; retry this same command' "$HOME/output"
 [[ ! -e "$HOME/.hub-engine-daemon-managed" ]]
 printf 'Managed engine-daemon installer interruption orchestration passed\n'

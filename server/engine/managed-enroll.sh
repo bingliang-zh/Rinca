@@ -12,9 +12,15 @@ for tool in curl gzip systemctl loginctl flock; do command -v "$tool" >/dev/null
 case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) fail 'Unsupported architecture.' ;; esac
 [[ $HUB_ENGINE_HUB_INSTANCE_ID =~ ^[a-f0-9-]{36}$ && $HUB_ENGINE_ENROLLMENT_ID =~ ^[a-f0-9-]{36}$ ]] || fail 'Invalid managed pairing identity.'
 binary_url="$HUB_ENGINE_HUB_URL/engine/binary?arch=$arch&token=$HUB_ENGINE_ENROLL_TOKEN"
-# A saved installer could outlive its token. Recheck with the original Hub
-# before modifying even local files or enabling the service.
-curl --proto '=https' -fsS --head --max-time 15 "$binary_url" >/dev/null || fail 'The original enrollment is unavailable or no longer authorized.'
+# Recheck with the original Hub before modifying local files. This read-only
+# check does not redeem the enrollment. Retry transient transport failures; they
+# must not be reported as a consumed or unauthorized enrollment.
+if ! enrollment_status=$(curl --proto '=https' --silent --show-error --location --head \
+  --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 60 --max-time 15 \
+  --output /dev/null --write-out '%{http_code}' "$binary_url"); then
+  fail 'Could not reach the original Hub to verify enrollment. No enrollment was finalized; retry this same command when connectivity returns.'
+fi
+[[ $enrollment_status == 2?? ]] || fail 'The enrollment is expired, revoked, or not recoverable. Check Hub connectivity and retry this same command; if the Hub confirms rejection, request a fresh enrollment.'
 root="$HOME/.hub-engine-daemon-managed"
 pairings="$root/pairings"
 binary="$root/hub-engine-daemon"

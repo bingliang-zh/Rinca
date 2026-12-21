@@ -265,10 +265,11 @@ Consequences:
 - Tailnet ACLs tighten to device→hub plus the single
   `hub → tag:engine:8192` data-plane allowance and intra-tag traffic;
   inbound `hub → :8192` control access is no longer required.
-- The device-generated `registrationReceipt` and its enroll retry ceremony are
-  removed; reconnection replaces resumption. The continuation proof survives
-  only inside the tailnet-admission protocol (`/engine/tailnet-key` recovery
-  of an interrupted join), never as an enrollment-transaction receipt.
+- The device-generated `registrationReceipt` is removed. The managed
+  continuation proof binds Tailnet admission and lets the same installer replay
+  a finalize whose response was lost; it is not a general enrollment credential.
+  Installer and public binary reads do not consume the enrollment token, and
+  transport failures before finalization leave it usable until its TTL expires.
 - "Enable control" becomes a scope bit on the device row (plus the tag ACL);
   the 15-minute control-grant command and `control_token` are removed.
 
@@ -580,6 +581,13 @@ sequenceDiagram
         Hub-->>DA: device_token plus the Hub tailnet dial address on auth-on Hubs, managed installs seal it so a finalize lost on the wire replays to the continuation holder
     end
 ```
+
+Installer-script and binary requests are read-only. A transport timeout during
+those checks does not consume or invalidate the enrollment. If managed finalize
+committed but its reply was lost, the same command can be fetched again during
+the enrollment TTL; the device's persisted continuation proof recovers the
+sealed device token. Revoked, expired, or non-recoverable enrollments remain
+rejected.
 
 ### Shared connection surface and joint dispatch
 
