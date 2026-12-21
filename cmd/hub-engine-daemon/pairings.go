@@ -37,7 +37,9 @@ func (s compatSurfaces) bind(data func() []string, monitor, control func() strin
 		mux.Handle(controlv1connect.HardwareControlServiceGetStatusProcedure, bearerGuard(control, s.control))
 		mux.Handle(controlv1connect.HardwareControlServiceSetModeProcedure, bearerGuard(control, s.control))
 	}
-	mux.Handle("/", dataPlaneGuard(data, s.data))
+	if s.data != nil {
+		mux.Handle("/", dataPlaneGuard(data, s.data))
+	}
 	return mux
 }
 

@@ -48,7 +48,7 @@ export function listEngineEnrollments(): (Omit<EnrollmentRow, 'controlFlag'> & {
     SELECT e.id, e.name_hint AS nameHint, d.name AS deviceName, e.created_at AS createdAt,
       e.used_at AS usedAt, d.device_profile AS profile,
       CASE WHEN e.used_at IS NOT NULL AND e.revoked_at IS NULL AND d.token_hash IS NOT NULL
-        AND d.control_enabled = 1 THEN 1 ELSE 0 END AS controlFlag
+        AND d.hardware_origin IS NOT NULL AND d.control_enabled = 1 THEN 1 ELSE 0 END AS controlFlag
     FROM engine_enrollments e LEFT JOIN engine_devices d ON d.enrollment_id = e.id
     ORDER BY e.created_at DESC
   `).all() as unknown as EnrollmentRow[];
@@ -73,7 +73,7 @@ export function setEngineControlScope(id: string, enabled: boolean): boolean {
   if (enabled && !engineHardwareControlReady(id)) return false;
   const changed = getDb().prepare(`UPDATE engine_devices
     SET control_enabled = ?, control_grant_revoked = ?
-    WHERE enrollment_id = ? AND token_hash IS NOT NULL
+    WHERE enrollment_id = ? AND token_hash IS NOT NULL AND hardware_origin IS NOT NULL
       AND EXISTS (SELECT 1 FROM engine_enrollments e WHERE e.id = engine_devices.enrollment_id
         AND e.used_at IS NOT NULL AND e.revoked_at IS NULL)`)
     .run(enabled ? 1 : 0, enabled ? 0 : 1, id);

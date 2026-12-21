@@ -171,9 +171,12 @@ export function attachEngineHardware(
       if (frame.type === 'event' && frame.op === 'engine.capabilities') {
         if (typeof frame.monitor === 'boolean' && typeof frame.control === 'boolean') {
           connection.monitorCapable = frame.monitor;
-          connection.controlCapable = frame.control;
           const db = getDb();
-          if (frame.control) {
+          // Enrollment is authoritative: monitor-only devices have no data
+          // plane and cannot opt into control by announcing an older capability.
+          connection.controlCapable = frame.control && !!db.prepare(`SELECT 1 FROM engine_devices
+            WHERE id = ? AND hardware_origin IS NOT NULL`).get(deviceId);
+          if (connection.controlCapable) {
             // Enrollment grants mode control automatically once the authenticated
             // device announces a usable control surface. A deliberate Admin
             // revocation is sticky across reconnects until explicitly re-granted.
