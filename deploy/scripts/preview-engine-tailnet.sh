@@ -189,6 +189,7 @@ const https = new URL(process.argv[2]);
       const path=`/app/server/data/hub-engine-daemon/hub-engine-daemon-linux-${arch}`;
       const artifact=fs.existsSync(path+'.gz') ? path+'.gz' : path;
       assert.equal(Number(r.headers.get('content-length')),fs.statSync(artifact).size);
+      assert.equal(r.headers.get('x-engine-artifact-sha256'), require('node:crypto').createHash('sha256').update(fs.readFileSync(artifact)).digest('hex'));
     }
   } finally { await revokeEngineEnrollment(id); }
 })().catch(()=>{console.error('Preview engine-daemon installer verification failed');process.exitCode=1});

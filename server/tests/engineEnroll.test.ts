@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -181,11 +182,11 @@ it('pushes enrollment snapshots on connect and revoke without revealing secrets'
   });
 });
 
-it('serves the installer and binary only while the enrollment is usable', async () => {
+it('keeps installer and binary retries available after a recoverable managed finalize', async () => {
   mkdirSync(join(dir, 'hub-engine-daemon'));
   writeFileSync(join(dir, 'hub-engine-daemon', 'hub-engine-daemon-linux-arm64'), 'binary fixture');
   await withEnroll(async (enroll, origin) => {
-    const { token } = createEngineEnrollment('device');
+    const { id, token } = createEngineEnrollment('device');
     const script = `${origin}/engine/enroll.sh?token=${token}`;
     const binary = `${origin}/engine/binary?arch=arm64&token=${token}`;
     const downloaded = await fetch(script);
@@ -194,6 +195,26 @@ it('serves the installer and binary only while the enrollment is usable', async 
     expect(await downloaded.text()).toContain(`HUB_ENGINE_HUB_URL='${origin}'`);
     expect(await (await fetch(binary)).text()).toBe('binary fixture');
     expect((await enroll(token)).status).toBe(200);
+    // The installer can be rerun after a lost finalize reply. Its persisted
+    // continuation proof still verifies the already-joined Tailnet node.
+    const resumed = await fetch(`${origin}/engine/tailnet-key`, {
+      method: 'POST', headers: {
+        Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
+        'X-Engine-Continuation': 'c'.repeat(43),
+      }, body: JSON.stringify({ hubInstanceId: hubInstanceIdentity(), localNode: 'persisted' }),
+    });
+    expect(resumed.status).toBe(200);
+    expect(await resumed.json()).toMatchObject({ state: 'joined', addresses: ['100.64.0.9'] });
+    const stranger = await fetch(`${origin}/engine/tailnet-key`, {
+      method: 'POST', headers: {
+        Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
+        'X-Engine-Continuation': 'z'.repeat(43),
+      }, body: JSON.stringify({ hubInstanceId: hubInstanceIdentity(), localNode: 'persisted' }),
+    });
+    expect(stranger.status).toBe(403);
+    expect((await fetch(script)).status).toBe(200);
+    expect((await fetch(binary)).status).toBe(200);
+    await revokeEngineEnrollment(id);
     expect((await fetch(script)).status).toBe(403);
     expect((await fetch(binary)).status).toBe(403);
   });
@@ -208,13 +229,23 @@ it('serves the compressed daemon artifact and supports resumable byte ranges', a
   await withEnroll(async (_enroll, origin) => {
     const { token } = createEngineEnrollment('device');
     const url = `${origin}/engine/binary?arch=amd64&token=${token}`;
+    const head = await fetch(url, { method: 'HEAD' });
+    expect(head.status).toBe(200);
     const response = await fetch(url);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('application/gzip');
-    expect(gunzipSync(Buffer.from(await response.arrayBuffer()))).toEqual(artifact);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    expect(gunzipSync(bytes)).toEqual(artifact);
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    expect(head.headers.get('x-engine-artifact-sha256')).toBe(digest);
+    expect(response.headers.get('x-engine-artifact-sha256')).toBe(digest);
     const partial = await fetch(url, { headers: { Range: 'bytes=0-9' } });
     expect(partial.status).toBe(206);
     expect((await partial.arrayBuffer()).byteLength).toBe(10);
+    const update = gzipSync(Buffer.from('different release'));
+    writeFileSync(`${binaryPath}.gz`, update);
+    const updated = await fetch(url, { method: 'HEAD' });
+    expect(updated.headers.get('x-engine-artifact-sha256')).toBe(createHash('sha256').update(update).digest('hex'));
   });
 });
 
@@ -433,6 +464,31 @@ it('binds a LAN data plane on an auth-off Hub and rejects non-LAN shapes', async
     expect(getSelfHostEndpointRecord(`engine:${lan.id}`)?.baseUrl).toBe('http://192.168.7.30:8192');
     expect((await send(publicIp.token, 'http://8.8.8.8:8192')).status).toBe(400);
     expect((await send(cgnat.token, 'http://100.64.0.9:8192')).status).toBe(400);
+  });
+});
+
+it('replays a committed LAN enrollment only to the installer holding its original proof', async () => {
+  vi.stubEnv('TRUSTED_LAN_MODE', '1');
+  const { id, token } = createEngineEnrollment('lan retry');
+  const proof = 'c'.repeat(43);
+  await withEnroll(async (_enroll, origin) => {
+    const submit = (continuation: string) => fetch(`${origin}/engine/enroll`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'X-Engine-Continuation': continuation },
+      body: JSON.stringify({ token, hostname: 'engine', platform: 'Linux', profile: 'rebecca',
+        dataPlane: { baseUrl: 'http://192.168.7.30:8192', token: 'a'.repeat(64) } }),
+    });
+    expect((await submit(token)).status).toBe(400);
+    const initial = await submit(proof);
+    expect(initial.status).toBe(200);
+    expect((await fetch(`${origin}/engine/enroll.sh?token=${token}`)).status).toBe(200);
+    expect((await submit('')).status).toBe(401);
+    expect((await submit('z'.repeat(43))).status).toBe(401);
+    const retry = await submit(proof);
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual(await initial.json());
+    expect(getDb().prepare('SELECT count(*) AS n FROM engine_devices').get()).toEqual({ n: 1 });
+    await revokeEngineEnrollment(id);
+    expect((await submit(proof)).status).toBe(401);
   });
 });
 

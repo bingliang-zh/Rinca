@@ -12,7 +12,6 @@ export interface EngineEnrollmentRow {
   profile: string | null;
   status: 'pending' | 'enrolled' | 'expired';
   createdAt: number;
-  controlEnabled?: boolean;
 }
 
 export interface EngineEnrollDialogProps {
@@ -25,13 +24,12 @@ export interface EngineEnrollDialogProps {
   onCreateToken: () => void;
   enrollments: EngineEnrollmentRow[];
   onUnenroll: (id: string) => void;
-  onToggleControl?: (id: string, enabled: boolean) => void;
 }
 
 const dateLabel = (at: number) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 export function EngineEnrollDialog({
-  open, onClose, enabled, error, generated, onCreateToken, enrollments, onUnenroll, onToggleControl,
+  open, onClose, enabled, error, generated, onCreateToken, enrollments, onUnenroll,
 }: EngineEnrollDialogProps) {
   return (
     <Modal open={open} onClose={onClose} title="Engine enrollment"
@@ -74,11 +72,6 @@ export function EngineEnrollDialog({
                     </td>
                     <td style={{ padding: '4px 8px' }}>{row.status === 'enrolled' ? `Enrolled ${dateLabel(row.createdAt)}` : row.status === 'expired' ? 'Expired' : 'Pending'}</td>
                     <td style={{ textAlign: 'right', padding: '4px 8px' }}>
-                      {onToggleControl && row.status === 'enrolled' && (
-                        <Button onClick={() => onToggleControl(row.id, !row.controlEnabled)}>
-                          {row.controlEnabled ? 'Revoke mode control' : 'Grant mode control'}
-                        </Button>
-                      )}
                       <Button onClick={() => onUnenroll(row.id)}>{row.status === 'enrolled' ? 'Unenroll' : 'Revoke'}</Button>
                     </td>
                   </tr>

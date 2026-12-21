@@ -71,11 +71,12 @@ export function engineEnrollmentSnapshot() {
  */
 export function setEngineControlScope(id: string, enabled: boolean): boolean {
   if (enabled && !engineHardwareControlReady(id)) return false;
-  const changed = getDb().prepare(`UPDATE engine_devices SET control_enabled = ?
+  const changed = getDb().prepare(`UPDATE engine_devices
+    SET control_enabled = ?, control_grant_revoked = ?
     WHERE enrollment_id = ? AND token_hash IS NOT NULL
       AND EXISTS (SELECT 1 FROM engine_enrollments e WHERE e.id = engine_devices.enrollment_id
         AND e.used_at IS NOT NULL AND e.revoked_at IS NULL)`)
-    .run(enabled ? 1 : 0, id);
+    .run(enabled ? 1 : 0, enabled ? 0 : 1, id);
   if (changed.changes === 1) publishEnrollments();
   return changed.changes === 1;
 }
@@ -124,10 +125,10 @@ function pendingEnrollment(token: string): PendingEnrollment | undefined {
     .get(hash(token), Date.now() - TTL) as unknown as PendingEnrollment | undefined;
 }
 
-// finalizeEnrollment also returns a used row: a device whose finalize reply
-// was lost on the wire must be able to replay it inside the enrollment TTL
-// (spec 63). Every consumer other than the finalize handler keeps using the
-// pending-only lookup.
+// finalizeEnrollment also returns a used row while the original enrollment
+// TTL is live. Managed continuation and installer reads use it to recover a
+// committed finalize after a lost reply; ordinary one-shot operations keep
+// using the pending-only lookup.
 function finalizeEnrollment(token: string): PendingEnrollment | undefined {
   if (!TOKEN.test(token)) return undefined;
   return getDb().prepare(`SELECT id, created_at, used_at, tailnet_key_id, continuation_token_hash,
@@ -136,15 +137,26 @@ function finalizeEnrollment(token: string): PendingEnrollment | undefined {
     .get(hash(token), Date.now() - TTL) as unknown as PendingEnrollment | undefined;
 }
 
+// A managed finalize can commit just before the reply is lost. Keep serving the
+// installer and public daemon artifact while the sealed finalize replay is
+// recoverable; the continuation proof, not this read-only download token,
+// remains necessary to recover the Hub-issued device credential.
+function installerEnrollment(token: string): PendingEnrollment | undefined {
+  const row = finalizeEnrollment(token);
+  return row && (row.used_at === null || row.finalize_token_box !== null) ? row : undefined;
+}
+
 export async function engineTailnetKeyHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
   const pending = token && pendingEnrollment(token);
-  if (!pending || pending.used_at !== null) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
-  if (issuingTailnetKeys.has(pending.id)) {
+  const finalized = token && !pending ? finalizeEnrollment(token) : undefined;
+  const enrollment = pending ?? (finalized?.used_at !== null ? finalized : undefined);
+  if (!token || !enrollment) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+  if (issuingTailnetKeys.has(enrollment.id)) {
     res.status(409).json({ error: 'tailnet_admission_busy' }); return;
   }
-  issuingTailnetKeys.add(pending.id);
+  issuingTailnetKeys.add(enrollment.id);
   try {
     // Spec 63: an auth-off Hub runs zero tailnet, so no admission exists to
     // mint — the mode is authoritative even over leftover configuration.
@@ -154,12 +166,12 @@ export async function engineTailnetKeyHandler(req: Request, res: Response) {
     // protocol, whether or not this Hub also runs a local bridge. One
     // protocol, one recovery story; the legacy plaintext one-shot mint is
     // retired.
-    await managedAdmission(req, res, token, pending, config, hubInstanceIdentity());
+    await managedAdmission(req, res, token, enrollment, config, hubInstanceIdentity());
     return;
   } catch {
     res.status(503).json({ error: 'headscale_unavailable' });
   } finally {
-    issuingTailnetKeys.delete(pending.id);
+    issuingTailnetKeys.delete(enrollment.id);
   }
 }
 
@@ -176,6 +188,25 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
   const now = () => Date.now() - TTL;
   const pendingError = () => res.status(409).json({ error: 'tailnet_admission_changed' });
   const aad = (keyId: string) => `${hubId}:${pending.id}:${keyId}`;
+  if (pending.used_at !== null) {
+    // A managed finalize may have committed before its response was lost. The
+    // same continuation proof can resume only an already-persisted Tailnet
+    // node and only while it decrypts to this device's stored credential.
+    let recoveredToken: string | null = null;
+    try {
+      if (pending.finalize_token_box) recoveredToken = openAdmission(pending.finalize_token_box, proof, pending.id);
+    } catch { recoveredToken = null; }
+    const stored = db.prepare('SELECT token_hash FROM engine_devices WHERE id = ?').get(pending.id) as { token_hash?: string } | undefined;
+    if (!recoveredToken || !stored?.token_hash || hash(recoveredToken) !== stored.token_hash) {
+      res.status(403).json({ error: 'invalid_tailnet_continuation' }); return;
+    }
+    if (localNode !== 'persisted') { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+    if (!pending.tailnet_key_id) { pendingError(); return; }
+    const addresses = await admissionKeyNodeAddresses(config, pending.tailnet_key_id);
+    if (!addresses || pending.tailnet_recovering !== null) { pendingError(); return; }
+    res.json({ state: 'joined', addresses });
+    return;
+  }
   if (!pending.continuation_token_hash) {
     if (localNode !== 'unregistered' || pending.tailnet_key_id) { pendingError(); return; }
     const claimed = db.prepare(`UPDATE engine_enrollments SET continuation_token_hash = ?
@@ -426,6 +457,12 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     || !verifiesContinuation(continuation, pending.continuation_token_hash))) {
     res.status(403).json({ error: 'invalid_tailnet_continuation' }); return;
   }
+  // Trusted-LAN installers also persist a separate local proof before the
+  // redeem. Old standalone clients may omit the proof, but cannot replay.
+  const lanReplay = hubNetworkMode() === 'auth-off' && continuation !== '';
+  if (lanReplay && (!TOKEN.test(continuation) || continuation === token)) {
+    res.status(400).json({ error: 'invalid_enrollment_continuation' }); return;
+  }
   if (pending.tailnet_recovering !== null) { res.status(409).json({ error: 'tailnet_admission_busy' }); return; }
   // The client-provided registration receipt retired with the enroll retry
   // ceremony; a device token is always Hub-generated (spec 63).
@@ -440,10 +477,9 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   // (spec 63); the same credential authenticates the dialed connection.
   const deviceToken = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
-  // Auth-on installs keep the fresh token sealed to the continuation holder
-  // until the device proves it received the reply by dialing with it; a lost
-  // reply then replays instead of stranding a consumed enrollment (spec 63).
-  const finalizeTokenBox = authBound || link ? sealAdmission(deviceToken, continuation, pending.id) : null;
+  // Keep the device token sealed to the installer proof for the enrollment TTL
+  // so a lost reply does not strand a consumed enrollment (spec 63).
+  const finalizeTokenBox = authBound || link || lanReplay ? sealAdmission(deviceToken, continuation, pending.id) : null;
   const id = transaction((db) => {
     const enrollment = db.prepare(`UPDATE engine_enrollments
       SET used_at = ?, device_id = ?, continuation_token_hash = NULL, tailnet_key_box = NULL,
@@ -482,7 +518,7 @@ export function engineEnrollmentStatusHandler(req: Request, res: Response) {
 
 export function engineEnrollScriptHandler(req: Request, res: Response) {
   const token = typeof req.query.token === 'string' ? req.query.token : '';
-  const pending = pendingEnrollment(token);
+  const pending = installerEnrollment(token);
   if (!pending) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
   const origin = engineHubOrigin(req);
   if (!origin) { res.status(400).json({ error: 'invalid_origin' }); return; }
@@ -512,9 +548,13 @@ export function engineEnrollScriptHandler(req: Request, res: Response) {
     + fs.readFileSync(pairingFlow ? managedScriptPath : scriptPath, 'utf8'));
 }
 
+// The installer compares the digest of the published representation (gzip
+// when available). Cache by file identity so HEAD does not rehash on each run.
+const engineArtifactDigests = new Map<string, { identity: string; sha256: string }>();
+
 export function engineBinaryHandler(req: Request, res: Response) {
   const token = typeof req.query.token === 'string' ? req.query.token : '';
-  if (!pendingEnrollment(token)) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
+  if (!installerEnrollment(token)) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
   const arch = req.query.arch;
   if (arch !== 'amd64' && arch !== 'arm64') { res.status(400).json({ error: 'invalid_arch' }); return; }
   const base = path.resolve(process.env.AI_PROXY_HUB_DATA_DIR || path.join(__dirname, '..', 'data'), 'hub-engine-daemon', `hub-engine-daemon-linux-${arch}`);
@@ -523,7 +563,19 @@ export function engineBinaryHandler(req: Request, res: Response) {
   // timed-out transfer without retransmitting the bytes already received.
   const compressed = `${base}.gz`;
   const binary = fs.existsSync(compressed) ? compressed : base;
-  if (!fs.existsSync(binary)) { res.status(503).json({ error: 'binary_unavailable' }); return; }
+  try {
+    const stat = fs.statSync(binary, { bigint: true });
+    if (!stat.isFile()) { res.status(503).json({ error: 'binary_unavailable' }); return; }
+    const identity = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+    let artifact = engineArtifactDigests.get(binary);
+    if (artifact?.identity !== identity) {
+      artifact = { identity, sha256: crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex') };
+      engineArtifactDigests.set(binary, artifact);
+    }
+    res.setHeader('X-Engine-Artifact-SHA256', artifact.sha256);
+  } catch {
+    res.status(503).json({ error: 'binary_unavailable' }); return;
+  }
   res.setHeader('Cache-Control', 'no-store');
   res.type(binary === compressed ? 'application/gzip' : 'application/octet-stream').sendFile(binary);
 }

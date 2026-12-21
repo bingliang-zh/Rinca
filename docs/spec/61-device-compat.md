@@ -152,10 +152,10 @@ client.
 
 Managed registration verifies models and inference telemetry locally, and
 probes whether mode control is operable, before committing the registration
-and creating a pairing-owned card. Control is never published automatically:
-the Admin grants it per device on the Hub (63), and the probe only decides
-whether the grant can ever succeed. The daemon never publishes controls merely
-because sudo exists. The Spark profile
+and creating a pairing-owned card. Control is not published merely because enrollment succeeded or sudo exists.
+After enrollment, the Hub automatically grants mode control when the authenticated
+device announces a usable control surface; Admin can revoke that grant per device
+(63). The local probe only decides whether automatic granting can ever succeed. The Spark profile
 publishes mode controls only if both supported units and non-interactive
 permissions for their configured operations are available. Rebecca also
 checks its user units, writable and valid Strata reserve configuration,
@@ -216,7 +216,9 @@ first dial onward the Hub re-validates fresh, contract-conformant snapshots on
 the device-initiated connection — a device that cannot deliver them simply
 reads as offline. The installer reports completion when the Hub accepts the
 enrollment and returns the device token. The flow never triggers a mode
-switch. An explicitly selected monitor-only worker has no inference endpoint
+switch. First-time interactive setup asks whether to run an inference engine
+or enroll a monitor-only worker, using the same Hub-issued command in either
+case. An explicitly selected monitor-only worker has no inference endpoint
 and no data plane on any network: it declares no base URL and no
 provider API key, so it neither needs a tailnet-capable network nor serves a
 LAN listener — the mode binding never forces a data plane on it. Its

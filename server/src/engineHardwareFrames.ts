@@ -8,6 +8,7 @@ import {
 import { GetSnapshotResponseSchema, SnapshotSchema } from '@hub/proto/gen/hub/hardware/monitor/v1/snapshot_pb';
 import { validateHardwareContract, HardwareContractError } from './hardwareWire';
 import { onApiKeyChange } from './auth';
+import { getDb } from './db';
 import { authenticateDeviceConnection } from './fleetDevices';
 import { fleetConnections, type FleetConnection } from './fleetConnections';
 
@@ -171,6 +172,21 @@ export function attachEngineHardware(
         if (typeof frame.monitor === 'boolean' && typeof frame.control === 'boolean') {
           connection.monitorCapable = frame.monitor;
           connection.controlCapable = frame.control;
+          const db = getDb();
+          if (frame.control) {
+            // Enrollment grants mode control automatically once the authenticated
+            // device announces a usable control surface. A deliberate Admin
+            // revocation is sticky across reconnects until explicitly re-granted.
+            db.prepare(`UPDATE engine_devices SET control_enabled = 1
+              WHERE id = ? AND control_enabled = 0 AND control_grant_revoked = 0
+                AND token_hash IS NOT NULL
+                AND EXISTS (SELECT 1 FROM engine_enrollments e
+                  WHERE e.id = engine_devices.enrollment_id
+                    AND e.used_at IS NOT NULL AND e.revoked_at IS NULL)`)
+              .run(deviceId);
+          } else {
+            db.prepare('UPDATE engine_devices SET control_enabled = 0 WHERE id = ?').run(deviceId);
+          }
         }
         return;
       }

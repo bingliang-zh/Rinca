@@ -104,8 +104,8 @@ func loadEnrollState(path string) (enrollState, error) {
 }
 
 // Enroll consumes the one-time enrollment token and persists the Hub-issued
-// device token. The enroll retry ceremony is retired (spec 63): a lost reply
-// means a re-enroll from the Hub, not a resumed transaction.
+// device token. Installers that persist a continuation proof can replay a
+// committed enrollment if the response was lost.
 func Enroll(target enrollTarget) (string, error) {
 	if _, err := devicecompat.ResolveHost(devicecompat.HostID(target.Profile)); err != nil {
 		return "", fmt.Errorf("set HUB_ENGINE_HOST to a supported local profile: %w", err)
@@ -277,10 +277,11 @@ func runEnrollCLI() {
 		HubURL: strings.TrimRight(os.Getenv("HUB_ENGINE_HUB_URL"), "/"),
 		StateFile: env("HUB_ENGINE_ENROLL_STATE_FILE",
 			"/home/bl/Services/engine/enrollment.json"),
-		Token:    os.Getenv("HUB_ENGINE_ENROLL_TOKEN"),
-		Hostname: env("HUB_ENGINE_DEVICE_NAME", hostname),
-		Platform: "Linux",
-		Profile:  strings.TrimSpace(os.Getenv("HUB_ENGINE_HOST")),
+		Token:             os.Getenv("HUB_ENGINE_ENROLL_TOKEN"),
+		ContinuationProof: readFirstLine(os.Getenv("HUB_ENGINE_ENROLL_PROOF_FILE")),
+		Hostname:          env("HUB_ENGINE_DEVICE_NAME", hostname),
+		Platform:          "Linux",
+		Profile:           strings.TrimSpace(os.Getenv("HUB_ENGINE_HOST")),
 		// No detectable engine: enroll as monitor-only and omit the data
 		// plane entirely (spec 63).
 		MonitorOnly: os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1",

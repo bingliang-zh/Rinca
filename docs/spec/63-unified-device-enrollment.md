@@ -265,10 +265,12 @@ Consequences:
 - Tailnet ACLs tighten to device→hub plus the single
   `hub → tag:engine:8192` data-plane allowance and intra-tag traffic;
   inbound `hub → :8192` control access is no longer required.
-- The device-generated `registrationReceipt` and its enroll retry ceremony are
-  removed; reconnection replaces resumption. The continuation proof survives
-  only inside the tailnet-admission protocol (`/engine/tailnet-key` recovery
-  of an interrupted join), never as an enrollment-transaction receipt.
+- The device-generated `registrationReceipt` is removed. Each Engine installer
+  persists a local continuation proof before redeeming so it can replay a finalize
+  whose response was lost. The managed installer also binds Tailnet admission to
+  this proof; it is not a general enrollment credential.
+  Installer and public binary reads do not consume the enrollment token, and
+  transport failures before finalization leave it usable until its TTL expires.
 - "Enable control" becomes a scope bit on the device row (plus the tag ACL);
   the 15-minute control-grant command and `control_token` are removed.
 
@@ -421,8 +423,9 @@ identity independently of the network layer.
   Provider API keys keep their existing plaintext storage as a provider
   credential class, unchanged.
 - Device tokens carry no scopes; per-device capability (control enabled or
-  not) lives only on the device row, so a leaked device token never
-  silently grants control.
+  not) lives only on the device row. After an authenticated enrolled device
+  announces a usable control surface, the Hub auto-grants that capability;
+  Admin revocation is sticky across reconnects until explicit re-grant.
 - Transport-level confidentiality and integrity are provided by the
   WireGuard tailscale protocol (hybrid KEM by default), not by a
   device-plane TLS terminator or by hash selection.
@@ -580,6 +583,20 @@ sequenceDiagram
     end
 ```
 
+Installer-script and binary requests are read-only. A transport timeout during
+those checks does not consume or invalidate the enrollment. If finalize committed
+but its reply was lost, the same command can be fetched again during the enrollment
+TTL; the device's persisted continuation proof recovers the sealed device token.
+Managed installs also revalidate their already-joined Tailnet node. Trusted-LAN
+installs retain their prepared service and local enrollment inputs until replay can
+complete. Revoked, expired, or non-recoverable enrollments remain rejected.
+
+When a managed installer is run, it compares the Hub's architecture-specific
+artifact digest with the locally installed release. A changed artifact is
+verified before replacing the shared daemon and restarting its service. An
+unchanged artifact is not downloaded; a Hub deploy does not itself trigger
+updates on devices.
+
 ### Shared connection surface and joint dispatch
 
 ```mermaid
@@ -589,7 +606,7 @@ flowchart LR
     AUTH{"authenticateDeviceConnection: token hash resolves against exactly one device table"}
     AUTH -->|"fleet_devices row"| S1["fleet session: op frames for Pi sessions, kanban, images"]
     AUTH -->|"engine_devices row"| S2["engine frame plane: hub.hardware.* proto frames as JSON, connection announces monitor and control capability"]
-    S2 --> C["control_enabled scope bit on the device row: Admin may grant only while the device is dialled in and announced control; revoking is always allowed"]
+    S2 --> C["control_enabled scope bit on the device row: auto-granted after the authenticated device announces control; Admin revocation is sticky and explicit re-grant requires the device to be online"]
 ```
 
 ### Steady-state tailnet posture
@@ -620,7 +637,7 @@ flowchart TB
         FA -.->|"cross-key unreachable"| FB
     end
     CALLER["inference callers"] -->|"OpenAI-compatible HTTP/SSE"| HUB
-    ADM["Admin UI"] -->|"control-scope grant, device must be dialled in"| HUB
+    ADM["Admin API"] -->|"revoke control; explicit re-grant requires the device to be dialled in"| HUB
     HUB -.->|"inference and metrics forwarding, authenticated by the provider API key, a trust domain independent of the device token"| EN
 ```
 

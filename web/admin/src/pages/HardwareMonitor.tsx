@@ -639,6 +639,7 @@ export function HardwareMonitor() {
   const [enrollError, setEnrollError] = useState('');
   const [stagedRevokes, setStagedRevokes] = useState<string[]>([]);
   const enrollSnapshotVersion = useRef(0);
+  const enrollDialogSession = useRef(0);
   const statusAbort = useRef<AbortController | null>(null);
   const metricsSequence = useRef(0);
   const metricsAbort = useRef<AbortController | null>(null);
@@ -745,7 +746,6 @@ export function HardwareMonitor() {
       id: row.id, name: row.deviceName || row.nameHint || row.id, profile: row.profile,
       status: row.usedAt !== null ? 'enrolled' : row.expiresAt <= Date.now() ? 'expired' : 'pending',
       createdAt: row.usedAt ?? row.createdAt,
-      controlEnabled: row.controlEnabled,
     })));
   }, []);
 
@@ -768,30 +768,27 @@ export function HardwareMonitor() {
     };
   }, [enrollOpen, refreshEnrollments, acceptEnrollments]);
 
+  const closeEnrollment = useCallback(() => {
+    enrollDialogSession.current++;
+    setEnrollGenerated(null);
+    setEnrollError('');
+    setEnrollOpen(false);
+  }, []);
+
   const createEnrollment = useCallback(async () => {
+    const session = enrollDialogSession.current;
     setEnrollError('');
     try {
       const created = await api.createEngineEnrollment();
-      setEnrollGenerated(created);
+      // The token command belongs only to the dialog that requested it.
+      if (session === enrollDialogSession.current) setEnrollGenerated(created);
     } catch {
-      setEnrollError('Could not create the enrollment token.');
+      if (session === enrollDialogSession.current) setEnrollError('Could not create the enrollment token.');
       return;
     }
-    await refreshEnrollments().catch(() => setEnrollError('Could not load enrollment status.'));
-  }, [refreshEnrollments]);
-
-  // Control is a scope bit on the device row (spec 63); granting requires a
-  // live device connection, so a refusal surfaces as an error, not a command.
-  const toggleControl = useCallback(async (id: string, enabled: boolean) => {
-    setEnrollError('');
-    try {
-      await api.setEngineControlScope(id, enabled);
-    } catch {
-      setEnrollError(enabled
-        ? 'Could not grant mode control. The device must be online with control available.'
-        : 'Could not revoke mode control. Refresh the enrollments and try again.');
-    }
-    await refreshEnrollments().catch(() => undefined);
+    await refreshEnrollments().catch(() => {
+      if (session === enrollDialogSession.current) setEnrollError('Could not load enrollment status.');
+    });
   }, [refreshEnrollments]);
 
   const unenroll = useCallback(async (id: string) => {
@@ -971,9 +968,8 @@ export function HardwareMonitor() {
         </div>
       </PageBody>
       <EngineEnrollDialog
-        onToggleControl={(id, enabled) => void toggleControl(id, enabled)}
         open={enrollOpen}
-        onClose={() => setEnrollOpen(false)}
+        onClose={closeEnrollment}
         enabled={enrollEnabled}
         error={enrollError}
         generated={enrollGenerated}

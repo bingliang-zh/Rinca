@@ -25,13 +25,22 @@ case "${0##*/}" in
       touch "$HOME/dropped"; kill -KILL "$PPID"
     fi ;;
   curl)
-    if [[ $* == *--head* ]]; then [[ ${CUT:-} != expired ]]; exit; fi
+    if [[ $* == *--head* ]]; then
+      if [[ ${CUT:-} == transport ]]; then echo 'curl: transient transport failure' >&2; exit 7; fi
+      digest=$(sha256sum < "$FAKE_AGENT")
+      case ${CUT:-} in
+        expired) printf 403 ;;
+        busy) printf 503 ;;
+        *) printf 'HTTP/2 200\r\nX-Engine-Artifact-SHA256: %s\r\n\r\n200' "${digest%% *}" ;;
+      esac
+      exit
+    fi
     printf '%s\n' download >> "$HOME/downloads"
     if [[ ${CUT:-} == binary && ! -f "$HOME/dropped" ]]; then
       printf 'partial' > "${@: -1}"
       touch "$HOME/dropped"; kill -KILL "$PPID"; exit 1
     fi
-    cp "$FAKE_AGENT" "${@: -1}" ;;
+    if [[ ${CUT:-} == digest ]]; then printf 'wrong release' > "${@: -1}"; else cp "$FAKE_AGENT" "${@: -1}"; fi ;;
 esac
 SH
 chmod +x "$TMP/bin/fake"
@@ -42,7 +51,12 @@ set -euo pipefail
 cut() {
   if [[ ${CUT:-} == "$1" && ! -f "$HOME/dropped" ]]; then touch "$HOME/dropped"; kill -KILL "$PPID"; exit 1; fi
 }
+if [[ $1 == discover ]]; then
+  echo called >> "$HOME/discovery.log"
+  exit 1
+fi
 [[ $HUB_ENGINE_HOST == spark && $HUB_ENGINE_DEVICE_NAME == managed-spark && $HUB_ENGINE_CONTROL_AVAILABLE == 0 ]]
+[[ $HUB_ENGINE_MONITOR_ONLY == "${EXPECTED_MONITOR_ONLY:-0}" ]]
 pairing="$HUB_ENGINE_PAIRINGS_DIR/$HUB_ENGINE_HUB_INSTANCE_ID"
 case "$1" in
   managed-stage)
@@ -88,4 +102,46 @@ export HOME="$TMP/expired"
 mkdir "$HOME"
 if CUT=expired bash "$ROOT/server/engine/managed-enroll.sh"; then exit 1; fi
 [[ ! -e "$HOME/.hub-engine-daemon-managed" ]]
+export HOME="$TMP/transport"
+mkdir "$HOME"
+if CUT=transport bash "$ROOT/server/engine/managed-enroll.sh" >"$HOME/output" 2>&1; then exit 1; fi
+grep -q 'This check is read-only and does not consume the token; retry this same command' "$HOME/output"
+[[ ! -e "$HOME/.hub-engine-daemon-managed" ]]
+export HOME="$TMP/busy"
+mkdir "$HOME"
+if CUT=busy bash "$ROOT/server/engine/managed-enroll.sh" >"$HOME/output" 2>&1; then exit 1; fi
+grep -q 'HTTP 503).*Retry this same command' "$HOME/output"
+[[ ! -e "$HOME/.hub-engine-daemon-managed" ]]
+
+export HOME="$TMP/upgrade"
+mkdir "$HOME"
+bash "$ROOT/server/engine/managed-enroll.sh"
+root="$HOME/.hub-engine-daemon-managed"
+bash "$ROOT/server/engine/managed-enroll.sh"
+[[ $(wc -l < "$HOME/downloads") == 1 ]]
+! grep -q '^--user restart ' "$HOME/systemctl.log"
+printf '\n# new release\n' >> "$FAKE_AGENT"
+if CUT=digest bash "$ROOT/server/engine/managed-enroll.sh" >"$HOME/output" 2>&1; then exit 1; fi
+grep -q 'daemon download changed or is corrupt' "$HOME/output"
+! cmp -s "$FAKE_AGENT" "$root/hub-engine-daemon"
+! grep -q '^--user restart ' "$HOME/systemctl.log"
+bash "$ROOT/server/engine/managed-enroll.sh"
+cmp -s "$FAKE_AGENT" "$root/hub-engine-daemon"
+[[ $(grep -c '^--user restart hub-engine-daemon-managed.service$' "$HOME/systemctl.log") == 1 ]]
+[[ ! -e "$root/daemon-restart-pending" ]]
+
+# Run exactly as curl | bash does: the script is on stdin, while selections
+# arrive on its controlling terminal. This host has no loopback engine.
+export HOME="$TMP/interactive-worker"
+mkdir "$HOME"
+log=$(printf '%s\n' 2 spark | HUB_ENGINE_HOST= HUB_ENGINE_STATIC_PROFILE= HUB_ENGINE_MONITOR_ONLY= EXPECTED_MONITOR_ONLY=1 \
+  python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+  bash -c 'bash -s < "$1"' _ "$ROOT/server/engine/managed-enroll.sh")
+[[ "$log" == *'Monitor only (worker)'*'Device profile (rebecca or spark):'* ]]
+root="$HOME/.hub-engine-daemon-managed"
+grep -qx 'HUB_ENGINE_MONITOR_ONLY=1' "$root/runtime.env"
+[[ ! -e "$HOME/discovery.log" && -f "$root/pairings/$HUB_ENGINE_HUB_INSTANCE_ID/enrolled" ]]
+HUB_ENGINE_HOST= HUB_ENGINE_STATIC_PROFILE= HUB_ENGINE_MONITOR_ONLY= EXPECTED_MONITOR_ONLY=1 \
+  python3 -c 'import os, sys; os.setsid(); os.execvp("bash", ["bash", sys.argv[1]])' "$ROOT/server/engine/managed-enroll.sh"
+[[ $(wc -l < "$HOME/downloads") == 1 && ! -e "$HOME/discovery.log" ]]
 printf 'Managed engine-daemon installer interruption orchestration passed\n'

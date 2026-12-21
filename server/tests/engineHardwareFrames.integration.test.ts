@@ -99,6 +99,37 @@ it('requests snapshots over the device connection and validates the contract', a
   expect(engineHardwareMonitorReady(id)).toBe(false);
 });
 
+it('auto-grants mode control when an enrolled device announces control and keeps Admin revocation across reconnects', async () => {
+  const { id, token } = await enrollEngineDevice('spark-auto-control');
+  const { socket } = await connectDaemon(token);
+  const { listEngineEnrollments, setEngineControlScope } = await import('../src/engineEnroll');
+  await settled();
+  expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBe(true);
+
+  expect(setEngineControlScope(id, false)).toBe(true);
+  expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBeUndefined();
+  socket.close();
+  await settled();
+
+  const reconnected = await connectDaemon(token);
+  await settled();
+  expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBeUndefined();
+  expect(setEngineControlScope(id, true)).toBe(true);
+  expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBe(true);
+  reconnected.socket.close();
+});
+
+it('does not auto-grant mode control when an enrolled device announces no control surface', async () => {
+  const { id, token } = await enrollEngineDevice('spark-no-control');
+  const socket = new WebSocket(base.replace('http', 'ws') + '/api/fleet/device/connect', { headers: { authorization: `Bearer ${token}` } });
+  await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
+  socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: false }));
+  const { listEngineEnrollments } = await import('../src/engineEnroll');
+  await settled();
+  expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBeUndefined();
+  socket.close();
+});
+
 it('removes the connection when the hub revokes the device token', async () => {
   const { id, token } = await enrollEngineDevice('spark-revoked');
   await connectDaemon(token, { 'hardware.get_snapshot': snapshotResult });
