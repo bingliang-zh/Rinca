@@ -138,13 +138,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # The Windows runner ships a docker CLI without the buildx plugin, and
+      # the Dockerfile's cross-build stage (cache mounts, $BUILDPLATFORM)
+      # needs BuildKit: install the plugin and its builder.
+      - uses: docker/setup-buildx-action@v3
       - name: Windows fleet-device suite
         shell: bash
-        env:
-          # The Dockerfile's cross-build stage needs BuildKit; the runner's
-          # docker CLI otherwise falls back to the legacy builder, which
-          # cannot resolve $BUILDPLATFORM.
-          DOCKER_BUILDKIT: '1'
         run: |
           docker build --target runtime -t compat-lab-hub:runtime .
           pnpm install --frozen-lockfile
