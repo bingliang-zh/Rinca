@@ -1,4 +1,4 @@
-# ai-proxy-hub
+# Rinca
 
 A self-hosted AI proxy hub: one authenticated Docker service that fronts
 multiple model providers, serves a user web app and an admin panel, and
