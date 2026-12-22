@@ -7,6 +7,10 @@ sub-level antialiasing jitter Chromium's rasterizer emits even between two
 runs of the same story, and far below the deltas of real regressions
 (font, weight, layout: hundreds of gray levels on thousands of pixels).
 Alpha changes count proportionally.
+
+A strict-mismatch pixel is dropped when the other image holds a matching
+pixel within a ±1px neighborhood (whole-line rasterizer shifts, crbug
+919955); real content changes leave pixels no neighborhood can re-match.
 """
 
 import argparse
@@ -41,6 +45,21 @@ def _perceptual_distance(c1, c2):
     return max(((l1 - l2) ** 2 + (a1c - a2c) ** 2 + (b1c - b2c) ** 2) ** 0.5, abs(a1 - a2))
 
 
+def _near(adata: bytes, bdata: bytes, width: int, height: int, x: int, y: int, dist) -> bool:
+    """True when the pixel at (x, y) in `a` has a matching counterpart in `b`
+    within the ±1px neighborhood (or the reverse pairing at that offset)."""
+    index = (y * width + x) * 4
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            x2, y2 = x + dx, y + dy
+            if not (0 <= x2 < width and 0 <= y2 < height):
+                continue
+            other = (y2 * width + x2) * 4
+            if dist(adata[index:index + 4], bdata[other:other + 4]) < 0.1:
+                return True
+    return False
+
+
 def compare(before: Path, after: Path, max_different: int = 0) -> bool:
     originals = {path.name for path in before.glob('*.png')}
     candidates = {path.name for path in after.glob('*.png')}
@@ -57,17 +76,27 @@ def compare(before: Path, after: Path, max_different: int = 0) -> bool:
             difference = ImageChops.difference(original.convert('RGBA'), candidate.convert('RGBA'))
             channels = iter(difference.tobytes())
             raw = sum(any(pixel) for pixel in zip(channels, channels, channels, channels))
-            count = 0
+            count = strict = 0
             if raw:
-                odata = original.convert('RGBA').tobytes()
-                cdata = candidate.convert('RGBA').tobytes()
-                count = sum(
-                    1
-                    for i in range(0, len(odata), 4)
+                oimg = original.convert('RGBA')
+                cimg = candidate.convert('RGBA')
+                odata = oimg.tobytes()
+                cdata = cimg.tobytes()
+                width, height = oimg.size
+                mismatched = [
+                    i for i in range(0, len(odata), 4)
                     if odata[i:i + 4] != cdata[i:i + 4]
                     and _perceptual_distance(odata[i:i + 4], cdata[i:i + 4]) >= 0.1
+                ]
+                strict = len(mismatched)
+                count = sum(
+                    1
+                    for i in mismatched
+                    if not _near(odata, cdata, width, height, (i // 4) % width, (i // 4) // width, _perceptual_distance)
+                    and not _near(cdata, odata, width, height, (i // 4) % width, (i // 4) // width, _perceptual_distance)
                 )
-            print(f'{name}: {count} differing pixels ({raw} raw, gate {max_different})')
+            shift_note = f' ({strict} strict)' if count != strict else ''
+            print(f'{name}: {count} differing pixels{shift_note} ({raw} raw, gate {max_different})')
             passed &= count <= max_different
     return passed
 

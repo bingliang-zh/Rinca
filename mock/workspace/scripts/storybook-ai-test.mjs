@@ -178,7 +178,9 @@ try {
   logTiming('Interaction snapshots and coverage checks', componentStarted);
   console.log(`4/4 Rendering and comparing ${visualStories.length} stories...`);
   const captureStarted = performance.now();
-  browser = await chromium.launch({ headless: true });
+    // Same rasterization pins as the vitest browser project, so both golden
+  // trees record the one deterministic text pipeline.
+  browser = await chromium.launch({ headless: true, args: ['--font-render-hinting=full', '--disable-lcd-text', '--force-color-profile=srgb', '--disable-gpu'] });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce', timezoneId: visualTimezone });
   // Each story renders in its own page, so pages capture independently; a
   // small pool overlaps navigation and settle waits across stories.

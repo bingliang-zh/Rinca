@@ -1,0 +1,56 @@
+name: Pixel host diagnostic
+on:
+  workflow_dispatch:
+    inputs:
+      chromium_args:
+        description: 'extra chromium args (blank = none)'
+        required: false
+        default: ''
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        pass: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: bufbuild/buf-setup-action@v1.50.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Host identity
+        run: |
+          echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -f2-)"
+          echo "machine: $(uname -m)"
+      - name: Font config
+        run: |
+          fc-match monospace
+          ls /etc/fonts/conf.d/ | grep rinca || echo 'no rinca fontconfig drop-in'
+      - name: Render the TUI command-menu stories
+        env:
+          PIXDIAG_CHROMIUM_ARGS: ${{ inputs.chromium_args }}
+        working-directory: mock/workspace
+        run: pnpm test:sb:ui --vis 'src/CommandMenus.stories.tsx' || true
+      - name: Report capture hashes
+        run: |
+          d=$(ls -dt .runtime/storybook-ui/run.* | head -1)
+          for n in tui-suggestions-commandmenu tui-model-picker-commandmenu rich-suggestions-commandmenu; do
+            f="$d/vis-results/CommandMenus.stories.tsx/$n.png"
+            [ -f "$f" ] && echo "$n $(sha256sum "$f" | cut -c1-16) $(stat -c%s "$f")" || echo "$n MISSING"
+          done
+      - name: Keep the captures
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixdiag-${{ matrix.pass }}-${{ github.run_attempt }}
+          path: .runtime/storybook-ui/run.*/vis-results/
