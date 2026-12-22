@@ -21,7 +21,19 @@ const dump = await page.evaluate(() => {
   const term = document.querySelector('.xterm-rows').getBoundingClientRect();
   const scroller = document.querySelector('.xterm-viewport')?.firstElementChild?.getBoundingClientRect();
   const status = document.querySelector('[data-pane-status], [data-status-bar]')?.getBoundingClientRect();
-  return { pane: [pr.width, pr.height].join('x'), term: rel(term), viewport: scroller ? rel(scroller) : null, status: status ? rel(status) : null, rows };
+  // Left chat side: the diverging bands are x<258 (message text lines).
+  const img = document.querySelector('.chat-message-image');
+  const msgs = [...document.querySelectorAll('[data-message], .chat-message, [data-chat-message]')].slice(0, 12)
+    .map(m => `${(m.textContent || '').trim().slice(0, 22)}@${rel(m.getBoundingClientRect())}`);
+  const texts = [...document.querySelectorAll('.chat-markdown p, .chat-markdown *')].slice(0, 20)
+    .filter(e => e.children.length === 0 && e.textContent.trim())
+    .map(e => `${e.textContent.trim().slice(0, 22)}@${rel(e.getBoundingClientRect())}#${getComputedStyle(e).fontFamily.split(',')[0]}`);
+  return { pane: [pr.width, pr.height].join('x'), dpr: window.devicePixelRatio,
+    scrollbar: document.documentElement.offsetWidth - document.documentElement.clientWidth,
+    img: img ? { rect: rel(img.getBoundingClientRect()), nat: [img.naturalWidth, img.naturalHeight].join('x'), css: [img.clientWidth, img.clientHeight].join('x') } : null,
+    msgs, texts, term: rel(term), viewport: scroller ? rel(scroller) : null, status: status ? rel(status) : null, rows };
 });
 console.log('GEOM', JSON.stringify(dump, null, 1));
+console.log('TEXTS');
+for (const t of dump.texts) console.log(' ', t);
 await browser.close();

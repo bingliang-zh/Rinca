@@ -42,6 +42,11 @@ jobs:
           PIXDIAG_CHROMIUM_ARGS: ${{ inputs.chromium_args }}
         working-directory: mock/workspace
         run: pnpm test:sb:ui --vis 'src/CommandMenus.stories.tsx' || true
+      - name: Render the Pi image replay story (twice)
+        working-directory: mock/workspace
+        run: |
+          pnpm test:sb:ui --vis 'src/PiMessages.stories.tsx' || true
+          pnpm test:sb:ui --vis 'src/PiMessages.stories.tsx' || true
       - name: Geometry probe (Pi image replay)
         run: |
           iid=$(cat $(ls -dt .runtime/storybook-ui/run.* | head -1)/image-id)
@@ -54,7 +59,11 @@ jobs:
               node probe-geom.mjs'
       - name: Report capture hashes
         run: |
-          d=$(ls -dt .runtime/storybook-ui/run.* | head -1)
+          for d in $(ls -dt .runtime/storybook-ui/run.*); do
+            f="$d/vis-results/PiMessages.stories.tsx/pi-image-preview-tuireplay.png"
+            [ -f "$f" ] && echo "$(basename $d) pi-image sha=$(sha256sum "$f" | cut -c1-16) bytes=$(stat -c%s "$f")"
+          done
+          d=$(ls -dt .runtime/storybook-ui/run.* | tail -1)
           for n in tui-suggestions-commandmenu tui-model-picker-commandmenu rich-suggestions-commandmenu; do
             f="$d/vis-results/CommandMenus.stories.tsx/$n.png"
             [ -f "$f" ] && echo "$n $(sha256sum "$f" | cut -c1-16) $(stat -c%s "$f")" || echo "$n MISSING"
