@@ -82,7 +82,7 @@ function Invoke-GatewayPowerShell([string]$Script) { return $Script }
 
 $taskName = 'Test & Gateway'
 $root = "C:\Users\O'Neil & Co\Gateway"
-$launcherFile = "$root\launcher.vbs"
+$launcherFile = "$root\launcher.ps1"
 $programPath = "$root\bin\hub-fleet-gateway.exe"
 $registered = Invoke-GatewayTask @'
 @('__TASK__', '__LAUNCHER__', '__PROGRAM__', '__ROOT__')
@@ -106,8 +106,28 @@ foreach ($name in @('stopTaskScript', 'startTaskScript', 'removeTaskScript', 're
     }, $true).Value
     if ($name -eq 'registerTaskScript') {
         $rendered = Invoke-GatewayTask $template $programPath
-        if ($rendered -notmatch "'wscript\.exe'" -or $rendered -notmatch ' -Execute \$wscript ') {
-            throw 'The task must launch the Windows Script Host executable.'
+        if ($rendered -notmatch 'powershell\.exe' -or $rendered -notmatch ' -Execute \$shell ' -or $rendered -match 'wscript\.exe') {
+            throw 'The task must launch hidden Windows PowerShell, not Windows Script Host.'
+        }
+        $launcherAssignment = (Get-ParsedScript $rendered).Find({ param($node)
+            $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                $node.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                $node.Left.VariablePath.UserPath -eq 'launcherLines'
+        }, $true)
+        $launcher = (& ([scriptblock]::Create($launcherAssignment.Right.Extent.Text))) -join "`n"
+        $null = Get-ParsedScript $launcher
+        if ($env:OS -eq 'Windows_NT') {
+            $work = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
+            $null = New-Item -ItemType Directory -Path $work
+            try {
+                $probe = Join-Path $work 'Gateway Probe.exe'
+                Add-Type -TypeDefinition 'public static class LauncherProbe { public static int Main(string[] args) { return args.Length == 1 && args[0] == "run" ? 37 : 38; } }' -OutputAssembly $probe -OutputType ConsoleApplication
+                $launcherPath = Join-Path $work 'launcher.ps1'
+                Set-Content -LiteralPath $launcherPath -Value $launcher -Encoding Ascii
+                $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                & $windowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $launcherPath $probe
+                if ($LASTEXITCODE -ne 37) { throw "Hidden launcher did not wait or propagate code 37 (got $LASTEXITCODE)." }
+            } finally { Remove-Item -LiteralPath $work -Recurse -Force }
         }
     } else {
         # Stop/start/remove do not supply an executable path.

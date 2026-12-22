@@ -30,7 +30,7 @@
         return
     }
     $taskName = 'HubFleetGateway-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $launcherFile = Join-Path $root 'run-hidden.vbs'
+    $launcherFile = Join-Path $root 'run-hidden.ps1'
     $gatewayLog = Join-Path $root 'gateway.log'
 
     # PowerShell runs one script per task action; -EncodedCommand keeps quoting safe
@@ -102,17 +102,14 @@ Remove-Item -LiteralPath '__LAUNCHER__' -Force -ErrorAction SilentlyContinue
     $registerTaskScript = @'
 $ErrorActionPreference = 'Stop'
 $launcherLines = @(
-  'Set shell = CreateObject("WScript.Shell")',
-  'cmd = ""',
-  'For i = 0 To WScript.Arguments.Count - 1',
-  '  cmd = cmd & " """ & WScript.Arguments(i) & """"',
-  'Next',
-  'rc = shell.Run(cmd, 0, True)',
-  'WScript.Quit rc'
+  'param([Parameter(Mandatory=$true)][string]$Program)',
+  '$ErrorActionPreference = ''Stop''',
+  '$gateway = Start-Process -FilePath $Program -ArgumentList ''run'' -WindowStyle Hidden -Wait -PassThru',
+  'exit $gateway.ExitCode'
 )
 Set-Content -LiteralPath '__LAUNCHER__' -Encoding ASCII -Value $launcherLines
-$wscript = Join-Path (Join-Path $env:SystemRoot 'System32') 'wscript.exe'
-$action = New-ScheduledTaskAction -Execute $wscript -Argument '//B //Nologo "__LAUNCHER__" "__PROGRAM__" run' -WorkingDirectory '__ROOT__'
+$shell = Join-Path (Join-Path $env:SystemRoot 'System32') 'WindowsPowerShell\v1.0\powershell.exe'
+$action = New-ScheduledTaskAction -Execute $shell -Argument '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "__LAUNCHER__" "__PROGRAM__"' -WorkingDirectory '__ROOT__'
 $trigger = New-ScheduledTaskTrigger -AtLogOn
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited

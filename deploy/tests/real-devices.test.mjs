@@ -190,6 +190,12 @@ try {
   phase = 'uninstall';
   writeFileSync(installer, await (await request(connector, { auth: false })).text());
   connect(true);
+  if (windows) {
+    run('powershell.exe', ['-NoProfile', '-Command', `
+      if (Get-ScheduledTask -TaskName 'HubFleetGateway-*' -ErrorAction SilentlyContinue) { throw 'Gateway task survived uninstall' }
+      if (Get-Process 'hub-fleet-gateway*' -ErrorAction SilentlyContinue) { throw 'Gateway process survived uninstall' }
+    `]);
+  }
   assert.ok(!existsSync(gateway), 'Gateway state survived uninstall');
   await waitFor('Hub device retirement', async () => assert.deepEqual((await json('/api/fleet/devices')).devices, []));
   assert.ok(Date.now() <= deadline, 'Native suite exceeded its wall-clock budget');
