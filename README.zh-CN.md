@@ -108,6 +108,11 @@ preview 实例和基于不可变 release tag 的发布流程。
 - [API 参考](docs/API.md) — 端点与客户端接入。
 - [FAQ / 排障](docs/FAQ.md)。
 
+## 许可证
+
+Rinca 采用[源码公开的 PolyForm Noncommercial 1.0.0 + No Claude / Anthropic 附加条款](LICENSE)。
+商业用途或附加条款排除的用途须另行取得书面授权；第三方组件沿用各自许可证。
+
 ## 接下来读什么
 
 | 主题 | 入口 |

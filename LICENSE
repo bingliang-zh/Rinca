@@ -1,0 +1,51 @@
+Rinca — PolyForm Noncommercial 1.0.0 with No Claude / Anthropic Supplement
+
+Required Notice: Copyright (c) 2026 bingliang and the Rinca contributors.
+Rinca's original material is licensed under the PolyForm Noncommercial
+License 1.0.0, subject to the No Claude / Anthropic Supplement below.
+
+The unmodified base license is in LICENSES/PolyForm-Noncommercial-1.0.0.md
+and at https://polyformproject.org/licenses/noncommercial/1.0.0/.
+Both the base license and this supplement apply together. This supplement
+limits the base license and grants no additional permissions. To use Rinca
+for commercial or other excluded purposes, obtain separate written
+permission from the applicable copyright holder(s).
+
+This combined license applies only to material whose copyright holders
+have authorized its use under these terms. Third-party materials remain
+subject to their own licenses and notices; this supplement does not
+restrict any rights granted independently under those licenses.
+
+No Claude / Anthropic Supplement
+--------------------------------
+
+1. Excluded parties. No license is granted to Anthropic, PBC, its
+   successors, or entities controlling, controlled by, or under common
+   control with Anthropic. This also applies to their officers, employees,
+   contractors, and agents when acting on their behalf or at their direction.
+
+2. Excluded uses. No license is granted to anyone to submit, transmit, or
+   otherwise make the covered material available to Claude (including
+   Claude Code, Claude APIs, or Claude-based workflows) or any other model,
+   product, service, crawler, or automated system operated or controlled by
+   an excluded party for access, processing, analysis, indexing, training,
+   evaluation, or other use. Running Rinca with an Anthropic provider is not
+   by itself excluded if no covered material is made available to that
+   provider; other applicable terms, including the noncommercial limit,
+   still apply.
+
+3. Distribution and reservation of rights. You may not knowingly provide
+   covered material to an excluded party or for an excluded use under this
+   license. Merely publishing the covered material in a public repository
+   or website does not by itself violate this clause. If you distribute
+   covered material under this license, include this notice, the full
+   supplement, and a copy of, or link to, the base license, as applicable.
+   To the extent permitted by law, the licensors expressly reserve
+   text-and-data-mining rights for excluded parties and uses, including
+   under Article 4(3) of Directive (EU) 2019/790. Nothing here limits rights
+   that cannot be restricted under applicable law.
+
+The exclusion is adapted from Section 2 of The Shop's MIT + NO CLAUDE
+License (MITNC-1.0), copyright (c) 2026 The Shop:
+https://github.com/the-shop/mitnc/blob/c60939f0d38bcd3368c16680de33d2cf96adb87a/LICENSE
+Rinca is not offered under the MIT license or MITNC-1.0.

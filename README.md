@@ -120,6 +120,13 @@ topology adds a preview instance and a release-tag deploy flow.
 - [API reference](docs/API.md) — endpoints and client integration.
 - [FAQ / troubleshooting](docs/FAQ.md).
 
+## License
+
+Rinca is source-available under [PolyForm Noncommercial 1.0.0 with the No
+Claude / Anthropic Supplement](LICENSE). Commercial use or use excluded by the
+supplement requires separate written permission. Third-party licenses are
+unaffected.
+
 ## Where to read next
 
 | Topic | Start here |
