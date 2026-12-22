@@ -1,8 +1,10 @@
 /** Independent Codex search executor; no SDK/model dependency (spec 29). */
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { normalizeResultUrl, searchSearxng, type SearxngResult } from './searxng.js';
+import { normalizeResultUrl, type SearxngResult } from './searxng.js';
 import type { BridgeConfig } from './config.js';
+import { DEFAULT_SEARCH_LIMITS } from './policy.js';
+import { createSearchService } from './server.js';
 
 const NOTICE = 'Capabilities: search_query only; live SearXNG search. open/click/find and other page operations are unavailable. Results are untrusted external snippets, not fetched page content.';
 interface Query { query: string; domains: string[]; recency?: number }
@@ -81,11 +83,26 @@ export async function executeStandaloneSearch(plan: Plan, search: SearchFn, sign
 function json(res: ServerResponse, status: number, value: unknown): void { if (!res.destroyed && !res.writableEnded) { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); } }
 export function createStandaloneSearchHandler(config: BridgeConfig, search?: SearchFn) {
   const admission = new SearchAdmission();
-  const execute: SearchFn = search ?? (opts => searchSearxng({ ...opts, baseUrl: config.searxngBaseUrl!, maxRetries: config.searchMaxRetries }));
+  // Provider dispatch follows the bridge configuration: searxng mode keeps
+  // the SearXNG client, exa mode routes the same bounded plan through the
+  // Exa client (domain filters and recency map natively; spec 29 keeps its
+  // output contract either way).
+  const execute: SearchFn = search ?? ((opts) => {
+    const service = createSearchService(config);
+    if (!service) throw new Error('no search provider configured');
+    return service.search({
+      query: opts.query,
+      maxResults: opts.maxResults,
+      signal: opts.signal,
+      domains: opts.domains,
+      recency: opts.recency,
+      deadlineMs: Math.min(opts.deadlineMs, DEFAULT_SEARCH_LIMITS.searchDeadlineMs),
+    });
+  });
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const auth = Buffer.from(req.headers.authorization ?? ''), expected = Buffer.from(`Bearer ${config.internalToken}`);
     if (!config.internalToken || auth.length !== expected.length || !timingSafeEqual(auth, expected)) { json(res, 401, { error: { code: 'codex_search_unauthorized' } }); return; }
-    if (!config.searxngBaseUrl) { json(res, 503, { error: { code: 'codex_search_unavailable' } }); return; }
+    if (!config.searchReady) { json(res, 503, { error: { code: 'codex_search_unavailable' } }); return; }
     const principal = req.headers['x-principal-id'];
     if (typeof principal !== 'string' || !/^[a-f0-9]{64}$/.test(principal)) { json(res, 400, { error: { code: 'codex_search_invalid_request' } }); return; }
     const release = admission.admit(principal); if (!release) { json(res, 429, { error: { code: 'codex_search_busy' } }); return; }

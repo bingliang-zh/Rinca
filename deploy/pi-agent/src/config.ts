@@ -15,6 +15,67 @@
 import {
   DEFAULT_SEARCH_MAX_RETRIES,
 } from './searxng.js';
+import { searchSearxng, type SearxngResult } from './searxng.js';
+import { searchExa } from './exa.js';
+import { DEFAULT_SEARCH_LIMITS } from './policy.js';
+
+/**
+ * Provider-agnostic search service consumed by the turn driver and the
+ * standalone Codex path; both SearXNG and Exa backends implement it.
+ */
+export interface SearchService {
+  search(opts: {
+    query: string;
+    maxResults: number;
+    signal: AbortSignal;
+    /** Optional domain allow/exclude scoping ('-example.com' = exclude). */
+    domains?: string[];
+    /** Optional freshness window in days (1/7/30/365). */
+    recency?: number;
+    /** Optional per-search deadline override (standalone budgets). */
+    deadlineMs?: number;
+  }): Promise<SearxngResult[]>;
+}
+
+/** Shared deadline-carrying service wrappers (kept near their dispatch). */
+export function createSearxngService(baseUrl: string, deadlineMs: number, maxRetries: number): SearchService {
+  return {
+    search: (opts) =>
+      searchSearxng({
+        baseUrl,
+        query: opts.query,
+        maxResults: opts.maxResults,
+        ...(opts.domains ? { domains: opts.domains } : {}),
+        ...(opts.recency !== undefined ? { recency: opts.recency } : {}),
+        deadlineMs: opts.deadlineMs ?? deadlineMs,
+        maxRetries,
+        signal: opts.signal,
+      }),
+  };
+}
+
+export function createExaService(baseUrl: string, apiKey: string, deadlineMs: number, maxRetries: number): SearchService {
+  return {
+    search: (opts) =>
+      searchExa({
+        baseUrl,
+        apiKey,
+        query: opts.query,
+        maxResults: opts.maxResults,
+        ...(opts.domains ? { domains: opts.domains } : {}),
+        ...(opts.recency !== undefined ? { recency: opts.recency } : {}),
+        deadlineMs: opts.deadlineMs ?? deadlineMs,
+        maxRetries,
+        signal: opts.signal,
+      }),
+  };
+}
+
+/** Configured web-search backend. SearXNG remains the default. */
+export type SearchProviderName = 'searxng' | 'exa';
+export const SEARCH_PROVIDER_NAMES: readonly SearchProviderName[] = ['searxng', 'exa'];
+export const PI_SEARCH_PROVIDER_ENV = 'PI_SEARCH_PROVIDER';
+export const DEFAULT_EXA_BASE_URL = 'https://api.exa.ai';
 
 export const PI_AGENT_DEFAULT_PORT = 4317;
 /**
@@ -34,8 +95,16 @@ export interface BridgeConfig {
   host: string;
   port: number;
   internalToken: string;
+  /** Which web-search backend the bridge runs (`PI_SEARCH_PROVIDER`). */
+  searchProvider: SearchProviderName;
   /** `null` means web search is not configured: the bridge runs disabled. */
   searxngBaseUrl: string | null;
+  /** Exa API key (`EXA_API_KEY`); required for readiness in exa mode. */
+  exaApiKey: string | null;
+  /** Exa REST base URL (gateway override; default https://api.exa.ai). */
+  exaBaseUrl: string;
+  /** True when the selected provider has all required configuration. */
+  searchReady: boolean;
   maxConcurrentTurns: number;
   maxQueue: number;
   requestTimeoutMs: number;
@@ -82,6 +151,13 @@ function normalizeHttpUrl(raw: string, name: string): string {
 export function loadBridgeConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
   const searxngBaseUrlRaw = env.PI_SEARXNG_BASE_URL ?? '';
   const internalToken = env.PI_AGENT_INTERNAL_TOKEN ?? '';
+  const providerRaw = (env[PI_SEARCH_PROVIDER_ENV] ?? '').trim().toLowerCase() || 'searxng';
+  if (!(SEARCH_PROVIDER_NAMES as readonly string[]).includes(providerRaw)) {
+    throw new Error(`${PI_SEARCH_PROVIDER_ENV} must be one of ${SEARCH_PROVIDER_NAMES.join(', ')}`);
+  }
+  const searchProvider = providerRaw as SearchProviderName;
+  const exaApiKey = (env.EXA_API_KEY ?? '').trim() || null;
+  const exaBaseUrlRaw = (env.PI_EXA_BASE_URL ?? '').trim();
   const base = {
     host: PI_AGENT_DEFAULT_HOST,
     port: PI_AGENT_DEFAULT_PORT,
@@ -91,18 +167,38 @@ export function loadBridgeConfig(env: NodeJS.ProcessEnv = process.env): BridgeCo
     requestTimeoutMs: PI_AGENT_DEFAULT_REQUEST_TIMEOUT_MS,
     hardDeadlineGraceMs: PI_AGENT_DEFAULT_HARD_DEADLINE_GRACE_MS,
     searchMaxRetries: DEFAULT_SEARCH_MAX_RETRIES,
+    searchProvider,
+    exaApiKey,
+    exaBaseUrl: exaBaseUrlRaw ? normalizeHttpUrl(exaBaseUrlRaw, 'PI_EXA_BASE_URL') : DEFAULT_EXA_BASE_URL,
   };
-  // No SearXNG endpoint means the required agent capability is not configured.
-  // Keep the bridge process up with an unready health response so Compose does
-  // not crash-loop the sidecar; a present-but-malformed URL or a weak token is
-  // a real misconfiguration and still fails fast.
+  // Selected-provider readiness: searxng mode is ready iff PI_SEARXNG_BASE_URL
+  // is present (unchanged); exa mode is ready iff EXA_API_KEY is present.
+  // An unready bridge stays up with an unready health response so Compose
+  // does not crash-loop the sidecar; a present-but-malformed URL, an unknown
+  // provider name, or a weak token is a real misconfiguration and still fails
+  // fast.
+  if (searchProvider === 'exa') {
+    if (!exaApiKey) {
+      return { ...base, searxngBaseUrl: null, searchReady: false };
+    }
+    if (internalToken.length < PI_AGENT_INTERNAL_TOKEN_MIN_BYTES) {
+      throw new Error(`PI_AGENT_INTERNAL_TOKEN must be at least ${PI_AGENT_INTERNAL_TOKEN_MIN_BYTES} bytes`);
+    }
+    return {
+      ...base,
+      searxngBaseUrl: searxngBaseUrlRaw.trim()
+        ? normalizeHttpUrl(searxngBaseUrlRaw, 'PI_SEARXNG_BASE_URL')
+        : null,
+      searchReady: true,
+    };
+  }
   if (!searxngBaseUrlRaw.trim()) {
-    return { ...base, searxngBaseUrl: null };
+    return { ...base, searxngBaseUrl: null, searchReady: false };
   }
   if (internalToken.length < PI_AGENT_INTERNAL_TOKEN_MIN_BYTES) {
     throw new Error(`PI_AGENT_INTERNAL_TOKEN must be at least ${PI_AGENT_INTERNAL_TOKEN_MIN_BYTES} bytes`);
   }
-  return { ...base, searxngBaseUrl: normalizeHttpUrl(searxngBaseUrlRaw, 'PI_SEARXNG_BASE_URL') };
+  return { ...base, searxngBaseUrl: normalizeHttpUrl(searxngBaseUrlRaw, 'PI_SEARXNG_BASE_URL'), searchReady: true };
 }
 
 
@@ -122,4 +218,47 @@ export function applySearxngEnv(
 ): void {
   if (config.searxngBaseUrl === null) return;
   env.SEARXNG_BASE_URL = config.searxngBaseUrl;
+}
+
+
+/**
+ * Project the Exa key onto the environment pi-web-access reads for its Exa
+ * provider (`EXA_API_KEY`). The value already lives in `process.env` (env_file
+ * passes it in); this keeps the dependency explicit and testable, and mirrors
+ * `applySearxngEnv` for the searxng path. The pi-web-access provider choice
+ * itself is baked per-provider in the image and selected by the container
+ * entrypoint from `PI_SEARCH_PROVIDER`.
+ */
+export function applyExaEnv(
+  config: Pick<BridgeConfig, 'searchProvider' | 'exaApiKey'>,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  if (config.searchProvider !== 'exa' || config.exaApiKey === null) return;
+  env.EXA_API_KEY = config.exaApiKey;
+}
+
+
+/**
+ * Provider-dispatched search service factory. Lives beside the config it
+ * dispatches on so every consumer (turn driver, standalone Codex search)
+ * shares one selection rule and no import cycle exists.
+ */
+export function createSearchService(
+  config: BridgeConfig,
+): { search(opts: {
+    query: string;
+    maxResults: number;
+    signal: AbortSignal;
+    domains?: string[];
+    recency?: number;
+    deadlineMs?: number;
+  }): Promise<import('./searxng.js').SearxngResult[]> } | null {
+  const deadlineMs = DEFAULT_SEARCH_LIMITS.searchDeadlineMs;
+  if (config.searchProvider === 'exa' && config.exaApiKey) {
+    return createExaService(config.exaBaseUrl, config.exaApiKey, deadlineMs, config.searchMaxRetries);
+  }
+  if (config.searchProvider === 'searxng' && config.searxngBaseUrl) {
+    return createSearxngService(config.searxngBaseUrl, deadlineMs, config.searchMaxRetries);
+  }
+  return null;
 }

@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   loadBridgeConfig,
   applySearxngEnv,
+  applyExaEnv,
+  createSearchService,
   PI_AGENT_DEFAULT_HOST,
   PI_AGENT_INTERNAL_TOKEN_MIN_BYTES,
 } from '../src/config.js';
@@ -111,5 +113,80 @@ describe('applySearxngEnv', () => {
     const env: NodeJS.ProcessEnv = {};
     applySearxngEnv({ searxngBaseUrl: null }, env);
     expect(env.SEARXNG_BASE_URL).toBeUndefined();
+  });
+});
+
+describe('PI_SEARCH_PROVIDER selection', () => {
+  const EXA = { PI_SEARCH_PROVIDER: 'exa', EXA_API_KEY: 'exa-k' };
+
+  it('defaults to searxng and keeps historical readiness semantics', () => {
+    const cfg = loadBridgeConfig(VALID);
+    expect(cfg.searchProvider).toBe('searxng');
+    expect(cfg.searchReady).toBe(true);
+    expect(loadBridgeConfig({ ...VALID, PI_SEARXNG_BASE_URL: '' }).searchReady).toBe(false);
+  });
+
+  it('is ready in exa mode without a SearXNG URL once an Exa key is present', () => {
+    const cfg = loadBridgeConfig({ PI_AGENT_INTERNAL_TOKEN: VALID.PI_AGENT_INTERNAL_TOKEN, ...EXA });
+    expect(cfg.searchProvider).toBe('exa');
+    expect(cfg.searchReady).toBe(true);
+    expect(cfg.searxngBaseUrl).toBeNull();
+    expect(cfg.exaApiKey).toBe('exa-k');
+    expect(cfg.exaBaseUrl).toBe('https://api.exa.ai');
+  });
+
+  it('stays unready (not crashed) in exa mode without a key, even with a stale SearXNG URL', () => {
+    const cfg = loadBridgeConfig({ ...VALID, PI_SEARCH_PROVIDER: 'exa' });
+    expect(cfg.searchProvider).toBe('exa');
+    expect(cfg.searchReady).toBe(false);
+    expect(cfg.exaApiKey).toBeNull();
+  });
+
+  it('rejects an unknown provider value fail-fast', () => {
+    expect(() => loadBridgeConfig({ ...VALID, PI_SEARCH_PROVIDER: 'brave' })).toThrow(/PI_SEARCH_PROVIDER/);
+  });
+
+  it('enforces the internal token in ready exa mode', () => {
+    expect(() => loadBridgeConfig({ ...EXA })).toThrow(/PI_AGENT_INTERNAL_TOKEN/);
+  });
+
+  it('validates PI_EXA_BASE_URL as an HTTP(S) URL without credentials', () => {
+    const cfg = loadBridgeConfig({
+      PI_AGENT_INTERNAL_TOKEN: VALID.PI_AGENT_INTERNAL_TOKEN, ...EXA,
+      PI_EXA_BASE_URL: 'https://gw.example.com/exa/?x=1#f',
+    });
+    expect(cfg.exaBaseUrl).toBe('https://gw.example.com/exa');
+    expect(() => loadBridgeConfig({
+      PI_AGENT_INTERNAL_TOKEN: VALID.PI_AGENT_INTERNAL_TOKEN, ...EXA,
+      PI_EXA_BASE_URL: 'not-a-url',
+    })).toThrow(/PI_EXA_BASE_URL/);
+  });
+
+  it('keeps a configured SearXNG URL parsed in exa mode (both backends can coexist in config)', () => {
+    const cfg = loadBridgeConfig({ ...VALID, PI_SEARCH_PROVIDER: 'exa', EXA_API_KEY: 'exa-k' });
+    expect(cfg.searxngBaseUrl).toBe('https://search.example.com');
+  });
+
+  it('createSearchService dispatches on the selected provider', () => {
+    const exa = loadBridgeConfig({ PI_AGENT_INTERNAL_TOKEN: VALID.PI_AGENT_INTERNAL_TOKEN, ...EXA });
+    expect(createSearchService(exa)).not.toBeNull();
+    const sx = loadBridgeConfig(VALID);
+    expect(createSearchService(sx)).not.toBeNull();
+    const off = loadBridgeConfig({ PI_AGENT_INTERNAL_TOKEN: VALID.PI_AGENT_INTERNAL_TOKEN, PI_SEARCH_PROVIDER: 'exa' });
+    expect(createSearchService(off)).toBeNull();
+  });
+});
+
+describe('applyExaEnv', () => {
+  it('projects the Exa key in exa mode only', () => {
+    const env: NodeJS.ProcessEnv = {};
+    applyExaEnv({ searchProvider: 'exa', exaApiKey: 'exa-k' }, env);
+    expect(env.EXA_API_KEY).toBe('exa-k');
+    const env2: NodeJS.ProcessEnv = {};
+    applyExaEnv({ searchProvider: 'searxng', exaApiKey: 'exa-k' }, env2);
+    expect(env2.EXA_API_KEY).toBeUndefined();
+    const env3: NodeJS.ProcessEnv = {};
+    applyExaEnv({ searchProvider: 'exa', exaApiKey: null }, env3);
+    expect(env3.EXA_API_KEY).toBeUndefined();
   });
 });

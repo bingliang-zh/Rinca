@@ -51,7 +51,7 @@ import {
   type ModelRuntimeAdapter,
   type PiModelRef,
 } from './piAdapter.js';
-import { SearchPolicySession, SEARCH_TOOL_NAME } from './policy.js';
+import { DEFAULT_SEARCH_LIMITS, SearchPolicySession, SEARCH_TOOL_NAME } from './policy.js';
 import { createHubPolicyExtensionFactory, type HubPolicyExtensionHooks } from './policyExtension.js';
 import { normalizeResultUrl, sourceIdForUrl } from './searxng.js';
 import type { ModelExecutor, ModelRoundResult, RuntimeEndpoint, WebSearchToolDef } from './turnDriver.js';
@@ -617,6 +617,8 @@ interface PiSdkProbeRunOptions {
   endpoint: RuntimeEndpoint;
   /** Extension source paths to load ([] loads none; the allowlist must still be web_search). */
   extensionPaths: string[];
+  /** Provider the probe's policy session pins to (defaults to searxng). */
+  searchProvider?: string;
 }
 
 /**
@@ -658,7 +660,7 @@ async function probePiSession(opts: PiSdkProbeRunOptions): Promise<PiSdkProbeRes
       settingsManager: settings,
       additionalExtensionPaths: opts.extensionPaths,
       extensionFactories: [
-        createHubPolicyExtensionFactory(new SearchPolicySession()),
+        createHubPolicyExtensionFactory(new SearchPolicySession(DEFAULT_SEARCH_LIMITS, opts.searchProvider ?? 'searxng')),
       ],
       noSkills: true,
       noThemes: true,
@@ -746,7 +748,10 @@ async function probePiSession(opts: PiSdkProbeRunOptions): Promise<PiSdkProbeRes
  * eligible Agent model can construct/dispose an AgentSession, not the
  * placeholder startup endpoint).
  */
-export async function probePiSdkWith(endpoint: PiSdkProbeEndpoint): Promise<PiSdkProbeResult> {
+export async function probePiSdkWith(
+  endpoint: PiSdkProbeEndpoint,
+  probeOptions: { searchProvider?: string } = {},
+): Promise<PiSdkProbeResult> {
   return probePiSession({
     endpoint: {
       baseUrl: endpoint.baseUrl,
@@ -756,6 +761,7 @@ export async function probePiSdkWith(endpoint: PiSdkProbeEndpoint): Promise<PiSd
       supportsImages: endpoint.supportsImages,
     },
     extensionPaths: [piWebAccessPackagePath()],
+    searchProvider: probeOptions.searchProvider,
   });
 }
 
@@ -779,7 +785,7 @@ export async function runPiSdkProbe(opts: {
  * real enforcement; this probe only makes the SDK/loader/session lifecycle
  * observable to the Hub on /health.
  */
-export async function createPiSdkProbe(): Promise<PiSdkProbeResult> {
+export async function createPiSdkProbe(probeOptions: { searchProvider?: string } = {}): Promise<PiSdkProbeResult> {
   return probePiSession({
     endpoint: {
       baseUrl: 'http://127.0.0.1:1',
@@ -788,5 +794,6 @@ export async function createPiSdkProbe(): Promise<PiSdkProbeResult> {
       supportsImages: false,
     },
     extensionPaths: [piWebAccessPackagePath()],
+    searchProvider: probeOptions.searchProvider,
   });
 }

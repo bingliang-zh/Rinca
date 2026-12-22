@@ -29,15 +29,23 @@ import { AGENT_ERROR_CODES, type AgentErrorCode } from './contract.js';
 import { AGENT_SYSTEM_PROMPT, COMPACTION_INSTRUCTION, SUMMARIZATION_SYSTEM_PROMPT } from './prompts.js';
 
 export const SEARXNG_PROVIDER = 'searxng';
+export const EXA_PROVIDER = 'exa';
 
 /**
- * The only `provider` values the policy accepts from a client: absent (the
- * default), the operator-approved provider itself, or a Responses-style
- * empty array / array containing only that provider. Every other value is
- * rejected explicitly (fail closed) rather than rewritten, so the executed
- * provider always matches what the caller asked for.
+ * The `provider` values the policy accepts from a client for a given bridge
+ * configuration: absent (the default), the operator-selected provider
+ * itself, or a Responses-style empty array / array containing only that
+ * provider. Every other value is rejected explicitly (fail closed) rather
+ * than rewritten, so the executed provider always matches what the caller
+ * asked for. The default is searxng; `PI_SEARCH_PROVIDER=exa` flips the
+ * bridge to Exa (spec 22 provider-selection revision).
  */
-export const ALLOWED_SEARCH_PROVIDERS: readonly string[] = [SEARXNG_PROVIDER];
+export function allowedSearchProviders(searchProvider: string = SEARXNG_PROVIDER): readonly string[] {
+  return searchProvider === EXA_PROVIDER ? [EXA_PROVIDER] : [SEARXNG_PROVIDER];
+}
+
+/** Default-instance allowlist (searxng mode). */
+export const ALLOWED_SEARCH_PROVIDERS: readonly string[] = allowedSearchProviders();
 
 /**
  * Deterministic stable digest of the effective search policy so the bridge
@@ -48,9 +56,9 @@ export const ALLOWED_SEARCH_PROVIDERS: readonly string[] = [SEARXNG_PROVIDER];
  * change shifts the digest; a changed digest means the Hub must re-check its
  * side.
  */
-export function computePolicyDigest(): string {
+export function computePolicyDigest(searchProvider: string = SEARXNG_PROVIDER): string {
   const material = JSON.stringify({
-    provider: SEARXNG_PROVIDER,
+    provider: allowedSearchProviders(searchProvider)[0],
     tool: SEARCH_TOOL_NAME,
     limits: DEFAULT_SEARCH_LIMITS,
     // The pinned argument allowlist and the accepted recency knob values are
@@ -104,7 +112,7 @@ export type SearchPolicyVerdict =
       ok: true;
       queries: string[];
       /** The approved provider the executed call is bound to. */
-      provider: typeof SEARXNG_PROVIDER;
+      provider: string;
       maxResults: number;
       /** Safe pi-web-access-native freshness scoping knob, when present. */
       recencyFilter?: SearchRecencyFilter;
@@ -117,7 +125,7 @@ export interface SearchPolicyStats {
   searchCalls: number;
   toolRounds: number;
   combinedOutputBytes: number;
-  provider: typeof SEARXNG_PROVIDER;
+  provider: string;
   workflow: 'none';
   queryCount: number;
 }
@@ -191,7 +199,9 @@ export class SearchPolicySession {
   private approvedQueryCount = 0;
   private terminalFailure: AgentErrorCode | null = null;
 
-  constructor(readonly limits: SearchLimits = DEFAULT_SEARCH_LIMITS) {}
+  constructor(readonly limits: SearchLimits = DEFAULT_SEARCH_LIMITS, readonly searchProvider: string = SEARXNG_PROVIDER) {
+    void allowedSearchProviders(searchProvider);
+  }
 
   /**
    * Record that this turn must explicitly fail (fail-closed). The first code
@@ -218,7 +228,7 @@ export class SearchPolicySession {
       searchCalls: this.searchCalls,
       toolRounds: this.toolRounds,
       combinedOutputBytes: this.combinedOutputBytes,
-      provider: SEARXNG_PROVIDER,
+      provider: allowedSearchProviders(this.searchProvider)[0],
       workflow: 'none',
       queryCount: this.approvedQueryCount,
     };
@@ -286,11 +296,12 @@ export class SearchPolicySession {
     // does not allow is an explicit rejection, never a silent rewrite.
     if (args.provider !== undefined && args.provider !== null
       && !(Array.isArray(args.provider) && args.provider.length === 0)) {
+      const allowed = allowedSearchProviders(this.searchProvider);
       const requested = Array.isArray(args.provider) ? args.provider : [args.provider];
-      if (!requested.every((p) => typeof p === 'string' && ALLOWED_SEARCH_PROVIDERS.includes(p))) {
+      if (!requested.every((p) => typeof p === 'string' && allowed.includes(p))) {
         return rejection(
           'agent_invalid_request',
-          `web_search provider must be one of ${ALLOWED_SEARCH_PROVIDERS.join(', ')} (other providers are not enabled); got ${JSON.stringify(args.provider)}`,
+          `web_search provider must be one of ${allowed.join(', ')} (other providers are not enabled); got ${JSON.stringify(args.provider)}`,
         );
       }
     }
@@ -376,7 +387,7 @@ export class SearchPolicySession {
 
     this.lastApprovedQueries = queries.length;
     this.approvedQueryCount += queries.length;
-    return { ok: true, queries, provider: SEARXNG_PROVIDER, maxResults, recencyFilter, domainFilter };
+    return { ok: true, queries, provider: allowedSearchProviders(this.searchProvider)[0], maxResults, recencyFilter, domainFilter };
   }
 
   /** Record combined model-facing search output; false if the budget is exceeded. */

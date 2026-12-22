@@ -30,8 +30,11 @@ sends an internal bridge request.
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
-| `PI_AGENT_INTERNAL_TOKEN` | when SearXNG is configured | — | Per-instance bearer secret, ≥ 32 random bytes |
-| `PI_SEARXNG_BASE_URL` | no | — | Operator-owned SearXNG endpoint (HTTP(S), no credentials). Absent ⇒ unconfigured/unready capability |
+| `PI_AGENT_INTERNAL_TOKEN` | when the selected search provider is configured | — | Per-instance bearer secret, ≥ 32 random bytes |
+| `PI_SEARCH_PROVIDER` | no | `searxng` | Search backend: `searxng` or `exa`. An unknown value fails startup. With `exa`, the bundled SearXNG supervisor does not launch its process and queries go to Exa instead |
+| `PI_SEARXNG_BASE_URL` | no | — | Operator-owned SearXNG endpoint (HTTP(S), no credentials). In `searxng` mode, absent ⇒ unconfigured/unready capability |
+| `EXA_API_KEY` | no | — | Exa API key. In `exa` mode, absent ⇒ unconfigured/unready capability; also read by pi-web-access's Exa provider |
+| `PI_EXA_BASE_URL` | no | `https://api.exa.ai` | Exa REST endpoint override (HTTP(S), no credentials), for gateway deployments |
 | `PI_AGENT_PORT` | no | `4317` | Private container listen port |
 | `PI_AGENT_HOST` | no | `0.0.0.0` | Listen address; 0.0.0.0 for Compose-internal reachability, keep private to the instance network |
 | `PI_AGENT_MAX_CONCURRENT_TURNS` | no | `4` | Instance active-turn cap (1..16) |
@@ -40,8 +43,9 @@ sends an internal bridge request.
 | `PI_AGENT_HARD_DEADLINE_GRACE_MS` | no | `15000` | Hard-deadline grace beyond the turn deadline (1s..5min); if the turn still never settles (hung executor/compactor/dispose), one `response.failed agent_timeout` is force-emitted, the slot is released, and the request-scoped executor/compactor is disposed (each at most once) at `deadline + grace` |
 | `PI_AGENT_SEARCH_MAX_RETRIES` | no | `3` | Internal retries per search for retryable failures (0..3); 4xx, invalid config, and aborts never retry; retries share the search's 20 s deadline |
 
-Secrets are never logged. When `PI_SEARXNG_BASE_URL` is absent the bridge
-starts in **unconfigured mode**: it stays up, answers `503` on `/health`
+Secrets are never logged. When the selected provider is not configured
+(`searxng` without `PI_SEARXNG_BASE_URL`, or `exa` without `EXA_API_KEY`) the
+bridge starts in **unconfigured mode**: it stays up, answers `503` on `/health`
 (`ok:false, ready:false, reason:web_search_not_configured`) and on every agent
 route, so Compose never crash-loops it and the Hub reports the agent
 unavailable. A URL that is present but malformed, or a weak

@@ -5,6 +5,7 @@ import {
   DEFAULT_SEARCH_LIMITS,
   SEARCH_TOOL_NAME,
   computePolicyDigest,
+  allowedSearchProviders,
 } from '../src/policy.js';
 import {
   AGENT_SYSTEM_PROMPT,
@@ -335,6 +336,31 @@ describe('SearchPolicySession', () => {
   });
 });
 
+describe('SearchPolicySession provider selection (PI_SEARCH_PROVIDER)', () => {
+  it('in exa mode accepts exa and rejects searxng explicitly', () => {
+    const policy = new SearchPolicySession(DEFAULT_SEARCH_LIMITS, 'exa');
+    const ok = policy.evaluate({ provider: 'exa', query: 'x' });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.provider).toBe('exa');
+    // The other known provider is NOT implicitly allowed just because it
+    // exists elsewhere: absent provider now defaults to exa, searxng is a
+    // stale explicit value and must fail closed.
+    const sx = policy.evaluate({ provider: 'searxng', query: 'x' });
+    expect(sx.ok).toBe(false);
+    const dflt = new SearchPolicySession(DEFAULT_SEARCH_LIMITS, 'exa').evaluate({ query: 'x' });
+    expect(dflt.ok).toBe(true);
+    if (dflt.ok) expect(dflt.provider).toBe('exa');
+    expect(policy.stats.provider).toBe('exa');
+  });
+
+  it('allowedSearchProviders maps the operator choice to exactly one value', () => {
+    expect(allowedSearchProviders()).toEqual(['searxng']);
+    expect(allowedSearchProviders('searxng')).toEqual(['searxng']);
+    expect(allowedSearchProviders('exa')).toEqual(['exa']);
+    expect(allowedSearchProviders('brave')).toEqual(['searxng']);
+  });
+});
+
 describe('SEARCH_TOOL_NAME', () => {
   it('is web_search', () => {
     expect(SEARCH_TOOL_NAME).toBe('web_search');
@@ -347,6 +373,13 @@ describe('computePolicyDigest', () => {
     const b = computePolicyDigest();
     expect(a).toMatch(/^[0-9a-f]{64}$/);
     expect(b).toBe(a);
+  });
+
+  it('differs between searxng and exa modes (observability contract)', () => {
+    // A deployment switching PI_SEARCH_PROVIDER shifts the digest so the Hub
+    // re-checks its policy digest on /health.
+    expect(computePolicyDigest('exa')).not.toBe(computePolicyDigest('searxng'));
+    expect(computePolicyDigest('exa')).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('covers the pinned argument allowlist and recency knob set', () => {
