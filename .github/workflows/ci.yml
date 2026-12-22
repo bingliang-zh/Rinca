@@ -74,7 +74,7 @@ jobs:
             timeout: 60
           # Deployment tier: script regressions plus the real-container
           # engine/fleet device suites (the Windows device matrix stays
-          # nightly on the fleet-windows job).
+          # nightly on the test (e2e-windows) job).
           - name: deploy
             suites: 'Deployment: scripts;Deployment: engine devices;Deployment: fleet devices;Real-device matrix'
             timeout: 90
@@ -192,13 +192,14 @@ jobs:
   # directory fsync, ScheduledTasks phantom exit codes, irm|iex console
   # probes) fail closed. Scheduled nightly plus on demand; the device suites
   # own the tailnet and the hosts file, so they never run concurrently.
-  fleet-windows:
+  e2e-windows:
+    name: test (e2e-windows)
     needs: secret-audit
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: windows-2025
     timeout-minutes: 90
     concurrency:
-      group: fleet-windows
+      group: e2e-windows
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -244,7 +245,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: fleet-windows-logs
+          name: e2e-windows-logs
           path: |
             /tmp/fleet-win.*/
             C:/Users/runneradmin/AppData/Local/Temp/fleet-win.*/
