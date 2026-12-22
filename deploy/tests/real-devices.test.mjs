@@ -82,7 +82,17 @@ function connect(uninstall = false) {
 }
 function verifyService() {
   if (windows) {
-    run('powershell.exe', ['-NoProfile', '-Command', "$t = @(Get-ScheduledTask -TaskName 'HubFleetGateway-*' -ErrorAction Stop); if ($t.Count -ne 1 -or $t[0].State -ne 'Running') { exit 1 }"]);
+    run('powershell.exe', ['-NoProfile', '-Command', `
+      $tasks = @(Get-ScheduledTask -TaskName 'HubFleetGateway-*' -ErrorAction Stop)
+      if ($tasks.Count -ne 1 -or $tasks[0].State -ne 'Running') {
+        $tasks | ForEach-Object {
+          $info = $_ | Get-ScheduledTaskInfo
+          Write-Output ("Task state={0}; result=0x{1:x}; lastRun={2:o}" -f $_.State, $info.LastTaskResult, $info.LastRunTime)
+        }
+        Write-Output ("Runner session={0}; Gateway processes={1}" -f (Get-Process -Id $PID).SessionId, @(Get-Process 'hub-fleet-gateway*' -ErrorAction SilentlyContinue).Count)
+        exit 1
+      }
+    `]);
   } else if (process.platform === 'darwin') {
     assert.match(run('launchctl', ['print', `gui/${process.getuid()}/com.ai-proxy-hub.fleet-gateway`]), /state = running/);
   } else {
