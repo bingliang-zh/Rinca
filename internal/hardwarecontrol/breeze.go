@@ -25,11 +25,8 @@ func breezeMatches(state string, running bool) bool {
 	return state == "inactive" || state == "failed"
 }
 
-// modeWantsBreeze reports whether the mode's verified state includes managed
-// Breeze TTS: the hybrid runs it alongside the engine.
-func modeWantsBreeze(mode string) bool {
-	return mode == string(ModeBasaltComfyUI)
-}
+// modeWantsBreeze moved to modes.go: the answer follows the modes file's
+// hybrid flag so a new hybrid mode is honored without a rebuild.
 
 // The only privileged commands here are start and stop of the fixed system unit.
 func (c *Controller) setBreeze(ctx context.Context, running bool) error {
@@ -70,7 +67,7 @@ func (c *Controller) ReconcileBreezeOnStartup(ctx context.Context) {
 		if err != nil || observed.GetClassification() != controlv1.ModeClassification_MODE_CLASSIFICATION_SINGLE_PROFILE {
 			return false
 		}
-		if err := c.setBreeze(ctx, modeWantsBreeze(observed.GetModeId())); err != nil {
+		if err := c.setBreeze(ctx, c.modeWantsBreeze(observed.GetModeId())); err != nil {
 			log.Printf("Breeze TTS: startup reconciliation failed: %s", CodeOf(err))
 		}
 		return true
@@ -101,7 +98,7 @@ func (c *Controller) restoreRebeccaProfile(ctx context.Context, previous *hostSt
 				return err
 			}
 		}
-		if _, err := c.run(ctx, 90*time.Second, c.endpoints().Systemctl, "--user", "start", c.basaltUnit()); err != nil {
+		if _, err := c.run(ctx, 90*time.Second, c.endpoints().Systemctl, "--user", "restart", c.basaltUnit()); err != nil {
 			return err
 		}
 		if err := waitFor(ctx, StrataReadyTimeout, func() bool { return c.strataReady(ctx) }, CodeStrataNotReady); err != nil {

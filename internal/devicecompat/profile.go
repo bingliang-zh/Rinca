@@ -45,6 +45,11 @@ var endpointPaths = []EndpointPath{EndpointMessages, EndpointChatCompletions, En
 
 const offTier = "none"
 
+// DefaultAdvertisedContext is the context window a model row advertises when
+// neither the engine nor the profile declares one: the hub sends at most a
+// 256k prompt against an engine that does not self-describe.
+const DefaultAdvertisedContext = 262144
+
 // CompatProfile selects the engine family contract. The model facts are part
 // of the table: they are per-profile constants that change with the profile,
 // not with the deployment.

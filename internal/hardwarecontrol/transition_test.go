@@ -10,33 +10,33 @@ import (
 	controlv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
 )
 
-// The order of a Strata switch is the whole point of it: exclusive mode frees
-// the container's memory before the reserve drops so the inference server can
-// load, and coexist mode raises the reserve before the container starts so
-// neither workload is starved.
-func TestTransitionStrataOrderAndHostEndState(t *testing.T) {
+// The order of a Basalt pack switch is the whole point of it: ComfyUI stops
+// first so the engine gets the whole card, the config names the incoming pack
+// before the engine restarts, and the restart happens before the pack is
+// verified.
+func TestTransitionBasaltPackOrderAndHostEndState(t *testing.T) {
 	cases := []struct {
 		name         string
 		mode         Mode
-		fromReserve  uint32
+		wantPack     string
 		comfyRunning bool
-		// wantOrder names the actions that must happen in order; wantReserveAt
-		// is the reserve in the config file when the service is restarted.
-		wantOrder     []string
-		wantReserveAt uint32
-		wantReserve   uint32
-		wantComfy     bool
+		wantOrder    []string
+		wantReserve  uint32
+		wantComfy    bool
 	}{
-		{"exclusive", ModeStrata,
-			legacyCoexistReserveMiB, true,
+		{"basalt", ModeBasalt, BasaltQwenPack, true,
 			[]string{"docker stop --time 20 comfyui",
-				"systemctl --user restart strata.service"},
-			StrataExclusiveReserveMiB, StrataExclusiveReserveMiB, false},
+				"systemctl --user restart basalt.service"},
+			legacyCoexistReserveMiB, false},
+		{"mistral", Mode("basalt-mistral-5-nano"), BasaltMistralPack, false,
+			[]string{"systemctl --user stop tensorfold-qwen38.service",
+				"systemctl --user restart basalt.service"},
+			legacyCoexistReserveMiB, false},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			h := newHost(t, controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA)
-			h.writeConfig(testCase.fromReserve)
+			h.writeConfig(legacyCoexistReserveMiB)
 			h.set(true, true, testCase.comfyRunning)
 			record, alreadyActive, err := h.controller.SetMode(context.Background(), testCase.mode)
 			if err != nil || alreadyActive {
@@ -56,10 +56,10 @@ func TestTransitionStrataOrderAndHostEndState(t *testing.T) {
 				t.Errorf("container running = %v, want %v", running, testCase.wantComfy)
 			}
 			assertCommandOrder(t, h.log(), testCase.wantOrder)
-			// The reserve the restarted server reads decides whether it loads, so
-			// it must already be correct at restart time.
-			if len(h.reserveAtRestart) != 1 || h.reserveAtRestart[0] != testCase.wantReserveAt {
-				t.Errorf("reserve at restart = %v, want [%d]", h.reserveAtRestart, testCase.wantReserveAt)
+			// The pack the restarted engine reads decides what it serves, so
+			// the config must already name the incoming pack at restart time.
+			if got := h.servedBasaltPack(); got != testCase.wantPack {
+				t.Errorf("served pack = %q, want %q", got, testCase.wantPack)
 			}
 			if _, err := os.Stat(h.controller.StrataConfig + ".mode-control-backup"); !os.IsNotExist(err) {
 				t.Errorf("the backup must be cleared once the switch ends: %v", err)
@@ -92,14 +92,14 @@ func assertCommandOrder(t *testing.T, log []string, want []string) {
 
 // A failed switch must leave the host usable: the config and the container state
 // go back to what they were, and the record says why without hiding the cause.
-func TestFailedStrataTransitionRollsBackAndRecords(t *testing.T) {
+func TestFailedBasaltTransitionRollsBackAndRecords(t *testing.T) {
 	h := newHost(t, controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA)
 	h.writeConfig(legacyCoexistReserveMiB)
 	h.set(true, true, true)
-	h.failOnText("systemctl --user restart")
+	h.failOnText("systemctl --user restart basalt.service")
 
 	record, _, err := h.controller.SetMode(context.Background(),
-		ModeStrata)
+		Mode("basalt-mistral-5-nano"))
 	if err != nil {
 		t.Fatalf("SetMode: %v", err)
 	}
@@ -119,12 +119,11 @@ func TestFailedStrataTransitionRollsBackAndRecords(t *testing.T) {
 		t.Error("the rollback must restart a container that was running before the switch")
 	}
 	assertCommandOrder(t, h.log(), []string{"docker stop",
-		"systemctl --user restart", "systemctl --user restart", "docker start comfyui"})
-	// The rollback restored the file, so the service restarted twice and the
-	// second restart read the original reserve again.
-	if len(h.reserveAtRestart) != 2 || h.reserveAtRestart[1] != legacyCoexistReserveMiB {
-		t.Errorf("reserve at each restart = %v, want the rollback to restore %d",
-			h.reserveAtRestart, legacyCoexistReserveMiB)
+		"systemctl --user restart basalt.service", "docker start comfyui"})
+	// The rollback restored the Basalt config, so the next start reads the
+	// pack the host was serving before the failed switch.
+	if got := h.servedBasaltPack(); got != BasaltQwenPack {
+		t.Errorf("served pack after rollback = %q, want %q", got, BasaltQwenPack)
 	}
 	if _, err := os.Stat(h.controller.StrataConfig + ".mode-control-backup"); !os.IsNotExist(err) {
 		t.Errorf("the backup must be cleared after the rollback: %v", err)
@@ -232,8 +231,7 @@ func TestRebeccaBreezeFollowsHybridAndRollback(t *testing.T) {
 	if !h.breezeActive {
 		t.Fatal("ready Hybrid must start Breeze on startup")
 	}
-	h.controller.TensorFoldPrepareCommand = "prepare-tensorfold"
-	h.failOnText("prepare-tensorfold")
+	h.failOnText("scripts/prepare.sh")
 	mode := ModeTensorFold
 	if _, _, err := h.controller.SetMode(ctx, mode); err != nil {
 		t.Fatal(err)
@@ -242,18 +240,19 @@ func TestRebeccaBreezeFollowsHybridAndRollback(t *testing.T) {
 		t.Fatalf("operation = %+v, want failed with successful rollback", record)
 	}
 	assertCommandOrder(t, h.log(), []string{
-		"stop breeze-tts.service", "prepare-tensorfold",
-		"systemctl --user start basalt.service", "docker start comfyui", "start breeze-tts.service"})
+		"stop breeze-tts.service", "scripts/prepare.sh",
+		"systemctl --user restart basalt.service", "docker start comfyui", "start breeze-tts.service"})
 	observed, err := h.controller.Observed(ctx)
 	if err != nil || observed.GetModeId() != string(ModeBasaltComfyUI) {
 		t.Fatalf("Hybrid not restored: %v, %v", observed, err)
 	}
 }
 
-// The Basalt hybrid never touches the engine's own configuration: Strata is
-// stopped for the shared upstream port, Basalt loads with the config it
-// already has, and only then does ComfyUI start holding memory.
-func TestTransitionBasaltHybridKeepsTheEngineConfig(t *testing.T) {
+// The Basalt hybrid serves the qwen pack: the modes file points the config at
+// it before the restart, Strata is stopped for the shared upstream port, and
+// only then does ComfyUI start holding memory. The Strata config and its
+// reserve are never touched.
+func TestTransitionBasaltHybridServesTheQwenPack(t *testing.T) {
 	h := newHost(t, controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA)
 	h.set(true, true, false)
 	if _, _, err := h.controller.SetMode(context.Background(), ModeBasaltComfyUI); err != nil {
@@ -264,10 +263,13 @@ func TestTransitionBasaltHybridKeepsTheEngineConfig(t *testing.T) {
 	}
 	assertCommandOrder(t, h.log(), []string{
 		"systemctl --user stop strata.service",
-		"systemctl --user start basalt.service",
+		"systemctl --user restart basalt.service",
 		"docker start comfyui"})
-	if len(h.reserveAtRestart) != 0 {
-		t.Errorf("reserve rewrites = %v, want none: the engine config is untouched", h.reserveAtRestart)
+	if got := h.servedBasaltPack(); got != BasaltQwenPack {
+		t.Errorf("served pack = %q, want %q", got, BasaltQwenPack)
+	}
+	if value, ok := h.controller.Reserve(); !ok || value != legacyCoexistReserveMiB {
+		t.Errorf("reserve = %v (present=%v), want the strata config untouched", value, ok)
 	}
 }
 
@@ -288,5 +290,5 @@ func TestRebeccaBreezeStartsOnHybridAndStopsOnExclusive(t *testing.T) {
 			t.Fatalf("operation = %+v, want verified", record)
 		}
 	}
-	assertCommandOrder(t, h.log(), []string{"docker start comfyui", "start breeze-tts.service", "stop breeze-tts.service", "docker stop", "start basalt.service"})
+	assertCommandOrder(t, h.log(), []string{"docker start comfyui", "start breeze-tts.service", "stop breeze-tts.service", "docker stop", "restart basalt.service"})
 }

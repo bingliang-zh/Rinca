@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,9 @@ type host struct {
 	t          *testing.T
 	controller *Controller
 	configPath string
+	// basaltConfigPath is the stand-in Basalt server config the pack modes
+	// rewrite and the observed reading names the active mode from.
+	basaltConfigPath string
 
 	mu       sync.Mutex
 	commands []string
@@ -54,6 +58,8 @@ func newHost(t *testing.T, role controlv1.ControllerRole) *host {
 	instance := &host{t: t, spark: map[string]bool{}}
 	instance.configPath = filepath.Join(dir, "strata.json")
 	instance.writeConfig(legacyCoexistReserveMiB)
+	instance.basaltConfigPath = filepath.Join(dir, "basalt_config.json")
+	instance.writeBasaltConfig(BasaltQwenPack)
 
 	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		instance.mu.Lock()
@@ -76,8 +82,13 @@ func newHost(t *testing.T, role controlv1.ControllerRole) *host {
 	})
 
 	instance.controller = &Controller{
-		Role: role, StrataConfig: instance.configPath, ComfyContainer: "comfyui",
-		StrataUnit: "strata.service", StateFile: filepath.Join(dir, "state", "operation.json"),
+		Role: role, StrataConfig: instance.configPath, BasaltConfig: instance.basaltConfigPath,
+		TensorFoldUnit: "tensorfold-qwen38.service",
+		// A modes file that does not exist keeps the built-in default catalog;
+		// mode-specific tests write one through writeModesFile.
+		ModesFile:      filepath.Join(dir, "modes.json"),
+		ComfyContainer: "comfyui",
+		StrataUnit:     "strata.service", StateFile: filepath.Join(dir, "state", "operation.json"),
 		Run: instance.run, Endpoints: Endpoints{Systemctl: "/usr/bin/systemctl", Docker: "docker",
 			HealthURL: health.URL},
 	}
@@ -89,6 +100,16 @@ func (h *host) run(_ context.Context, _ time.Duration, argv ...string) (string, 
 	defer h.mu.Unlock()
 	line := strings.Join(argv, " ")
 	h.commands = append(h.commands, line)
+	// Modes-file steps arrive as `sh -c <line>`; their host effects are
+	// simulated separately and each one can be made to fail by text.
+	if strings.HasPrefix(line, "sh -c ") {
+		body := strings.TrimPrefix(line, "sh -c ")
+		h.simulateStep(body)
+		if h.failOn != "" && strings.Contains(body, h.failOn) {
+			return "", fmt.Errorf("simulated failure: %s", line)
+		}
+		return "", nil
+	}
 	unit := argv[len(argv)-1]
 	if strings.Contains(line, "systemctl --user restart") {
 		if value, ok := h.controller.Reserve(); ok {
@@ -163,6 +184,57 @@ func boolWord(value bool, whenTrue, whenFalse string) string {
 		return whenTrue
 	}
 	return whenFalse
+}
+
+// simulateStep applies one modes-file shell step to the fake host: the jq
+// rewrite lands in the stand-in Basalt config, and the systemctl/docker verbs
+// move the unit and container states the observed reading reads back.
+func (h *host) simulateStep(body string) {
+	if strings.Contains(body, BasaltConfigPath) && strings.Contains(body, "jq") {
+		if pack := regexp.MustCompile(`--arg p "([^"]+)"`).FindStringSubmatch(body); pack != nil {
+			h.writeBasaltConfig(pack[1])
+		}
+		return
+	}
+	// "restart" contains both "start" and "stop", so it is matched first and
+	// the verbs are otherwise disjoint.
+	for _, verb := range []string{"restart", "stop", "start"} {
+		for unit, apply := range map[string]func(active bool){
+			h.controller.StrataUnit:     func(active bool) { h.unitActive = active },
+			h.controller.TensorFoldUnit: func(active bool) { h.tensorFoldActive = active },
+			h.controller.basaltUnit():   func(active bool) { h.basaltActive = active },
+		} {
+			if unit == "" || !strings.Contains(body, verb+" "+unit) {
+				continue
+			}
+			switch verb {
+			case "restart":
+				apply(true)
+				if unit == h.controller.basaltUnit() {
+					h.healthy = true
+				}
+				if unit == h.controller.TensorFoldUnit {
+					h.tensorFoldReady = true
+				}
+			case "start":
+				apply(true)
+				if unit == h.controller.basaltUnit() {
+					h.healthy = true
+				}
+				if unit == h.controller.TensorFoldUnit {
+					h.tensorFoldReady = true
+				}
+			case "stop":
+				apply(false)
+			}
+		}
+	}
+	if strings.Contains(body, "docker stop") {
+		h.comfyRunning = false
+	}
+	if strings.Contains(body, "docker start") {
+		h.comfyRunning = true
+	}
 }
 
 func (h *host) set(healthy, unitActive, comfyRunning bool) {
@@ -387,10 +459,10 @@ func TestSetModeRefusesInvalidPendingAndAlreadyActive(t *testing.T) {
 	})
 	t.Run("already active", func(t *testing.T) {
 		h := newHost(t, controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA)
-		h.set(true, true, false)
-		h.writeConfig(StrataExclusiveReserveMiB)
+		h.set(true, false, false)
+		h.basaltActive = true
 		record, alreadyActive, err := h.controller.SetMode(context.Background(),
-			ModeStrata)
+			ModeBasalt)
 		if err != nil || !alreadyActive {
 			t.Fatalf("SetMode = %v/%v, want the already-active answer", record, alreadyActive)
 		}
@@ -423,6 +495,42 @@ func (c *Controller) setConfigForPending(t *testing.T) {
 func (h *host) writeConfig(reserveMiB uint32) {
 	body := fmt.Sprintf(`{"args":["--model","test","--vram-reserve-mib","%d"]}`+"\n", reserveMiB)
 	if err := os.WriteFile(h.configPath, []byte(body), 0o644); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// writeBasaltConfig writes the stand-in Basalt server config serving one pack.
+func (h *host) writeBasaltConfig(pack string) {
+	alias := BasaltQwenAlias
+	if pack == BasaltMistralPack {
+		alias = BasaltMistralAlias
+	}
+	body := fmt.Sprintf(`{"version":2,"models":[{"model":%q,"alias":%q,"kv":"int8"}]}`+"\n", pack, alias)
+	if err := os.WriteFile(h.basaltConfigPath, []byte(body), 0o644); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// servedBasaltPack reads the pack the stand-in config names.
+func (h *host) servedBasaltPack() string {
+	state, err := h.controller.basaltConfigState()
+	if err != nil {
+		h.t.Fatalf("basalt config: %v", err)
+	}
+	return state.Model
+}
+
+// writeModesFile replaces the controller's mode catalog with the given
+// entries, so mode-shape tests do not depend on the built-in defaults.
+func (h *host) writeModesFile(modes ...ConfiguredMode) {
+	body, err := json.MarshalIndent(struct {
+		Version int              `json:"version"`
+		Modes   []ConfiguredMode `json:"modes"`
+	}{Version: 1, Modes: modes}, "", "  ")
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if err := os.WriteFile(h.controller.ModesFile, body, 0o644); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -511,13 +619,13 @@ func TestObservedAndSwitchTensorFoldExclusive(t *testing.T) {
 		}
 	})
 
-	t.Run("switch back to strata stops tensorfold", func(t *testing.T) {
+	t.Run("switch back to basalt stops tensorfold", func(t *testing.T) {
 		h.mu.Lock()
 		h.unitActive, h.comfyRunning, h.tensorFoldActive = false, false, true
 		h.tensorFoldReady, h.healthy = true, true
 		h.mu.Unlock()
 		_, already, err := h.controller.SetMode(context.Background(),
-			ModeStrata)
+			ModeBasalt)
 		if err != nil || already {
 			t.Fatalf("SetMode = %v/%v, want a transition", err, already)
 		}
@@ -527,14 +635,17 @@ func TestObservedAndSwitchTensorFoldExclusive(t *testing.T) {
 		}
 		joined := strings.Join(h.log(), "\n")
 		if !strings.Contains(joined, "stop tensorfold-qwen38.service") {
-			t.Errorf("TensorFold must be stopped before Strata: %s", joined)
+			t.Errorf("TensorFold must be stopped before Basalt: %s", joined)
+		}
+		if got := h.servedBasaltPack(); got != BasaltQwenPack {
+			t.Errorf("served pack = %q, want %q", got, BasaltQwenPack)
 		}
 	})
 }
 
-// Basalt is the fourth Rebecca profile: it shares Strata's port and health
-// shape, so a switch stops TensorFold, Strata and ComfyUI before starting it,
-// and Observed maps the active Basalt unit to its exclusive mode.
+// The Basalt modes are data in the modes file: the exclusive and hybrid flows
+// stop the rivals, point the config at the mode's pack, restart the engine and
+// verify the reading before the compatibility layer follows.
 func TestObservedAndSwitchBasaltExclusive(t *testing.T) {
 	h := newHost(t, controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA)
 	h.controller.EngineCompatCommand = "/fixture/engine-compat"
@@ -557,10 +668,13 @@ func TestObservedAndSwitchBasaltExclusive(t *testing.T) {
 		if !strings.Contains(joined, "stop strata.service") {
 			t.Errorf("Strata must be stopped before Basalt: %s", joined)
 		}
-		if !strings.Contains(joined, "start basalt.service") {
-			t.Errorf("Basalt must be started: %s", joined)
+		if !strings.Contains(joined, "restart basalt.service") {
+			t.Errorf("Basalt must be restarted to read the rewritten config: %s", joined)
 		}
-		assertCommandOrder(t, h.log(), []string{"start basalt.service", "/fixture/engine-compat basalt"})
+		if got := h.servedBasaltPack(); got != BasaltQwenPack {
+			t.Errorf("served pack = %q, want %q", got, BasaltQwenPack)
+		}
+		assertCommandOrder(t, h.log(), []string{"restart basalt.service", "/fixture/engine-compat basalt"})
 	})
 
 	t.Run("observed maps basalt", func(t *testing.T) {
@@ -582,13 +696,23 @@ func TestObservedAndSwitchBasaltExclusive(t *testing.T) {
 		}
 	})
 
-	t.Run("switch back to strata stops basalt", func(t *testing.T) {
+	t.Run("switch back to tensorfold stops basalt", func(t *testing.T) {
+		// The TensorFold probe has its own endpoint; the stand-in answers with
+		// the same ready shape the real deployment does.
+		tfHealth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			h.mu.Lock()
+			ready := h.tensorFoldReady
+			h.mu.Unlock()
+			fmt.Fprint(w, map[bool]string{true: `{"status":"ok"}`, false: `{"status":"loading","warming":true}`}[ready])
+		}))
+		t.Cleanup(tfHealth.Close)
+		h.controller.Endpoints.TensorFoldHealthURL = tfHealth.URL
 		h.mu.Lock()
 		h.unitActive, h.comfyRunning, h.tensorFoldActive, h.basaltActive = false, false, false, true
-		h.healthy = true
+		h.healthy, h.tensorFoldReady = true, true
 		h.mu.Unlock()
 		_, already, err := h.controller.SetMode(context.Background(),
-			ModeStrata)
+			ModeTensorFold)
 		if err != nil || already {
 			t.Fatalf("SetMode = %v/%v, want a transition", err, already)
 		}
@@ -598,7 +722,7 @@ func TestObservedAndSwitchBasaltExclusive(t *testing.T) {
 		}
 		joined := strings.Join(h.log(), "\n")
 		if !strings.Contains(joined, "stop basalt.service") {
-			t.Errorf("Basalt must be stopped before Strata: %s", joined)
+			t.Errorf("Basalt must be stopped before TensorFold: %s", joined)
 		}
 	})
 }

@@ -134,7 +134,9 @@ type ModeSpec struct {
 	CompatProfile string
 }
 
-// ModeRegistry lists every mode the fleet knows, in display order per role.
+// ModeRegistry lists every mode the fleet knew at build time. It is the
+// fallback when the client has no modes file yet and the label source for ids
+// a stale record still carries; the live catalog comes from the modes file.
 var ModeRegistry = []ModeSpec{
 	{ModeBasaltComfyUI, "Hybrid", controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA, "basalt"},
 	{ModeBasalt, "Basalt", controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA, "basalt"},
@@ -334,11 +336,12 @@ func (c *Controller) backupPath() string {
 }
 
 type hostState struct {
-	Config     []byte `json:"config"`
-	ComfyUI    bool   `json:"comfyui"`
-	TensorFold bool   `json:"tensorfold,omitempty"`
-	Basalt     bool   `json:"basalt,omitempty"`
-	BreezeTTS  *bool  `json:"breezeTts,omitempty"`
+	Config       []byte `json:"config"`
+	BasaltConfig []byte `json:"basaltConfig,omitempty"`
+	ComfyUI      bool   `json:"comfyui"`
+	TensorFold   bool   `json:"tensorfold,omitempty"`
+	Basalt       bool   `json:"basalt,omitempty"`
+	BreezeTTS    *bool  `json:"breezeTts,omitempty"`
 }
 
 func (c *Controller) saveBackup(state *hostState) error {

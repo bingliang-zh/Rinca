@@ -52,6 +52,12 @@ export function writeControlFixture(dir: string, options: ControlOptions = {}): 
   writeFileSync(configPath, `${JSON.stringify(
     { args: ['--model', 'test', '--vram-reserve-mib', String(options.reserve ?? 65536)] }, null, 2,
   )}\n`);
+  // The Basalt server config the pack modes rewrite. It names the Qwen pack
+  // so a basalt host classifies as a basalt mode out of the box.
+  const basaltConfigPath = join(dir, 'basalt_config.json');
+  writeFileSync(basaltConfigPath, `${JSON.stringify(
+    { models: [{ model: 'models/Qwen3.8-FN-Uncensored-NVFP4-DQ6_K.basalt', alias: 'qwen3.8-flash-next' }] }, null, 2,
+  )}\n`);
   const tokenPath = join(dir, 'control.token');
   writeFileSync(tokenPath, `${FIXTURE_TOKEN}\n`, { mode: 0o600 });
 
@@ -102,8 +108,12 @@ export function writeControlFixture(dir: string, options: ControlOptions = {}): 
     tokenPath,
     env: () => ({
       HARDWARE_CONTROL_STRATA_CONFIG: configPath,
+      HARDWARE_CONTROL_BASALT_CONFIG: basaltConfigPath,
       HARDWARE_CONTROL_SYSTEMCTL: join(bin, 'systemctl'),
       HARDWARE_CONTROL_DOCKER: join(bin, 'docker'),
+      // Modes-file steps invoke plain `systemctl`/`docker`; the stubs must
+      // win PATH resolution for the step lines to reach the stand-in host.
+      PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}`,
       // A stand-in service reloads immediately; the fleet default is much longer.
       HARDWARE_CONTROL_READY_TIMEOUT_SECONDS: '2',
     }),

@@ -1,4 +1,4 @@
-# ai-proxy-hub
+# Rinca
 
 自托管 AI 代理中枢：一个带鉴权的 Docker 服务，统一接入多家模型提供商，
 内置用户 Web 应用和管理面板，并可配对各设备上的 Gateway——通过
