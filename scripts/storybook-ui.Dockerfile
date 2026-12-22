@@ -14,6 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-pil \
         fonts-ubuntu=0.869+git20240321-0ubuntu1 fonts-noto-core=20201225-2 fonts-noto-cjk=1:20230817+repack1-3 \
         fonts-dejavu-core=2.37-8 fonts-liberation=1:2.1.5-3 \
     && rm -rf /var/lib/apt/lists/* \
+    && fc-cache -f \
     && corepack enable && corepack prepare pnpm@10.27.0 --activate
 # Pixel determinism across heterogeneous runner hosts (spec: pixel suite):
 # subpixel-positioned text lets FreeType's fractional advances round per
