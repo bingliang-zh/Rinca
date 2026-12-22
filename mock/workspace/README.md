@@ -265,9 +265,9 @@ source files and category metadata are sent to the selected Hub; run this only
 with content appropriate for that endpoint. The runner starts its own preview
 on a free port unless `STORYBOOK_URL` selects a running Storybook.
 
-Finished-page goldens live under `__visual__/linux/storybook-ai-goldens/`.
-Review and explicitly create or replace them with `pnpm test:sb:ui --update-goldens`;
-a normal run never updates references. This option requires the interaction-state
-Vis snapshots to pass and does not replace them. Add `--create-missing-vis`
+Finished-page goldens live under `__visual__/linux/__baselines__/__page__/`.
+Review and explicitly create or replace them with `pnpm test:sb:ui --update-goldens`,
+which refreshes both the page goldens and the interaction-state Vis snapshots
+in one pass; a normal run never updates references. Add `--create-missing-vis`
 after `--update-goldens` to create missing intermediate references in the same
 run, for example when adding a new story.

@@ -1,5 +1,5 @@
 import { waitFor, within } from 'storybook/test';
-import { captureInRunner, click, one, underRunner } from './acceptance';
+import { captureInRunner, click, one, settleTerminal, underRunner } from './acceptance';
 import WorkspacePreview from './WorkspacePreview';
 import { LangProvider } from '../../../web/app/src/i18n/i18n';
 import { createDraftStore } from '../../../web/app/src/fleet/views/draftStore';
@@ -43,6 +43,9 @@ export const PiImagePreview = {
       const terminal = one('.xterm-rows', canvasElement);
       if (!terminal.textContent?.includes('Here’s the app icon')) throw new Error('Waiting for the Pi terminal replay');
     });
+    // The image preview repaints the terminal after the text arrives; a
+    // capture taken mid-repaint freezes the replay at a load-dependent row.
+    await settleTerminal(canvasElement);
     await captureInRunner('[data-pane]', 'tui-replay');
   },
 };

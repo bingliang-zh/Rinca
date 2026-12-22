@@ -53,6 +53,24 @@ export default defineConfig({
         browser: {
           enabled: true, headless: true,
           api: { allowWrite: true, ...(visualContainer ? { host: '127.0.0.1', port: 63315, strictPort: true } : {}) },
+          // Blink's own font-render knobs (independent of fontconfig) plus a
+          // color-profile pin: the fontconfig drop-in pins FreeType's choices,
+          // but these flags pin Blink's hinting/LCD/color decisions, so the
+          // raster has no host- or session-dependent branch left to take.
+          launchOptions: {
+            args: [
+              '--font-render-hinting=full',
+              '--disable-lcd-text',
+              '--force-color-profile=srgb',
+              '--disable-gpu',
+              // Rosetta hosts expose no AVX2; pin SSE-only SIMD dispatch so the
+              // rasterizer on an emulated Mac takes the same code path as a
+              // native x86_64 runner (measured: the two SIMD paths hint the
+              // autohinter differently and the terminal goldens split).
+              '--disable-avx',
+              '--disable-avx2',
+            ],
+          },
           provider: playwright({ contextOptions: { timezoneId: visualTimezone } }),
           instances: [{ browser: 'chromium' }],
         },

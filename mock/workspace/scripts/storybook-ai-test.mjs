@@ -43,7 +43,7 @@ if (!nativeOnly && !apiKey) {
   console.error('STORYBOOK_AI_API_KEY is not configured: the AI review needs the endpoint key from the environment.');
   process.exit(2);
 }
-const baseline = join(root, '__visual__', process.platform, 'storybook-ai-goldens');
+const baseline = join(root, '__visual__', process.platform, '__baselines__', '__page__');
 const artifactDir = process.env.STORYBOOK_ARTIFACT_DIR;
 if (artifactDir) await mkdir(artifactDir, { recursive: true });
 const tmp = await mkdtemp(join(artifactDir || tmpdir(), 'storybook-ai-test-'));
@@ -154,7 +154,10 @@ try {
   console.log(process.env.VITE_VIS_CREATE === '1'
     ? '3/4 Running Storybook component tests (creating missing snapshots only)...'
     : '3/4 Running Storybook component tests (no snapshot updates)...');
-  const native = spawnSync('pnpm', ['exec', 'vitest', 'run', '--project', 'storybook'], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  // One recorder entry point: --update-goldens refreshes BOTH golden trees —
+  // the vitest interaction baselines (--update below) and the page goldens
+  // under __baselines__/__page__ (written after the captures).
+  const native = spawnSync('pnpm', ['exec', 'vitest', 'run', '--project', 'storybook', ...(update ? ['--update'] : [])], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   process.stdout.write(native.stdout || '');
   process.stderr.write(native.stderr || '');
   const nativeOutput = `${native.stdout || ''}\n${native.stderr || ''}`.replace(/\x1b\[[0-9;]*m/g, '');
@@ -175,7 +178,9 @@ try {
   logTiming('Interaction snapshots and coverage checks', componentStarted);
   console.log(`4/4 Rendering and comparing ${visualStories.length} stories...`);
   const captureStarted = performance.now();
-  browser = await chromium.launch({ headless: true });
+    // Same rasterization pins as the vitest browser project, so both golden
+  // trees record the one deterministic text pipeline.
+  browser = await chromium.launch({ headless: true, args: ['--font-render-hinting=full', '--disable-lcd-text', '--force-color-profile=srgb', '--disable-gpu', '--disable-avx', '--disable-avx2'] });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce', timezoneId: visualTimezone });
   // Each story renders in its own page, so pages capture independently; a
   // small pool overlaps navigation and settle waits across stories.
