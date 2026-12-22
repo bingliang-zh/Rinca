@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, copyFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -39,11 +39,9 @@ if (!api) {
   process.exit(2);
 }
 let apiKey = process.env.STORYBOOK_AI_API_KEY || '';
-if (!nativeOnly && !apiKey && !process.env.CI) {
-  // A workstation may keep the endpoint token in the local Codex config; CI
-  // always carries the key explicitly.
-  try { apiKey = (await readFile(join(homedir(), '.codex/bl.token'), 'utf8')).trim(); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
+if (!apiKey) {
+  console.error('STORYBOOK_AI_API_KEY is not configured: the AI review needs the endpoint key from the environment.');
+  process.exit(2);
 }
 const baseline = join(root, '__visual__', process.platform, 'storybook-ai-goldens');
 const artifactDir = process.env.STORYBOOK_ARTIFACT_DIR;
