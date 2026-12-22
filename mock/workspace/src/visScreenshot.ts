@@ -1,5 +1,5 @@
 import 'storybook-addon-vis/matcher';
-import { browser, frame, one } from './acceptance';
+import { browser, frame, one, settleTerminal } from './acceptance';
 
 /* Golden images are served by the vitest dev server so the browser-side
    tolerant compare can read them without node access. The pixel suite only
@@ -88,6 +88,7 @@ export async function visShot(selector: string | HTMLElement | SVGElement, snaps
      before the loop covers the late repaint; the loop itself must stay at two
      identical shots, because a blinking canvas cursor never settles. */
   await document.fonts.ready;
+  await settleTerminal();
   await frame();
   await new Promise<void>(resolve => setTimeout(resolve, 150));
   let previous = await shoot();
