@@ -2,7 +2,6 @@ package devicecompat
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 )
 
@@ -201,13 +200,21 @@ func TestBasaltContextUsesSmallerVerifiedRuntimeLimit(t *testing.T) {
 	}
 }
 
+// An engine that does not self-describe and has no profile entry still
+// serves, on the conservative defaults: 256k context, text only.
 func TestPatchModelsPayloadUndeclaredContext(t *testing.T) {
 	profile := mustProfile(t, "strata")
 	payload := decodeObject(t, `{"data":[{"id":"some-unknown-model"}]}`)
-	if _, err := PatchModelsPayload(profile, payload); err == nil {
-		t.Error("an undeclared context must be refused")
-	} else if !strings.Contains(err.Error(), "some-unknown-model") {
-		t.Errorf("error = %v", err)
+	patched, err := PatchModelsPayload(profile, payload)
+	if err != nil {
+		t.Fatalf("PatchModelsPayload: %v", err)
+	}
+	row := patched["data"].([]any)[0].(Json)
+	if got := row["max_model_len"]; got != jsonNumber(DefaultAdvertisedContext) {
+		t.Errorf("max_model_len = %v, want the %d default", got, DefaultAdvertisedContext)
+	}
+	if got := row["input_modalities"]; len(got.([]any)) != 1 || got.([]any)[0] != "text" {
+		t.Errorf("input_modalities = %v, want text only", got)
 	}
 }
 

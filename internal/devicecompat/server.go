@@ -108,11 +108,14 @@ func PatchModelsPayload(profile *CompatProfile, payload Json) (Json, error) {
 			}
 		}
 		if context <= 0 {
-			return nil, fmt.Errorf("no context length for model %q: neither the profile nor the engine row declares one", advertisedID)
+			// The engine does not self-describe and the profile has no entry:
+			// conservative defaults keep the model servable — the hub sends at
+			// most a 256k prompt and never attaches images.
+			context = DefaultAdvertisedContext
 		}
-		images, imagesDeclared := profile.ImageInputModelIDs[advertisedID]
-		if !imagesDeclared {
-			images, imagesDeclared = profile.ImageInputModelIDs[upstreamID]
+		images := profile.ImageInputModelIDs[advertisedID]
+		if !images {
+			images = profile.ImageInputModelIDs[upstreamID]
 		}
 		if modalities, ok := clone["input_modalities"].([]any); ok {
 			// The row's own modalities are authoritative when it carries them.
@@ -123,9 +126,8 @@ func PatchModelsPayload(profile *CompatProfile, payload Json) (Json, error) {
 					break
 				}
 			}
-		} else if !imagesDeclared {
-			return nil, fmt.Errorf("no image-input fact for model %q: neither the profile nor the engine row declares one", advertisedID)
 		}
+		// No modalities in the row and no profile entry: text only.
 		clone["id"] = advertisedID
 		clone["max_model_len"] = json.Number(itoa(context))
 		modalities := []any{"text"}
