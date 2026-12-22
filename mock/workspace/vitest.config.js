@@ -63,6 +63,12 @@ export default defineConfig({
               '--disable-lcd-text',
               '--force-color-profile=srgb',
               '--disable-gpu',
+              // Rosetta hosts expose no AVX2; pin SSE-only SIMD dispatch so the
+              // rasterizer on an emulated Mac takes the same code path as a
+              // native x86_64 runner (measured: the two SIMD paths hint the
+              // autohinter differently and the terminal goldens split).
+              '--disable-avx',
+              '--disable-avx2',
             ],
           },
           provider: playwright({ contextOptions: { timezoneId: visualTimezone } }),

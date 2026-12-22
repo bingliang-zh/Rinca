@@ -285,7 +285,11 @@ func (c *Controller) SetMode(ctx context.Context, mode Mode) (*Operation, bool, 
 		return nil, false, err
 	}
 	go c.finish(operation, mode)
-	return operation, false, nil
+	// finish mutates the recorded operation as it progresses; the accepted
+	// reply must be the stable queued snapshot, not a live pointer the
+	// background goroutine can already have advanced to applying.
+	accepted := *operation
+	return &accepted, false, nil
 }
 
 func (c *Controller) accepts(mode Mode) bool {
