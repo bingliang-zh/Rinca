@@ -43,7 +43,7 @@ if (!nativeOnly && !apiKey) {
   console.error('STORYBOOK_AI_API_KEY is not configured: the AI review needs the endpoint key from the environment.');
   process.exit(2);
 }
-const baseline = join(root, '__visual__', process.platform, 'storybook-ai-goldens');
+const baseline = join(root, '__visual__', process.platform, '__baselines__', '__page__');
 const artifactDir = process.env.STORYBOOK_ARTIFACT_DIR;
 if (artifactDir) await mkdir(artifactDir, { recursive: true });
 const tmp = await mkdtemp(join(artifactDir || tmpdir(), 'storybook-ai-test-'));
@@ -154,7 +154,10 @@ try {
   console.log(process.env.VITE_VIS_CREATE === '1'
     ? '3/4 Running Storybook component tests (creating missing snapshots only)...'
     : '3/4 Running Storybook component tests (no snapshot updates)...');
-  const native = spawnSync('pnpm', ['exec', 'vitest', 'run', '--project', 'storybook'], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  // One recorder entry point: --update-goldens refreshes BOTH golden trees —
+  // the vitest interaction baselines (--update below) and the page goldens
+  // under __baselines__/__page__ (written after the captures).
+  const native = spawnSync('pnpm', ['exec', 'vitest', 'run', '--project', 'storybook', ...(update ? ['--update'] : [])], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   process.stdout.write(native.stdout || '');
   process.stderr.write(native.stderr || '');
   const nativeOutput = `${native.stdout || ''}\n${native.stderr || ''}`.replace(/\x1b\[[0-9;]*m/g, '');

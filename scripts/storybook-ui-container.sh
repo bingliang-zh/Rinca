@@ -14,11 +14,10 @@ case "${1:-}" in
   --update-goldens)
     shift
     command=(node scripts/storybook-ai-test.mjs --native-only --update-goldens)
-    export_dirs=(storybook-ai-goldens)
+    export_dirs=(__baselines__)
     if [[ ${1:-} == --create-missing-vis ]]; then
       shift
       command=(env VITE_VIS_CREATE=1 "${command[@]}")
-      export_dirs+=(__baselines__)
     fi ;;
   --vis|--create-missing-vis|--update-vis)
     mode=$1; shift
