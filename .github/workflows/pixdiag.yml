@@ -42,6 +42,9 @@ jobs:
           PIXDIAG_CHROMIUM_ARGS: ${{ inputs.chromium_args }}
         working-directory: mock/workspace
         run: pnpm test:sb:ui --vis 'src/CommandMenus.stories.tsx' || true
+      - name: Render the FULL suite (contention repro)
+        working-directory: mock/workspace
+        run: pnpm test:sb:ui --vis || true
       - name: Render the Pi image replay story (twice)
         working-directory: mock/workspace
         run: |
