@@ -34,12 +34,12 @@ const effortOption = option('--effort') || process.env.STORYBOOK_AI_EFFORT || 'h
 const resumeLog = option('--resume-log');
 let url = process.env.STORYBOOK_URL;
 const api = (process.env.STORYBOOK_AI_ENDPOINT || '').replace(/\/$/, '');
-if (!api) {
+if (!nativeOnly && !api) {
   console.error('STORYBOOK_AI_ENDPOINT is not configured: the AI review talks to a self-hosted inference endpoint, which is a per-environment secret, never a committed default.');
   process.exit(2);
 }
 let apiKey = process.env.STORYBOOK_AI_API_KEY || '';
-if (!apiKey) {
+if (!nativeOnly && !apiKey) {
   console.error('STORYBOOK_AI_API_KEY is not configured: the AI review needs the endpoint key from the environment.');
   process.exit(2);
 }
