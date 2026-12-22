@@ -178,8 +178,7 @@ jobs:
         with:
           name: test-artifacts-${{ matrix.shard.name }}
           path: |
-            mock/workspace/.runtime/storybook-ui/
-            mock/workspace/__visual__/linux/__diffs__/
+            .runtime/storybook-ui/
             mock/workspace/__visual__/linux/__results__/
           if-no-files-found: ignore
           retention-days: 7
