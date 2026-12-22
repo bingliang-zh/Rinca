@@ -11,11 +11,13 @@
 set -u
 
 AGENT_DIR=${PI_CODING_AGENT_DIR:-/tmp/pi-agent}
+# Injectable in tests; the image always uses /etc/pi-agent.
+BAKED_DIR=${PI_AGENT_BAKED_CONFIG_DIR:-/etc/pi-agent}
 PROVIDER=${PI_SEARCH_PROVIDER:-searxng}
 case "$PROVIDER" in
-  searxng) BAKED=/etc/pi-agent/web-search.searxng.json ;;
-  exa)     BAKED=/etc/pi-agent/web-search.exa.json ;;
-  *)       BAKED=/etc/pi-agent/web-search.searxng.json ;;
+  searxng) BAKED="$BAKED_DIR/web-search.searxng.json" ;;
+  exa)     BAKED="$BAKED_DIR/web-search.exa.json" ;;
+  *)       BAKED="$BAKED_DIR/web-search.searxng.json" ;;
 esac
 
 mkdir -p "$AGENT_DIR"
