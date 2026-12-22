@@ -124,8 +124,8 @@ topology adds a preview instance and a release-tag deploy flow.
 
 Rinca is source-available under [PolyForm Noncommercial 1.0.0 with the No
 Claude / Anthropic Supplement](LICENSE). Commercial use or use excluded by the
-supplement requires separate written permission. Third-party licenses are
-unaffected.
+supplement requires separate written permission. See [third-party notices](THIRD_PARTY_NOTICES.md)
+for separately licensed components.
 
 ## Where to read next
 

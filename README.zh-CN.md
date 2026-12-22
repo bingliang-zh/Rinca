@@ -111,7 +111,7 @@ preview 实例和基于不可变 release tag 的发布流程。
 ## 许可证
 
 Rinca 采用[源码公开的 PolyForm Noncommercial 1.0.0 + No Claude / Anthropic 附加条款](LICENSE)。
-商业用途或附加条款排除的用途须另行取得书面授权；第三方组件沿用各自许可证。
+商业用途或附加条款排除的用途须另行取得书面授权；第三方组件沿用[各自许可证](THIRD_PARTY_NOTICES.md)。
 
 ## 接下来读什么
 
