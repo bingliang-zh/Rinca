@@ -92,8 +92,10 @@ const (
 // the pack and its alias, everything else (kv cache, resident experts,
 // vision, context) stays as deployed.
 func basaltConfigStep(pack, alias string) Step {
+	// The path rides BASALT_CONFIG so a test host can point the catalog at a
+	// stand-in file; agents export their configured path under the same name.
 	return Step{Cmd: fmt.Sprintf(
-		"F=%s; jq --arg p %q --arg a %q '.models[0].model=$p | .models[0].alias=$a' \"$F\" > \"$F.tmp\" && mv \"$F.tmp\" \"$F\"",
+		"F=\"${BASALT_CONFIG:-%s}\"; jq --arg p %q --arg a %q '.models[0].model=$p | .models[0].alias=$a' \"$F\" > \"$F.tmp\" && mv \"$F.tmp\" \"$F\"",
 		BasaltConfigPath, pack, alias)}
 }
 

@@ -95,6 +95,10 @@ func configureController() (*hardwarecontrol.Controller, error) {
 	}
 	hardwarecontrol.StrataReadyTimeout = time.Duration(readyTimeout) * time.Second
 
+	basaltConfig := valueOr(os.Getenv("HARDWARE_CONTROL_BASALT_CONFIG"), hardwarecontrol.BasaltConfigPath)
+	// Modes-file steps rewrite the deployed config through BASALT_CONFIG so a
+	// test host can point the catalog at a stand-in file.
+	os.Setenv("BASALT_CONFIG", basaltConfig)
 	controller := &hardwarecontrol.Controller{
 		StrataConfig:   strataConfig,
 		StateFile:      stateFile,
@@ -102,7 +106,7 @@ func configureController() (*hardwarecontrol.Controller, error) {
 		StrataUnit:     env("DEVICE_STRATA_UNIT", "strata.service"),
 		TensorFoldUnit: valueOr(os.Getenv("HARDWARE_CONTROL_TENSORFOLD_UNIT"), hardwarecontrol.TensorFoldUnit),
 		BasaltUnit:     env("DEVICE_BASALT_UNIT", hardwarecontrol.BasaltUnit),
-		BasaltConfig:   valueOr(os.Getenv("HARDWARE_CONTROL_BASALT_CONFIG"), hardwarecontrol.BasaltConfigPath),
+		BasaltConfig:   basaltConfig,
 		ModesFile:      valueOr(os.Getenv("HARDWARE_CONTROL_MODES_FILE"), hardwarecontrol.DefaultModesFile),
 		Run:            commandRunner,
 		Endpoints: hardwarecontrol.Endpoints{

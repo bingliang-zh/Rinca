@@ -95,31 +95,34 @@ describe('the deployed Hub control proxy against the Go agent', () => {
     const { fixture } = await hubAgainst({ reserve: 12288, comfy: true, strata: false, basalt: true });
     const module = await control();
 
-    const accepted = await module.startHardwareControlOperation('rebecca', 'strata');
-    expect(accepted).toMatchObject({ state: 'pending', phase: 'queued', mode: 'strata' });
+    // The hybrid is the incoming mode's rival: the switch retires the
+    // container, retunes the shared engine, and never stops Basalt itself.
+    const accepted = await module.startHardwareControlOperation('rebecca', 'basalt');
+    expect(accepted).toMatchObject({ state: 'pending', phase: 'queued', mode: 'basalt' });
 
     const done = await settled('rebecca');
-    expect(done.operation).toMatchObject({ state: 'complete', phase: 'verified', mode: 'strata' });
+    expect(done.operation).toMatchObject({ state: 'complete', phase: 'verified', mode: 'basalt' });
     expect(done.errorCode).toBeNull();
 
-    // The host really moved: the container stopped, Basalt retired, and the
-    // inference service restarted to read the reserve it kept.
+    // The host really moved: the container stopped and the engine restarted
+    // to serve the pack the exclusive mode names. Strata's launch config —
+    // and with it the reserve — is untouched by a Basalt switch.
     expect(fixture.reserve()).toBe(12288);
     expect(fixture.comfyRunning()).toBe(false);
-    expect(fixture.calls().some((line) => line.includes('stop basalt.service'))).toBe(true);
-    expect(fixture.calls().some((line) => line.includes('restart strata.service'))).toBe(true);
+    expect(fixture.calls().some((line) => line.includes('stop') && line.includes('comfyui'))).toBe(true);
+    expect(fixture.calls().some((line) => line.includes('restart basalt.service'))).toBe(true);
     const observed = await (await control()).getHardwareControlStatus();
-    expect(observed.targets[0]).toMatchObject({ observedMode: 'strata', ready: true });
+    expect(observed.targets[0]).toMatchObject({ observedMode: 'basalt', ready: true });
 
     // Asking for the profile already running is a no-op the Hub reports as such.
-    expect(await module.startHardwareControlOperation('rebecca', 'strata'))
+    expect(await module.startHardwareControlOperation('rebecca', 'basalt'))
       .toMatchObject({ state: 'complete', phase: 'already-active' });
   }, 180_000);
 
   it('reports a busy host as a conflict the Admin UI can show', async () => {
     await hubAgainst({ reserve: 65536, comfy: true, strata: true });
     const module = await control();
-    await module.startHardwareControlOperation('rebecca', 'strata');
+    await module.startHardwareControlOperation('rebecca', 'basalt');
     await expect(module.startHardwareControlOperation('rebecca', 'basalt-comfyui'))
       .rejects.toMatchObject({ statusCode: 409, message: 'operation_pending' });
   }, 180_000);
