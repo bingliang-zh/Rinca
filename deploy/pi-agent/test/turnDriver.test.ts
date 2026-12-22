@@ -289,10 +289,11 @@ describe('runAgentTurn', () => {
     expect(usage.final_call_output_tokens).toBeUndefined();
   });
 
-  it('sanitizes the advertised provider argument instead of failing the turn', async () => {
+  it('fails the turn on an advertised provider the policy does not allow', async () => {
     // The installed pi-web-access schema advertises provider choices a real
-    // model will copy; the hub pins execution to searxng and must never fail
-    // the turn on the model-supplied value (spec 22 revision).
+    // model will copy; the policy RESPECTS the client provider, so a value
+    // outside the allowlist fails closed with an explicit rejection instead
+    // of being silently rewritten to searxng (spec 22).
     const { events } = await run(req(), {
       executor: new FakeExecutor([
         { status: 'ok', toolCalls: [{ id: 'c1', args: { provider: 'all', query: 'x' } }] },
@@ -302,11 +303,11 @@ describe('runAgentTurn', () => {
         { id: 's-1', title: 'X', url: 'https://x.example.com', snippet: 'snippet' },
       ])),
     });
-    expect(events.some((e) => e.type === 'response.failed')).toBe(false);
-    expect(events.some((e) => e.type === 'web_search.started')).toBe(true);
-    const completed = events.find((e) => e.type === 'web_search.completed') as { result_count: number };
-    expect(completed.result_count).toBe(1);
-    expect(terminalTypes(events)).toEqual(['response.completed']);
+    const failed = events.find((e) => e.type === 'response.failed') as { code: string };
+    expect(failed.code).toBe('agent_invalid_request');
+    // The rejected call never reaches the search back-end.
+    expect(events.some((e) => e.type === 'web_search.started')).toBe(false);
+    expect(terminalTypes(events)).toEqual(['response.failed']);
   });
 
   it('fails an attempted search on a transport failure with retryable=true', async () => {

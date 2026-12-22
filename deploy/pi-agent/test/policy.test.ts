@@ -40,19 +40,29 @@ describe('SearchPolicySession', () => {
     }
   });
 
-  it('pins the executed provider to searxng regardless of the model-supplied provider', () => {
-    // The installed pi-web-access schema advertises a wide provider choice;
-    // non-searxng values (values, lists, junk) are sanitized — the executed
-    // call is pinned to searxng by the extension — and never a turn failure.
+  it('respects the client provider: allowlist passes through, anything else fails closed', () => {
+    // The policy no longer silently rewrites the provider. Absent or
+    // searxng (or a Responses-style empty / searxng-only array) is
+    // approved; every other provider value is an explicit rejection so
+    // the caller never believes a different provider ran its search.
     let policy = new SearchPolicySession();
     expect(policy.evaluate({ provider: 'searxng', query: 'x' }).ok).toBe(true);
-    for (const provider of ['all', 'google', 'bing', 'duckduckgo', 'tavily', 'you', ['searxng', 'brave'], 7, null]) {
+    for (const provider of ['all', 'google', 'bing', 'duckduckgo', 'tavily', 'you', ['searxng', 'brave'], ['brave'], 7, true]) {
       // Fresh session per case: passing evaluations count against the
       // per-turn search budget (maxSearchCallsPerTurn), which a shared
       // session would exhaust mid-loop.
       policy = new SearchPolicySession();
       const v = policy.evaluate({ provider, query: 'x' });
+      expect(v.ok).toBe(false);
+      if (!v.ok) expect(v.code).toBe('agent_invalid_request');
+      expect(policy.failureCode).toBeNull(); // rejections alone do not mark the turn
+    }
+    // Absent / null / empty-array provider defaults to the approved one.
+    for (const args of [{ query: 'x' }, { query: 'x', provider: null }, { query: 'x', provider: [] }, { query: 'x', provider: ['searxng'] }]) {
+      policy = new SearchPolicySession();
+      const v = policy.evaluate(args);
       expect(v.ok).toBe(true);
+      if (v.ok) expect(v.provider).toBe('searxng');
     }
     expect(policy.stats.provider).toBe('searxng');
   });
@@ -240,7 +250,7 @@ describe('SearchPolicySession', () => {
     const verdict = new SearchPolicySession().evaluate({
       query: 'Tromsø weather today', queries: [], domainFilter: [],
       numResults: 5, recencyFilter: 'day', includeContent: false,
-      provider: ['brave'], workflow: 'none',
+      provider: [], workflow: 'none',
     });
     expect(verdict.ok).toBe(true);
     if (verdict.ok) {

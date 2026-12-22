@@ -119,14 +119,27 @@ describe('createHubPolicyExtensionFactory (fail-closed hub policy)', () => {
     expect(input).toEqual({ command: 'ls' });
   });
 
-  it('sanitizes a non-searxng provider: the turn survives and the executed call is pinned to searxng', () => {
-    // The installed pi-web-access schema advertises a wide provider choice;
-    // using it must not kill the turn — the executed call is pinned to
-    // searxng (spec 22 revision: sanitize at execution).
+  it('rejects a non-searxng provider explicitly: the turn fails closed, nothing is rewritten', () => {
+    // The policy respects the client provider instead of silently pinning
+    // it: a provider outside the allowlist blocks the call with a
+    // terminal failure so the caller is never told a search ran through a
+    // provider it did not request.
     const policy = new SearchPolicySession();
     const pi = makePi();
     pi.install(createHubPolicyExtensionFactory(policy));
     const input = { query: 'news', provider: 'all' };
+    const outcome = pi.call('tool_call', { toolName: 'web_search', input });
+    expect(outcome).toMatchObject({ block: true, terminate: true });
+    expect((outcome as { reason: string }).reason).toContain('provider');
+    expect(input.provider).toBe('all'); // untouched: never silently rewritten
+    expect(policy.failureCode).toBe('agent_invalid_request');
+  });
+
+  it('passes an allowlisted provider through unchanged', () => {
+    const policy = new SearchPolicySession();
+    const pi = makePi();
+    pi.install(createHubPolicyExtensionFactory(policy));
+    const input = { query: 'news', provider: 'searxng' };
     const outcome = pi.call('tool_call', { toolName: 'web_search', input });
     expect(outcome).toBeUndefined();
     expect(input.provider).toBe('searxng');
@@ -202,10 +215,11 @@ describe('createHubPolicyExtensionFactory (fail-closed hub policy)', () => {
     expect(starts).toEqual([{ toolCallId: 'tc-parallel-1', queryCount: 2 }]);
   });
 
-  it('binds every approved call to the searxng provider regardless of model input', () => {
+  it('binds every approved call to the provider the caller requested (default searxng)', () => {
     const pi = makePi();
     pi.install(createHubPolicyExtensionFactory(new SearchPolicySession()));
-    // A missing `provider` defaults to searxng and a present-but-valid one is pinned.
+    // A missing `provider` defaults to searxng and a present allowlisted
+    // one passes through unchanged.
     const input = { query: 'x' };
     pi.call('tool_call', { toolName: 'web_search', input });
     expect(input.provider).toBe('searxng');
@@ -255,10 +269,11 @@ describe('createHubPolicyExtensionFactory (fail-closed hub policy)', () => {
   });
 
 
-  it('forwards recencyFilter and domainFilter while still pinning provider/workflow', () => {
+  it('forwards recencyFilter and domainFilter while pinning workflow and defaulting the provider', () => {
     // Real models (e.g. Qwen3.8 over vLLM) emit the pi-web-access-native
-    // recencyFilter and domainFilter arguments; once validated by the policy
-    // they must survive normalization so the model-facing tool sees them.
+    // recencyFilter and domainFilter arguments; once validated by the
+    // policy they must survive normalization so the model-facing tool sees
+    // them.
     const policy = new SearchPolicySession();
     const pi = makePi();
     pi.install(createHubPolicyExtensionFactory(policy));

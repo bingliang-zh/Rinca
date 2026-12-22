@@ -4,13 +4,16 @@
  *
  * The extension is defense-in-depth alongside the checked-in pi-web-access
  * config and Pi's tool allowlist. It intercepts every `web_search` tool call
- * before execution; the provider/content boundary is enforced at EXECUTION:
- * every approved call is normalized to provider `searxng`, workflow `none`,
- * no content/fetch flags, and no unknown keys, so whatever the model emits
- * (the installed pi-web-access schema advertises a wider surface) can never
- * run. Genuinely malformed calls (unknown tool, no usable query, bad knob
- * values) and all per-turn budgets still fail the turn closed. It never
- * emits query text or result bodies to the browser.
+ * before execution; the provider boundary is enforced by RESPECTING the
+ * client-supplied provider: the executed call keeps exactly the approved
+ * provider the caller requested (absent ⇒ the default), and any other
+ * provider is blocked with an explicit fail-closed rejection — never
+ * silently rewritten. `workflow`, content/fetch flags, and unknown keys
+ * remain pinned/stripped at execution, because they widen neither the
+ * provider nor the fetched surface. Genuinely malformed calls (unknown
+ * tool, no usable query, bad knob values) and all per-turn budgets still
+ * fail the turn closed. It never emits query text or result bodies to the
+ * browser.
  */
 
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
@@ -114,18 +117,21 @@ export function createHubPolicyExtensionFactory(
       const verdict = policy.evaluate(event.input);
       if (!verdict.ok) {
         // Fail-closed policy rejection (unknown tool / no usable query / bad
-        // knob value / budget): record a terminal failure and ask Pi to stop
-        // after this tool batch so the turn surfaces response.failed instead
-        // of a green ok (review items #2/#5). Advertised-but-pinned knobs
-        // (provider/workflow/content) are NOT rejected here; they are
-        // sanitized below and the turn continues (spec 22 revision).
+        // knob value / disallowed provider / budget): record a terminal
+        // failure and ask Pi to stop after this tool batch so the turn
+        // surfaces response.failed instead of a green ok (review items
+        // #2/#5). Advertised-but-pinned knobs (workflow/content) are NOT
+        // rejected here; they are sanitized below and the turn continues.
+        // The PROVIDER, in contrast, is respected: a disallowed provider is
+        // rejected explicitly instead of being rewritten (spec 22).
         policy.markFailed(verdict.code);
         return { block: true, reason: verdict.reason, terminate: true };
       }
       // Normalize the arguments in place so pi-web-access executes only the
-      // approved ordered SearXNG query list.
+      // approved ordered query list on the approved provider the caller
+      // asked for (the verdict only passes allowlisted provider values).
       const normalized: Record<string, unknown> = {
-        provider: 'searxng',
+        provider: verdict.provider,
         workflow: 'none',
       };
       if (verdict.queries.length === 1) {
