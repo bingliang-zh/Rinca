@@ -61,7 +61,55 @@ describe('real fake-service transport', () => {
     server = createAgentBridgeServer(config, deps); await new Promise<void>(r => server!.listen(0, '127.0.0.1', r));
     const base = `http://127.0.0.1:${(server.address() as any).port}`;
     expect((await fetch(base + '/health')).status).toBe(503);
-    const r = await fetch(base + '/search/health'); expect(r.status).toBe(200); expect(await r.json()).toMatchObject({ ready: true });
+    const r = await fetch(base + '/search/health'); expect(r.status).toBe(200); expect(await r.json()).toMatchObject({ ready: true, provider: 'searxng' });
     expect(deps.createExecutor).not.toHaveBeenCalled(); expect(deps.searxng.search).not.toHaveBeenCalled();
+  });
+  it('exa mode reports the selected provider and routes /search to the Exa endpoint', async () => {
+    let observed = '';
+    let observedAuth = '';
+    const backend = createServer((req, res) => {
+      observed = req.url!;
+      observedAuth = String(req.headers.authorization ?? '');
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        const sent = JSON.parse(body) as { domainFilters?: string[]; startPublishedDate?: string };
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ web: [{ title: 'Rust', url: 'https://docs.rs/tokio/latest', text: 'official' }], _echo: sent }));
+      });
+    });
+    await new Promise<void>(r => backend.listen(0, '127.0.0.1', r));
+    const config = loadBridgeConfig({
+      PI_AGENT_INTERNAL_TOKEN: token,
+      PI_SEARCH_PROVIDER: 'exa', EXA_API_KEY: 'exa-test-key',
+      PI_EXA_BASE_URL: `http://127.0.0.1:${(backend.address() as any).port}`,
+    });
+    const handler = createStandaloneSearchHandler(config);
+    server = createServer((req, res) => { void handler(req, res); }); await new Promise<void>(r => server!.listen(0, '127.0.0.1', r));
+    try {
+      const port = (server.address() as any).port;
+      const health = await fetch(`http://127.0.0.1:${port}/search`);
+      expect(health.status).toBe(401); // still bearer-gated in exa mode
+      const r = await fetch(`http://127.0.0.1:${port}/search`, {
+        method: 'POST', headers,
+        body: JSON.stringify({ ...payload, queries: [{ query: 'rust tokio', domains: ['docs.rs', '-pinterest.com'], recency: 7 }] }),
+      });
+      expect(r.status).toBe(200);
+      expect((await r.json()).result_count).toBe(1);
+      expect(observed).toBe('/search/');
+      expect(observedAuth).toBe('Bearer exa-test-key');
+    } finally { backend.closeAllConnections(); await new Promise<void>(r => backend.close(() => r())); server?.closeAllConnections(); }
+  });
+  it('exa mode without a key answers 503 on both search surfaces and names nothing sensitive', async () => {
+    const config = loadBridgeConfig({ PI_AGENT_INTERNAL_TOKEN: token, PI_SEARCH_PROVIDER: 'exa' });
+    expect(config.searchReady).toBe(false);
+    const { createAgentBridgeServer } = await import('../src/server.js');
+    const deps = { createExecutor: vi.fn(), createCompactor: vi.fn(), searxng: { search: vi.fn() }, sdkProbe: { ok: true, tools: ['web_search'] } };
+    server = createAgentBridgeServer(config, deps); await new Promise<void>(r => server!.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${(server.address() as any).port}`;
+    const r = await fetch(base + '/search/health');
+    expect(r.status).toBe(503); expect(await r.json()).toMatchObject({ ready: false, provider: 'exa' });
+    const s = await fetch(base + '/search', { method: 'POST', headers, body: JSON.stringify(payload) });
+    expect(s.status).toBe(503); expect(await s.json()).toMatchObject({ error: { code: 'codex_search_unavailable' } });
   });
 });

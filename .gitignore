@@ -43,3 +43,6 @@ mock/workspace/__visual__/*/__results__/
 mock/workspace/__visual__/*/__diffs__/
 mock/workspace/src/__screenshots__/
 mock/workspace/src/acceptance/__screenshots__/
+
+# Headscale instance state colocated with the Compose checkout (config/data/run).
+headscale/

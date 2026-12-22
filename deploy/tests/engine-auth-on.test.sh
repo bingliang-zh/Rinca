@@ -35,13 +35,18 @@ if [[ ! -f "$ROOT/server/dist/server.js" ]]; then echo 'Run pnpm build first.' >
 for image in "$hub_image" "$device_image" "$headscale_image"; do docker image inspect "$image" >/dev/null; done
 case "$(docker info --format '{{.Architecture}}')" in aarch64|arm64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; *) exit 1 ;; esac
 start_seconds=$SECONDS
-mkdir "$work/public" "$work/dev" "$work/hub-data"
+# The Hub writes its daemon link as root; keep the parent owned by this
+# runner so the EXIT trap can unlink it on a native Linux bind mount.
+mkdir -p "$work/public" "$work/dev" "$work/hub-data/hub-engine-daemon"
 chmod 0777 "$work/dev"
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$work/public/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
 chmod 0755 "$work/public/hub-engine-daemon-linux-$arch"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Engine Auth-On Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
+# Readable by the container's fixture UID even when it differs from the host UID.
+chmod 0755 "$work/public"
+chmod 0644 "$work/public/ca.pem"
 sign() {
   local dir=$1 names=$2
   mkdir "$dir"
@@ -96,7 +101,8 @@ run_install() {
   # Docker command line. Its internal pipeline keeps job diagnostics redacted.
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["command"])' "$work/enrollment.json" \
     | docker exec -i --user fixture "$device" env XDG_RUNTIME_DIR=/run/user/1000 \
-      CURL_CA_BUNDLE=/lab-public/ca.pem SSL_CERT_FILE=/lab-public/ca.pem HUB_ENGINE_HOST=spark "$@" \
+      CURL_CA_BUNDLE=/lab-public/ca.pem SSL_CERT_FILE=/lab-public/ca.pem \
+      HUB_ENGINE_HOST=spark HUB_ENGINE_MONITOR_ONLY=0 "$@" \
       bash -o pipefail -s
 }
 reboot_device() {
@@ -109,21 +115,11 @@ reboot_device() {
 # HUB_HEADSCALE_* is a startup configuration error, and TRUSTED_LAN_MODE=1
 # with leftover Headscale settings is one too. These containers must refuse
 # to boot long before any tailnet exists.
-bad_env() {
-  # A Hub that starts successfully would stay in the foreground; the mode
-  # violations must exit on their own, so any other outcome is a failure.
-  docker run --rm --network=none -v "$work/hub-data:/lab-state/data" \
-    -e AI_PROXY_HUB_DATA_DIR=/lab-state/data "$@" --entrypoint node "$hub_image" \
-    --disable-warning=ExperimentalWarning dist/server.js 2>&1 | sed -n 1,40p || true
-}
-# (captured, not piped into grep -q: an early grep exit plus pipefail would
-# report the truncated writer as the failure.)
-incomplete=$(bad_env -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443 -e HUB_HEADSCALE_API_URL=https://compat-headscale.test:8443)
-grep -q invalid_network_mode_config <<<"$incomplete" \
-  || { echo 'An authenticated Hub with an incomplete HUB_HEADSCALE_* set must fail startup.' >&2; exit 1; }
-leftover=$(bad_env -e TRUSTED_LAN_MODE=1 -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443)
-grep -q invalid_network_mode_config <<<"$leftover" \
-  || { echo 'TRUSTED_LAN_MODE=1 with leftover HUB_HEADSCALE_* must fail startup.' >&2; exit 1; }
+source "$fixtures/assert-invalid-network-mode.sh"
+assert_invalid_network_mode "$hub_image" \
+  -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443 -e HUB_HEADSCALE_API_URL=https://compat-headscale.test:8443
+assert_invalid_network_mode "$hub_image" \
+  -e TRUSTED_LAN_MODE=1 -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443
 
 cat > "$work/hs/config.yaml" <<'YAML'
 server_url: https://compat-headscale.test:8443
@@ -245,8 +241,12 @@ grep -q tailnet_required "$work/dev/gate.json" || { cat "$work/dev/gate.json" >&
 # the enrollment without re-joining.
 hub_request /admin/api/engine/enrollments -H 'Content-Type: application/json' -d '{}' > "$work/enrollment.json"
 for boundary in binary host-ready; do
-  if run_install BASH_ENV=/lab-fixtures/installer-fault.sh "COMPAT_LAB_CUT=$boundary"; then
-    echo "Expected a real installer kill at $boundary." >&2; exit 1
+  status=0
+  run_install BASH_ENV=/lab-fixtures/installer-fault.sh "COMPAT_LAB_CUT=$boundary" \
+    2>"$work/install-cut.log" || status=$?
+  if [[ $status != 137 ]]; then
+    sed -E 's/(token=)[[:alnum:]_-]+/\1[redacted]/g' "$work/install-cut.log" >&2
+    echo "Expected SIGKILL at $boundary (exit 137); got exit $status." >&2; exit 1
   fi
   # The kill landed before the pairing joined: no engine node may exist.
   node_count 0

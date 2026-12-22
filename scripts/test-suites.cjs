@@ -63,7 +63,7 @@ function executeSuite(command, args, { signal }) {
 
 async function runSuites(mode, { execute = executeSuite, log = console.log, controller = new AbortController(), only } = {}) {
   if (!Object.hasOwn(plans, mode)) {
-    log('Usage: node scripts/test-suites.cjs quick|all ["Suite;Name" --only]');
+    log('Usage: node scripts/test-suites.cjs quick|all [--only "Suite;Name"]');
     return 2;
   }
   // CI shards run a named subset of the all-plan; an unknown name is a typo
@@ -75,6 +75,10 @@ async function runSuites(mode, { execute = executeSuite, log = console.log, cont
       return 2;
     }
     const wanted = String(only).split(/[;,]/).map(name => name.trim()).filter(Boolean);
+    if (!wanted.length) {
+      log('--only requires at least one suite name');
+      return 2;
+    }
     const known = new Set(plans.all.map(suite => suite.name));
     const unknown = wanted.filter(name => !known.has(name));
     if (unknown.length) {
@@ -140,7 +144,7 @@ async function runSuites(mode, { execute = executeSuite, log = console.log, cont
 if (require.main === module) {
   const argv = process.argv.slice(2);
   const onlyIndex = argv.indexOf('--only');
-  const only = onlyIndex === -1 ? undefined : argv[onlyIndex + 1];
+  const only = onlyIndex === -1 ? undefined : (argv[onlyIndex + 1] ?? '');
   const controller = new AbortController();
   const interrupt = () => controller.abort('SIGINT');
   const terminate = () => controller.abort('SIGTERM');

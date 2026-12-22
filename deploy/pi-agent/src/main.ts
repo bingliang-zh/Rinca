@@ -10,31 +10,34 @@
  */
 
 import type { Server } from 'node:http';
-import { applySearxngEnv, loadBridgeConfig, type BridgeConfig } from './config.js';
+import { applyExaEnv, applySearxngEnv, loadBridgeConfig, type BridgeConfig } from './config.js';
 import { createPiSdkProbe, PiAgentSessionRuntime, probePiSdkWith } from './agentSession.js';
-import { DEFAULT_SEARCH_LIMITS } from './policy.js';
 import { PiCompactor, createPiRuntimeAdapter } from './piAdapter.js';
-import { createAgentBridgeServer, createDisabledAgentBridgeServer, createSearxngService } from './server.js';
+import { createAgentBridgeServer, createDisabledAgentBridgeServer, createSearchService, type SearchService } from './server.js';
 import type { AgentBridgeDependencies } from './server.js';
 
 async function startBridge(): Promise<void> {
   const config: BridgeConfig = loadBridgeConfig(process.env);
 
-  // No SearXNG endpoint configured: stay up in unconfigured mode (503
-  // /health) instead of exiting, so Compose can report the missing required
+  // No selected search provider is configured (searxng without a base URL,
+  // or exa without EXA_API_KEY): stay up in unconfigured mode (503 /health)
+  // instead of exiting, so Compose can report the missing required
   // capability through preflight without a crash loop.
-  if (config.searxngBaseUrl === null) {
+  if (!config.searchReady) {
     const server = createDisabledAgentBridgeServer();
     await listenAndServe(server, config);
     process.stdout.write(
-      'pi-agent bridge disabled: PI_SEARXNG_BASE_URL not configured; /health reports 503 until configured\n',
+      `pi-agent bridge disabled: search provider ${config.searchProvider} is not configured (set PI_SEARXNG_BASE_URL or EXA_API_KEY); /health reports 503 until configured\n`,
     );
     return;
   }
 
-  // pi-web-access reads SEARXNG_BASE_URL, not PI_SEARXNG_BASE_URL; project the
-  // operator-configured URL before any turn can run (review item #1 / P0).
+  // pi-web-access reads SEARXNG_BASE_URL / EXA_API_KEY from the environment,
+  // not the PI_-prefixed operator knobs; project them before any turn can run
+  // (review item #1 / P0). The provider choice itself is materialized by the
+  // image entrypoint from PI_SEARCH_PROVIDER.
   applySearxngEnv(config);
+  applyExaEnv(config);
 
   // Prove at startup that the pinned SDK can build and dispose a real
   // AgentSession with pi-web-access + the Hub policy extension, and use its
@@ -43,7 +46,7 @@ async function startBridge(): Promise<void> {
   // hard-coded constant). A probe failure does not crash the bridge; /health
   // then reports sdk_probe.ok=false with ready=false / HTTP 503 so the Hub
   // preflight fails closed and stops offering agent mode.
-  const sdkProbe = await createPiSdkProbe();
+  const sdkProbe = await createPiSdkProbe({ searchProvider: config.searchProvider });
 
   // Every accepted turn gets its own request-scoped Pi runtime + provider
   // registry (review item #2), so concurrent turns can never cross endpoint or
@@ -51,6 +54,12 @@ async function startBridge(): Promise<void> {
   // tool loop inside Pi (spec 22). The compaction executor is factory-built per
   // turn with its own independent runtime too, so a long-lived compactor can
   // never retain another turn's endpoint/API-key registration.
+  const searchService: SearchService | null = createSearchService(config);
+  if (!searchService) {
+    // searchReady above guarantees a provider factory; this guards future
+    // readiness/dispatch divergence rather than a runtime operator error.
+    throw new Error(`search provider ${config.searchProvider} is ready but has no service factory`);
+  }
   const deps: AgentBridgeDependencies = {
     createExecutor: async ({ policy }) =>
       new PiAgentSessionRuntime({ runtime: await createPiRuntimeAdapter(), policy }),
@@ -60,11 +69,11 @@ async function startBridge(): Promise<void> {
         providerId: 'self-host',
         modelId: '',
       }),
-    searxng: createSearxngService(config.searxngBaseUrl, DEFAULT_SEARCH_LIMITS.searchDeadlineMs, config.searchMaxRetries),
+    searxng: searchService,
     sdkProbe,
     // Per-model probe for the Hub preflight SDK node: build + dispose a real
     // AgentSession for the selected eligible Agent endpoint, no prompt.
-    probeSession: probePiSdkWith,
+    probeSession: (endpoint) => probePiSdkWith(endpoint, { searchProvider: config.searchProvider }),
     getToolAllowlist: () => sdkProbe.tools,
   };
 

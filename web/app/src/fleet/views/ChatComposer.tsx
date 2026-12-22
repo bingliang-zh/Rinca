@@ -17,6 +17,10 @@ type ComposerProps = {
   send: (text: string) => void;
   interrupt?: () => void;
   disabled?: boolean;
+  /** Reconnecting: the draft stays typed but nothing may leave the pane. */
+  sendBlocked?: boolean;
+  /** Why sending waits; shown on the blocked send button. */
+  blockedLabel?: string;
   busy?: boolean;
   waiting?: boolean;
   hasMessages?: boolean;
@@ -27,7 +31,7 @@ type ComposerProps = {
   children?: ReactNode;
 };
 
-export default function ChatComposer({ draft, send, interrupt, busy, waiting = false, disabled = false, hasMessages = true, terminal = false, commands = [], actions, statusBar, children }: ComposerProps) {
+export default function ChatComposer({ draft, send, interrupt, busy, waiting = false, disabled = false, sendBlocked = false, blockedLabel = '', hasMessages = true, terminal = false, commands = [], actions, statusBar, children }: ComposerProps) {
   const t = useT(), { lang } = useLang();
   const input = useDraft(draft);
   const coarse = useCoarsePointer();
@@ -52,7 +56,7 @@ export default function ChatComposer({ draft, send, interrupt, busy, waiting = f
   const [dismissed, setDismissed] = useState(false);
   // Completion is for command names only: once an argument starts, upstream owns it.
   const token = input.startsWith('/') && !/\s/.test(input) ? input.split(' ')[0] : null;
-  const items = token && !dismissed && !waiting && !disabled && !hasActions
+  const items = token && !dismissed && !waiting && !disabled && !sendBlocked && !hasActions
     ? commands.filter(c => `/${c.name}`.startsWith(token)) : [];
   const selected = Math.min(index, items.length - 1);
   const unavailable = (c: AgentCommand) => c.status !== 'unsupported'
@@ -69,7 +73,7 @@ export default function ChatComposer({ draft, send, interrupt, busy, waiting = f
   // The desktop send button reuses the exact Enter path so both controls
   // complete a highlighted command or dispatch the plain draft identically.
   const submit = () => {
-    if (disabled || waiting || desktopRecording) return;
+    if (disabled || sendBlocked || waiting || desktopRecording) return;
     if (!items.length || !unavailable(items[selected])) {
       if (items.length) complete(items[selected].name);
       else send(input.trim());
@@ -137,6 +141,7 @@ export default function ChatComposer({ draft, send, interrupt, busy, waiting = f
           }
           if (e.key === 'Enter' && !e.shiftKey && !disabled) {
             e.preventDefault();
+            if (sendBlocked) return;
             submit();
           }
           if (e.key === 'Escape') draft.set('');
@@ -150,7 +155,9 @@ export default function ChatComposer({ draft, send, interrupt, busy, waiting = f
         {desktopRecording ? <svg aria-hidden="true" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" /></svg> : <Microphone />}
       </button>}
       {desktopVoice && !desktopRecording && <button type="button" className={`${controlStyles.controlButton} ${voiceStyles.dictationButton} ${voiceStyles.sendButton}`}
-        data-tooltip={t('common.send')} aria-label={t('common.send')} onClick={submit}>
+        data-tooltip={sendBlocked && blockedLabel ? blockedLabel : t('common.send')}
+        aria-label={t('common.send')} aria-disabled={sendBlocked || undefined} data-send-blocked={sendBlocked || undefined}
+        onClick={submit}>
         <SendIcon />
       </button>}
       {waiting && <span role="status" className={styles.composerWaiting}>{t('common.waiting')}</span>}

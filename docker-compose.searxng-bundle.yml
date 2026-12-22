@@ -16,6 +16,11 @@
 #     hub's SERVICE name on the private Compose network (service DNS is
 #     stable regardless of CONTAINER_NAME).
 #
+# Provider selection: with PI_SEARCH_PROVIDER=exa in .env (plus EXA_API_KEY),
+# the bundled SearXNG is NOT started at all (its supervisor skips launch and
+# its memory is never paid) and the bridge searches via Exa instead. SearXNG
+# stays the default when PI_SEARCH_PROVIDER is unset.
+#
 # SearXNG is NEVER published to the host: only the Hub HTTP port
 # ({HOST_BIND}:{HOST_PORT}:4000) is exposed, and :8080 stays on the private
 # network for the pi-agent bridge.

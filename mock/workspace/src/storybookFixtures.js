@@ -14,7 +14,11 @@ export function createStoryDevices(count = 3, upgradable = false) {
 /** @param {{ view?: 'sessions' | 'chat' | 'tui' | 'kanban' | 'devices', sessionCount?: number, deviceCount?: number, flow?: boolean, flowDevices?: boolean, modelCount?: number, workspaceId?: string | null, sharedOrder?: boolean, prepare?: 'loading' | 'error', rejectSessionDeletion?: boolean, piImagePreview?: boolean, replyNotification?: boolean, upgradableDevice?: boolean, touchDialogs?: boolean, emptyChat?: boolean, staleGatewayPrompt?: boolean, piState?: boolean, statusPlan?: string[] }} [options] */
 export function createStoryFixture({ view = 'sessions', sessionCount = 6, deviceCount = 3, flow = false, flowDevices = false, modelCount = 0, workspaceId, sharedOrder = false, prepare, rejectSessionDeletion, piImagePreview = false, replyNotification = false, upgradableDevice = false, touchDialogs = false, emptyChat = false, staleGatewayPrompt = false, piState = false, statusPlan = null } = {}) {
   const localFetch = globalThis.fetch.bind(globalThis);
-  const realtime = createStoryFleetTransport();
+  const realtime = createStoryFleetTransport(value => {
+    // The hub dropped the device link: every open session stream ends,
+    // and the panes' watchers sit in their reconnecting retry loop.
+    if (value) for (const close of [...sessionClosers]) close();
+  });
   const devices = createStoryDevices(deviceCount, upgradableDevice);
   const models = Array.from({ length: modelCount }, (_, index) => ({
     id: `model-${String(index + 1).padStart(2, '0')}${index === 2 ? '-with-a-long-name-for-overflow-testing' : ''}`,
@@ -246,6 +250,10 @@ export function createStoryFixture({ view = 'sessions', sessionCount = 6, device
       const match = path.match(/^\/__mock\/gateway\/sessions\/([^/]+)(?:\/(events|send|commands|terminal|ui|rename))?$/);
       const entry = match && sessions.get(match[1]);
       if (!entry || entry.runtime !== runtime) return missing();
+      // While the hub ends this session's stream, its reads and sends fail too:
+      // the pane cannot reach the device it is reconnecting to.
+      if (realtime.endSessions() && (!match[2] || match[2] === 'send'))
+        return json({ error: 'Device unavailable', code: 'device_unavailable' }, 503);
       if (match[2] === 'events' && method === 'GET') return new Response(new ReadableStream({ start(controller) {
         const close = () => { sessionClosers.delete(close); streams.get(match[1])?.delete(announce); if (!streams.get(match[1])?.size) streams.delete(match[1]);
           options.signal?.removeEventListener('abort', close); controller.close(); };

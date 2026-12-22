@@ -138,6 +138,31 @@ test('the deploy tier reaches every mode-matrix suite through exactly one named 
   }
 });
 
+test('CI shards cover the full plan exactly once', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
+  const suites = [...workflow.matchAll(/^\s+suites: '([^']+)'$/gm)].flatMap(([, names]) => names.split(';'));
+  assert.deepEqual(suites.sort(), plans.all.map(suite => suite.name).sort());
+});
+
+test('CI installs Playwright OS packages once per browser runner, including Docker E2E', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
+  const browser = workflow.match(/- name: Install Playwright browsers\n([\s\S]*?)(?=^      (?:#|-) |$(?![\s\S]))/m)?.[1];
+  assert.ok(browser);
+  assert.match(browser, /matrix\.shard\.name == 'e2e'/);
+  assert.doesNotMatch(browser, /matrix\.shard\.name == 'ai-review'/);
+  const apt = browser.trim().split('\n').filter(line => line.includes('playwright install-deps'));
+  assert.equal(apt.length, 1);
+  assert.equal(apt[0].match(/--filter\b/g)?.length, 1);
+});
+
+test('an empty or unknown CI shard fails without running a suite', async () => {
+  for (const only of ['', ' ; ', 'not a suite']) {
+    assert.equal(await runSuites('all', {
+      only, execute: () => assert.fail('invalid selection started a suite'), log: () => {},
+    }), 2);
+  }
+});
+
 test('no deploy suite keeps a separate *-lab.sh identity', () => {
   const testsDir = path.join(__dirname, '..', 'deploy', 'tests');
   for (const entry of fs.readdirSync(testsDir)) {

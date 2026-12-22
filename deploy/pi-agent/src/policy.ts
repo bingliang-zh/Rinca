@@ -11,16 +11,17 @@
  * "searxng"` and `workflow: "none"` (see `config/pi-web-access.config.json`),
  * making this extension defense in depth rather than the only layer.
  *
- * Boundary semantics (spec 22 revision — sanitize at execution, not reject
- * at admission): the installed pi-web-access 0.24.1 `web_search` schema
- * ADVERTISES a wide `provider` choice, `workflow` values beyond `"none"`,
- * and `includeContent`. A model following its visible schema must not fail
- * the whole turn for using an advertised-but-pinned knob: the executing
- * extension pins every approved call to provider `searxng` + workflow
- * `none`, strips content flags and unknown keys, so the provider/content
- * boundary holds at execution no matter what the model emits. Only
- * genuinely malformed requests (no usable query, bad knob values) still
- * fail closed, where a corrected retry by the model would still be needed.
+ * Boundary semantics (spec 22 revision): the client-supplied `provider` is
+ * RESPECTED, never silently rewritten — a call whose `provider` is absent or
+ * equals the operator-approved value is approved and executes with exactly
+ * that provider; any other provider value fails closed with an explicit
+ * rejection, so a caller can never believe a search ran through a provider
+ * it did not (no silent substitution). `workflow` values beyond `"none"`
+ * and `includeContent` remain advertised-but-pinned knobs: the executing
+ * extension pins them to `none` / no content flags, because they widen
+ * neither the provider boundary nor the fetched surface. Genuinely
+ * malformed requests (no usable query, bad knob values, disallowed
+ * provider) fail closed, where a corrected retry by the model is needed.
  */
 
 import { createHash } from 'node:crypto';
@@ -28,6 +29,23 @@ import { AGENT_ERROR_CODES, type AgentErrorCode } from './contract.js';
 import { AGENT_SYSTEM_PROMPT, COMPACTION_INSTRUCTION, SUMMARIZATION_SYSTEM_PROMPT } from './prompts.js';
 
 export const SEARXNG_PROVIDER = 'searxng';
+export const EXA_PROVIDER = 'exa';
+
+/**
+ * The `provider` values the policy accepts from a client for a given bridge
+ * configuration: absent (the default), the operator-selected provider
+ * itself, or a Responses-style empty array / array containing only that
+ * provider. Every other value is rejected explicitly (fail closed) rather
+ * than rewritten, so the executed provider always matches what the caller
+ * asked for. The default is searxng; `PI_SEARCH_PROVIDER=exa` flips the
+ * bridge to Exa (spec 22 provider-selection revision).
+ */
+export function allowedSearchProviders(searchProvider: string = SEARXNG_PROVIDER): readonly string[] {
+  return searchProvider === EXA_PROVIDER ? [EXA_PROVIDER] : [SEARXNG_PROVIDER];
+}
+
+/** Default-instance allowlist (searxng mode). */
+export const ALLOWED_SEARCH_PROVIDERS: readonly string[] = allowedSearchProviders();
 
 /**
  * Deterministic stable digest of the effective search policy so the bridge
@@ -38,9 +56,9 @@ export const SEARXNG_PROVIDER = 'searxng';
  * change shifts the digest; a changed digest means the Hub must re-check its
  * side.
  */
-export function computePolicyDigest(): string {
+export function computePolicyDigest(searchProvider: string = SEARXNG_PROVIDER): string {
   const material = JSON.stringify({
-    provider: SEARXNG_PROVIDER,
+    provider: allowedSearchProviders(searchProvider)[0],
     tool: SEARCH_TOOL_NAME,
     limits: DEFAULT_SEARCH_LIMITS,
     // The pinned argument allowlist and the accepted recency knob values are
@@ -93,6 +111,8 @@ export type SearchPolicyVerdict =
   | {
       ok: true;
       queries: string[];
+      /** The approved provider the executed call is bound to. */
+      provider: string;
       maxResults: number;
       /** Safe pi-web-access-native freshness scoping knob, when present. */
       recencyFilter?: SearchRecencyFilter;
@@ -105,7 +125,7 @@ export interface SearchPolicyStats {
   searchCalls: number;
   toolRounds: number;
   combinedOutputBytes: number;
-  provider: typeof SEARXNG_PROVIDER;
+  provider: string;
   workflow: 'none';
   queryCount: number;
 }
@@ -179,7 +199,9 @@ export class SearchPolicySession {
   private approvedQueryCount = 0;
   private terminalFailure: AgentErrorCode | null = null;
 
-  constructor(readonly limits: SearchLimits = DEFAULT_SEARCH_LIMITS) {}
+  constructor(readonly limits: SearchLimits = DEFAULT_SEARCH_LIMITS, readonly searchProvider: string = SEARXNG_PROVIDER) {
+    void allowedSearchProviders(searchProvider);
+  }
 
   /**
    * Record that this turn must explicitly fail (fail-closed). The first code
@@ -206,7 +228,7 @@ export class SearchPolicySession {
       searchCalls: this.searchCalls,
       toolRounds: this.toolRounds,
       combinedOutputBytes: this.combinedOutputBytes,
-      provider: SEARXNG_PROVIDER,
+      provider: allowedSearchProviders(this.searchProvider)[0],
       workflow: 'none',
       queryCount: this.approvedQueryCount,
     };
@@ -223,11 +245,12 @@ export class SearchPolicySession {
 
   /**
    * Evaluate one raw `web_search` tool-call argument object. On success the
-   * returned approved call is bound to `searxng` with a clamped query list.
-   * Advertised-but-pinned knobs (`provider`, `workflow`, `includeContent` /
-   * `fetchContent`) and unknown keys do NOT fail the call: the policy
-   * extension sanitizes them at execution (always searxng / none / no
-   * content / no extra keys). Only malformed query/knob values below do.
+   * returned approved call is bound to the requested (approved) provider
+   * with a clamped query list. A `provider` outside the allowlist fails
+   * closed explicitly. Advertised-but-pinned knobs (`workflow`,
+   * `includeContent` / `fetchContent`) and unknown keys do NOT fail the
+   * call: the policy extension sanitizes them at execution (always none /
+   * no content / no extra keys).
    */
   evaluate(rawArgs: unknown): SearchPolicyVerdict {
     if (rawArgs === null || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) {
@@ -266,6 +289,21 @@ export class SearchPolicySession {
       const single = normalizeQueryList(rawQueries);
       if (!single) return rejection('agent_invalid_request', 'web_search requires a non-empty query');
       queries = [single.query];
+    }
+    // Respect the client-supplied provider (fail-closed on anything else).
+    // Absent, null, or a Responses-style empty array means "no preference"
+    // and defaults to the approved provider; a non-empty provider the policy
+    // does not allow is an explicit rejection, never a silent rewrite.
+    if (args.provider !== undefined && args.provider !== null
+      && !(Array.isArray(args.provider) && args.provider.length === 0)) {
+      const allowed = allowedSearchProviders(this.searchProvider);
+      const requested = Array.isArray(args.provider) ? args.provider : [args.provider];
+      if (!requested.every((p) => typeof p === 'string' && allowed.includes(p))) {
+        return rejection(
+          'agent_invalid_request',
+          `web_search provider must be one of ${allowed.join(', ')} (other providers are not enabled); got ${JSON.stringify(args.provider)}`,
+        );
+      }
     }
     // Keep at most maxQueriesPerSearch ordered queries.
     if (queries.length > this.limits.maxQueriesPerSearch) {
@@ -349,7 +387,7 @@ export class SearchPolicySession {
 
     this.lastApprovedQueries = queries.length;
     this.approvedQueryCount += queries.length;
-    return { ok: true, queries, maxResults, recencyFilter, domainFilter };
+    return { ok: true, queries, provider: allowedSearchProviders(this.searchProvider)[0], maxResults, recencyFilter, domainFilter };
   }
 
   /** Record combined model-facing search output; false if the budget is exceeded. */

@@ -63,30 +63,39 @@ export function agentApi(_token, runtimeId) {
     },
     watchSession: (id, onRevision, onEnd, onUi, onReady) => {
       const controller = new AbortController();
-      (async () => {
-        try {
-          const response = await fetch(`/__mock/gateway/sessions/${id}/events`, { headers, signal: controller.signal });
-          if (!response.ok || !response.body) throw new Error('Session events unavailable');
-          const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-          if (!controller.signal.aborted) onReady?.();
-          let buffer = '';
-          while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            buffer += value;
-            const frames = buffer.split('\n\n'); buffer = frames.pop();
-            for (const frame of frames) {
-              const data = frame.split('\n').find(line => line.startsWith('data: '));
-              if (data) {
-                const event = JSON.parse(data.slice(6));
-                if (event.ui) onUi?.(event.ui);
-                onRevision(event.revision);
+      // Like the fleet realtime client: a dropped stream ends visibly, then
+      // the watcher retries until the caller unsubscribes, so the pane walks
+      // the same live → disconnected → connecting → live states.
+      const loop = async () => {
+        let first = true;
+        while (!controller.signal.aborted) {
+          if (!first) { onEnd?.(); await new Promise(resolve => setTimeout(resolve, 500)); }
+          first = false;
+          if (controller.signal.aborted) return;
+          try {
+            const response = await fetch(`/__mock/gateway/sessions/${id}/events`, { headers, signal: controller.signal });
+            if (!response.ok || !response.body) throw new Error('Session events unavailable');
+            const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+            if (!controller.signal.aborted) onReady?.();
+            let buffer = '';
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buffer += value;
+              const frames = buffer.split('\n\n'); buffer = frames.pop();
+              for (const frame of frames) {
+                const data = frame.split('\n').find(line => line.startsWith('data: '));
+                if (data) {
+                  const event = JSON.parse(data.slice(6));
+                  if (event.ui) onUi?.(event.ui);
+                  onRevision(event.revision);
+                }
               }
             }
-          }
-        } catch { /* Aborted or disconnected. */ }
-        if (!controller.signal.aborted) onEnd?.();
-      })();
+          } catch { /* Aborted or disconnected; the loop reports and retries. */ }
+        }
+      };
+      void loop();
       return () => controller.abort();
     },
   };

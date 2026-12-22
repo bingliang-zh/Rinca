@@ -56,6 +56,12 @@ export interface SearxngService {
     query: string;
     maxResults: number;
     signal: AbortSignal;
+    /** Optional domain allow/exclude scoping ('-example.com' = exclude). */
+    domains?: string[];
+    /** Optional freshness window in days (1/7/30/365). */
+    recency?: number;
+    /** Optional per-search deadline override (standalone budgets). */
+    deadlineMs?: number;
   }): Promise<SearxngResult[]>;
 }
 

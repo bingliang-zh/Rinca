@@ -30,13 +30,16 @@ if [[ ! -f "$ROOT/server/dist/server.js" ]]; then echo 'Run pnpm build first.' >
 for image in "$hub_image" "$device_image"; do docker image inspect "$image" >/dev/null; done
 case "$(docker info --format '{{.Architecture}}')" in aarch64|arm64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; *) exit 1 ;; esac
 start_seconds=$SECONDS
-mkdir "$work/public" "$work/dev" "$work/hub" "$work/hub-data"
+# Keep the daemon link's parent runner-owned for cleanup after Docker exits.
+mkdir -p "$work/public" "$work/dev" "$work/hub" "$work/hub-data/hub-engine-daemon"
 chmod 0777 "$work/dev"
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$work/public/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
 chmod 0755 "$work/public/hub-engine-daemon-linux-$arch"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Engine Auth-Off Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
+chmod 0755 "$work/public"
+chmod 0644 "$work/public/ca.pem"
 openssl req -newkey rsa:2048 -nodes -subj '/CN=compat-hub.test' -keyout "$work/hub/server.key" -out "$work/hub/request" >/dev/null 2>&1
 printf 'subjectAltName=DNS:compat-hub.test\nextendedKeyUsage=serverAuth\n' > "$work/hub/extensions"
 openssl x509 -req -days 2 -in "$work/hub/request" -CA "$work/public/ca.pem" -CAkey "$work/ca.key" \
@@ -59,14 +62,8 @@ hub_request() {
 
 # The auth-off boundary asserts itself: TRUSTED_LAN_MODE=1 with leftover
 # HUB_HEADSCALE_* settings is a startup configuration error (spec 63).
-leftover() {
-  docker run --rm --network=none -v "$work/hub-data:/lab-state/data" \
-    -e AI_PROXY_HUB_DATA_DIR=/lab-state/data "$@" --entrypoint node "$hub_image" \
-    --disable-warning=ExperimentalWarning dist/server.js 2>&1 | sed -n 1,40p || true
-}
-mixed=$(leftover -e TRUSTED_LAN_MODE=1 -e HUB_HEADSCALE_LOGIN_URL=https://leftover.test:8443)
-grep -q invalid_network_mode_config <<<"$mixed" \
-  || { echo 'TRUSTED_LAN_MODE=1 with leftover HUB_HEADSCALE_* must fail startup.' >&2; exit 1; }
+source "$fixtures/assert-invalid-network-mode.sh"
+assert_invalid_network_mode "$hub_image" -e TRUSTED_LAN_MODE=1 -e HUB_HEADSCALE_LOGIN_URL=https://leftover.test:8443
 # An auth-off Hub must not start the ingress/link supervisor either: it has
 # no tailnet to serve. Absent HUB_DEVICE_LISTEN_PORT and HUB_ENGINE_LINK_PORT,
 # the entrypoint falls straight through to the Hub process.
@@ -119,7 +116,7 @@ gate=$(act_as_device curl -sS -o /dev/null -w '%{http_code}' -X DELETE 'https://
 printf '%s\n' "$command" \
   | docker exec -i --user fixture "$device" env XDG_RUNTIME_DIR=/run/user/1000 \
     CURL_CA_BUNDLE=/lab-public/ca.pem SSL_CERT_FILE=/lab-public/ca.pem \
-    HUB_ENGINE_HOST=spark HUB_ENGINE_LAN_ADDRESS="$device_ip" \
+    HUB_ENGINE_HOST=spark HUB_ENGINE_MONITOR_ONLY=0 HUB_ENGINE_LAN_ADDRESS="$device_ip" \
     bash -o pipefail -s > "$work/install.log" 2>&1 \
   || { tail -30 "$work/install.log" >&2; echo 'auth-off install failed.' >&2; exit 1; }
 grep -qiE 'tailscale|headscale' "$work/install.log" \

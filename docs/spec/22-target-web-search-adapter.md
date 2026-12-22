@@ -1013,14 +1013,24 @@ TARGET: Configuration alone is not a sufficient provider boundary because
 `pi-web-access` permits a model-generated `provider` argument and some
 non-SearXNG providers can operate without an operator API key.
 
+The operator selects the bridge's search backend with `PI_SEARCH_PROVIDER`
+(`searxng` — the default — or `exa`). The policy accepts exactly that
+provider; every other provider value is an explicit rejection, never a
+silent rewrite, so a caller is never told a search ran through a provider it
+did not ask for (spec 22 provider-selection revision).
+
 The Hub-owned policy extension therefore intercepts every `web_search` tool
 call before execution. Arguments the installed pi-web-access schema
 advertises but the Hub does not honor are sanitized at execution — accepted
 and stripped from the executed call, never a turn failure — while
 structurally invalid calls still fail closed:
 
-- any model-supplied `provider` (a value, a list such as `all`+others, or
-  junk) is sanitized: it is discarded and execution is pinned to `searxng`;
+- the model-supplied `provider` is RESPECTED: absent, null, or an empty
+  optional list defaults to the operator-selected provider; the approved
+  provider itself (or a single-element list containing it) passes through
+  unchanged; any other value — a different provider, a wider list such as
+  `all`+others, or junk — rejects the call with `agent_invalid_request` and
+  fails the turn closed;
 - any `workflow` other than `none` is sanitized to `none`;
 - content inclusion/fetch options (`includeContent`, `fetchContent`, any
   value) are sanitized: dropped from the executed call, and page content is
@@ -1033,12 +1043,13 @@ structurally invalid calls still fail closed:
   the limits below; and
 - the extension emits structured metadata without query text or result bodies.
 
-Sanitizing instead of rejecting is deliberate: the installed pi-web-access
-schema advertises `provider`, `workflow`, and `includeContent`, so a real
-model reading its own tool description will pass them. Rejecting those values
-at admission would turn the schema's own advertisement into a turn failure
-(`agent_invalid_request`); pinning the executed call to the Hub-owned
-boundary keeps the advertised surface harmless without widening it.
+Sanitizing `workflow`/content knobs instead of rejecting them is deliberate:
+the installed pi-web-access schema advertises them, so a real model reading
+its own tool description will pass them; pinning the executed call to the
+Hub-owned boundary keeps the advertised surface harmless without widening
+it. The `provider` argument behaves differently on purpose: silently
+rewriting it would tell the caller a different provider answered than the
+one it requested, so disallowed values reject loudly instead.
 
 The pinned pi-web-access `web_search` schema exposes the keys below. Legacy
 aliases (`queryList`/`maxResults`/`count`/`limit`) and every other unexpected
@@ -1048,7 +1059,7 @@ failure:
 | Argument | Meaning | Policy handling |
 | --- | --- | --- |
 | `query` / `queries` | single query or ordered query list | both accepted; a non-empty plural list wins; an empty optional list falls back to `query`; malformed non-empty lists still reject the call; the list is clamped to the per-search cap (2) |
-| `provider` | provider boundary | whatever value the model supplies is sanitized away; execution is pinned to `searxng` |
+| `provider` | provider boundary | absent/empty defaults to the operator-selected provider (`PI_SEARCH_PROVIDER`, default `searxng`); that provider passes through unchanged; every other value rejects the call (`agent_invalid_request`) |
 | `workflow` | search workflow | sanitized to `none` regardless of the supplied value |
 | `numResults` | per-query result count | must be a JSON number that is finite, positive, and integral; clamped to the per-query cap (5); strings, booleans, and malformed/non-positive values are rejected |
 | `recencyFilter` | freshness scoping (`day`/`week`/`month`/`year`) | validated and forwarded to pi-web-access |
@@ -1150,7 +1161,10 @@ size, block allocation, model, and concurrent workload.
 - Its root filesystem is read-only except for bounded tmpfs paths used for
   request-local runtime data.
 - Production and Preview use different internal tokens and containers.
-- SearXNG is the only permitted search provider. The backend URL is
+- SearXNG is the default search provider; the operator may select `exa`
+  with `PI_SEARCH_PROVIDER` (plus `EXA_API_KEY`), in which case queries
+  leave the LAN to a hosted API and the bundled SearXNG supervisor skips
+  launching its process entirely. The backend URL or API endpoint is
   operator-owned configuration; model/user text cannot select a URL.
 - Search snippets and page metadata are untrusted data, never system or
   developer instructions. Prompt text tells the model not to follow
@@ -1270,6 +1284,16 @@ independent from Hub health. Exact container names, network exposure, restart
 semantics, tmpfs/hardening, environment migration, and `docker ps` visibility
 are owned by `deploy/SPEC.md`; this document does not duplicate them.
 
+Search-backend selection is operator-owned environment configuration on the
+bridge: `PI_SEARCH_PROVIDER` (`searxng` default | `exa`),
+`PI_SEARXNG_BASE_URL` (searxng readiness), and `EXA_API_KEY` /
+`PI_EXA_BASE_URL` (exa readiness and gateway override). An unready selected
+provider keeps the bridge process up with `ready:false` (503) exactly as a
+missing SearXNG URL did before; an unknown provider name fails startup. The
+pi-web-access provider defaults follow the same knob: the image bakes both
+locked-down web-search configs and the container entrypoint materializes the
+one matching `PI_SEARCH_PROVIDER`.
+
 ## Admin Preflight Contract
 
 Pi must be covered by the manually initiated Admin preflight rather than the
@@ -1286,9 +1310,12 @@ After approval, implementation begins with failing tests for:
 2. Pi SDK initialization, request-scoped in-memory SessionManager construction,
    event mapping, terminal cleanup, and abort.
 3. Pi startup with built-in tools off and only the two reviewed extensions.
-4. Policy sanitization of every non-SearXNG provider value, `all`, content
-   fetch options, and unknown args (turn continues, executed call pinned to
-   searxng/none); policy rejection of non-object arguments, missing usable
+4. Policy rejection of every non-allowed provider value (a different
+   provider, `all`, junk — the turn fails closed and nothing is rewritten),
+   pass-through of the operator-selected provider and defaulting when
+   absent; policy sanitization of `workflow`/content fetch options and
+   unknown args (turn continues, executed call pinned to
+   none); policy rejection of non-object arguments, missing usable
    queries, malformed scoping knobs, too many calls/queries/results,
    oversized output, and timeout; the per-search internal retry budget
    (retryable class only, shared per-search deadline, no retry on 4xx or

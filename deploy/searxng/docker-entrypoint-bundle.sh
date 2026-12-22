@@ -13,6 +13,14 @@ SEARXNG_BASE_URL=${SEARXNG_BASE_URL:-"http://127.0.0.1:${SEARXNG_PORT}/"}
 HUB_UID=${AI_PROXY_HUB_BUNDLE_UID:-1000}
 SEARXNG_UID=977
 
+# Provider selection (spec 22 Exa revision): the bundled SearXNG only starts
+# when it is the configured search backend. When PI_SEARCH_PROVIDER is set to
+# anything else (e.g. "exa"), granian never launches and its ~140 MiB of RSS
+# is never paid; the bundled image still works and the Hub runs unchanged.
+# Empty/unset keeps the historical behavior (SearXNG starts, searxng is the
+# default provider everywhere).
+PI_SEARCH_PROVIDER=${PI_SEARCH_PROVIDER:-}
+
 # Hub data dir (mirrors the Hub-only image: /app/server/data, uid 1000).
 mkdir -p /app/server/data 2>/dev/null || true
 [ "$(id -u)" -eq 0 ] && chown -R "${HUB_UID}:${HUB_UID}" /app/server/data 2>/dev/null || true
@@ -30,27 +38,31 @@ if [ -f /etc/searxng/settings.yml ] && grep -q '^[[:space:]]*secret_key:[[:space
   echo "[bundle] SearXNG runtime secret generated"
 fi
 
-echo "[bundle] starting SearXNG on 0.0.0.0:${SEARXNG_PORT} ..."
-(
-  cd /usr/local/searxng \
-    && SEARXNG_PORT="$SEARXNG_PORT" GRANIAN_HOST=0.0.0.0 GRANIAN_PORT="$SEARXNG_PORT" \
-       /usr/sbin/chpst -u "${SEARXNG_UID}:${SEARXNG_UID}" sh /usr/local/searxng/entrypoint.sh
-) &
-SEARXNG_PID=$!
+if [ -n "$PI_SEARCH_PROVIDER" ] && [ "$PI_SEARCH_PROVIDER" != "searxng" ]; then
+  echo "[bundle] PI_SEARCH_PROVIDER=$PI_SEARCH_PROVIDER: skipping bundled SearXNG (not the selected provider)"
+else
+  echo "[bundle] starting SearXNG on 0.0.0.0:${SEARXNG_PORT} ..."
+  (
+    cd /usr/local/searxng \
+      && SEARXNG_PORT="$SEARXNG_PORT" GRANIAN_HOST=0.0.0.0 GRANIAN_PORT="$SEARXNG_PORT" \
+         /usr/sbin/chpst -u "${SEARXNG_UID}:${SEARXNG_UID}" sh /usr/local/searxng/entrypoint.sh
+  ) &
+  SEARXNG_PID=$!
 
-# Wait for SearXNG; the official entrypoint prints version banner then serves.
-ready=0
-i=0
-while [ $i -lt 60 ]; do
-  if wget -q -O /dev/null "http://127.0.0.1:${SEARXNG_PORT}/" 2>/dev/null; then
-    ready=1
-    break
-  fi
-  i=$((i + 1))
-  sleep 1
-done
-[ "$ready" = 1 ] && echo "[bundle] SearXNG ready on :${SEARXNG_PORT}" \
-                 || echo "[bundle] WARN SearXNG not ready after 60s (continuing)"
+  # Wait for SearXNG; the official entrypoint prints version banner then serves.
+  ready=0
+  i=0
+  while [ $i -lt 60 ]; do
+    if wget -q -O /dev/null "http://127.0.0.1:${SEARXNG_PORT}/" 2>/dev/null; then
+      ready=1
+      break
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  [ "$ready" = 1 ] && echo "[bundle] SearXNG ready on :${SEARXNG_PORT}" \
+                   || echo "[bundle] WARN SearXNG not ready after 60s (continuing)"
+fi
 
 echo "[bundle] starting ai-proxy-hub as uid ${HUB_UID} ..."
 if [ "$(id -u)" -eq 0 ]; then

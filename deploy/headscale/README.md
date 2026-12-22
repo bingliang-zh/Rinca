@@ -5,10 +5,11 @@ The Hub can issue a single-use Tailnet join key as part of [engine-device enroll
 ## Preview topology
 
 - Run a dedicated Headscale instance with persistent private data and separate policy for Preview. Keep its management HTTP API inside the private host/container network. The logical Headscale instance must not be shared with production.
+- Run that instance inside the SAME Compose project as its Hub: the root `docker-compose.yml` ships a profile-gated `headscale` service that only appears when the instance `.env` sets `COMPOSE_PROFILES=headscale`. One instance's `up`/`stop`/`down` then covers Hub, Pi sidecar, and Headscale together — a stopped Hub never leaves an orphaned control plane behind (and vice versa). Its persistent state lives in `headscale/{config,data,run}` beside the checkout; `headscale/config/config.yaml` must set `policy.mode: database` and the public `server_url`.
 - Give Tailscale clients an HTTPS control origin reachable before they join. On Sailor the Preview pilot uses `https://direct.sailor.example.invalid` on the existing Caddy TLS listener. Caddy dispatches `/key`, `/ts2021`, and `/machine/ping-response` to Headscale bound on host loopback; the website's other paths are unchanged. Do not proxy `/api/v1/*`, gRPC, metrics, or the Unix socket. Use the direct origin rather than the Cloudflare-proxied Admin origin for Tailscale control traffic.
 - Admit the Hub and device nodes with distinct tags: `tag:engine` for engine devices and one Hub-generated `tag:fleet-<hash>` per owner key. Allow the Hub tag to reach device tags (engine only on TCP 8192); devices reach the Hub and their own tag only; route/exit-node auto-approval stays off. Default deny everything else. The pilot may use public DERP relays as encrypted transport fallback; control and credentials remain self-hosted.
 - The Hub renders and uploads this policy from its enrollment/device tables on every enroll and unenroll; edit it in the Hub, not in the Headscale console. Run Headscale with `policy.mode: database` (0.29's literal for the DB-backed policy the `PUT /api/v1/policy` SetPolicy API requires; the config key is top-level `policy`, not `acl`). The rendered document is Tailscale-compatible ACL JSON: `tagOwners` registers every tag with self-ownership (claiming a tag requires holding it, so no interactive user can self-assert a device tag), rule `dst` strings are `<tag>:<ports>` with the protocol in the rule's `proto` field, and `autoApprovers` stays empty (`routes: {}`, `exitNode: []`).
-- Make the private REST address reachable from the Preview Hub only (for example, by connecting Headscale to the existing Preview Docker network with a dedicated DNS alias). Preserve that private attachment in the Headscale deployment config so a later container recreation does not remove it.
+- The Hub's `depends_on` on the profiled `headscale` service is `required: false`, so instances without the profile stay valid. Only the operator-chosen loopback port (`HEADSCALE_HOST_BIND:HEADSCALE_HOST_PORT`, default `127.0.0.1:18080`) is published for the Caddy-fronted Tailscale control origin.
 
 ## Hub settings
 
@@ -17,7 +18,7 @@ Set all five `HUB_HEADSCALE_*` settings in `.env` together (renamed from `DEVICE
 | Setting | Meaning |
 | --- | --- |
 | `HUB_HEADSCALE_LOGIN_URL` | The public HTTPS client control origin, not the Admin/Preview website. |
-| `HUB_HEADSCALE_API_URL` | Private Headscale REST origin, e.g. `http://headscale-preview-management:8080`. |
+| `HUB_HEADSCALE_API_URL` | Private Headscale REST origin. With the co-located profile this is service DNS, `http://headscale:8080`; a separately hosted instance needs whatever private origin reaches it, e.g. `http://headscale-preview-management:8080`. |
 | `HUB_HEADSCALE_TOKEN_FILE` | A file inside the Hub container containing the dedicated management API key. Use `/run/hub-headscale/management.token` with the Compose mount. |
 | `HUB_HEADSCALE_USER_ID` | Headscale's numeric local user ID for device admission, not a Hub or Fleet key. |
 | `HUB_HEADSCALE_TAG` | ACL tag for engine-device nodes, e.g. `tag:engine`; fleet tags are derived from key ids and are not configured here. |

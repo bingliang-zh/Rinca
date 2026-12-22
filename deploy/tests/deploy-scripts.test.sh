@@ -96,6 +96,57 @@ con.close()
 PY
 }
 
+test_headscale_compose_service() {
+  local compose="$REPO_ROOT/docker-compose.yml"
+  assert_file_contains "$compose" "  headscale:"
+
+  # Extract the headscale YAML block up to the next top-level service key.
+  local section
+  section="$(awk '/^  headscale:/{f=1} f{print} f && /^  [A-Za-z0-9_-]+:/ && !/^  headscale:/{exit}' "$compose")"
+  [ -n "$section" ] || { echo "could not extract headscale service block" >&2; exit 1; }
+  local section_file="$TMP_ROOT/headscale-section"
+  printf '%s\n' "$section" > "$section_file"
+
+  # Profile-gated so instances without a Tailnet never start or stop it,
+  # while one Compose project owns the full instance lifecycle.
+  assert_file_contains "$section_file" 'profiles: ["headscale"]'
+  assert_file_contains "$section_file" '${HEADSCALE_CONTAINER_NAME'
+  assert_file_contains "$section_file" 'command: serve'
+  assert_file_contains "$section_file" 'restart: unless-stopped'
+  assert_file_contains "$section_file" 'user: "1000:1000"'
+  assert_file_contains "$section_file" "no-new-privileges"
+  assert_file_contains "$section_file" "cap_drop:"
+  assert_file_contains "$section_file" "- ALL"
+  # Config is read-only; persistent state stays in the instance checkout.
+  assert_file_contains "$section_file" "./headscale/config:/etc/headscale:ro"
+  assert_file_contains "$section_file" "./headscale/data:/var/lib/headscale"
+  assert_file_contains "$section_file" "./headscale/run:/var/run/headscale"
+  # Loopback-only published port by default (Caddy fronts the control origin).
+  local port_line
+  port_line="$(grep -E '^[[:space:]]*- ' <<<"$section" | grep ':8080"')"
+  [[ "$port_line" == *'"${HEADSCALE_HOST_BIND:-127.0.0.1}'* ]] \
+    || { echo "headscale host port must default to loopback bind: $port_line" >&2; exit 1; }
+
+  # The Hub's optional dependency must be marked required:false so
+  # profile-disabled instances validate and start without headscale.
+  assert_file_contains "$compose" "required: false"
+
+  # headscale state is local runtime data, never committed.
+  assert_file_contains "$REPO_ROOT/.gitignore" "headscale/"
+
+  # docker-compose config must validate with the profile off AND on.
+  local tmp; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' RETURN
+  cp "$compose" "$tmp/docker-compose.yml"; cp "$REPO_ROOT/.env.example" "$tmp/.env"
+  docker compose --project-directory "$tmp" config --quiet
+  COMPOSE_PROFILES=headscale docker compose --project-directory "$tmp" config --quiet
+  COMPOSE_PROFILES=headscale docker compose --project-directory "$tmp" config --services | grep -qx headscale \
+    || { echo "headscale missing from services with COMPOSE_PROFILES=headscale" >&2; exit 1; }
+  if docker compose --project-directory "$tmp" config --services | grep -qx headscale; then
+    echo "headscale must be absent with the profile disabled" >&2
+    exit 1
+  fi
+}
+
 test_migrate_data_chains_steps() {
   local dir="$TMP_ROOT/migrate"
   local data_dir="$dir/data"
@@ -461,13 +512,18 @@ test_pi_agent_compose_service() {
     exit 1
   fi
 
-  # Hub must not gate startup/restart on Pi health.
+  # Hub must not gate startup/restart on Pi health. Its only permitted
+  # dependency is the optional profile-gated headscale control plane.
   local hub
   hub="$(awk '/^  ai-proxy-hub:/{f=1} f{print} f && /^  [A-Za-z0-9_-]+:/ && !/^  ai-proxy-hub:/{exit}' "$compose")"
   if grep -Eq '^[[:space:]]*depends_on:' <<<"$hub"; then
-    echo "ai-proxy-hub must not depends_on pi-agent" >&2
-    echo "$hub" >&2
-    exit 1
+    local hub_deps
+    hub_deps="$(awk '/depends_on:/{f=1;next} f && /^[[:space:]]{6}[A-Za-z0-9_-]+:/{print} f && /^[[:space:]]{0,4}[^[:space:]#]/{f=0}' <<<"$hub")"
+    if [ "$hub_deps" != "      headscale:" ]; then
+      echo "ai-proxy-hub depends_on may only list headscale (profile-gated), got: $hub_deps" >&2
+      echo "$hub" >&2
+      exit 1
+    fi
   fi
 
   # Runtime env contract (docs/spec/01-runtime-auth-storage.md Pi variables).
@@ -1903,6 +1959,7 @@ test_hardware_monitor_agent_uninstall
 test_hardware_legacy_layout_migration
 test_deploy_preview_script
 test_pi_agent_compose_service
+test_headscale_compose_service
 test_migrate_data_chains_steps
 test_unversioned_migrates_legacy_storage
 test_backup_and_restore_prod

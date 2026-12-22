@@ -26,9 +26,8 @@ import {
 import { PI_AGENT_MAX_ACTIVE_PER_PRINCIPAL } from './config.js';
 import type { BridgeConfig } from './config.js';
 import { capabilityProfileForModel } from './budget.js';
-import { computePolicyDigest, SearchPolicySession, SEARCH_TOOL_NAME } from './policy.js';
+import { computePolicyDigest, DEFAULT_SEARCH_LIMITS, SearchPolicySession, SEARCH_TOOL_NAME } from './policy.js';
 import { parseAgentBridgeRequest } from './validation.js';
-import { DEFAULT_SEARCH_MAX_RETRIES, searchSearxng } from './searxng.js';
 import {
   runAgentTurn,
   type CompactionExecutor,
@@ -375,7 +374,7 @@ export function createAgentBridgeServer(config: BridgeConfig, deps: AgentBridgeD
     PI_AGENT_MAX_ACTIVE_PER_PRINCIPAL,
     now,
   );
-  const policyDigest = computePolicyDigest();
+  const policyDigest = computePolicyDigest(config.searchProvider);
 
   const standaloneSearch = createStandaloneSearchHandler(config);
   const server = createServer((req, res) => {
@@ -391,7 +390,8 @@ export function createAgentBridgeServer(config: BridgeConfig, deps: AgentBridgeD
       return;
     }
     if (method === 'GET' && pathname === '/search/health') {
-      sendJson(res, config.searxngBaseUrl ? 200 : 503, { ready: !!config.searxngBaseUrl, service: 'codex-standalone-search' });
+      const searchReady = config.searchReady;
+      sendJson(res, searchReady ? 200 : 503, { ready: searchReady, service: 'codex-standalone-search', provider: config.searchProvider });
       return;
     }
     if (method === 'POST' && pathname === '/search') {
@@ -733,7 +733,7 @@ async function handleTurn(req: IncomingMessage, res: ServerResponse, ctx: TurnRo
   }
 
   const slot = admitted.slot;
-  const policy = new SearchPolicySession();
+  const policy = new SearchPolicySession(DEFAULT_SEARCH_LIMITS, config.searchProvider);
   const startedAt = now();
   let terminalEmitted = false;
   let timedOut = false;
@@ -1080,23 +1080,9 @@ function endSafely(res: ServerResponse): void {
   }
 }
 
-/** Build the single SearXNG service used by every turn for a bridge instance. */
-export function createSearxngService(
-  baseUrl: string,
-  deadlineMs: number,
-  maxRetries: number = DEFAULT_SEARCH_MAX_RETRIES,
-): SearxngService {
-  return {
-    search: (opts) =>
-      searchSearxng({
-        baseUrl,
-        query: opts.query,
-        maxResults: opts.maxResults,
-        deadlineMs,
-        maxRetries,
-        signal: opts.signal,
-      }),
-  };
-}
+// Search-service factories and the provider-dispatching selector live beside
+// the bridge config they dispatch on (config.ts) so every consumer shares one
+// selection rule; re-exported here for existing imports.
+export { createSearchService, createSearxngService, createExaService, type SearchService } from './config.js';
 
 export type { RuntimeEndpoint, AgentTurnResult, AgentUsage };

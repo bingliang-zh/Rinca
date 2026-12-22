@@ -72,7 +72,8 @@ WORKDIR /app
 # checked-in locked-down pi-web-access config (read-only at runtime).
 COPY --chown=node:node --from=production /app/pideploy ./pideploy
 COPY --chown=node:node --from=compile /app/deploy/pi-agent/dist ./pideploy/dist
-COPY --chown=node:node --from=production /app/pideploy/config/pi-web-access.config.json /etc/pi-agent/web-search.json
+COPY --chown=node:node --from=production /app/pideploy/config/pi-web-access.config.json /etc/pi-agent/web-search.searxng.json
+COPY --chown=node:node --from=production /app/pideploy/config/pi-web-access.exa.config.json /etc/pi-agent/web-search.exa.json
 COPY deploy/pi-agent/docker-entrypoint.sh /usr/local/bin/pi-agent-entrypoint.sh
 RUN chmod +x /usr/local/bin/pi-agent-entrypoint.sh
 

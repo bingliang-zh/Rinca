@@ -289,9 +289,10 @@ The bridge owns the in-process Pi SDK and request-scoped AgentSessions. Docker
 Compose supervises the bridge container. A failed health check alone does not
 restart a container, so a fatal bridge state must exit nonzero; ordinary
 vLLM/SearXNG outages remain request/preflight failures rather than restart
-loops. When no SearXNG endpoint is configured for the instance
-(`PI_SEARXNG_BASE_URL` absent), the bridge stays running in an unconfigured
-mode:
+loops. When no search backend is configured for the instance —
+`PI_SEARCH_PROVIDER` defaults to `searxng` and its
+`PI_SEARXNG_BASE_URL` is absent, or the provider is `exa` and `EXA_API_KEY`
+is absent — the bridge stays running in an unconfigured mode:
 answers `503` on `/health` (so the Hub's readiness check reports the agent
 unavailable) and answers `503` on agent routes. Container replacement may discard all Pi runtime memory without losing
 conversation state because the browser supplies its portable checkpoint and

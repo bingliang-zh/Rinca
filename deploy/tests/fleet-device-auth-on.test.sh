@@ -38,7 +38,8 @@ trap cleanup EXIT
 if [[ ! -f "$ROOT/server/dist/server.js" ]]; then echo 'Run pnpm build first.' >&2; exit 1; fi
 for image in "$hub_image" "$device_image" "$headscale_image"; do docker image inspect "$image" >/dev/null; done
 case "$(docker info --format '{{.Architecture}}')" in aarch64|arm64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; *) exit 1 ;; esac
-mkdir "$work/public" "$work/dev" "$work/hub" "$work/hub-data" "$work/hs" "$work/fleet" \
+# The runner must own the directory which will hold the Hub's root-written link.
+mkdir -p "$work/public" "$work/dev" "$work/hub" "$work/hub-data/hub-engine-daemon" "$work/hs" \
   "$work/fleet/bin" "$work/fleet/app"
 chmod 0777 "$work/dev"
 # The published Gateway release layout (internal/fleetgateway/release.go): the
@@ -57,12 +58,16 @@ for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64; d
     -o "$work/fleet/bin/hub-fleet-gateway-$target$suffix" ./cmd/hub-fleet-gateway)
   chmod 0755 "$work/fleet/bin/hub-fleet-gateway-$target$suffix"
 done
+# Only the public release payload is readable across host/container UIDs.
+chmod -R a+rX "$work/fleet"
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
   -o "$work/public/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
 chmod 0755 "$work/public/hub-engine-daemon-linux-$arch"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Fleet Device Auth-On Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
+chmod 0755 "$work/public"
+chmod 0644 "$work/public/ca.pem"
 sign() {
   local dir=$1 names=$2
   mkdir -p "$dir"
@@ -134,13 +139,9 @@ reboot_gateway() {
 }
 
 # The mode boundary asserts itself (spec 63): an authenticated Hub missing its
-# HUB_HEADSCALE_* set is a startup configuration error. Captured rather than
-# piped into `grep -q` (pipefail + early grep exit would blame the writer).
-incomplete=$(docker run --rm --network=none -v "$work/hub-data:/lab-state/data" \
-  -e AI_PROXY_HUB_DATA_DIR=/lab-state/data --entrypoint node "$hub_image" \
-  --disable-warning=ExperimentalWarning dist/server.js 2>&1 | sed -n 1,40p || true)
-grep -q invalid_network_mode_config <<<"$incomplete" \
-  || { echo 'An auth-on Hub without HUB_HEADSCALE_* must fail startup.' >&2; exit 1; }
+# HUB_HEADSCALE_* set is a startup configuration error.
+source "$fixtures/assert-invalid-network-mode.sh"
+assert_invalid_network_mode "$hub_image"
 
 docker network create --internal "$lab" >/dev/null
 # Database policy mode: the Hub owns the document and uploads it through the
