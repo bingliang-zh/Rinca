@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, copyFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -33,11 +33,15 @@ const modelId = option('--model') || process.env.STORYBOOK_AI_MODEL || 'GLM-5.3-
 const effortOption = option('--effort') || process.env.STORYBOOK_AI_EFFORT || 'high';
 const resumeLog = option('--resume-log');
 let url = process.env.STORYBOOK_URL;
-const api = (process.env.STORYBOOK_AI_ENDPOINT || 'https://ai.example.invalid').replace(/\/$/, '');
+const api = (process.env.STORYBOOK_AI_ENDPOINT || '').replace(/\/$/, '');
+if (!nativeOnly && !api) {
+  console.error('STORYBOOK_AI_ENDPOINT is not configured: the AI review talks to a self-hosted inference endpoint, which is a per-environment secret, never a committed default.');
+  process.exit(2);
+}
 let apiKey = process.env.STORYBOOK_AI_API_KEY || '';
-if (!nativeOnly && !apiKey && new URL(api).origin === 'https://ai.example.invalid') {
-  try { apiKey = (await readFile(join(homedir(), '.codex/bl.token'), 'utf8')).trim(); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
+if (!nativeOnly && !apiKey) {
+  console.error('STORYBOOK_AI_API_KEY is not configured: the AI review needs the endpoint key from the environment.');
+  process.exit(2);
 }
 const baseline = join(root, '__visual__', process.platform, 'storybook-ai-goldens');
 const artifactDir = process.env.STORYBOOK_ARTIFACT_DIR;
