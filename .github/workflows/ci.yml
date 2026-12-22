@@ -163,6 +163,12 @@ jobs:
           docker builder prune -af
           docker image prune -f
           df -h / /home/runner
+      - name: Runner identity
+        run: |
+          echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -f2- | xargs)"
+          echo "flags-avx2: $(grep -m1 flags /proc/cpuinfo | grep -oE '\b(avx2|avx512f)\b' | sort -u | tr '\n' ' ')"
+          echo "microcode: $(grep -m1 microcode /proc/cpuinfo | cut -f2- | xargs)"
+          echo "kernel: $(uname -r)"
       - name: pnpm test:ci (${{ matrix.shard.name }})
         env:
           # The Storybook AI review talks to the self-hosted inference endpoint;
