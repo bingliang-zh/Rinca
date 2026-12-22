@@ -6,8 +6,13 @@ ENV CI=1 TZ=Asia/Shanghai LANG=C.UTF-8 LC_ALL=C.UTF-8 STORYBOOK_VISUAL_CONTAINER
 # named-family hits. fonts-noto-cjk / fonts-dejavu-core cover CJK and the
 # DejaVu tier with real Bold faces; without them fontconfig lands on
 # WenQuanYi (Regular only) and Chromium's synthetic bold drifts per session.
+# Every font package is pinned to its exact version: an unpinned apt bump
+# changes glyph rasterization and silently invalidates the recorded goldens
+# (the pixel suite compares within 16 pixels). Bump the pins deliberately,
+# together with a regold run on a native amd64 runner.
 RUN apt-get update && apt-get install -y --no-install-recommends python3-pil \
-        fonts-ubuntu fonts-noto-core fonts-noto-cjk fonts-dejavu-core fonts-liberation \
+        fonts-ubuntu=0.869+git20240321-0ubuntu1 fonts-noto-core=20201225-2 fonts-noto-cjk=1:20230817+repack1-3 \
+        fonts-dejavu-core=2.37-8 fonts-liberation=1:2.1.5-3 \
     && rm -rf /var/lib/apt/lists/* \
     && corepack enable && corepack prepare pnpm@10.27.0 --activate
 WORKDIR /workspace
