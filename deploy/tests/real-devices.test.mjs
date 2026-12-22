@@ -55,8 +55,13 @@ async function request(route, { method = 'GET', body, auth = true } = {}) {
   const headers = { 'X-CSRF-Token': 'trusted-lan' };
   if (auth && apiKey) headers.Authorization = `Bearer ${apiKey}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const response = await fetch(`${origin}${route}`, { method, headers, body: JSON.stringify(body), signal: AbortSignal.timeout(12_000) });
-  if (!response.ok) throw Error(`${method} ${route.split('?')[0]}: HTTP ${response.status}`);
+  const operation = `${method} ${route.split('?')[0]}`;
+  let response;
+  try {
+    // Let the Hub's 15-second device RPC report its own outcome first.
+    response = await fetch(`${origin}${route}`, { method, headers, body: JSON.stringify(body), signal: AbortSignal.timeout(18_000) });
+  } catch (error) { throw Error(`${operation}: ${error.message}`); }
+  if (!response.ok) throw Error(`${operation}: HTTP ${response.status} ${redact((await response.text()).slice(0, 400))}`);
   return response;
 }
 async function json(route, options) { return (await request(route, options)).json(); }
@@ -179,6 +184,9 @@ try {
   const { id } = await json(sessions, { method: 'POST', body: {} });
   assert.ok(typeof id === 'string' && id);
   const session = `${sessions}/${encodeURIComponent(id)}`;
+  // The first read starts Pi. Poll the idempotent snapshot instead of making
+  // a model mutation or resending a prompt while a cold ConPTY is attaching.
+  await waitFor('Pi worker ready', async () => assert.ok((await json(session)).pi), 75_000);
   await request(`${session}/model`, { method: 'POST', body: { provider: 'fixture', model: 'fixture' } });
   await request(`${session}/prompt`, { method: 'POST', body: { message: 'Native Fleet smoke test: say hello world.' } });
   await waitFor('Pi assistant reply', async () => {
@@ -186,6 +194,7 @@ try {
     assert.ok(!streaming && messages.some(m => m.role === 'assistant' && m.text === 'hello world'));
     assert.ok(answerRequests > 0, 'Pi did not call the fixture model');
   });
+  await request(`${session}/close`, { method: 'POST', body: {} });
 
   phase = 'uninstall';
   writeFileSync(installer, await (await request(connector, { auth: false })).text());
@@ -210,7 +219,9 @@ try {
       const connector = windows ? '/connect.ps1' : '/connect.sh';
       writeFileSync(installer, await (await request(connector, { auth: false })).text());
       connect(true);
-    } catch { /* The original failure matters; the disposable VM is destroyed. */ }
+    } catch (cleanupError) {
+      console.error(`Native Fleet uninstall during cleanup: ${redact(cleanupError.message)}`);
+    }
   }
 } finally {
   hub?.kill();
@@ -220,5 +231,9 @@ try {
   model?.closeAllConnections();
   model?.close();
   if (wroteModels) rmSync(models, { force: true });
-  rmSync(work, { recursive: true, force: true, maxRetries: 3 });
+  try { rmSync(work, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); }
+  catch (error) {
+    console.error(`Native Fleet scratch cleanup: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
