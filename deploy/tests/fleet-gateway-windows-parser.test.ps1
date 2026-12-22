@@ -127,6 +127,8 @@ foreach ($name in @('stopTaskScript', 'startTaskScript', 'removeTaskScript', 're
                 $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
                 & $windowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $launcherPath $probe
                 if ($LASTEXITCODE -ne 37) { throw "Hidden launcher did not wait or propagate code 37 (got $LASTEXITCODE)." }
+                # GitHub's PowerShell wrapper otherwise returns the expected probe code.
+                $global:LASTEXITCODE = 0
             } finally { Remove-Item -LiteralPath $work -Recurse -Force }
         }
     } else {
