@@ -1,4 +1,4 @@
-name: Regold storybook pixels
+name: Regold storybook pixels 
 on:
   workflow_dispatch:
     inputs:
