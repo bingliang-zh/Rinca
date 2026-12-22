@@ -5,7 +5,6 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Layout } from '../../../web/admin/src/Layout';
 import type { ProviderInfo, ServicesConfig } from '../../../web/admin/src/api';
 import { ProvidersCatalog } from '../../../web/admin/src/pages/ProvidersCatalog';
-import { PreflightCoverageDialog, DEFAULT_PREFLIGHT_PROFILES } from '../../../web/admin/src/components/PreflightCoverageDialog';
 import '../../../web/admin/src/index.module.css';
 
 export default { title: 'Admin/Providers/Gemini Mock' };
@@ -126,12 +125,4 @@ export const SettingsKeyReveal = {
     (document.activeElement as HTMLElement | null)?.blur();
     await captureInRunner(dialog, 'gemini-key-shown');
   },
-};
-
-export const PreflightCoverage = {
-  render: () => <PreflightCoverageDialog open
-    providers={providers}
-    profiles={DEFAULT_PREFLIGHT_PROFILES} loading={false}
-    onChange={() => undefined} onClose={() => undefined} onStart={() => undefined} />,
-  tags: ['!test'],
 };

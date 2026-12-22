@@ -11,7 +11,7 @@ import '../../../web/admin/src/index.module.css';
  * Admin/Provider Settings. Every story drives its real flow through play()
  * and captures screenshot goldens of each meaningful state. All data below
  * is mocked through a fetch stub shaped like the real /admin/api. */
-export default { title: 'Admin/Provider Settings' };
+export default { title: 'Admin/Providers/Settings' };
 
 const selfHostEndpoint = {
   id: 'e-mock', name: 'Qwen local', baseUrl: 'http://qwen.test:8080/v1',
