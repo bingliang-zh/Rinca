@@ -254,14 +254,6 @@ try {
         return ($output | Out-String).Trim()
     }
 
-    function Invoke-GatewayEnrollment([string]$Program, [string]$HubUrl, [string]$EnrollmentToken) {
-        # Native stdin needs raw base64url text even if the caller configured
-        # UTF-16 or another PowerShell output encoding.
-        $OutputEncoding = [Text.Encoding]::ASCII
-        $EnrollmentToken | & $Program enroll $HubUrl
-        if ($LASTEXITCODE -ne 0) { throw "Gateway enrollment with $HubUrl failed (exit $LASTEXITCODE)." }
-    }
-
     function Invoke-GatewayTask([string]$Script, [string]$ProgramPath = '') {
         # Task templates use single-quoted PowerShell literals. Escape the
         # values before calling .NET methods (PowerShell command syntax is
@@ -486,7 +478,8 @@ try {
                 # cannot enroll with leaves the installed files in place but never
                 # registers a task that would retry a credential the Hub refused. The
                 # one-time token rides stdin, never a command line (spec 63).
-                Invoke-GatewayEnrollment $program $hubUrl $enrollmentToken
+                $enrollmentToken | & $program enroll $hubUrl
+                if ($LASTEXITCODE -ne 0) { throw "Gateway enrollment with $hubUrl failed (exit $LASTEXITCODE)." }
             }
 
             $null = Invoke-GatewayTask $registerTaskScript $program

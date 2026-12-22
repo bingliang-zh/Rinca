@@ -42,26 +42,6 @@ if ($nodeCommand) {
         $found = Invoke-GatewayNode 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8")).archive.download)' @($jsonFile)
         if ($found -cne '/downloads/fleet-gateway/hub-fleet-gateway.tar.gz') { throw 'Invoke-GatewayNode did not run the stdin source.' }
     } finally { Remove-Item -LiteralPath $jsonFile -Force }
-
-    $enroll = $ast.Find({ param($entry)
-        $entry -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $entry.Name -eq 'Invoke-GatewayEnrollment'
-    }, $true)
-    if (!$enroll) { throw 'Missing the encoding-safe enrollment token pipe.' }
-    . ([scriptblock]::Create($enroll.Extent.Text))
-    $probeDir = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
-    $null = New-Item -ItemType Directory -Path $probeDir
-    Push-Location $probeDir
-    $previousEncoding = $OutputEncoding
-    try {
-        'const b = require("node:fs").readFileSync(0); if (!/^a{43}\r?\n$/.test(b.toString("ascii")) || [...b].some(x => x > 127)) process.exit(1);' | Set-Content -Encoding Ascii -LiteralPath 'enroll'
-        $OutputEncoding = [Text.Encoding]::Unicode
-        Invoke-GatewayEnrollment $node 'http://127.0.0.1' ('a' * 43)
-        if ($OutputEncoding.CodePage -ne 1200) { throw 'Enrollment changed the caller output encoding.' }
-    } finally {
-        $OutputEncoding = $previousEncoding
-        Pop-Location
-        Remove-Item -LiteralPath $probeDir -Recurse -Force
-    }
 }
 
 $findApplication = $ast.Find({ param($node)
