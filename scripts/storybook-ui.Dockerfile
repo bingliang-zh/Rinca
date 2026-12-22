@@ -15,6 +15,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-pil \
         fonts-dejavu-core=2.37-8 fonts-liberation=1:2.1.5-3 \
     && rm -rf /var/lib/apt/lists/* \
     && corepack enable && corepack prepare pnpm@10.27.0 --activate
+# Pixel determinism across heterogeneous runner hosts (spec: pixel suite):
+# subpixel-positioned text lets FreeType's fractional advances round per
+# host (CPU feature dispatch), which shifts terminal line metrics by a
+# pixel per line. Grayscale AA with full hinting forces integer advances
+# and integer glyph origins, so the raster no longer depends on the host.
+COPY <<'EOF' /etc/fonts/conf.d/99-rinca-pixel-stability.conf
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <match target="font">
+    <edit name="rgba" mode="assign"><const>none</const></edit>
+    <edit name="antialias" mode="assign"><bool>true</bool></edit>
+    <edit name="hinting" mode="assign"><bool>true</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintfull</const></edit>
+    <edit name="lcdfilter" mode="assign"><const>lcddefault</const></edit>
+    <edit name="embeddedbitmap" mode="assign"><bool>true</bool></edit>
+  </match>
+</fontconfig>
+EOF
 WORKDIR /workspace
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY proto/package.json proto/
