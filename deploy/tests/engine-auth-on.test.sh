@@ -254,6 +254,26 @@ if [[ $scenario == resume ]]; then
   done
 fi
 printf 'Engine auth-on onboarding scenario: %s\n' "$scenario"
+# The engine service config drives the gear menu: the daemon hot-loads it
+# from the watched path even though it is written before the install.
+docker exec --user fixture "$device" mkdir -p /home/fixture/.config/rinca
+docker exec -i --user fixture "$device" sh -c 'cat > /home/fixture/.config/rinca/engine-services.json' <<JSON
+{
+  "version": 1,
+  "headroom": {"unifiedMiB": 256},
+  "services": [
+    {"id": "glm", "name": "GLM fixture", "isLlm": true, "endpoint": "http://127.0.0.1:8080",
+     "commands": {"start": "sudo /usr/bin/systemctl enable --now tensorfold-glm53.service",
+                  "stop": "sudo /usr/bin/systemctl disable --now tensorfold-glm53.service",
+                  "status": "systemctl is-active tensorfold-glm53.service"}},
+    {"id": "dsv41", "name": "DeepSeek fixture", "isLlm": true, "endpoint": "http://127.0.0.1:8081",
+     "commands": {"start": "sudo /usr/bin/systemctl enable --now tensorfold-dsv41.service",
+                  "stop": "sudo /usr/bin/systemctl disable --now tensorfold-dsv41.service",
+                  "status": "systemctl is-active tensorfold-dsv41.service"}}
+  ]
+}
+JSON
+
 if ! run_install; then
   docker exec "$device" journalctl --no-pager -n 30 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service
   headscale nodes list -o json | python3 -c 'import json,sys; print([(n.get("name"), n.get("tags"), n.get("ip_addresses")) for n in json.load(sys.stdin)])'
@@ -264,6 +284,7 @@ fi
 node_count 1
 pair_root=/home/fixture/.hub-engine-daemon-managed/pairings
 hub_id=$(<"$work/hub/hub-id")
+
 
 # Redeem carried the Hub tailnet dial address and the agent persisted it:
 # every later device request goes to that address, not the bootstrap URL.
@@ -280,25 +301,6 @@ status_gate=$(act_as_device curl -sS -o /lab-work/status-gate.json -w '%{http_co
 [[ $status_gate == 403 ]] || { echo "Plain-network engine/status returned $status_gate, want 403." >&2; exit 1; }
 grep -q tailnet_required "$work/dev/status-gate.json"
 
-# The engine service config drives the gear menu: the daemon hot-loads it
-# from the watched path even though it is written before the install.
-docker exec --user fixture "$device" mkdir -p /home/fixture/.config/rinca
-docker exec -i --user fixture "$device" sh -c 'cat > /home/fixture/.config/rinca/engine-services.json' <<JSON
-{
-  "version": 1,
-  "headroom": {"ramMiB": 256},
-  "services": [
-    {"id": "glm", "name": "GLM fixture", "isLlm": true, "endpoint": "http://127.0.0.1:8080",
-     "commands": {"start": "sudo /usr/bin/systemctl enable --now tensorfold-glm53.service",
-                  "stop": "sudo /usr/bin/systemctl disable --now tensorfold-glm53.service",
-                  "status": "systemctl is-active tensorfold-glm53.service"}},
-    {"id": "dsv41", "name": "DeepSeek fixture", "isLlm": true, "endpoint": "http://127.0.0.1:8081",
-     "commands": {"start": "sudo /usr/bin/systemctl enable --now tensorfold-dsv41.service",
-                  "stop": "sudo /usr/bin/systemctl disable --now tensorfold-dsv41.service",
-                  "status": "systemctl is-active tensorfold-dsv41.service"}}
-  ]
-}
-JSON
 
 # The dialed frame plane must come up through the ingress path: the control
 # scope grant only becomes grantable once the daemon's dialer has connected

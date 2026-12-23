@@ -118,7 +118,7 @@ docker exec --user fixture "$device" mkdir -p /home/fixture/.config/rinca
 docker exec -i --user fixture "$device" sh -c 'cat > /home/fixture/.config/rinca/engine-services.json' <<JSON
 {
   "version": 1,
-  "headroom": {"ramMiB": 256},
+  "headroom": {"unifiedMiB": 256},
   "services": [
     {"id": "glm", "name": "GLM fixture", "isLlm": true, "endpoint": "http://127.0.0.1:8080",
      "commands": {"start": "sudo /usr/bin/systemctl enable --now tensorfold-glm53.service",
