@@ -158,7 +158,7 @@ test('Fleet checks expose stable per-platform names for branch protection', () =
   const native = workflow.split('\n  fleet-native:\n')[1]?.split('\n  # Plan B')[0];
   assert.match(native, /name: test \(e2e-irl-\$\{\{ matrix.os \}\}-fleet\)/);
   assert.deepEqual([...native.matchAll(/- os: (\w+)\n\s+runner: ([\w.-]+)/g)].map(m => m.slice(1)),
-    [['linux', 'ubuntu-24.04'], ['macos', 'macos-15'], ['windows', 'windows-2025']]);
+    [['linux', 'ubuntu-24.04'], ['macos', 'macos-latest'], ['windows', 'windows-2025']]);
   assert.match(native, /if-no-files-found: error/);
   // The native runtime must not depend on compiling Buf's Go plugins on Windows.
   assert.match(native, /pnpm --filter @hub\/server exec tsc\n/);
