@@ -354,7 +354,7 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     return;
   }
   const name = typeof req.body?.hostname === 'string' ? req.body.hostname.trim().slice(0, 120) : '';
-  if (!name || req.body.platform !== 'Linux') { res.status(400).json({ error: 'invalid_device' }); return; }
+  if (!name || !['Linux', 'macOS', 'Windows'].includes(req.body.platform)) { res.status(400).json({ error: 'invalid_device' }); return; }
   const profile = req.body.profile;
   // The Hub validates the shape, not membership in the device's profile catalog.
   if (typeof profile !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(profile)) {
@@ -494,8 +494,8 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     // id so endpoint ids, card ids and frame keys stay one stable identity.
     db.prepare(`INSERT INTO engine_devices
       (id, enrollment_id, name, platform, device_profile, token_hash, hardware_origin, hardware_hub_id)
-      VALUES (?, ?, ?, 'Linux', ?, ?, ?, ?)`)
-      .run(enrollment.id, enrollment.id, name, profile, hash(deviceToken), baseUrl, link?.hubId ?? null);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(enrollment.id, enrollment.id, name, req.body.platform, profile, hash(deviceToken), baseUrl, link?.hubId ?? null);
     if (!monitorOnly) db.prepare(`INSERT INTO self_host_endpoints (id, name, base_url, api_key, enabled, created_at, updated_at)
       VALUES (?, ?, ?, ?, 1, ?, ?)`).run(engineEndpointId(enrollment.id), name, baseUrl, dataToken, now, now);
     return enrollment.id;
@@ -541,10 +541,21 @@ export function engineEnrollScriptHandler(req: Request, res: Response) {
   // zero tailnet, LAN data plane, no admission step.
   const pairingFlow = headscale !== null;
   res.setHeader('Cache-Control', 'no-store');
+  const vars = {
+    HUB_ENGINE_HUB_URL: origin, HUB_ENGINE_ENROLL_TOKEN: token,
+    HUB_HEADSCALE_LOGIN_URL: loginUrl ?? '',
+    HUB_ENGINE_HUB_INSTANCE_ID: pairingFlow ? hubInstanceIdentity() : '',
+    HUB_ENGINE_ENROLLMENT_ID: pairingFlow ? pending.id : '',
+  };
+  if (req.query.shell === 'powershell') {
+    const lines = Object.entries(vars).map(([key, value]) => `$env:${key}='${value.replaceAll("'", "''")}'`);
+    res.type('text/plain').send(lines.join('\n') + '\n' + fs.readFileSync(path.join(path.dirname(scriptPath), 'enroll.ps1'), 'utf8'));
+    return;
+  }
+  const lines = Object.entries(vars).map(([key, value]) => `${key}='${value.replaceAll("'", "'\\''")}'`);
   res.type('text/x-shellscript').send(
-    `#!/usr/bin/env bash\nHUB_ENGINE_HUB_URL='${origin}'\nHUB_ENGINE_ENROLL_TOKEN='${token}'\n`
-    + (loginUrl ? `HUB_HEADSCALE_LOGIN_URL='${loginUrl}'\n` : '')
-    + (pairingFlow || link ? `HUB_ENGINE_HUB_INSTANCE_ID='${hubInstanceIdentity()}'\nHUB_ENGINE_ENROLLMENT_ID='${pending.id}'\n` : '')
+    `#!/usr/bin/env bash\n${lines.join('\n')}\n`
+    + fs.readFileSync(path.join(path.dirname(scriptPath), 'enroll-macos.sh'), 'utf8')
     + fs.readFileSync(pairingFlow ? managedScriptPath : scriptPath, 'utf8'));
 }
 
@@ -557,7 +568,9 @@ export function engineBinaryHandler(req: Request, res: Response) {
   if (!installerEnrollment(token)) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
   const arch = req.query.arch;
   if (arch !== 'amd64' && arch !== 'arm64') { res.status(400).json({ error: 'invalid_arch' }); return; }
-  const base = path.resolve(process.env.AI_PROXY_HUB_DATA_DIR || path.join(__dirname, '..', 'data'), 'hub-engine-daemon', `hub-engine-daemon-linux-${arch}`);
+  const os = req.query.os ?? 'linux';
+  if (os !== 'linux' && os !== 'darwin' && os !== 'windows') { res.status(400).json({ error: 'invalid_os' }); return; }
+  const base = path.resolve(process.env.AI_PROXY_HUB_DATA_DIR || path.join(__dirname, '..', 'data'), 'hub-engine-daemon', `hub-engine-daemon-${os}-${arch}${os === 'windows' ? '.exe' : ''}`);
   // Preview publishes stripped binaries with deterministic gzip sidecars. The
   // installer transparently expands them; Range requests let curl resume a
   // timed-out transfer without retransmitting the bytes already received.

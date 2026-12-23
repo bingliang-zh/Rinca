@@ -492,6 +492,27 @@ it('replays a committed LAN enrollment only to the installer holding its origina
   });
 });
 
+it.each([['darwin', 'macOS'], ['windows', 'Windows']])('serves and enrolls %s without falling back to Linux', async (os, platform) => {
+  vi.stubEnv('TRUSTED_LAN_MODE', '1');
+  const { token, id } = createEngineEnrollment('desktop');
+  mkdirSync(join(dir, 'hub-engine-daemon'), { recursive: true });
+  writeFileSync(join(dir, 'hub-engine-daemon', `hub-engine-daemon-${os}-arm64${os === 'windows' ? '.exe' : ''}`), os);
+  await withEnroll(async (_, origin) => {
+    const binary = `${origin}/engine/binary?token=${token}&arch=arm64&os=`;
+    expect((await fetch(binary + 'unknown')).status).toBe(400);
+    expect(await (await fetch(binary + os)).text()).toBe(os);
+    const script = await (await fetch(`${origin}/engine/enroll.sh?token=${token}${os === 'windows' ? '&shell=powershell' : ''}`)).text();
+    expect(script).toContain(`os=${os}`);
+    expect(script).toContain(os === 'windows' ? 'Register-ScheduledTask' : 'launchctl');
+    const response = await fetch(`${origin}/engine/enroll`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token, hostname: 'desktop', platform, profile: 'desktop', monitorOnly: true }),
+    });
+    expect(response.status).toBe(200);
+    expect(getDb().prepare('SELECT platform FROM engine_devices WHERE enrollment_id=?').get(id)).toEqual({ platform });
+  });
+});
+
 it('enrolls a monitor-only device on an auth-off Hub without any data plane', async () => {
   vi.stubEnv('TRUSTED_LAN_MODE', '1');
   const pending = createEngineEnrollment('lan worker');

@@ -18,7 +18,7 @@ joining is shared.
 
 | Concept | Name | Notes |
 | --- | --- | --- |
-| Engine device | — | Linux host running the device agent: inference engine compatibility, telemetry, control. Renamed from the historical `device-compat`/`compat` label, which now only describes the engine-compatibility layer inside the agent. |
+| Engine device | — | Linux, macOS or Windows host running the device agent (platform installation: spec 61): inference engine compatibility, telemetry, control. Renamed from the historical `device-compat`/`compat` label, which now only describes the engine-compatibility layer inside the agent. |
 | Join action (both) | **enroll** | The words `onboard` and `pair` are retired. |
 | One-time bootstrap secret (both) | **enrollment token** | 24 h, single-use, minted by the Hub. |
 | Tailnet join | **tailnet admission** | Single-use tagged Headscale PreAuthKey, ≤10 min. |

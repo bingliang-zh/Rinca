@@ -20,7 +20,7 @@ export interface EngineEnrollDialogProps {
   enabled: boolean | null;
   error?: string;
   /** Set once a token was minted; the command is the whole enrollment. */
-  generated?: { command: string } | null;
+  generated?: { command: string; windowsCommand?: string } | null;
   onCreateToken: () => void;
   enrollments: EngineEnrollmentRow[];
   onUnenroll: (id: string) => void;
@@ -35,7 +35,6 @@ export function EngineEnrollDialog({
     <Modal open={open} onClose={onClose} title="Engine enrollment"
       actions={<Button onClick={onClose}>Close</Button>}>
       <div data-engine-enroll>
-        <p>Requires a Linux device on the tailnet.</p>
         {enabled === false && <p>Enrollment tokens are unavailable on this Hub.</p>}
         {error && <p role="alert">{error}</p>}
 
@@ -44,10 +43,16 @@ export function EngineEnrollDialog({
 
         {generated && (
           <div data-engine-command style={{ marginTop: 12 }}>
-            <p style={{ marginBottom: 4 }}>2 · Run this once on the device</p>
+            <p style={{ marginBottom: 4 }}>2 · Run one command on the device</p>
+            <p>Linux / macOS · Bash</p>
             <TextCopy text={generated.command} labels={{ field: 'Enrollment command', copy: 'Copy',
               copyAction: 'Copy command', copied: 'Copied', failed: 'Select and copy the command manually.' }} />
-            <p style={{ marginTop: 6, fontSize: 11, opacity: 0.7 }}>The token expires after 24 hours and works once.</p>
+            {generated.windowsCommand && <>
+              <p>Windows · PowerShell</p>
+              <TextCopy text={generated.windowsCommand} labels={{ field: 'Windows enrollment command', copy: 'Copy',
+                copyAction: 'Copy Windows command', copied: 'Copied', failed: 'Select and copy the command manually.' }} />
+            </>}
+            <p style={{ marginTop: 6, fontSize: 11, opacity: 0.7 }}>Both commands share one token. It expires after 24 hours and works once.</p>
           </div>
         )}
 
