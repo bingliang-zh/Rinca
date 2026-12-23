@@ -145,7 +145,12 @@ Consequences of the binding:
 - Engine devices on an auth-off Hub declare a LAN data-plane address instead
   of a tailnet address, and there is nothing to verify against a Headscale:
   the Hub checks the address shape and the declared provider API key, and
-  LAN reachability carries the trust.
+  LAN reachability carries the trust. The Linux installer discovers that
+  address as the source of the route to the Hub: it resolves the Hub URL
+  host to an IPv4 first (`ip route get` rejects hostnames), then requires an
+  RFC 1918 result; the operator pins the address with
+  `HUB_ENGINE_LAN_ADDRESS` when the auto-discovered route is wrong, and a
+  failure names the host, the resolution, and the pinned-address retry.
 
 ## Mode-matrix e2e verification
 
