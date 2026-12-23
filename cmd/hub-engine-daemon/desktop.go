@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/netip"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bingliang-zh/Rinca/internal/devicecompat"
@@ -63,7 +65,23 @@ func desktopLANAddress(origin string) (string, error) {
 	return addr.String(), nil
 }
 
-func newDesktopConfig(managed bool) (desktopConfig, error) {
+func desktopServicesPath(root string) string { return filepath.Join(root, "engine-services.json") }
+
+func (cfg desktopConfig) servicesPath(root string) (string, error) {
+	if cfg.MonitorOnly || cfg.Services != "" {
+		return cfg.Services, nil
+	}
+	return existingServicesConfig(desktopServicesPath(root))
+}
+
+func desktopServicesHint(root, origin string) string {
+	if os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1" || os.Getenv("HUB_ENGINE_SERVICES_CONFIG") != "" {
+		return ""
+	}
+	return fmt.Sprintf("Service menu not configured: give your LLM assistant %s/engine/services/SKILL.md on this host to create %s.", strings.TrimRight(origin, "/"), desktopServicesPath(root))
+}
+
+func newDesktopConfig(root string, managed bool) (desktopConfig, error) {
 	hostname, err := os.Hostname()
 	if err != nil {
 		return desktopConfig{}, err
@@ -81,8 +99,12 @@ func newDesktopConfig(managed bool) (desktopConfig, error) {
 		return cfg, errors.New("invalid HUB_ENGINE_LOCAL_PORT")
 	}
 	if !cfg.MonitorOnly {
-		if cfg.Services != "" {
-			if _, err := readServices(cfg.Services, cfg.Memory == "unified"); err != nil {
+		services, err := cfg.servicesPath(root)
+		if err != nil {
+			return cfg, err
+		}
+		if services != "" {
+			if _, err := readServices(services, cfg.Memory == "unified"); err != nil {
 				return cfg, err
 			}
 		} else if !devicecompat.NewEngine(cfg.LocalPort).Discover(context.Background()) {
@@ -134,7 +156,7 @@ func configureDesktop(root, action string) error {
 	var cfg desktopConfig
 	data, err := readPrivate(path, 16384)
 	if stage && os.IsNotExist(err) {
-		cfg, err = newDesktopConfig(managed)
+		cfg, err = newDesktopConfig(root, managed)
 		if err != nil {
 			return err
 		}
@@ -151,11 +173,15 @@ func configureDesktop(root, action string) error {
 	if action != "desktop-run" && (cfg.Managed != managed || !managed && (cfg.Hub != os.Getenv("HUB_ENGINE_HUB_URL") || cfg.Fingerprint != sha256.Sum256([]byte(token)))) {
 		return errors.New("existing desktop installation belongs to a different enrollment")
 	}
+	services, err := cfg.servicesPath(root)
+	if err != nil {
+		return err
+	}
 	settings := map[string]string{
 		"HUB_ENGINE_HOST": "desktop", "HUB_ENGINE_PORT": "8192",
 		"HUB_ENGINE_DEVICE_NAME":       cfg.Name,
 		"HUB_ENGINE_MONITOR_ONLY":      "0",
-		"HUB_ENGINE_SERVICES_CONFIG":   cfg.Services,
+		"HUB_ENGINE_SERVICES_CONFIG":   services,
 		"HUB_ENGINE_LOCAL_PORT":        strconv.Itoa(cfg.LocalPort),
 		"HARDWARE_MEMORY_ARCHITECTURE": cfg.Memory,
 		"HUB_ENGINE_PAIRINGS_DIR":      "",
@@ -166,7 +192,7 @@ func configureDesktop(root, action string) error {
 		if stage {
 			log.Print("Installing monitor-only; no inference listener")
 		}
-	} else if cfg.Services != "" {
+	} else if services != "" {
 		settings["HUB_ENGINE_CONTROL_AVAILABLE"] = "1"
 	}
 	if cfg.Managed {
@@ -220,6 +246,12 @@ func desktopCommand(action string) {
 	}
 	if action == "desktop-run" {
 		return
+	}
+	if action == "desktop-enroll" {
+		if hint := desktopServicesHint(root, os.Getenv("HUB_ENGINE_HUB_URL")); hint != "" {
+			// Print only after the selected LAN or managed enrollment succeeds.
+			defer fmt.Println(hint)
+		}
 	}
 	if os.Getenv("HUB_ENGINE_PAIRINGS_DIR") != "" {
 		runManagedInstallCLI(action == "desktop-stage")

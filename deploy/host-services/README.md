@@ -1,11 +1,13 @@
 # Optional manual service control
 
-On an enrolled Linux inference host, give your LLM assistant the static [Engine
+On an enrolled Linux, macOS or Windows inference host, give your LLM assistant the static [Engine
 Services Skill](../../server/engine/services/SKILL.md) as the daemon user. The
 Hub also serves it at `/engine/services/SKILL.md`, with the
 [schema](../../server/engine/services/config.schema.json) next to it. The Skill
 checks the existing host, asks which services to manage, and prepares one file at
-`$HOME/.config/rinca/engine-services.json`. Restart only the engine daemon to
+`$HOME/.config/rinca/engine-services.json` on Linux, or
+`$HOME/.hub-engine-daemon-desktop/engine-services.json` on macOS and Windows
+(use the private directory created by enrollment). Restart only the engine daemon to
 activate the confirmed config; no re-enrollment is needed.
 
 For manual editing, use the [dedicated GPU](templates/config.example.json) or

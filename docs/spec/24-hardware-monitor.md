@@ -178,9 +178,10 @@ Hub and agent versions.
 ### Opt-in manual services (config v1)
 
 Linux engine daemons look for one host-owned file at
-`$HOME/.config/rinca/engine-services.json` unless `HUB_ENGINE_SERVICES_CONFIG`
-explicitly points at another absolute path ([schema and examples](../../deploy/host-services/README.md)).
-Linux enrollment never chooses or writes service definitions. On successful
+`$HOME/.config/rinca/engine-services.json`; macOS and Windows look in their private
+`.hub-engine-daemon-desktop` installation directory for `engine-services.json`.
+An explicit `HUB_ENGINE_SERVICES_CONFIG` takes precedence ([schema and examples](../../deploy/host-services/README.md)).
+Enrollment never chooses or writes service definitions. On successful
 interactive or non-interactive inference enrollment without either config,
 the final line shows the path and the token-free, static Engine Services Skill
 on the enrolling Hub. The Skill inventories the host read-only, proposes service

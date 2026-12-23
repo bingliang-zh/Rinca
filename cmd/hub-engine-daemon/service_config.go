@@ -59,7 +59,10 @@ func servicesConfigPath() (string, error) {
 	if runtime.GOOS != "linux" {
 		return "", nil
 	}
-	path := privatefs.UserPath(".config/rinca/engine-services.json")
+	return existingServicesConfig(privatefs.UserPath(".config/rinca/engine-services.json"))
+}
+
+func existingServicesConfig(path string) (string, error) {
 	if path == "" {
 		return "", nil
 	}
