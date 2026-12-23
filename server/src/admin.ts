@@ -877,10 +877,11 @@ router.post(paths.admin.engine.enrollments, adminAuth, csrfProtection, (req: Req
   const origin = engineHubOrigin(req);
   if (!origin) { res.status(400).json({ error: 'invalid_origin' }); return; }
   const { id, token } = createEngineEnrollment(hint);
-  // Keep the displayed install command short and familiar to Linux operators.
-  const command = `curl -fsSL '${origin}${paths.engineEnrollSh}?token=${token}' | bash`;
+  const installer = `${origin}${paths.engineEnrollSh}?token=${token}`;
+  const command = `curl -fsSL '${installer}' | bash`;
+  const windowsCommand = `powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-RestMethod '${installer}&shell=powershell')))"`;
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ id, command });
+  res.json({ id, command, windowsCommand });
 });
 
 // Dialed engine devices gate control with a scope bit on the device row

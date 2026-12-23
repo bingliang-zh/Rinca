@@ -11,11 +11,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	monitorv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1"
@@ -231,6 +231,9 @@ var runtimeNumCPU = numCPU
 
 // HostMetrics reads boot identity and uptime.
 func (c *Collector) HostMetrics() (Host, error) {
+	if c.desktop() {
+		return desktopHost()
+	}
 	bootID := "unknown"
 	if text, err := c.readText("proc/sys/kernel/random/boot_id"); err == nil {
 		bootID = SafeText(text, "unknown", 64)
@@ -252,6 +255,9 @@ func (c *Collector) HostMetrics() (Host, error) {
 
 // CPUMetrics reads aggregate utilization, which needs a previous sample.
 func (c *Collector) CPUMetrics() (CPU, []Error) {
+	if c.desktop() {
+		return desktopCPU()
+	}
 	var errors []Error
 	cores := c.CoreCount()
 	cpu := CPU{LogicalCores: cores}
@@ -346,6 +352,9 @@ func (c *Collector) parseProcStat(text string) *float64 {
 
 // MemoryMetrics reads host memory usage.
 func (c *Collector) MemoryMetrics() (Memory, error) {
+	if c.desktop() {
+		return c.desktopMemory()
+	}
 	text, err := c.readText("proc/meminfo")
 	if err != nil {
 		return Memory{Architecture: c.cfg.MemoryArchitecture}, fmt.Errorf("memory counters are missing")
@@ -397,11 +406,10 @@ var mountEscapes = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", 
 
 // StatfsUsage reports capacity for a mount point.
 func StatfsUsage(mountPoint string) (FilesystemUsage, error) {
-	var stat syscall.Statfs_t
-	if err := syscall.Statfs(mountPoint, &stat); err != nil {
+	total, available, err := mountCapacity(mountPoint)
+	if err != nil {
 		return FilesystemUsage{}, err
 	}
-	total, available := statfsCapacity(&stat)
 	used := total - available
 	if used > total {
 		used = total
@@ -415,6 +423,9 @@ func StatfsUsage(mountPoint string) (FilesystemUsage, error) {
 // Filesystems lists local block-device mounts, stable across agent restarts by
 // preferring the device UUID as identity.
 func (c *Collector) Filesystems() ([]Filesystem, []Error) {
+	if c.desktop() {
+		return desktopFilesystems()
+	}
 	relative := "proc/self/mountinfo"
 	if c.cfg.RootFS != "" {
 		relative = "proc/1/mountinfo"
@@ -524,6 +535,9 @@ func (c *Collector) AcceleratorsContext(ctx context.Context) ([]Accelerator, []E
 	cmd := exec.CommandContext(ctx, "nvidia-smi", nvidiaArgs()...)
 	cmd.WaitDelay = 200 * time.Millisecond
 	out, err := cmd.Output()
+	if runtime.GOOS == "darwin" && cmd.Err != nil {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, []Error{{Component: "accelerators", Code: "collector_unavailable"}}
 	}

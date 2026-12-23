@@ -641,7 +641,7 @@ export function HardwareMonitor() {
   const [controlStale, setControlStale] = useState(false);
   const statusSequence = useRef(0);
   const [enrollOpen, setEnrollOpen] = useState(false);
-  const [enrollGenerated, setEnrollGenerated] = useState<{ id: string; command: string } | null>(null);
+  const [enrollGenerated, setEnrollGenerated] = useState<{ id: string; command: string; windowsCommand: string } | null>(null);
   const [enrollRows, setEnrollRows] = useState<EngineEnrollmentRow[]>([]);
   const [enrollEnabled, setEnrollEnabled] = useState<boolean | null>(null);
   const [enrollError, setEnrollError] = useState('');

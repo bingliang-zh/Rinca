@@ -107,7 +107,7 @@ func loadEnrollState(path string) (enrollState, error) {
 // device token. Installers that persist a continuation proof can replay a
 // committed enrollment if the response was lost.
 func Enroll(target enrollTarget) (string, error) {
-	if _, err := devicecompat.ResolveHost(devicecompat.HostID(target.Profile)); err != nil {
+	if _, err := devicecompat.ResolveHost(devicecompat.HostID(target.Profile)); err != nil && target.Profile != "desktop" {
 		return "", fmt.Errorf("set HUB_ENGINE_HOST to a supported local profile: %w", err)
 	}
 	payload, err := json.Marshal(target)
@@ -280,7 +280,7 @@ func runEnrollCLI() {
 		Token:             os.Getenv("HUB_ENGINE_ENROLL_TOKEN"),
 		ContinuationProof: readFirstLine(os.Getenv("HUB_ENGINE_ENROLL_PROOF_FILE")),
 		Hostname:          env("HUB_ENGINE_DEVICE_NAME", hostname),
-		Platform:          "Linux",
+		Platform:          enginePlatform(),
 		Profile:           strings.TrimSpace(os.Getenv("HUB_ENGINE_HOST")),
 		// No detectable engine: enroll as monitor-only and omit the data
 		// plane entirely (spec 63).

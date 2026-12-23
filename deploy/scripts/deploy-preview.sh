@@ -748,12 +748,18 @@ if [[ $SKIP_DOCKER -eq 0 ]]; then
     ARTIFACTS="$(mktemp -d "${TMPDIR:-/tmp}/preview-engine.XXXXXXXX")"
     [[ "$(git -C "$REPO_DIR" rev-parse HEAD)" == "$CANDIDATE_SHA" && -z $(git -C "$REPO_DIR" status --porcelain) ]] \
       || die 'the engine-daemon installer build requires the exact clean candidate checkout'
-    for arch in amd64 arm64; do
-      (cd "$REPO_DIR" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags='-s -w' -o "$ARTIFACTS/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
+    engine_files=()
+    for os in linux darwin windows; do
+      for arch in amd64 arm64; do
+        file="hub-engine-daemon-$os-$arch"
+        if [[ $os == windows ]]; then file+=.exe; fi
+        (cd "$REPO_DIR" && CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags='-s -w' -o "$ARTIFACTS/$file" ./cmd/hub-engine-daemon)
+        engine_files+=("$file")
+      done
     done
     printf '%s\n' "$CANDIDATE_SHA" > "$ARTIFACTS/revision"
-    (cd "$ARTIFACTS" && shasum -a 256 hub-engine-daemon-linux-* revision > SHA256SUMS)
-    tar -C "$ARTIFACTS" -cf - SHA256SUMS revision hub-engine-daemon-linux-amd64 hub-engine-daemon-linux-arm64 \
+    (cd "$ARTIFACTS" && shasum -a 256 "${engine_files[@]}" revision > SHA256SUMS)
+    tar -C "$ARTIFACTS" -cf - SHA256SUMS revision "${engine_files[@]}" \
       | "$SSH_BIN" "$SSH_TARGET" "umask 077; cd '$PREVIEW_DIR' && mkdir '$ENGINE_INSTALLER_STAGE' && tar -xf - -C '$ENGINE_INSTALLER_STAGE'"
     rm -rf -- "$ARTIFACTS"
   fi

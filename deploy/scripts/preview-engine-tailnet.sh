@@ -94,7 +94,7 @@ prepare() {
   install -d -m 0700 "$data" "$runtime"
   local backup
   backup=$(mktemp -d "$runtime/installers-before.XXXXXXXX")
-  for file in hub-engine-daemon-linux-amd64 hub-engine-daemon-linux-arm64; do
+  for file in hub-engine-daemon-{linux,darwin}-{amd64,arm64} hub-engine-daemon-windows-{amd64,arm64}.exe; do
     if [[ -f "$data/$file" ]]; then cp -a -- "$data/$file" "$backup/"; fi
     install -m 0755 "$src/$file" "$data/.$file.next"
     mv -f -- "$data/.$file.next" "$data/$file"
@@ -183,10 +183,10 @@ const https = new URL(process.argv[2]);
     assert.equal(result.status,200);
     const script=await result.text();
     assert(script.includes('HUB_ENGINE_HUB_INSTANCE_ID=') && script.includes('managed-stage'));
-    for (const arch of ['amd64','arm64']) {
-      const r=await get(`binary?arch=${arch}&token=${token}`,'HEAD');
+    for (const os of ['linux','darwin','windows']) for (const arch of ['amd64','arm64']) {
+      const r=await get(`binary?os=${os}&arch=${arch}&token=${token}`,'HEAD');
       assert.equal(r.status,200);
-      const path=`/app/server/data/hub-engine-daemon/hub-engine-daemon-linux-${arch}`;
+      const path=`/app/server/data/hub-engine-daemon/hub-engine-daemon-${os}-${arch}${os==='windows'?'.exe':''}`;
       const artifact=fs.existsSync(path+'.gz') ? path+'.gz' : path;
       assert.equal(Number(r.headers.get('content-length')),fs.statSync(artifact).size);
       assert.equal(r.headers.get('x-engine-artifact-sha256'), require('node:crypto').createHash('sha256').update(fs.readFileSync(artifact)).digest('hex'));
@@ -194,7 +194,7 @@ const https = new URL(process.argv[2]);
   } finally { await revokeEngineEnrollment(id); }
 })().catch(()=>{console.error('Preview engine-daemon installer verification failed');process.exitCode=1});
 JS
-  echo 'Preview engine daemon: linked, managed installer and both architectures verified'
+  echo 'Preview engine daemon: linked, managed installer and all six binaries verified'
 }
 
 case "$phase" in

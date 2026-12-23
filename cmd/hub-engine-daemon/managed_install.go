@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/bingliangWithBots/ai-proxy-hub/internal/enginetailnet"
-	"golang.org/x/sys/unix"
 )
 
 type managedBootstrap struct {
@@ -38,7 +37,7 @@ func managedBootstrapFromEnv() (managedBootstrap, string, string, error) {
 	token := os.Getenv("HUB_ENGINE_ENROLL_TOKEN")
 	host, name := os.Getenv("HUB_ENGINE_HOST"), strings.TrimSpace(os.Getenv("HUB_ENGINE_DEVICE_NAME"))
 	if !identity.Valid() || len(token) != 43 || !credentialPattern.MatchString(token) || !filepath.IsAbs(root) || !privateDir(root) ||
-		(host != "rebecca" && host != "spark") || name == "" || strings.ContainsAny(name, "\r\n") {
+		(host != "rebecca" && host != "spark" && host != "desktop") || name == "" || strings.ContainsAny(name, "\r\n") {
 		return managedBootstrap{}, "", "", errors.New("invalid managed onboarding context")
 	}
 	return managedBootstrap{
@@ -119,7 +118,7 @@ func stageManagedPairing(bootstrap managedBootstrap, dir, token string) error {
 			defer unlock()
 			return stageManagedNode(dir, manifestPath, bootstrap.Manifest, token, proof)
 		}
-		if !errors.Is(err, unix.EWOULDBLOCK) {
+		if !errors.Is(err, errNodeLocked) {
 			return err
 		}
 		// Another process owns the local node. It is never safe to retire
@@ -293,7 +292,7 @@ func runManagedInstallCLI(stage bool) {
 	identity := bootstrap.Manifest.Identity
 	target := enrollTarget{
 		HubURL: identity.BootstrapURL, StateFile: filepath.Join(dir, "enrollment.json"), Token: token,
-		Hostname: bootstrap.DeviceName, Platform: "Linux", Profile: bootstrap.Host, HubInstanceID: identity.HubID,
+		Hostname: bootstrap.DeviceName, Platform: enginePlatform(), Profile: bootstrap.Host, HubInstanceID: identity.HubID,
 		// The managed shell flow exports this when neither the control probe
 		// nor engine discovery found anything to serve.
 		MonitorOnly:       os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1",

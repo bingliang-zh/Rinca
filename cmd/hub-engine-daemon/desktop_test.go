@@ -1,0 +1,65 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestDesktopLANCheckpoint(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HUB_ENGINE_HUB_URL", "http://192.168.1.4")
+	for _, key := range strings.Fields(`HUB_ENGINE_HOST HUB_ENGINE_PORT HUB_ENGINE_DEVICE_NAME HUB_ENGINE_SERVICES_CONFIG
+		HUB_ENGINE_LOCAL_PORT HARDWARE_MEMORY_ARCHITECTURE HUB_ENGINE_PAIRINGS_DIR HUB_ENGINE_CONTROL_AVAILABLE
+		HUB_ENGINE_BIND HUB_ENGINE_ENROLL_STATE_FILE HUB_ENGINE_ENROLL_PROOF_FILE HUB_ENGINE_TOKEN_FILE`) {
+		t.Setenv(key, "")
+	}
+	t.Setenv("HUB_ENGINE_HUB_INSTANCE_ID", "")
+	t.Setenv("HUB_ENGINE_ENROLL_TOKEN", strings.Repeat("x", 43))
+	t.Setenv("HUB_ENGINE_MONITOR_ONLY", "1")
+	if err := configureDesktop(root, "desktop-stage"); err != nil {
+		t.Fatal(err)
+	}
+	proof := readFirstLine(filepath.Join(root, "continuation-token"))
+	if len(proof) != 43 {
+		t.Fatal("missing continuation")
+	}
+	b, err := readPrivate(filepath.Join(root, "runtime.json"), 4096)
+	if err != nil || strings.Contains(string(b), os.Getenv("HUB_ENGINE_ENROLL_TOKEN")) {
+		t.Fatal("unsafe checkpoint")
+	}
+	if err := configureDesktop(root, "desktop-stage"); err != nil || proof != readFirstLine(filepath.Join(root, "continuation-token")) {
+		t.Fatal("retry changed proof", err)
+	}
+	t.Setenv("HUB_ENGINE_ENROLL_TOKEN", strings.Repeat("y", 43))
+	if err := configureDesktop(root, "desktop-stage"); err == nil {
+		t.Fatal("different command replaced pending enrollment")
+	}
+}
+
+func TestDesktopLocalEngine(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			_, _ = w.Write([]byte(`{"data":[{"id":"demo"}]}`))
+		}
+	}))
+	defer s.Close()
+	t.Setenv("HUB_ENGINE_LOCAL_PORT", strings.TrimPrefix(s.URL, "http://127.0.0.1:"))
+	t.Setenv("HUB_ENGINE_SERVICES_CONFIG", "")
+	t.Setenv("HUB_ENGINE_MONITOR_ONLY", "")
+	t.Setenv("HUB_ENGINE_LAN_ADDRESS", "192.168.1.5")
+	cfg, err := newDesktopConfig(false)
+	if err != nil || cfg.MonitorOnly || cfg.Bind != "192.168.1.5" {
+		t.Fatalf("engine not selected: %+v %v", cfg, err)
+	}
+	t.Setenv("HUB_ENGINE_LAN_ADDRESS", "0.0.0.0")
+	if _, err := newDesktopConfig(false); err == nil {
+		t.Fatal("accepted wildcard LAN bind")
+	}
+}

@@ -139,7 +139,7 @@ func fits(pools []*pb.MemoryPool, need budget) bool {
 // The only shell strings executed are operator-authored config values. Never
 // interpolate a Hub parameter or send process output back to a paired Hub.
 func localCommand(ctx context.Context, command string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+	cmd := serviceCommand(ctx, command)
 	cmd.WaitDelay = 200 * time.Millisecond
 	return cmd
 }
