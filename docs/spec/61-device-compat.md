@@ -22,6 +22,12 @@ LaunchAgent or scheduled task. Both support auth-on pairings and auth-off LAN
 without storing the install token. Report `macOS` or `Windows` and profile
 `desktop`. Discover the loopback OpenAI-compatible engine on port 8080
 (`HUB_ENGINE_LOCAL_PORT` override); absent a model, default to monitor-only.
+Agent binaries must not embed an operator's home directory. Resolve default
+enrollment and hardware-control paths relative to the runtime user's home,
+retaining the existing relative service paths. Explicit environment paths take
+precedence. Without an absolute home, require an explicit enrollment state
+path rather than writing credentials in the working directory.
+
 An explicit `HUB_ENGINE_SERVICES_CONFIG` enables the local service catalog
 (`/bin/sh` or Windows `cmd.exe`); Linux mode switching is not probed.
 Desktop telemetry covers uptime, CPU, RAM and home volume; Apple Silicon

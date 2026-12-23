@@ -78,6 +78,10 @@ jobs:
                 -o "../bundle/$file" ./cmd/hub-engine-daemon
             done
           done
+      - name: Check raw installers before building images
+        env:
+          PUBLICATION_DENYLIST: ${{ secrets.PUBLICATION_DENYLIST }}
+        run: python3 deploy/scripts/publication_scan.py --installers-only bundle
       - uses: docker/setup-buildx-action@v3
       - name: Stage both OCI images locally, without pushing any layers or caches
         run: |
