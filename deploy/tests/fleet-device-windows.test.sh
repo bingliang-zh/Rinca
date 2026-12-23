@@ -69,11 +69,21 @@ begin_stage lab-certificates
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Fleet Windows Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
+# Schannel requires revocation information for both the health probe and
+# the served connector's curl.exe download. Publish a signed, empty CRL.
+crl_url=http://127.0.0.1:18087/lab.crl
+(
+  cd "$work"
+  : > issued.txt
+  printf '[ca]\ndefault_ca=lab\n[lab]\ndatabase=issued.txt\ndefault_md=sha256\n' > ca.cnf
+  openssl ca -batch -gencrl -config ca.cnf -cert public/ca.pem -keyfile ca.key -crldays 2 -out lab.pem
+  openssl crl -in lab.pem -outform DER -out public/lab.crl
+)
 sign() {
   local dir=$1 names=$2
   mkdir -p "$dir"
   openssl req -newkey rsa:2048 -nodes -subj '/CN=lab fixture service' -keyout "$dir/server.key" -out "$dir/request" >/dev/null 2>&1
-  printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\n' "$names" > "$dir/extensions"
+  printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\ncrlDistributionPoints=URI:%s\n' "$names" "$crl_url" > "$dir/extensions"
   openssl x509 -req -days 2 -in "$dir/request" -CA "$work/public/ca.pem" -CAkey "$work/ca.key" \
     -set_serial "0x$(openssl rand -hex 12)" -extfile "$dir/extensions" -out "$dir/server.pem" >/dev/null 2>&1
 }
@@ -227,7 +237,7 @@ begin_stage hub-ingress
 # Use the Hub and Gateway binaries from the same Linux runtime image, not
 # Windows-built host files. The connector digest-checks the served release.
 docker run -d --name "$hub" --network win-fleet --network-alias compat-hub.test --user 0 \
-  -p 127.0.0.1:4443:4443 \
+  -p 127.0.0.1:4443:4443 -p 127.0.0.1:18087:18087 \
   -v "$win_work\\hub:/lab-hub:ro" -v "$win_work\\public:/lab-public:ro" -v "$win_work\\hub-data:/lab-state/data" \
   -v "$win_work\\dev:/lab-work" \
   -v "$(cygpath -w "$fixtures"):/lab-fixtures:ro" \
@@ -238,6 +248,14 @@ docker run -d --name "$hub" --network win-fleet --network-alias compat-hub.test 
   -e HUB_HEADSCALE_USER_ID=1 -e HUB_HEADSCALE_TAG=tag:engine \
   -e NODE_EXTRA_CA_CERTS=/lab-public/ca.pem -e SSL_CERT_FILE=/lab-public/ca.pem \
   --entrypoint bash "$hub_image" -ec 'mkdir -p /lab-state/data/hub-engine-daemon; ln -sf /lab-public/hub-engine-daemon-linux-* /lab-state/data/hub-engine-daemon/; node /lab-fixtures/tls-proxy.cjs & exec node --disable-warning=ExperimentalWarning dist/server.js' >/dev/null
+docker exec -d "$hub" node -e '
+  const crl = require("fs").readFileSync("/lab-public/lab.crl");
+  require("http").createServer((req, res) => {
+    res.writeHead(200, {"Content-Type": "application/pkix-crl"});
+    res.end(crl);
+  }).listen(18087, "0.0.0.0");'
+retry 10 curl -fsS --max-time 3 "$crl_url" -o "$work/fetched.crl"
+cmp "$work/public/lab.crl" "$work/fetched.crl"
 docker exec -d -e HUB_ENGINE_INSTANCE_ID_FILE=/lab-hub/hub-id \
   -e HUB_INGRESS_STATE_DIR=/lab-state/ingress -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443 \
   -e HUB_INGRESS_JOIN_KEY_FILE=/lab-hub/ingress-key -e HUB_INGRESS_UPSTREAM=127.0.0.1:4100 \
