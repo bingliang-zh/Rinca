@@ -46,17 +46,26 @@ func TestTerminalRingEvictionForcesReset(t *testing.T) {
 		ring.Append(chunk)
 	}
 	retained := ring.Bytes()
-	if retained > terminalRingBytes || retained >= 20*len(chunk) {
-		t.Fatalf("retained %d bytes, want the ring trimmed to its %d-byte budget", retained, terminalRingBytes)
+	if retained > terminalRingBytes+terminalPinnedBytes || retained >= 20*len(chunk) {
+		t.Fatalf("retained %d bytes, want the ring trimmed to its %d-byte budget plus the %d-byte pinned head", retained, terminalRingBytes, terminalPinnedBytes)
 	}
-	page := ring.Read(1)
+	// A reader inside the evicted span between the pinned head and the
+	// surviving window is reset rather than silently handed a gap.
+	page := ring.Read(10)
 	if !page.Reset {
-		t.Fatal("a cursor behind the evicted window must report reset")
+		t.Fatal("a cursor inside the evicted window must report reset")
 	}
 	// The reset read resumes at the oldest retained byte, not at the reader's
 	// stale cursor.
 	if page.Cursor <= 2 {
 		t.Fatalf("reset read resumed at cursor %d, want the newest retained position", page.Cursor)
+	}
+	// The pinned prefix survives: a fresh subscriber replaying from zero gets
+	// a reset whose data starts with the stream's first bytes (the worker's
+	// mode-setting sequences) ahead of the surviving window.
+	head := ring.Read(0)
+	if !head.Reset || !strings.HasPrefix(head.Data, strings.Repeat("x", terminalChunkRunes)) {
+		t.Fatalf("the pinned head must survive trimming: reset=%v head=%q", head.Reset, head.Data[:min(40, len(head.Data))])
 	}
 	if latest := ring.Read(ring.Cursor() - 1); latest.Reset || latest.Cursor != ring.Cursor() {
 		t.Fatalf("a cursor inside the retained window must not reset: %+v", latest)

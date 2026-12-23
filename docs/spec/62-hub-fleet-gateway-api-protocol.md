@@ -246,7 +246,7 @@ independent terminals. Presence is best-effort, not a lock.
 
 ## 事件流与恢复
 
-`session.subscribe` 成功后返回 `{subscription, snapshot, cursor}`。订阅事件的结构为 `{v:1,type:"event",subscription,cursor,"event":<Pi event>}`。游标是不透明的，并在该订阅内有序。
+`session.subscribe` 成功后返回 `{subscription, snapshot, cursor}`。订阅事件的结构为 `{v:1,type:"event",op:"session.event",subscription,"event":<Pi event>}`（Hub 的设备传输按 `op` 分发；缺少 `op` 的帧会被丢弃）。游标是不透明的，并在该订阅内有序。
 
 Gateway 建立快照与事件的边界，在订阅响应发出之前缓冲边界之后的事件，不能漏掉两者之间的更新。缓冲区必须有上限；无法保证连续性时终止订阅并要求重新获取快照。
 
