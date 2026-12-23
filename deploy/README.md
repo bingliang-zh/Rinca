@@ -36,7 +36,13 @@ session is needed.
 ## Private local installation
 
 Run from a Git checkout **on the Docker host** with Bash, Python 3.9+, Docker
-Compose v2, curl, shasum, Go (local builds) and ORAS (published builds).
+Compose v2, curl, shasum, tar, gzip and ORAS (published builds only).
+There is no host Go or Buildx installation. For trusted local builds the
+installer runs a pinned Docker CLI + Buildx image with `--rm`, read-only
+source and the local Docker Unix socket (full daemon access). Docker Engine
+must support BuildKit. Go runs inside the build stage, without the socket.
+The build images and Docker cache may remain for reuse; no builder service
+is installed. Published builds skip these tools entirely.
 
 ```bash
 # First install, only on an access-controlled LAN: disables authentication!

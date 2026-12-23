@@ -12,7 +12,8 @@ Run on the Docker host. First install requires an explicit auth mode:
   off   trusted private LAN only; no login, no Headscale
   on    requires managed Headscale settings in the instance .env
 Default: $HOME/.rinca, latest origin/main. Reuse a matching verified Actions
-build or compile locally if none exists. An explicit run must verify.
+build or compile in temporary Docker containers if none exists. Local builds
+require a local Docker socket, not host Go or Buildx. An explicit run must verify.
 HELP
 }
 
@@ -75,8 +76,28 @@ backup_instance() {
   phase "verified backup: $backup"
 }
 
+build_local_images() {
+  local socket=$1 cli labels builder
+  # Only this pinned CLI gets the daemon socket. No host home, credentials,
+  # or instance directory is mounted. Build stages receive just their context.
+  cli=docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+  builder=(docker run --rm -i --entrypoint docker
+    --mount "type=bind,src=$socket,dst=/var/run/docker.sock"
+    --mount "type=bind,src=$tmp/source,dst=/src,readonly" -w /src "$cli" buildx)
+  "${builder[@]}" inspect --bootstrap </dev/null || fail 'Check local Docker socket access, BuildKit support and Docker Hub connectivity'
+  # Keep rollback images addressable even on a rebuild of the same revision.
+  hub="rinca-local-hub:$revision-$operation"
+  pi="rinca-local-pi:$revision-$operation"
+  labels=(--label "org.opencontainers.image.revision=$revision" --label "org.opencontainers.image.version=$version")
+  "${builder[@]}" build --load "${labels[@]}" -t "$hub" --target "$target" . </dev/null
+  "${builder[@]}" build --load "${labels[@]}" -t "$pi" -f deploy/pi-agent/Dockerfile . </dev/null
+  # Stream the scratch stage to the host user; no root-owned bind-mount output.
+  "${builder[@]}" build --output type=tar,dest=- -f - . < "$scripts/local-installers.Dockerfile" |
+    tar -xf - -C "$tmp"
+}
+
 stage_images() {
-  local arch labels
+  local arch socket
   arch=$(docker info --format '{{.Architecture}}')
   cd "$repo"
   # The private staging directory stays 0700. Allow non-root image users to
@@ -87,14 +108,18 @@ stage_images() {
     read -r hub pi < "$tmp/images"
     bash "$scripts/stage-preview-images.sh" "$revision" "$version" "$target" "$hub" "$pi" 0 digest-only
   else
-    phase "building $revision locally"
-    # A rebuild of the same revision can have a different image ID. Do not
-    # displace a running image before its rollback tag has been recorded.
-    hub="rinca-local-hub:$revision-$operation"
-    pi="rinca-local-pi:$revision-$operation"
-    labels=(--label "org.opencontainers.image.revision=$revision" --label "org.opencontainers.image.version=$version")
-    docker build "${labels[@]}" -t "$hub" --target "$target" "$tmp/source"
-    docker build "${labels[@]}" -t "$pi" -f "$tmp/source/deploy/pi-agent/Dockerfile" "$tmp/source"
+    phase "building $revision in temporary Docker containers"
+    if [[ -z ${DOCKER_CONTEXT:-} && -n ${DOCKER_HOST:-} ]]; then
+      socket=$DOCKER_HOST
+    else
+      socket=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+    fi
+    [[ $socket == unix:///* ]] || fail 'Local builds require a local Unix Docker socket; use a verified artifact for other contexts'
+    # On Docker Desktop the socket bind source is inside the Linux VM.
+    if [[ $(docker info --format '{{.OperatingSystem}}') == 'Docker Desktop'* ]]; then
+      socket=unix:///var/run/docker.sock
+    fi
+    build_local_images "${socket#unix://}"
     python3 "$scripts/local_source.py" installers "$tmp" "$revision" "$version" "$target" \
       "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$hub")" \
       "$(docker image inspect -f '{{.Id}}' "$hub")" "$(docker image inspect -f '{{.Id}}' "$pi")"
