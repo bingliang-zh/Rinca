@@ -384,7 +384,7 @@ export async function startServiceOperation(id: string, input: unknown) {
     const { status } = await request(target);
     const row = status?.panel?.rows.find(entry => entry.id === input.id);
     if (!row) throw new HardwareControlError(400, 'unknown_service');
-    if (input.action === 'start') {
+    if (input.action === 'start' && row.state !== 'running') {
       for (const key of ['ramMiB', 'vramMiB', 'unifiedMiB'] as const) {
         const need = row.memoryBudget?.[key] ?? 0;
         const pool = status?.panel?.pools.find(p => p.kind === key);

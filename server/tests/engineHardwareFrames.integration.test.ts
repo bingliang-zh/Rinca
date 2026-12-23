@@ -87,12 +87,13 @@ const settled = (ms = 60) => new Promise<void>(resolve => setTimeout(resolve, ms
 
 it('shares one enrollment across independent model routes and accepts only declared service actions', async () => {
   const { id, token } = await enrollEngineDevice('multi');
+  let running = false, free = 4096;
   const { socket, ops } = await connectDaemon(token, {
     'hardware.get_status': () => ({ ...statusResult(), modes: [], panel: {
-      pools: [{ kind: 'unifiedMiB', total: 128000, free: 4096 }],
-      rows: [{ id: 'second', name: 'Second', isLlm: true, state: 'stopped', memoryBudget: { unifiedMiB: 2048 } }],
+      pools: [{ kind: 'unifiedMiB', total: 128000, free }],
+      rows: [{ id: 'second', name: 'Second', isLlm: true, state: running ? 'running' : 'stopped', memoryBudget: { unifiedMiB: 2048 } }],
     } }),
-    'hardware.set_mode': () => ({ operation: { id: 'op', phase: 'start', state: 'OPERATION_STATE_PENDING' } }),
+    'hardware.set_mode': () => ({ operation: { id: 'op', phase: 'start', state: running ? 'OPERATION_STATE_COMPLETE' : 'OPERATION_STATE_PENDING' } }),
   });
   try {
     socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: true,
@@ -107,7 +108,11 @@ it('shares one enrollment across independent model routes and accepts only decla
     expect(target.panel?.rows[0].memoryBudget.unifiedMiB).toBe(2048);
     await expect(control.startServiceOperation(target.targetId, { id: 'unknown', action: 'start' })).rejects.toMatchObject({ statusCode: 400 });
     await expect(control.startServiceOperation(target.targetId, { id: 'second', action: 'start' })).resolves.toMatchObject({ state: 'pending' });
-    expect(ops.filter(op => op === 'hardware.set_mode')).toHaveLength(1);
+    free = 512;
+    await expect(control.startServiceOperation(target.targetId, { id: 'second', action: 'start' })).rejects.toMatchObject({ statusCode: 409 });
+    running = true;
+    await expect(control.startServiceOperation(target.targetId, { id: 'second', action: 'start' })).resolves.toMatchObject({ state: 'complete' });
+    expect(ops.filter(op => op === 'hardware.set_mode')).toHaveLength(2);
   } finally { socket.close(); await settled(); }
 });
 

@@ -195,7 +195,9 @@ allocators or system limits. Before a start the device rechecks the same Hub
 policy against fresh telemetry and outstanding starts, under a shared lock across
 pairings. Never subtract running estimates from measured free memory. Host RAM
 and dedicated VRAM are independent; unified hosts count one shared pool once.
-Missing required readings block starts, not stops. v1 targets one dedicated GPU;
+Missing required readings block new starts, not stops. A repeated start on a
+running service needs no additional budget; the device still checks the current
+state under the lock before acknowledging the request. v1 targets one dedicated GPU;
 do not pool unrelated GPUs. Ungated services omit the budget.
 
 One registration owns several independent LLM routes. Only `isLlm: true`
