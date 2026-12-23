@@ -366,7 +366,7 @@ import hashlib, os, sys
 root = sys.argv[1]
 members = [('app/' + n, os.path.join(root, 'app', n)) for n in
            ('pi-images.js', 'pi-native-worker.mjs', 'pi-path.mjs', 'pi-provider.js',
-            'pi-reply.js', 'pi-ui-component.js', 'pi-ui-dialogs.js')]
+            'pi-reply.js', 'pi-transcript-sync.js', 'pi-ui-component.js', 'pi-ui-dialogs.js')]
 members += [('bin/hub-fleet-gateway-' + p, os.path.join(root, 'bin', 'hub-fleet-gateway-' + p))
             for p in ('darwin-arm64', 'darwin-amd64', 'linux-arm64', 'linux-amd64',
                       'windows-amd64.exe')]

@@ -11,7 +11,7 @@ sha256 and every member digest, and install
     ~/.hub-fleet-gateway/app/*.js|*.mjs          # Node Pi worker sidecar
     ~/.hub-fleet-gateway/app/pi-provider.js      # local-Pi Hub import (setup tool)
 
-The six `pi-*` sidecar files in this directory are product code shipped
+The seven `pi-*` sidecar files in this directory are product code shipped
 inside `app/`: Pi itself requires them in-process, so they stay Node and are
 never rewritten (spec 61). `hub-fleet-gateway run` spawns
 `node app/pi-native-worker.mjs` per Pi session. The retired Node gateway

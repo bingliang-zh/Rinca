@@ -561,7 +561,7 @@ flowchart TB
     subgraph FEET["设备侧 · 两种模式同一套 agent"]
         subgraph FGD["Fleet 设备: hub-fleet-gateway (Go)"]
             FTSN["内嵌 tsnet 节点 (每个 auth-on 配对一个, 独立状态目录)"]
-            SIDE["Node Pi worker sidecar (文件不变)"]
+            SIDE["Node Pi worker sidecar"]
         end
         subgraph ENG["Engine 设备: hub-engine-daemon (Go)"]
             ETSN["内嵌 tsnet 节点 (仅 auth-on 配对)"]
@@ -597,7 +597,7 @@ flowchart TB
 ```
 
 The fleet gateway is a single Go program; Pi itself stays a Node
-application run through the unchanged worker sidecar, whose seam is
+application run through the worker sidecar, whose seam is
 loopback TCP plus a JSON-lines RPC. The Go process owns the worker's
 pseudo-terminal per the validated Windows experiment (spec 61's worker
 process launch and PTY contract).
@@ -613,7 +613,7 @@ flowchart LR
         PT["PTY: Unix pty (macOS/Linux) 或 charmbracelet ConPTY (Win10 1809+)"]
         PP["os/exec 纯管道: pi -p / 探针, 无 PTY"]
     end
-    subgraph SC["Node Pi worker sidecar: 文件与 Pi in-process API 不变"]
+    subgraph SC["Node Pi worker sidecar"]
         WKR["pi-native-worker.mjs"]
         SDK["Pi SDK in-process + InteractiveMode TUI"]
     end
@@ -627,7 +627,9 @@ flowchart LR
     LCH -->|"非交互操作"| PP
     PT <-->|"终端字节流 + resize (ConPTY 会重写控制序列)"| WKR
     WKR <-->|"loopback TCP + 32 字节随机 token + JSON-lines RPC"| OPS
-    WKR --> SDK
+    WKR -->|"原生恢复同一会话"| SDK
+    SDK <--> TRANSCRIPT[("Pi session.jsonl")]
+    SSH["SSH 终端 Pi"] <--> TRANSCRIPT
     NOTE -.-> PT
 ```
 

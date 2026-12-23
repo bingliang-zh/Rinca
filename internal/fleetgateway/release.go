@@ -33,6 +33,7 @@ var SidecarProgramFiles = []string{
 	"pi-native-worker.mjs",
 	"pi-path.mjs",
 	"pi-reply.js",
+	"pi-transcript-sync.js",
 	"pi-ui-component.js",
 	"pi-ui-dialogs.js",
 }

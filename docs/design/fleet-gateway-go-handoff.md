@@ -107,8 +107,8 @@ sidecar files.
   drives a live old->new->rollback of the running service. The deleted
   `e2e/fleet-gateway-upgrade` scenario drove the retired Node pipeline and
   cannot be repointed; rebuild it against the Go layout as the next suite.
-- **Unit coverage for the six sidecar files (OWED)**: pi-images.js,
-  pi-path.mjs, pi-reply.js, pi-ui-component.js, pi-ui-dialogs.js,
+- **Unit coverage for the seven sidecar files (OWED)**: pi-images.js,
+  pi-path.mjs, pi-reply.js, pi-transcript-sync.js, pi-ui-component.js, pi-ui-dialogs.js,
   pi-native-worker.mjs still ship in the release layout as product code,
   but their only unit suites are the frozen copies under
   `e2e/vendor/hub-fleet-gateway-legacy/test/` (pi-images/pi-path/pi-reply/

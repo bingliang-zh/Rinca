@@ -27,13 +27,17 @@ vitest (assertions, one language)
   Pi image with `e2e/steering/entrypoint.sh`: a fixture streaming model holds a
   turn open while the test steers through the real Pi TUI terminal-input route).
 - `session-title.spec.ts` — the Fleet session-title scenario (reuses the Pi
-  image with `e2e/session-title/entrypoint.sh`). The only browser scenario: the
+  image with `e2e/session-title/entrypoint.sh`). In this browser scenario the
   hub serves the real built `/app` SPA (the harness copies `public/app` into
   the container — the image build context excludes it, so run the bundle build
   first; `npm test` does that via `pretest`), and a host-side Playwright
   Chromium drives the real Fleet UI while assertions also re-check the hub
   snapshots over HTTP. Titles change through Pi's real `/name` TUI route, never
   by patching hub state.
+- `session-handoff.spec.ts` — the Fleet ↔ terminal Pi handoff, using the real
+  Go Gateway and browser from the TUI wheel lab. A separate `pi --session`
+  process in the device container stands in for an SSH login. Chat must update
+  live, continue the same history, and recover it after the worker exits.
 - `chat-paging.spec.ts` — the Fleet chat upward-scroll scenario (reuses the Pi
   image with `e2e/chat-paging/entrypoint.sh`). The device side is a mock
   (`e2e/chat-paging/device.mjs`) that speaks the real gateway protocol with

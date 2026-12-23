@@ -98,6 +98,15 @@ stop the process. On normal Gateway shutdown or restart, stop Pi processes it
 started; independently started terminal Pi processes are unaffected. Handling
 unexpected Gateway crashes and residual processes remains to be designed.
 
+Fleet and terminal Pi (including over SSH) resume the same persisted session
+as native Pi would. After an external turn, an idle worker refreshes open
+Chat views and resumes before accepting a new turn. Pi owns the active path:
+`/tree` stays in the same file; `/fork` creates a separate session. Unsaved
+navigation and simultaneous writers are not synchronized. Do not interrupt
+an active turn or start a new one on stale context if resume fails. When a
+persisted worker exits, reopen it on the next Chat subscription, snapshot or
+fresh terminal read, and keep existing Chat subscriptions receiving changes.
+
 Hub stores workspace and layout. A Gateway disconnection does not delete the
 device, workspace, or layout; Fleet shows the device as disconnected. When a client reconnects, Hub restores them,
 uses the session reference to request current messages, execution state and

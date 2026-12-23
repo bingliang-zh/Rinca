@@ -5,7 +5,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 dest=${1:?missing device release directory}
 bundle=${COMPAT_LAB_GATEWAY_BIN_DIR:-}
 mkdir -p "$dest/bin" "$dest/app"
-for program in pi-images.js pi-native-worker.mjs pi-path.mjs pi-provider.js pi-reply.js pi-ui-component.js pi-ui-dialogs.js; do
+for program in pi-images.js pi-native-worker.mjs pi-path.mjs pi-provider.js pi-reply.js pi-transcript-sync.js pi-ui-component.js pi-ui-dialogs.js; do
   cp "$root/hub-fleet-gateway/$program" "$dest/app/"
 done
 cp "$root/hub-fleet-gateway/connect.sh" "$root/hub-fleet-gateway/connect.ps1" "$dest/"

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import readline from 'node:readline';
 import { installedPi } from './pi-path.mjs';
 import replies from './pi-reply.js';
+import sync from './pi-transcript-sync.js';
 import dialogs from './pi-ui-dialogs.js';
 import components from './pi-ui-component.js';
 import images from './pi-images.js';
@@ -17,6 +18,7 @@ const factory = async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => 
 const sessionManager = options.sessionFile ? pi.SessionManager.open(options.sessionFile, undefined, options.cwd) : pi.SessionManager.create(options.cwd);
 const runtime = await pi.createAgentSessionRuntime(factory, { cwd: options.cwd, agentDir: pi.getAgentDir(), sessionManager });
 const ui = new pi.InteractiveMode(runtime, { startupDiagnostics: runtime.diagnostics, modelFallbackMessage: runtime.modelFallbackMessage });
+const syncTranscript = sync.createTranscriptSync(runtime, pi, options.cwd);
 let localUi = false;
 const broker = dialogs.createDialogBroker(scheduleUi);
 const componentBridge = components.createComponentBridge(ui);
@@ -96,12 +98,16 @@ runtime.setRebindSession(async session => {
   scheduleUi(true);
 });
 observeSession(runtime.session);
+// A successful native resume notifies Chat through the rebind hook above.
+// Busy sessions and unfinished writes are checked again on the next tick.
+setInterval(() => { void syncTranscript().catch(() => {}); }, 1000).unref();
 void ui.run().catch(() => process.exit(1));
 send({ ready: true });
 readline.createInterface({ input: socket }).on('line', async line => {
   let request;
   try {
     request = JSON.parse(line);
+    if (['state', 'messages', 'prompt'].includes(request.op)) await syncTranscript();
     const session = runtime.session;
     let result;
     switch (request.op) {
