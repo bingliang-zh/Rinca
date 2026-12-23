@@ -68,7 +68,7 @@ export function ServiceControlPanel({ rows, gpuTotalMiB, onToggle, onClose }: {
           <span className={styles.rowState}>{pending
             ? <CircularProgress size={13} aria-label={`${STATE_LABEL[row.state]} ${row.label}`} />
             : STATE_LABEL[row.state]}{row.state === 'failed' && <small className={styles.failedNote}>exit 1 · logs</small>}</span>
-          <KnobSwitch className={styles.rowKnob} label={`${running ? 'Stop' : 'Start'} ${row.label}`} checked={running}
+          <KnobSwitch label={`${running ? 'Stop' : 'Start'} ${row.label}`} checked={running} size="compact"
             disabled={pending || (!running && startDisabled)} checkedSide="right"
             onToggle={(next) => void onToggle(row.id, next)}
             icon={<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>}
