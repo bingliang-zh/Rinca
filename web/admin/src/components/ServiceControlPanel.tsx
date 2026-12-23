@@ -1,89 +1,96 @@
-import { CircularProgress, IconButton } from '@mui/material';
+import { useState } from 'react';
+import { CircularProgress, IconButton, Popover } from '@mui/material';
 import SettingsIcon from '@mui/icons-material/Settings';
 import { KnobSwitch } from '@hub/shared';
+import type { ManualPanel, PoolKind } from '../../../../server/src/hardwareControl';
 import styles from './ServiceControlPanel.module.css';
 
-/** One managed service/model on a host, as reported by its control script. */
-export type ServiceControlRow = {
-  id: string;
-  label: string;
-  /** Backend/engine badge, e.g. basalt, breeze-tts, docker. */
-  backend: string;
-  state: 'running' | 'stopped' | 'starting' | 'stopping' | 'failed';
-  /** VRAM the service declares it needs, MiB; null when it never touches the GPU. */
-  gpuMiB: number | null;
-  /** Why a start is refused even though the budget says it fits. */
-  blocked?: string | null;
-  /** Suggest which running service would free enough VRAM, by id. */
-  yieldTo?: string | null;
-};
+export type { ManualPanel };
+type Service = ManualPanel['rows'][number];
+type Action = 'start' | 'stop';
+const poolNames = { ramMiB: 'RAM', vramMiB: 'VRAM', unifiedMiB: 'Unified' };
+const states = { running: 'Running', stopped: 'Stopped', starting: 'Starting…', stopping: 'Stopping…', unknown: 'Unknown' };
+const gib = (n: number) => `${(n / 1024).toFixed(1)} GiB`;
 
-const STATE_LABEL: Record<ServiceControlRow['state'], string> = {
-  running: 'Running', stopped: 'Stopped', starting: 'Starting…', stopping: 'Stopping…', failed: 'Failed',
-};
-
-function gib(mib: number): string {
-  return `${(mib / 1024).toFixed(1)} GiB`;
+function budgetHint(row: Service, pools: ManualPanel['pools']) {
+  const hints: string[] = [];
+  let blocked = false;
+  for (const key of Object.keys(poolNames) as PoolKind[]) {
+    const need = row.memoryBudget[key];
+    if (!need) continue;
+    const pool = pools.find(p => p.kind === key);
+    const free = pool?.free === undefined ? null : Math.max(0, pool.free - pool.headroom - pool.pending);
+    const short = free === null || need > free;
+    blocked ||= short;
+    hints.push(`${poolNames[key]} · ${gib(need)} budget · ${free === null ? 'unavailable' : `${gib(free)} available`}`
+      + (short && free !== null && row.state === 'stopped' ? ` · short ${need - free} MiB` : ''));
+  }
+  return { blocked, hint: hints.join('\n') || 'No memory budget specified' };
 }
 
-export function ServiceControlPanel({ rows, gpuTotalMiB, onToggle, onClose }: {
-  rows: ServiceControlRow[];
-  /** Total VRAM; the free figure is derived from running GPU services. */
-  gpuTotalMiB: number;
-  onToggle: (id: string, next: boolean) => Promise<void> | void;
-  onClose: () => void;
-}) {
-  const usedMiB = rows.reduce((sum, row) => sum + (row.state === 'running' || row.state === 'starting' ? row.gpuMiB ?? 0 : 0), 0);
-  const freeMiB = gpuTotalMiB - usedMiB;
-  const usedPercent = gpuTotalMiB === 0 ? 0 : Math.min(100, (usedMiB / gpuTotalMiB) * 100);
-  return <div className={styles.panel} role="dialog" aria-label="Services and GPU budget">
-    <header className={styles.head}>
-      <div className={styles.headTop}>
-        <div className={styles.budget} tabIndex={0} data-tooltip={`${gib(usedMiB)} reserved by running services · ${gib(freeMiB)} free`}>
-          <small>GPU BUDGET</small>
-          <strong>{gib(usedMiB)} <span>/ {gib(gpuTotalMiB)}</span></strong>
-        </div>
-        <button type="button" className={styles.icon} onClick={onClose} aria-label="Close">✕</button>
-      </div>
-      <div className={styles.budgetTrack} role="img" aria-label={`GPU budget ${Math.round(usedPercent)} percent used`}><div className={styles.budgetFill} style={{ width: `${usedPercent}%` }} /></div>
-    </header>
-    <ul className={styles.list}>
-      {rows.map((row) => {
-        const pending = row.state === 'starting' || row.state === 'stopping';
-        const running = row.state === 'running' || row.state === 'starting';
-        // A start is disabled when the ledger says the VRAM is not there, or
-        // the row reports its own blocker; stopping is always allowed.
-        const startDisabled = (row.gpuMiB !== null && !running && row.gpuMiB > freeMiB) || Boolean(row.blocked);
-        const yieldRow = row.yieldTo ? rows.find((r) => r.id === row.yieldTo) : null;
-        const tip = row.gpuMiB === null
-          ? 'No GPU memory needed'
-          : `${gib(row.gpuMiB)} needed · ${gib(freeMiB)} free${startDisabled && !running
-            ? yieldRow ? ` — stop ${yieldRow.label} to free ${gib(yieldRow.gpuMiB ?? 0)}` : ' — not enough free VRAM'
-            : ''}${row.blocked ? ` · ${row.blocked}` : ''}`;
-        return <li key={row.id} className={styles.row} data-state={row.state} tabIndex={0} data-tooltip={tip}>
-          <div className={styles.rowName}>
-            <strong>{row.label}</strong>
-            <small>{row.backend}</small>
-          </div>
-          <span className={styles.rowState}>{pending
-            ? <CircularProgress size={13} aria-label={`${STATE_LABEL[row.state]} ${row.label}`} />
-            : STATE_LABEL[row.state]}{row.state === 'failed' && <small className={styles.failedNote}>exit 1 · logs</small>}</span>
-          <KnobSwitch label={`${running ? 'Stop' : 'Start'} ${row.label}`} checked={running} size="compact"
-            disabled={pending || (!running && startDisabled)} checkedSide="right"
-            onToggle={(next) => void onToggle(row.id, next)}
-            icon={<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>}
-            checkedIcon={<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>} />
-        </li>;
-      })}
-    </ul>
+function Pool({ pool }: { pool: ManualPanel['pools'][number] }) {
+  const { kind, free, total, headroom, pending } = pool;
+  const used = total && free !== undefined ? Math.max(0, total - free) : null;
+  return <div className={styles.budget} tabIndex={0} data-tooltip={`${gib(headroom)} headroom · ${gib(pending)} pending`}>
+    <div className={styles.headTop}><small>{poolNames[kind]}</small>
+      <strong>{used !== null && total ? <>{gib(used)} <span>/ {gib(total)}</span></> : 'Unavailable'}</strong>
+    </div>
+    <div className={styles.budgetTrack}><div className={styles.budgetFill} style={{ width: `${used !== null && total ? used / total * 100 : 0}%` }} /></div>
   </div>;
 }
 
-/** The ⚙ opener that replaces the old header mode switch. */
-export function ServiceSettingsButton({ onClick, attention = false }: { onClick: (anchor: HTMLElement) => void; attention?: boolean }) {
-  return <IconButton size="small" color="inherit" className={styles.gear} data-attention={attention || undefined}
-    data-tooltip={attention ? 'Services · attention needed' : 'Services and GPU budget'}
-    aria-label="Service controls" onClick={(event) => onClick(event.currentTarget)}>
-    <SettingsIcon fontSize="small" />
-  </IconButton>;
+export function ServiceControls({ panel, stale = false, onToggle, initiallyOpen = false }: {
+  panel: ManualPanel; stale?: boolean; onToggle: (id: string, action: Action) => Promise<void>; initiallyOpen?: boolean;
+}) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [open, setOpen] = useState(initiallyOpen);
+  const [sending, setSending] = useState<Record<string, Action | undefined>>({});
+  const [failed, setFailed] = useState<string | null>(null);
+  async function toggle(id: string, action: Action) {
+    setFailed(null);
+    setSending(prev => ({ ...prev, [id]: action }));
+    try { await onToggle(id, action); }
+    catch { setFailed(id); }
+    finally { setSending(prev => ({ ...prev, [id]: undefined })); }
+  }
+  return <>
+    <IconButton size="small" color="inherit" aria-label="Service controls" aria-expanded={open} aria-haspopup="dialog"
+      className={styles.gear} data-attention={stale || undefined} data-tooltip="Services and memory budget"
+      ref={setAnchor} onClick={() => setOpen(true)}><SettingsIcon fontSize="small" /></IconButton>
+    <Popover open={open && !!anchor} anchorEl={anchor} onClose={() => setOpen(false)} marginThreshold={12}
+      anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      slotProps={{ paper: { className: styles.paper } }}>
+      <div className={styles.panel} role="dialog" aria-label="Services and memory budget">
+        <header className={styles.head}>
+          <div className={styles.headTop}><span>MEMORY BUDGET</span>
+            <button type="button" className={styles.icon} onClick={() => setOpen(false)} aria-label="Close">✕</button>
+          </div>
+          {stale ? <span role="alert">Status unavailable</span> : panel.pools.map(pool => <Pool key={pool.kind} pool={pool} />)}
+        </header>
+        <ul className={styles.list}>
+          {panel.rows.map(row => {
+            const action = sending[row.id];
+            const state = action ? (action === 'start' ? 'starting' : 'stopping') : row.state;
+            const pending = state === 'starting' || state === 'stopping';
+            const running = state === 'running' || state === 'starting';
+            const { blocked, hint } = budgetHint(row, panel.pools);
+            const error = failed === row.id ? 'Request failed' : row.error?.replaceAll('_', ' ');
+            return <li key={row.id} className={styles.row} data-state={state} aria-busy={pending} tabIndex={0} data-tooltip={hint}>
+              <div className={styles.rowName}><strong>{row.name}</strong>
+                {row.backend && <small>{row.backend}</small>}
+                {error && <small role="alert" className={styles.failedNote}>{error}</small>}
+              </div>
+              <span className={styles.rowState}>{pending
+                ? <CircularProgress size={13} color="inherit" aria-label={`${states[state]} ${row.name}`} /> : states[state]}</span>
+              <KnobSwitch label={`${running ? 'Stop' : 'Start'} ${row.name}`} checked={running} size="compact" checkedSide="right"
+                disabled={stale || pending || state === 'unknown' || (!running && blocked)}
+                onToggle={next => void toggle(row.id, next ? 'start' : 'stop')}
+                icon={<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden><path d="M4 8h8" stroke="currentColor" strokeWidth="1.5" /></svg>}
+                checkedIcon={<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden><path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>} />
+            </li>;
+          })}
+        </ul>
+      </div>
+    </Popover>
+  </>;
 }

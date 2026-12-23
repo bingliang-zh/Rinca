@@ -89,7 +89,15 @@ export interface HardwareControlModeOption {
   compactLabel: string;
 }
 
+export type PoolKind = 'ramMiB' | 'vramMiB' | 'unifiedMiB';
+export interface ManualPanel {
+  pools: { kind: PoolKind; total?: number; free?: number; headroom: number; pending: number }[];
+  rows: { id: string; name: string; backend: string; isLlm: boolean; memoryBudget: Partial<Record<PoolKind, number>>;
+    state: 'running' | 'stopped' | 'starting' | 'stopping' | 'unknown'; error?: string }[];
+}
+
 export interface HardwareControlStatus {
+  panel?: ManualPanel;
   targetId: string;
   label: string;
   enabled: boolean;
@@ -241,7 +249,7 @@ type StatusResponse = Awaited<ReturnType<HardwareControlClient['getStatus']>>;
 
 async function request(
   target: HardwareControlTargetConfig,
-  mode?: Pick<SetModeRequest, 'mode'> | Pick<SetModeRequest, 'modeId'>,
+  mode?: Pick<SetModeRequest, 'mode'> | Pick<SetModeRequest, 'modeId'> | { service: { id: string; action: string } },
 ): Promise<{ status?: StatusResponse; operation?: StatusResponse['operation'] }> {
   // Engine devices answer control requests on their device-initiated
   // connection when it is up (spec 63); the direct URL is transitional.
@@ -298,13 +306,21 @@ function controlStatus(config: HardwareControlTargetConfig, response: StatusResp
       if (state !== undefined) services[key] = state;
     }
   }
-  const modes = modeOptions(target, response.modes);
+  const modes = response.panel ? [] : modeOptions(target, response.modes);
+  const panel: ManualPanel | undefined = response.panel && {
+    pools: response.panel.pools.map(({ kind, total, free, headroom, pending }) => ({ kind: kind as PoolKind, total, free, headroom, pending })),
+    rows: response.panel.rows.map(({ id, name, backend, isLlm, memoryBudget, state, error }) => ({
+      id, name, backend, isLlm, state: state as ManualPanel['rows'][number]['state'], error: error || undefined,
+      memoryBudget: { ramMiB: memoryBudget?.ramMiB, vramMiB: memoryBudget?.vramMiB, unifiedMiB: memoryBudget?.unifiedMiB },
+    })),
+  };
   return {
     targetId: config.id,
     label: target.label,
     enabled: true,
     modes,
     observedMode,
+    ...(panel && { panel }),
     ready: observed.ready,
     services,
     operation: controlOperation(response.operation, modes),
@@ -359,6 +375,33 @@ export async function getHardwareControlStatus(): Promise<{ enabled: boolean; ta
   return { enabled: manual !== null || configured.length > 0, targets };
 }
 
+export async function startServiceOperation(id: string, input: unknown) {
+  if (!isRecord(input) || typeof input.id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(input.id)
+    || (input.action !== 'start' && input.action !== 'stop')) throw new HardwareControlError(400, 'invalid_action');
+  const target = managedControlView().targets.find(entry => entry.id === id);
+  if (!target) throw new HardwareControlError(404, 'hardware_control_target_not_found');
+  try {
+    const { status } = await request(target);
+    const row = status?.panel?.rows.find(entry => entry.id === input.id);
+    if (!row) throw new HardwareControlError(400, 'unknown_service');
+    if (input.action === 'start') {
+      for (const key of ['ramMiB', 'vramMiB', 'unifiedMiB'] as const) {
+        const need = row.memoryBudget?.[key] ?? 0;
+        const pool = status?.panel?.pools.find(p => p.kind === key);
+        if (need && (pool?.free === undefined || pool.free < need + pool.headroom + pool.pending)) {
+          throw new HardwareControlError(409, 'insufficient_memory');
+        }
+      }
+    }
+    const { operation } = await request(target, { service: { id: input.id, action: input.action } });
+    const result = controlOperation(operation, []);
+    if (!result) throw new HardwareControlError(502, 'hardware_control_invalid_response');
+    return result;
+  } catch (error) {
+    throw error instanceof HardwareControlError ? error : controlError(error);
+  }
+}
+
 export async function startHardwareControlOperation(id: string, mode: unknown): Promise<unknown> {
   const legacy = TARGETS.has(id);
   const validMode = typeof mode === 'string' && modeIdPattern.test(mode);
@@ -373,6 +416,7 @@ export async function startHardwareControlOperation(id: string, mode: unknown): 
   try {
     const { status } = await request(target);
     if (!status) throw new HardwareControlError(502, 'hardware_control_invalid_response');
+    if (status.panel) throw new HardwareControlError(400, 'hardware_control_mode_invalid');
     const modes = modeOptions(definition, status.modes);
     if (!modes.some(({ id }) => id === mode)) throw new HardwareControlError(400, 'hardware_control_mode_invalid');
     const legacyMode = legacyModes.get(mode);

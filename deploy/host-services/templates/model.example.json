@@ -1,9 +1,0 @@
-{
-  "version": 1,
-  "binary": "~/Services/basalt/basalt-v0.10.0-linux-x64/bin/basalt",
-  "pack": "~/Services/basalt/models/Qwen4-35B-A3B-NVFP4.basalt",
-  "args": ["--kv", "nvfp4", "--max-context", "131072", "--ple-io", "direct", "--vision", "dynamic", "--max-running", "2"],
-  "port": 8081,
-  "env_file": null,
-  "stop_grace_seconds": 30
-}

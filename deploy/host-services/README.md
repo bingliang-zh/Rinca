@@ -1,64 +1,9 @@
-# Host Services (control ledger)
+# Optional manual service control
 
-One small ledger per host lists what the Hardware Control panel may start
-and stop, and what GPU each entry reserves. The ledger, its scripts and all
-instance values are **host-owned** (like `.runtime/hardware-control/`):
-they live on the machine and are never committed. This directory holds the
-format they must follow: JSON Schemas in `schema/`, adjusted copies of the
-examples in `templates/`, and the script contract below.
+Use **one** host-local `config.json` ([schema](schema/config.schema.json)). Start from either the [dedicated GPU](templates/config.example.json) or [unified memory](templates/config.unified.example.json) example. All names, budgets and commands are illustrative. Point `HUB_ENGINE_SERVICES_CONFIG` at its absolute path and restart hub-engine-daemon. Unset preserves legacy modes. Monitor-only workers do not run commands. Set `HARDWARE_MEMORY_ARCHITECTURE=unified` on shared-memory machines as for existing monitoring.
 
-## Layout on a host
+Treat this file as executable code. Keep it in a trusted directory, writable only by the operator, and run the daemon unprivileged. Commands are local `/bin/sh -c` strings, never supplied by the Hub. Use a detached service or supervisor; start/stop must return 0 on success. `status` is a quick, read-only check: exit 0 running, 3 stopped, other unknown. `systemctl is-active` transitional and failed labels are distinguished. LLM start additionally waits for a nonempty `/v1/models`. Errors expose safe codes only. No service is started automatically.
 
-```text
-~/Services/_config/host-services/     # inside the existing Services backup
-  registry.json                       # the ledger: one entry per service
-  services/<name>.sh                  # per-service control script (contract below)
-  models/<name>.json                  # launch specs for pack-style models
-  .env.d/<name>.env                   # secrets, one KEY=VALUE per line (0600)
-```
+IDs must be unique. Only `isLlm: true` exposes an engine. Specify distinct local HTTP origins (127.0.0.1 or localhost with port 1–65535), not `/v1` URLs. The first LLM keeps the existing enrollment route; leave it first. Additional LLMs share authentication, not catalogs, and use `/services/<id>` relative to the device origin. Non-LLM endpoints are metadata only. Do not put credentials here. Metrics may require enabling the engine's own metrics endpoint.
 
-`~/Services/_config` is covered by the nightly Services tar; nothing here
-needs its own backup contract.
-
-## Control script contract
-
-Every ledger entry is controlled through one executable:
-
-```text
-services/<name>.sh start|stop|status|logs
-```
-
-- `start` — launch detached (`setsid`, new process group), write
-  `<runstate>/pid` with the PGID, return 0 only once the process is up.
-  `run-model.sh` is a generic implementation for pack-style models.
-- `stop` — signal the whole group (`kill -TERM -PGID`), wait, then
-  `kill -KILL -PGID`; return 0 when nothing is left. Stopping never fails
-  for "was not running".
-- `status` — print exactly one JSON object and exit 0:
-
-  ```json
-  {"name": "basalt", "state": "running", "pid": 996711, "gpu_mib": 73044, "exit": null}
-  ```
-
-  `state` ∈ `running | stopped | starting | stopping | failed`;
-  `gpu_mib` is the live measured VRAM of the group (null when none);
-  `exit` carries the last exit code when `state` is `failed`.
-- `logs` — print the tail of the service log to stdout.
-
-The panel acts on `status` only; it never parses stdout of start/stop.
-
-## Budget rule (manual)
-
-A start is offered by the panel when `gpu_mib` of the entry fits in
-(total VRAM − Σ live gpu_mib of running entries). Nothing is ever evicted
-automatically: the panel disables the switch, and the hover hint names the
-running entries that would free enough, most generous first.
-
-## Files
-
-- Schema: [`schema/registry.schema.json`](schema/registry.schema.json),
-  [`schema/model.schema.json`](schema/model.schema.json)
-- Examples: [`templates/registry.example.json`](templates/registry.example.json),
-  [`templates/model.example.json`](templates/model.example.json)
-- An entry with `launch` is started through `run-model.sh` (shipped with
-  the control agent); an entry with `script` names its own control script.
+`memoryBudget` and `headroom` are **Hub-side estimates only**, checked again by its agent before accepting a start. They never change the server's memory budget, model settings, GPU allocations or OS limits. Omit unneeded budgets. MiB figures are compared to available RAM and free dedicated VRAM separately (one GPU), or to unified available memory once. Starts in flight reserve their estimate conservatively until completion. Missing required telemetry blocks that start. No automatic eviction or adjustment.

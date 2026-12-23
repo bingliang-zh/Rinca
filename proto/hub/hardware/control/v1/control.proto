@@ -102,6 +102,8 @@ message GetStatusResponse {
   // The modes this host accepts, in display order; the hub renders this
   // catalog without knowing the individual mode families.
   repeated ModeCatalogEntry modes = 4;
+  // When present replaces the legacy mode catalog, never supplements it.
+  ServicePanel panel = 5;
 }
 
 // ModeCatalogEntry is one selectable mode: the contract id and a display label.
@@ -110,9 +112,67 @@ message ModeCatalogEntry {
   string label = 2 [(buf.validate.field).string.max_len = 64];
 }
 
+message MemoryBudget {
+  uint32 ram_mi_b = 1 [json_name = "ramMiB"];
+  uint32 vram_mi_b = 2 [json_name = "vramMiB"];
+  uint32 unified_mi_b = 3 [json_name = "unifiedMiB"];
+}
+
+message MemoryPool {
+  string kind = 1 [
+    (buf.validate.field).string.in = "ramMiB",
+    (buf.validate.field).string.in = "vramMiB",
+    (buf.validate.field).string.in = "unifiedMiB"
+  ];
+  optional uint32 total = 2;
+  optional uint32 free = 3;
+  uint32 headroom = 4;
+  uint32 pending = 5;
+}
+
+message ManualService {
+  string id = 1 [(buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9_-]{0,47}$"];
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 80
+  }];
+  bool is_llm = 3;
+  MemoryBudget memory_budget = 4;
+  string state = 5 [(buf.validate.field).string = {
+    in: [
+      "running",
+      "stopped",
+      "starting",
+      "stopping",
+      "unknown"
+    ]
+  }];
+  string error = 6 [(buf.validate.field).string.max_len = 64];
+  string backend = 7 [(buf.validate.field).string.max_len = 64];
+}
+
+message ServicePanel {
+  repeated MemoryPool pools = 1 [(buf.validate.field).repeated.max_items = 2];
+  repeated ManualService rows = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 64
+  }];
+}
+
+message ServiceAction {
+  string id = 1 [(buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9_-]{0,47}$"];
+  string action = 2 [(buf.validate.field).string = {
+    in: [
+      "start",
+      "stop"
+    ]
+  }];
+}
+
 message SetModeRequest {
   HardwareMode mode = 1;
   string mode_id = 2 [(buf.validate.field).string.max_len = 64];
+  ServiceAction service = 3;
 }
 
 message SetModeResponse {

@@ -4,6 +4,7 @@
 package hardwaremonitor
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -515,7 +516,13 @@ func nvidiaArgs() []string {
 
 // Accelerators reads GPU telemetry through the vendor CLI when present.
 func (c *Collector) Accelerators() ([]Accelerator, []Error) {
-	cmd := exec.Command("nvidia-smi", nvidiaArgs()...)
+	return c.AcceleratorsContext(context.Background())
+}
+
+// AcceleratorsContext bounds the driver query on the control request path.
+func (c *Collector) AcceleratorsContext(ctx context.Context) ([]Accelerator, []Error) {
+	cmd := exec.CommandContext(ctx, "nvidia-smi", nvidiaArgs()...)
+	cmd.WaitDelay = 200 * time.Millisecond
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, []Error{{Component: "accelerators", Code: "collector_unavailable"}}
