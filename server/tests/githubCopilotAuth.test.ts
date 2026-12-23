@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,13 +28,18 @@ beforeEach(() => {
 
 afterEach(() => {
   delete process.env.AI_PROXY_HUB_DATA_DIR;
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.resetModules();
   rmSync(dataDir, { recursive: true, force: true });
 });
 
 describe('GitHub Copilot Admin device auth', () => {
-  it('runs GitHub device flow, stores the token and plan, and hides the token from status', async () => {
+  it.each(['existing Admin setup', 'fresh Trusted LAN'])('stores Copilot credentials with %s and hides the token from status', async (mode) => {
+    const credentialsFile = join(dataDir, 'credentials.json');
+    const fresh = mode === 'fresh Trusted LAN';
+    vi.stubEnv('TRUSTED_LAN_MODE', fresh ? '1' : '0');
+    if (fresh) rmSync(credentialsFile);
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     let tokenPolls = 0;
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -77,12 +82,14 @@ describe('GitHub Copilot Admin device auth', () => {
 
     expect(tokenPolls).toBe(1);
     const stored = JSON.parse(readFileSync(join(dataDir, 'credentials.json'), 'utf8'));
-    expect(stored).toMatchObject({
-      githubToken: 'gho_copilot_test',
-      copilotPlan: 'pro',
-      adminUsername: 'admin',
-      adminPasswordHash: 'hash-that-must-survive',
-    });
+    const copilot = { githubToken: 'gho_copilot_test', copilotPlan: 'pro' };
+    if (fresh) {
+      expect(stored).toEqual(copilot);
+      expect(statSync(credentialsFile).mode & 0o777).toBe(0o600);
+      expect((await import('../src/token')).hasCopilotCredentials()).toBe(true);
+    } else {
+      expect(stored).toMatchObject({ ...copilot, adminUsername: 'admin', adminPasswordHash: 'hash-that-must-survive' });
+    }
     const status = await auth.getGitHubCopilotLoginStatus();
     expect(status).not.toHaveProperty('githubToken');
     expect(String(calls[0].init?.body)).toContain('client_id=Iv1.b507a08c87ecfe98');

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, rmSync } from 'fs';
 import { createServer, type Server } from 'http';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -42,6 +42,18 @@ afterEach(async () => {
 });
 
 describe('trusted LAN access mode', () => {
+  it('saves API-key providers in a fresh instance without initializing Admin credentials', async () => {
+    process.env.TRUSTED_LAN_MODE = '1';
+    await startTestServer();
+    const response = await realFetch(`${baseUrl}/admin/api/services`, {
+      method: 'PATCH',
+      headers: { 'x-csrf-token': 'trusted-lan', 'content-type': 'application/json' },
+      body: JSON.stringify({ deepseekApiKey: 'test-key', geminiApiKey: 'test-key' }),
+    });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ deepseek: { configured: true }, gemini: { configured: true } });
+    expect(existsSync(join(dataDir, 'credentials.json'))).toBe(false);
+  });
   it('serves the unsigned-in shell Fleet installer with the requesting Hub origin', async () => {
     await startTestServer();
     const response = await realFetch(`${baseUrl}/connect.sh`);
