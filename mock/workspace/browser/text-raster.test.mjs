@@ -17,6 +17,13 @@ test('transparent inline whitespace can split without changing the paint facts',
     const before = await capture.evaluate(captureTextRasterFacts);
     await capture.evaluate(el => { el.innerHTML = '<span>&gt;</span><span> </span><span class="cursor"> </span>'; });
     assert.deepEqual(await capture.evaluate(captureTextRasterFacts), before);
+    await capture.evaluate(el => { el.innerHTML = '<span class="prompt">&gt;/</span><span class="cursor"> </span>'; });
+    const command = await capture.evaluate(captureTextRasterFacts);
+    await capture.evaluate(el => { el.innerHTML = '<span>&gt;</span><span>/</span><span class="cursor"> </span>'; });
+    assert.deepEqual(await capture.evaluate(captureTextRasterFacts), command);
+    await capture.locator('span').nth(1).evaluate(el => { el.style.color = 'red'; });
+    assert.notDeepEqual((await capture.evaluate(captureTextRasterFacts)).visible, command.visible);
+    await capture.evaluate(el => { el.innerHTML = '<span>&gt;</span><span> </span><span class="cursor"> </span>'; });
     await capture.locator('span').first().evaluate(el => { el.textContent = '!'; });
     assert.notDeepEqual((await capture.evaluate(captureTextRasterFacts)).visible, before.visible);
     await capture.locator('span').first().evaluate(el => { el.textContent = '>'; });

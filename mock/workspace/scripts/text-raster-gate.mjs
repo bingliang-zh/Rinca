@@ -39,6 +39,12 @@ export async function checkTextRaster(key, png, facts) {
   const accepted = acceptsTextRaster(expected, actual, reference, { signature, bounds });
   if (!accepted && !record) {
     console.log(`vis ${key}: text-raster fallback rejected (${reference.signature !== signature ? 'DOM state differs' : 'pixels exceed text-raster bounds'})`);
+    if (process.env.STORYBOOK_ARTIFACT_DIR) {
+      const dir = join(process.env.STORYBOOK_ARTIFACT_DIR, 'text-raster');
+      await mkdir(dir, { recursive: true });
+      const evidence = facts.visible.map(row => [row[0], row[0] === 'glyph' ? row[2] : row[0] === 'text' ? null : row[1], hash(JSON.stringify(row))]);
+      await writeFile(join(dir, `${hash(key)}.rejected.json`), JSON.stringify({ key, signature, evidence }));
+    }
   }
   return accepted;
 }

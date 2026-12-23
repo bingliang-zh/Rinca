@@ -76,43 +76,53 @@ export function captureTextRasterFacts(target) {
     && style.borderWidth === '0px' && style.outlineStyle === 'none' && style.boxShadow === 'none'
     && style.textDecorationLine === 'none' && style.textShadow === 'none' && style.transform === 'none'
     && ['::before', '::after'].every(pseudo => ['none', 'normal'].includes(getComputedStyle(node, pseudo).content));
-  const textRange = (node, text) => {
-    const range = document.createRange();
-    range.setStart(node, 0);
-    range.setEnd(node, text.length);
-    return range;
-  };
+  const paint = (node, s) => [s.color, s.backgroundColor, s.backgroundImage, s.opacity,
+    s.transform, s.borderColor, s.boxShadow, s.textShadow, s.fontFamily, s.fontSize, s.fontWeight,
+    s.fontStyle, s.textDecoration, node.getAttribute('aria-label'), node.matches('input, textarea, select') ? node.value : null];
   let noFallback = false;
   for (let node = root; node; node = walker.nextNode()) {
     if (node.nodeType === Node.TEXT_NODE) {
       const parent = node.parentElement, style = getComputedStyle(parent);
-      const text = inkSpan(parent, style) && parent.childNodes.length === 1 ? node.textContent.trimEnd() : node.textContent;
+      const text = node.textContent;
       if (!text.trim() || style.visibility !== 'visible') continue;
-      const boxes = [...textRange(node, text).getClientRects()].filter(inClip);
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const boxes = [...range.getClientRects()].filter(inClip);
       if (!boxes.length) continue;
-      visible.push(['text', text]);
-      for (const box of boxes) bounds.push([Math.floor(box.left - clip.x) - 2, Math.floor(box.top - clip.y) - 2,
-        Math.ceil(box.right - clip.x) + 2, Math.ceil(box.bottom - clip.y) + 2]);
+      const ink = [];
+      if (inkSpan(parent, style)) {
+        // Compare ink, not how a renderer partitions a row into spans. Preserve
+        // the position and style of every non-space character, even across splits.
+        const appearance = paint(parent, style);
+        let offset = 0;
+        for (const glyph of text) {
+          range.setStart(node, offset);
+          offset += glyph.length;
+          if (!glyph.trim()) continue;
+          range.setEnd(node, offset);
+          const glyphBox = range.getBoundingClientRect();
+          ink.push(glyphBox);
+          visible.push(['glyph', glyph, relative(glyphBox), appearance]);
+        }
+      } else visible.push(['text', text]);
+      for (const box of ink.length ? ink : boxes) {
+        const next = [Math.floor(box.left - clip.x) - 2, Math.floor(box.top - clip.y) - 2,
+          Math.ceil(box.right - clip.x) + 2, Math.ceil(box.bottom - clip.y) + 2];
+        const last = bounds.at(-1);
+        if (last && next[1] === last[1] && next[3] === last[3] && next[0] >= last[0] && next[0] <= last[2]) {
+          last[2] = Math.max(last[2], next[2]);
+        } else bounds.push(next);
+      }
       continue;
     }
     if (!node.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
     const box = node.getBoundingClientRect();
     if (!inClip(box)) continue;
     const s = getComputedStyle(node);
-    const geometry = relative(box);
-    if (inkSpan(node, s)) {
-      const text = node.textContent.trimEnd();
-      if (!text) continue;
-      if (text !== node.textContent && node.childNodes.length === 1 && node.firstChild.nodeType === Node.TEXT_NODE) {
-        const ink = textRange(node.firstChild, text).getBoundingClientRect();
-        geometry[2] = round(ink.right - box.left);
-      }
-    }
+    if (inkSpan(node, s)) continue;
     // Do not authorize a neutral raster change when non-DOM content could overlap the text.
     if (node.matches('canvas, video, iframe, object')) noFallback = true;
-    visible.push([node.localName, geometry, s.color, s.backgroundColor, s.backgroundImage, s.opacity,
-      s.transform, s.borderColor, s.boxShadow, s.textShadow, s.font, s.textDecoration,
-      node.getAttribute('aria-label'), node.matches('input, textarea, select') ? node.value : null]);
+    visible.push([node.localName, relative(box), ...paint(node, s)]);
   }
   return noFallback || !bounds.length ? null : {
     visible, bounds, size: [clip.right - clip.x, clip.bottom - clip.y],
