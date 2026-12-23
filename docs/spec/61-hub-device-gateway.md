@@ -592,21 +592,27 @@ installer installs like the Unix installer does; the Gateway binary itself
 needs no runtime. It uses the originating Hub and
 current Windows user without elevation. It uses an existing npm-installed Pi
 or installs it in the user's npm prefix, with the same default Pi packages.
-The Windows installer does not alter Pi's existing web-search settings.
+The Windows installer does not alter Pi's existing web-search settings. If
+multiple Node or npm applications are discoverable, each probe and invocation
+uses the first application in PowerShell's lookup order, not a combined path.
+The one-time enrollment token travels on stdin, never as a native process
+argument. The Gateway ignores a leading UTF-8 BOM emitted by Windows
+PowerShell, then applies the usual token format checks.
 
-Gateway state lives in `%LOCALAPPDATA%\HubGateway`. Before installing or
+Gateway state lives in `%USERPROFILE%\.hub-fleet-gateway`. Before installing or
 enrollment, check that the state directory belongs to the current user, is not a
 reparse point, and grants access only to the current user, SYSTEM and local
 Administrators. Apply the same checks to an existing credentials file before
 reading it. Credentials are created inside that directory and inherit its ACL.
 Run the Gateway as an interactive-user scheduled task at logon, and start and
 verify the originating Hub connection during installation. The task stores
-no login password. The task runs a generated `run-hidden.vbs` launcher through
-`wscript.exe`; the launcher starts the Gateway executable with a hidden window,
-waits for
-it to exit, and propagates its exit code. This avoids a visible console window
-while keeping task Running state, restart-on-failure and stop semantics. The
-installer hides the task and removes the launcher on uninstall. Re-running Connect preserves the installation and other
+no login password. The task runs the generated `run-hidden.ps1` through
+Windows PowerShell. The launcher starts the Gateway executable hidden with
+`Start-Process -Wait -PassThru` and propagates its exit code. This avoids
+Windows Script Host's failure to wait for a child on some hosts. The hidden
+launch keeps task Running state and restart-on-failure semantics. After stopping
+the task, the installer must also stop any surviving `run` child from this
+installation before replacing or removing its files. The installer hides the task and removes the launcher on uninstall. Re-running Connect preserves the installation and other
 Hub connections. The downloaded Windows installer is kept with the installation;
 its local `--uninstall` stops and removes the task, attempts to unregister
 and removes Gateway state without removing Pi. Gateway-only upgrades on Windows
