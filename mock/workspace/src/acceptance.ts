@@ -23,11 +23,24 @@ export async function runnerViewport(width: number, height: number): Promise<voi
   if (underRunner) await (await browser()).page.viewport(width, height);
 }
 
-// Responsive stories can opt into the same viewport for both screenshot
-// suites. Ordinary previews and stories that only resize native tests keep
-// their existing viewport.
+declare global {
+  interface Window {
+    __storyViewport?: [number, number];
+    __captureStoryPage?: (prepare?: () => Promise<void>) => Promise<void>;
+  }
+}
+
+// Capture the preview state before runner-only interactions change it.
+export async function capturePage(prepare?: () => Promise<void>) {
+  await window.__captureStoryPage?.(prepare);
+}
+
+// Only a shared viewport request changes the page golden dimensions.
 export async function screenshotViewport(width: number, height: number): Promise<void> {
-  if (underRunner) await runnerViewport(width, height);
+  if (underRunner) {
+    window.__storyViewport = [width, height];
+    await runnerViewport(width, height);
+  }
   else await (window as Window & { __hubScreenshotViewport?: (width: number, height: number) => Promise<void> })
     .__hubScreenshotViewport?.(width, height);
 }

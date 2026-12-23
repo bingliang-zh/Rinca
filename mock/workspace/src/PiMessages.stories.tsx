@@ -1,5 +1,5 @@
 import { waitFor, within } from 'storybook/test';
-import { captureInRunner, click, one, settleTerminal, underRunner } from './acceptance';
+import { captureInRunner, capturePage, click, one, settleTerminal, underRunner } from './acceptance';
 import WorkspacePreview from './WorkspacePreview';
 import { LangProvider } from '../../../web/app/src/i18n/i18n';
 import { createDraftStore } from '../../../web/app/src/fleet/views/draftStore';
@@ -36,6 +36,7 @@ export const PiImagePreview = {
     await waitForImage();
     await captureInRunner('[data-pane]', 'loaded-image');
     if (!underRunner) return;
+    await capturePage();
 
     const tui = canvas.getByRole('button', { name: 'TUI mode' });
     await click(tui);

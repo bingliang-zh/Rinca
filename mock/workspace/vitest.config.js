@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import { playwright } from '@vitest/browser-playwright';
+import { watchStory, finishStory, prepareViewport, saveViewport } from './scripts/viewport-capture.mjs';
 import { reviewTextRaster } from './scripts/text-raster-gate.mjs';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -49,11 +50,12 @@ export default defineConfig({
       plugins: [storybookTest({ configDir: path.join(dirname, '.storybook') }), storybookVis({ ...visPaths, failureThreshold: 0, failureThresholdType: 'pixel', diffOptions: { threshold: 0, includeAA: true } })],
       test: {
         name: 'storybook', testTimeout: 45000,
+        env: { VITE_CAPTURE_PAGES: process.env.STORYBOOK_PAGE_DIR ? '1' : '0' },
         setupFiles: [path.join(dirname, '.storybook/vis.setup.js')],
         includeSourceTags: [],
         browser: {
           enabled: true, headless: true,
-          commands: { reviewTextRaster },
+          commands: { reviewTextRaster, watchStory, finishStory, prepareViewport, saveViewport },
           api: { allowWrite: true, ...(visualContainer ? { host: '127.0.0.1', port: 63315, strictPort: true } : {}) },
           // Blink's own font-render knobs (independent of fontconfig) plus a
           // color-profile pin: the fontconfig drop-in pins FreeType's choices,

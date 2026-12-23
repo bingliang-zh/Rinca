@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { waitFor } from 'storybook/test';
-import { captureInRunner, one, underRunner, withAppearance } from './acceptance';
+import { captureInRunner, capturePage, one, underRunner, withAppearance } from './acceptance';
 import ChatRichView from '../../../web/app/src/fleet/views/ChatRich';
 import { useLang, LangProvider, type Lang } from '../../../web/app/src/i18n/i18n';
 import { createDraftStore } from '../../../web/app/src/fleet/views/draftStore';
@@ -86,6 +86,7 @@ export const Walkthrough = {
          not mutate language, width or appearance on its own. The clock stays
          pinned either way so every capture matches the goldens. */
       if (!underRunner) return;
+      await capturePage();
       walk.setLang('en'); walk.setWidth(720);
       await waitFor(() => { if (one('[data-chat-day]').textContent !== 'Today') throw new Error('waiting for the en transcript'); });
       await captureInRunner('[data-chat-timestamps]', 'en-normal-dark');

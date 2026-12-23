@@ -1,18 +1,14 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, copyFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, copyFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
-import { visualTimezone } from '../.storybook/vis.config.mjs';
 import { parseReview, requirePassingReview, storySource } from './storybook-review-helpers.mjs';
-import { componentTestCoverage, obsoleteGoldens, visualSnapshotCoverage, obsoleteVisualSnapshots } from './storybook-ui-validation.mjs';
+import { componentTestCoverage, obsoleteGoldens, visualSnapshotCoverage, obsoleteVisualSnapshots, viewportCaptureCoverage } from './storybook-ui-validation.mjs';
 import { createLlmCallManager } from './llm-call-manager.mjs';
 import { reasoningEffort, selectModels } from './storybook-model.mjs';
-import { captureTextRasterFacts } from './text-raster.mjs';
-import { checkTextRaster, needsTextRasterFacts } from './text-raster-gate.mjs';
 
 const startedAt = Date.now();
 let llmCalls = 0, inputTokens = 0, outputTokens = 0, totalTokens = 0, missingUsage = 0;
@@ -53,7 +49,7 @@ const actual = join(tmp, 'actual'), expected = join(tmp, 'expected'), comparable
 await Promise.all([mkdir(actual), mkdir(expected), mkdir(comparable), mkdir(baseline, { recursive: true })]);
 const headers = { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) };
 const failures = [], evidence = [];
-let server, browser;
+let server;
 const request = async (path, options = {}) => {
   const response = await fetch(api + path, { ...options, headers, signal: AbortSignal.timeout(120000) });
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 400)}`);
@@ -159,7 +155,10 @@ try {
   // One recorder entry point: --update-goldens refreshes BOTH golden trees —
   // the vitest interaction baselines (--update below) and the page goldens
   // under __baselines__/__page__ (written after the captures).
-  const native = spawnSync('pnpm', ['exec', 'vitest', 'run', '--project', 'storybook', ...(update ? ['--update'] : [])], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  const native = spawnSync('pnpm', ['exec', 'vitest', 'run', '--project', 'storybook', ...(update ? ['--update'] : [])], {
+    cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, STORYBOOK_PAGE_DIR: actual },
+  });
   process.stdout.write(native.stdout || '');
   process.stderr.write(native.stderr || '');
   const nativeOutput = `${native.stdout || ''}\n${native.stderr || ''}`.replace(/\x1b\[[0-9;]*m/g, '');
@@ -178,76 +177,22 @@ try {
   for (const name of obsoleteGoldens(visualStories, await readdir(baseline)))
     fail('Golden image comparison', `obsolete golden: ${name}`);
   logTiming('Interaction snapshots and coverage checks', componentStarted);
-  console.log(`4/4 Rendering and comparing ${visualStories.length} stories...`);
-  const captureStarted = performance.now();
-    // Same rasterization pins as the vitest browser project, so both golden
-  // trees record the one deterministic text pipeline.
-  browser = await chromium.launch({ headless: true, args: ['--font-render-hinting=full', '--disable-lcd-text', '--force-color-profile=srgb', '--disable-gpu', '--disable-avx', '--disable-avx2'] });
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce', timezoneId: visualTimezone });
-  // Each story renders in its own page, so pages capture independently; a
-  // small pool overlaps navigation and settle waits across stories.
-  // newPage/exposeBinding race inside a context on this Playwright build
-  // (undefined addBinding), so page creation and binding stay serialized;
-  // everything after them — navigation, settle waits, screenshots — runs
-  // concurrently across the pool.
-  let gate = Promise.resolve();
-  const newBoundPage = () => {
-    const next = gate.then(async () => {
-      const page = await context.newPage();
-      const errors = [];
-      page.on('pageerror', error => errors.push(error.message));
-      page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-      await page.exposeBinding('__hubScreenshotViewport', (_source, width, height) => page.setViewportSize({ width, height }));
-      return { page, errors };
-    });
-    gate = next.catch(() => {});
-    return next;
-  };
+  console.log(`4/4 Checking ${visualStories.length} viewport captures...`);
+  const files = await readdir(actual);
+  const { missing, unexpected } = viewportCaptureCoverage(visualStories, files);
+  for (const id of missing) fail(id, 'missing viewport capture');
+  for (const file of unexpected) fail(file, 'unexpected viewport capture');
   const acceptedRaster = new Set();
-  const capturePool = async story => {
-    const { page, errors } = await newBoundPage();
-    try {
-      await page.goto(`${url}/iframe.html?id=${encodeURIComponent(story.id)}&viewMode=story`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await page.waitForFunction(id => {
-        const render = window.__STORYBOOK_PREVIEW__?.storyRenders?.find(r => r.id === id);
-        return render && ['finished', 'errored'].includes(render.phase);
-      }, story.id, { timeout: 30000 });
-      const details = await page.evaluate(id => ({ phase: window.__STORYBOOK_PREVIEW__.storyRenders.find(r => r.id === id).phase,
-        hasPlay: typeof window.__STORYBOOK_PREVIEW__.storyRenders.find(r => r.id === id).story?.playFunction === 'function',
-      }), story.id);
-      if (!details.hasPlay) fail(story.id, 'no interaction play function available in Storybook preview');
-      if (details.phase !== 'finished' || errors.length) throw new Error(`Story render/interaction failed: ${errors.join('; ') || details.phase}`);
-      const file = `${story.id}.png`, path = join(actual, file);
-      await page.mouse.move(-1, -1);
-      await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      // The first paint can rasterize glyphs differently from later paints.
-      const screenshot = () => page.screenshot({ animations: 'disabled' });
-      let previous = await screenshot();
-      for (let pass = 0; pass < 8; pass++) {
-        const next = await screenshot();
-        if (previous.equals(next)) break;
-        previous = next;
-      }
-      await writeFile(path, previous);
-      evidence.push({ id: story.id });
-      if (!update) {
-        try { await copyFile(join(baseline, file), join(expected, file)); }
-        catch { fail(story.id, `missing golden: ${join(baseline, file)}`); return; }
-        await copyFile(path, join(comparable, file));
-        const key = `__page__/${file}`;
-        if (needsTextRasterFacts(key) && await checkTextRaster(key, previous, await page.evaluate(captureTextRasterFacts))) {
-          acceptedRaster.add(file);
-        }
-      }
-    } catch (error) { fail(story.id, error); }
-    finally { await page.close(); }
-  };
-  const pool = Number(process.env.HUB_CAPTURE_CONCURRENCY ?? 4);
-  const queue = visualStories.slice();
-  await Promise.all(Array.from({ length: Math.min(pool, queue.length) }, async () => {
-    while (queue.length) await capturePool(queue.shift());
-  }));
-  logTiming('Page capture and artifact staging', captureStarted);
+  for (const { id } of visualStories) {
+    const file = `${id}.png`;
+    if (missing.includes(id)) continue;
+    evidence.push({ id });
+    if (update) continue;
+    try { await copyFile(join(baseline, file), join(expected, file)); }
+    catch (error) { fail(id, error); continue; }
+    await copyFile(join(actual, file), join(comparable, file));
+    if (files.includes(`${file}.accepted`)) acceptedRaster.add(file);
+  }
   const goldenStarted = performance.now();
   if (update && !failures.length && evidence.length === visualStories.length) {
     for (const { id } of evidence) await copyFile(join(actual, `${id}.png`), join(baseline, `${id}.png`));
@@ -271,7 +216,6 @@ try {
   } else console.log('Storybook component and golden checks skipped (--ai-only).');
 } catch (error) { fail('Storybook test setup', error); }
 finally {
-  await browser?.close();
   if (server) { server.kill('SIGTERM'); }
   if (artifactDir || (failures.length && evidence.length)) console.error(`Storybook screenshot artifacts: ${tmp}`);
   else await rm(tmp, { recursive: true, force: true });

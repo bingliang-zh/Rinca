@@ -152,62 +152,16 @@ it, run `pnpm --filter agent-workspace-mock build-storybook`. For snapshot
 updates, credentials, and resuming a review, see the
 [Storybook workspace guide](../mock/workspace/README.md).
 
-## Storybook single-runner design (planned)
+### Pixel runner parity
 
-**Current behavior.** `pnpm test:sb:ui` runs Vitest interaction snapshots,
-then opens each story again in Playwright for a final viewport comparison.
-Both stages can report failures in the same run. `--update-vis` refreshes
-only the first set. For a layout change affecting both, use
-`pnpm test:sb:ui --update-goldens` in the canonical Linux container, inspect
-both sets of diffs, then rerun `pnpm test:sb:ui` without update flags.
-
-**Target.** Execute each test story once per run. A screenshot records a
-state at a chosen scope; the scope should not require a second browser run.
-
-```text
-Vitest Browser: load story once → run play() once
-    ├─ named interaction states → element or viewport captures
-    └─ settled final state      → viewport capture where required
-                                  ↓
-                    shared comparison and diff report
-```
-
-Choose the smallest scope that would catch the regression. If a change
-outside the element should fail the test, capture the viewport. For example,
-a button hover needs a close-up while the pointer is still over it; a modal
-may need both a close-up and a viewport showing its position and backdrop.
-A final screenshot cannot replace intermediate states. AI review remains
-separate and is not a dependency of pixel checks.
-
-### Migration and acceptance
-
-Land three independently verifiable PRs. Do not reduce coverage while changing
-how stories execute.
-
-1. **Unify execution.** Capture the settled viewport after `play()` in the
-   Vitest browser for every test story. Keep both existing comparators and
-   golden trees. Compare against the same commit's existing references,
-   without regenerating them. Preserve viewport settings, font and paint
-   readiness, pointer handling, and reporting of render, play and console errors.
-2. **Unify comparison and recording.** Use one capture API with explicit
-   state names and scopes, one comparison pipeline and one diff report.
-   Preserve reviewed text-raster exceptions, masks and per-scope sensitivity.
-   Report every failed state by story and scope, including missing or obsolete
-   references. Make `--update-goldens` the sole update entry point; export
-   candidates only after all required captures and coverage checks succeed.
-3. **Remove redundant captures.** Replace automatic final screenshots with
-   explicit viewport coverage where needed. For each removal, document which
-   remaining capture detects the same regression or why the surrounding UI
-   is outside the test's scope. Keep coverage checks for every declared state,
-   including responsive layouts, overlays and cross-component interactions.
-
-At each stage run the full Linux pixel suite repeatedly without updates.
-Verify that deliberate changes to an intermediate state and to surrounding
-layout are both detected in one run. Review visual differences rather than
-loosening tolerances. Compare repeated warm runs on the same runner and
-revision, reporting image build time separately. One local pre-migration run
-spent about 250 s on interaction checks, page capture and comparison combined;
-150–180 s is a performance target, not a correctness gate.
+Vitest captures the page viewport in the same story execution as the
+interaction snapshots. The default capture runs after `play()`; a story
+whose later interactions change the preview state can call `capturePage()`
+at the matching checkpoint instead. Use 1280×800 unless the story requests a
+shared `screenshotViewport`; `runnerViewport` changes only the interaction
+view. A viewport is not the full scrollable document. Page and interaction
+comparators and references are unchanged. Missing, unexpected, or duplicate
+captures, render and console errors, or a failed comparison fail the run.
 
 ## Lint
 

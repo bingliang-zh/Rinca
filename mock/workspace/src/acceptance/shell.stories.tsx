@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import WorkspacePreview from '../WorkspacePreview.tsx';
 import { expect, waitFor, within } from 'storybook/test';
-import { browser, captureInRunner, frame, one, openView, runnerViewport, settle, withAppearance } from '../acceptance';
+import { browser, captureInRunner, capturePage, frame, one, openView, runnerViewport, settle, withAppearance } from '../acceptance';
 
 /* The workspace inside the product: the Hub shell's own border language, the
    app's two appearances, both languages, and the compact layout that replaces
@@ -34,6 +34,7 @@ export const DividerHover = {
   },
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     if (!(globalThis as Record<string, unknown>).__vitest_worker__) return;
+    await capturePage();
     await runnerViewport(1280, 800);
     await focusLowerLeft(canvasElement);
     const divider = within(canvasElement).getByRole('separator', { name: 'Resize columns' });

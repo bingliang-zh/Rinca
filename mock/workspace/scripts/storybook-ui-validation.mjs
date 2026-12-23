@@ -12,6 +12,14 @@ export function obsoleteGoldens(stories, files) {
   return files.filter(name => name.endsWith('.png') && !expected.has(name));
 }
 
+export function viewportCaptureCoverage(stories, files) {
+  const captured = new Set(files);
+  return {
+    missing: stories.filter(({ id }) => !captured.has(`${id}.png`)).map(({ id }) => id),
+    unexpected: obsoleteGoldens(stories, files),
+  };
+}
+
 export function visualSnapshotCoverage(stories, snapshotsBySource) {
   const slug = value => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const coverage = stories.map(story => {

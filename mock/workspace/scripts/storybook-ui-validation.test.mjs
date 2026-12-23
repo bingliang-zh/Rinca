@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { componentTestCoverage, obsoleteGoldens, visualSnapshotCoverage, obsoleteVisualSnapshots } from './storybook-ui-validation.mjs';
+import { componentTestCoverage, obsoleteGoldens, visualSnapshotCoverage, obsoleteVisualSnapshots, viewportCaptureCoverage } from './storybook-ui-validation.mjs';
+
+test('viewport evidence cannot count missing or unindexed stories as covered', () => {
+  assert.deepEqual(viewportCaptureCoverage([{ id: 'a' }, { id: 'b' }], ['a.png', 'old.png', 'b.png.accepted']), {
+    missing: ['b'], unexpected: ['old.png'],
+  });
+});
 
 test('requires one passed component test per story, with no skips', () => {
   assert.equal(componentTestCoverage(' Tests  62 passed (62)', 62), true);
