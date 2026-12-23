@@ -78,9 +78,9 @@ Windows connect fix — unit, stays.
 
 - Go (`cmd/*`, `internal/*`) + `deploy/engine-compat/*.test.sh`: unit/static.
 - `deploy/tests/*`: **ops tier**, several need Docker
-  (`matrix-backup-docker`, `preview-change-scope`, `deploy-scripts`) → they
+  (`local-backup-docker`, `preview-change-scope`, `deploy-scripts`) → they
   belong to `test:all` only, never quick. `caddy-websocket`,
-  `matrix-caddy`: real containers = ops-e2e, keep.
+  `local-install`: local configuration regression.
 - `mock/workspace/e2e/*.test.mjs` (playwright, self-hosted Storybook via the
   new `storybook-preview.mjs`): storybook tier, not e2e tier.
 - `web/admin test:ui(:full)` (playwright browser regression): storybook/browser

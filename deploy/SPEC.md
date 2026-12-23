@@ -135,28 +135,21 @@ switch.
 
 ## Instance Contract
 
-### Private Matrix verification
+### Private local installation
 
-`deploy/scripts/deploy-matrix-local.sh` deploys only to the private Matrix
-instance. It requires either `--artifact-run` for a matching build of a clean
-checkout or `--local-images` for an explicit pair of Linux amd64 images built
-from the operator's worktree. Never silently fall back to compilation. Stage
-images by digest or stream `docker save` into `docker load` before downtime.
-Check image identity, keep the Matrix-specific image selection in a generated
-`.runtime/matrix-images.yml` Compose override, and run `up --no-build --pull
-never`. Log UTC phase boundaries for transfer, backup, sync, migration,
-startup and verification. Matrix's previous image IDs remain rollback points.
-This flow does not bump versions, tag a release, refresh
-from production or deploy public Preview. Preserve instance `.env`, data,
-certificates, `.runtime`, and the Matrix Compose override. Matrix does not
-install or run the retired hosted-Agent supervisor as part of deployment.
-Sync only Compose files, deployment scripts, Caddy templates and migrations.
-Do not mirror or delete the service root. After the verified backup, stop the Hub
-for any pending data migration before switching images.
-Matrix is reached over SSH; when the configured LAN host does not resolve and the
-WAN forward is unreachable, run the script with `MATRIX_SSH_TARGET` set to an
-alias that uses `ProxyJump rebecca.remote`, because the script uses plain
-`ssh` and `rsync`.
+Run `deploy/scripts/deploy-local.sh` on the Docker host. The `rinca-local`
+project defaults to `$HOME/.rinca`. First install needs explicit `--auth-mode`
+(`off` only on an access-controlled LAN, `on` requires managed Headscale).
+Preserve the decision on upgrade. Generate independent Pi and (only for on)
+admin secrets once in private `.runtime` files, never in user `.env`. Default
+local search to Exa (spec 22). Keep `docker-compose.local.yml` optional.
+Use an explicit successful `--artifact-run` or resolve `--commit` (default
+latest origin/main) and reuse a matching verified build. Only absence of a
+matching build permits a local build from the selected tree. Never replace
+a failed verification with compilation. Stage both images before downtime,
+retain previous image IDs, use `.runtime/local-images.yml` and `up --no-build
+--pull never`. Preserve user files. On upgrade verify a backup before sync
+and stop the Hub for pending data migration. This is not a release flow.
 Back up the current stopped-Hub data/config and retain image IDs before
 changing the installation; verify the archive before proceeding.
 Use the running Pi sidecar's immutable Debian image (which includes GNU tar)
@@ -168,21 +161,9 @@ to pass the backup gate. Build/dependency exclusions (including the root
 `.pnpm-store`) are scoped to known source directories, never similarly named
 descendants of `server/data`.
 A failed archive restarts the old Hub and must not reach source sync or deployment.
-The real Docker regression is opt-in: set `HUB_MATRIX_BACKUP_TEST_IMAGE` to an
-existing Pi image ID when running `pnpm test:e2e:deploy`.
-
-Supply `MATRIX_BASE_URL` or `--base-url` as the private HTTPS origin at
-deployment time. It is never a build input. `configure-matrix-caddy.py`
-installs the maintained Matrix Caddy template for the supplied host. It owns
-only the exact AI HTTP/HTTPS host blocks
-and its marked snippet, never the wildcard or another service. Validate the
-candidate before applying it and restore the previous file if reload fails.
-Matrix checks both the Hub and the shared Pi sidecar's container health. By
-default it also checks HTTPS health and version, a real WebSocket snapshot and
-rejection of a foreign WebSocket origin, and hardware mode control when the
-verifier is present. `--skip-health` skips the Caddy update and these additional
-checks, not the container health checks. Existing Trusted-LAN mode is preserved
-and recorded, not reported as a passed anonymous-auth release gate.
+Set `HUB_LOCAL_BACKUP_TEST_IMAGE` to an existing Pi image for the Docker
+backup regression. Verify both container images and health and the published
+loopback `/health` version. Do not manage SSH, DNS, TLS or reverse proxies.
 
 Each instance has its own Docker Compose project identity:
 
@@ -245,7 +226,7 @@ or the storage location for Fleet workspaces or device-side session files.
 
 The production upgrade procedure below removes only the legacy overlay entry
 from the candidate configuration and retains the original installation for
-rollback. The Matrix fast path does not remove legacy containers, volumes,
+rollback. The local installer does not remove legacy containers, volumes,
 networks or cron entries. Treat any remaining resources as a separate migration
 or cleanup operation, not as a Fleet readiness signal.
 

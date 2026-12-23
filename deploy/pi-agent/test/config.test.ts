@@ -135,10 +135,10 @@ describe('PI_SEARCH_PROVIDER selection', () => {
     expect(cfg.exaBaseUrl).toBe('https://api.exa.ai');
   });
 
-  it('stays unready (not crashed) in exa mode without a key, even with a stale SearXNG URL', () => {
+  it('uses hosted MCP in exa mode without a key, even with a stale SearXNG URL', () => {
     const cfg = loadBridgeConfig({ ...VALID, PI_SEARCH_PROVIDER: 'exa' });
     expect(cfg.searchProvider).toBe('exa');
-    expect(cfg.searchReady).toBe(false);
+    expect(cfg.searchReady).toBe(true);
     expect(cfg.exaApiKey).toBeNull();
   });
 
@@ -172,7 +172,7 @@ describe('PI_SEARCH_PROVIDER selection', () => {
     expect(createSearchService(exa)).not.toBeNull();
     const sx = loadBridgeConfig(VALID);
     expect(createSearchService(sx)).not.toBeNull();
-    const off = loadBridgeConfig({ PI_AGENT_INTERNAL_TOKEN: VALID.PI_AGENT_INTERNAL_TOKEN, PI_SEARCH_PROVIDER: 'exa' });
+    const off = loadBridgeConfig({ PI_AGENT_INTERNAL_TOKEN: VALID.PI_AGENT_INTERNAL_TOKEN, PI_SEARCH_PROVIDER: 'searxng' });
     expect(createSearchService(off)).toBeNull();
   });
 });

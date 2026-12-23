@@ -3,7 +3,7 @@
  *
  * Exa is a hosted search provider, so — unlike SearXNG — every query leaves
  * the LAN and the endpoint is a fixed public API chosen by the operator
- * (`PI_EXA_BASE_URL`, default https://api.exa.ai); model/user text can never
+ * (hosted MCP or keyed REST via `PI_EXA_BASE_URL`); model/user text can never
  * select a URL. Results are normalized through the SAME public-URL and
  * snippet guards as `searxng.ts`, and returned with the same
  * title/URL/bounded-snippet shape: result pages are never fetched here.
@@ -31,7 +31,7 @@ import {
 
 export interface ExaSearchOptions {
   baseUrl: string;
-  apiKey: string;
+  apiKey: string | null;
   query: string;
   maxResults: number;
   /** Domain allow ('example.com') / exclude ('-example.com') filters. */
@@ -70,7 +70,7 @@ export async function searchExa(options: ExaSearchOptions): Promise<SearxngResul
   if (!Number.isInteger(options.maxResults) || options.maxResults < 1 || options.maxResults > 20) {
     throw new Error('maxResults must be an integer between 1 and 20');
   }
-  const body: Record<string, unknown> = {
+  let body: Record<string, unknown> = {
     query: options.query.trim(),
     numResults: options.maxResults,
     // Keyword+neural retrieval against Exa's index; no page contents fetched.
@@ -85,6 +85,18 @@ export async function searchExa(options: ExaSearchOptions): Promise<SearxngResul
   if (domainFilters.length) body.domainFilters = domainFilters;
   const since = startPublishedDateFor(options.recency);
   if (since) body.startPublishedDate = since;
+
+  if (!options.apiKey) {
+    const tool = 'web_search_advanced_exa';
+    url = new URL(`https://mcp.exa.ai/mcp?tools=${tool}`);
+    const args = {
+      query: body.query, numResults: options.maxResults, textMaxCharacters: 2000,
+      includeDomains: include.length ? include : undefined,
+      excludeDomains: exclude.length ? exclude.map(domain => domain.slice(1)) : undefined,
+      startPublishedDate: since,
+    };
+    body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } };
+  }
 
   const requested = options.maxRetries;
   const maxRetries = typeof requested === 'number' && Number.isInteger(requested)
@@ -122,7 +134,7 @@ export async function searchExa(options: ExaSearchOptions): Promise<SearxngResul
 async function performExaAttempt(
   url: URL,
   body: Record<string, unknown>,
-  apiKey: string,
+  apiKey: string | null,
   attemptDeadlineMs: number,
   maxResults: number,
   callerSignal: AbortSignal | undefined,
@@ -137,10 +149,9 @@ async function performExaAttempt(
     response = await fetch(url, {
       method: 'POST',
       headers: {
-        accept: 'application/json',
+        accept: apiKey ? 'application/json' : 'application/json, text/event-stream',
         'content-type': 'application/json',
-        authorization: `Bearer ${apiKey}`,
-        // Exa accepts x-api-key too; bearer keeps parity with the MCP path.
+        ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
       },
       body: JSON.stringify(body),
       signal,
@@ -165,7 +176,15 @@ async function performExaAttempt(
   }
   let payload: unknown;
   try {
-    payload = await response.json();
+    if (apiKey) {
+      payload = await response.json();
+    } else {
+      const text = await response.text();
+      const event = text.split(/\r?\n/).find(line => line.startsWith('data:'));
+      const rpc = JSON.parse(event ? event.slice(5) : text);
+      if (rpc.error || rpc.result?.isError) throw new Error('Exa MCP error');
+      payload = JSON.parse(rpc.result.content[0].text);
+    }
   } catch {
     throw new RetryableSearchError('Exa returned an invalid JSON response');
   }

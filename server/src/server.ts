@@ -98,7 +98,7 @@ if (!sessionSecret) {
   // Fall back to an ephemeral high-entropy secret and warn loudly.
   // Sessions will not survive a restart — set SESSION_SECRET in env to fix.
   sessionSecret = crypto.randomBytes(32).toString('hex');
-  console.warn('[security] SESSION_SECRET not set — using an ephemeral random secret. Existing admin sessions will break on restart. Set SESSION_SECRET in your env to persist sessions.');
+  if (!isTrustedLanMode()) console.warn('[security] SESSION_SECRET not set — using an ephemeral random secret. Existing admin sessions will break on restart. Set SESSION_SECRET in your env to persist sessions.');
 }
 
 app.use([paths.api.v1.search, paths.api.byProvider.search], ...codexSearchBodyParser);

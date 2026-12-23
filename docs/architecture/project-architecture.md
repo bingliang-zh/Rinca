@@ -115,7 +115,7 @@ flowchart TB
       comfy_worker["ComfyUI job monitor<br/>fair two-job dispatch window<br/>daily terminal/staging retention"]
       hw_worker["Hardware sampler<br/>15 s interval"]
       inference_worker["Inference sampler<br/>5 s interval; 3 s / 1 MiB reads<br/>one sample per bound enabled endpoint"]
-      preflight_worker["Admin preflight worker<br/>WebSocket progress"]
+      preflight_worker["Admin preflight worker<br/>Hub probes via HTTP loopback<br/>WebSocket progress"]
     end
 
     comfy_staging["Persistent ComfyUI staging<br/>verified shared blobs + owned references<br/>retry-aware 90-day retention"]
@@ -436,6 +436,7 @@ flowchart TB
   app_spa --> artifact_preview
 
   pi_agent -- "vLLM inference" --> private_targets
+  pi_agent -- "local default: keyless MCP or keyed REST" --> exa["Exa hosted search"]
   pi_agent -- "optional web search" --> searxng_external
   pi_agent -. "configured private endpoint" .-> vllm
   pi_agent -. "private Compose route" .-> searxng_bundle

@@ -20,7 +20,7 @@ async function startBridge(): Promise<void> {
   const config: BridgeConfig = loadBridgeConfig(process.env);
 
   // No selected search provider is configured (searxng without a base URL,
-  // or exa without EXA_API_KEY): stay up in unconfigured mode (503 /health)
+  // or a custom Exa gateway without EXA_API_KEY): stay up in unconfigured mode (503 /health)
   // instead of exiting, so Compose can report the missing required
   // capability through preflight without a crash loop.
   if (!config.searchReady) {
