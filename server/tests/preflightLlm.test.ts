@@ -288,8 +288,6 @@ describe('preflight LLM case planning', () => {
     });
     // One extra through-Hub long-prefill probe (the 2026-08-27 regression
     // window): endpoint-direct capability probes never cross the Hub wall.
-    // Its public-edge twin (2026-08-29) proves the same request survives the
-    // Cloudflare-fronted origin real users reach.
     const longs = cases.filter((row) => row.kind === 'long-prefill');
     expect(longs).toEqual([
       expect.objectContaining({
@@ -301,28 +299,13 @@ describe('preflight LLM case planning', () => {
         contextProfile: 'near-limit',
         contextTargetTokens: 71_577,
         contextWindowTokens: 131_072,
-        viaPublicEdge: false,
-      }),
-      expect.objectContaining({
-        provider: 'self-host',
-        modelId: 'qwen3.8-27b-fp8',
-        endpointPath: '/responses',
-        routeScope: 'unscoped',
-        stream: true,
-        contextProfile: 'near-limit',
-        contextTargetTokens: 71_577,
-        contextWindowTokens: 131_072,
-        viaPublicEdge: true,
       }),
     ]);
     expect(longs[0].label)
       .toBe('qwen3.8-27b-fp8 · Responses · Long prefill via Hub (55% context) · 71,577 / 131,072 tokens');
-    expect(longs[1].label)
-      .toBe('qwen3.8-27b-fp8 · Responses · Long prefill via public edge (55% context) · 71,577 / 131,072 tokens');
     expect(longs[0].id).not.toContain('.public');
-    expect(longs[1].id).toContain('.public.stream');
-    expect(cases.filter((row) => row.routeScope !== 'direct')).toHaveLength(11);
-    expect(cases).toHaveLength(20);
+    expect(cases.filter((row) => row.routeScope !== 'direct')).toHaveLength(10);
+    expect(cases).toHaveLength(19);
   });
 
 
@@ -386,14 +369,12 @@ describe('preflight LLM case planning', () => {
     // Advertised lists are low-to-high, so the first entry is the cheapest
     // tier: long-context probes take the cheap 'low', not the default xhigh.
     expect(nearLimitOf(qwenCheap.id)?.reasoningEffort).toBe('low');
-    // Loopback + public-edge twin both carry the same cheap tier.
-    expect(longPrefillsOf(qwenCheap.id).map((row) => row.reasoningEffort)).toEqual(['low', 'low']);
-    expect(longPrefillsOf(qwenCheap.id)).toHaveLength(2);
+    expect(longPrefillsOf(qwenCheap.id).map((row) => row.reasoningEffort)).toEqual(['low']);
 
     // No advertised reasoning -> the long-context probes send no reasoning
     // field at all (reasoningEffort is undefined, so the builder omits it).
     expect(nearLimitOf(noReasoning.id)?.reasoningEffort).toBeUndefined();
-    expect(longPrefillsOf(noReasoning.id).map((row) => row.reasoningEffort)).toEqual([undefined, undefined]);
+    expect(longPrefillsOf(noReasoning.id).map((row) => row.reasoningEffort)).toEqual([undefined]);
   });
 
   it('falls back from Responses to Chat Completions and then Messages for the model-level near-limit case', () => {
@@ -412,18 +393,15 @@ describe('preflight LLM case planning', () => {
       { modelId: 'messages-model', endpointPath: '/messages' },
     ]);
     // The Hub probe prefers the incident surface (/messages) over the near-limit
-    // preference; every model probe has a loopback twin and a public-edge twin.
+    // preference; every model probe has one loopback probe.
     expect(cases.filter((row) => row.kind === 'long-prefill').map((row) => ({
       modelId: row.modelId,
       endpointPath: row.endpointPath,
       routeScope: row.routeScope,
       stream: row.stream,
-      viaPublicEdge: row.viaPublicEdge,
     }))).toEqual([
-      { modelId: 'chat-model', endpointPath: '/messages', routeScope: 'unscoped', stream: true, viaPublicEdge: false },
-      { modelId: 'chat-model', endpointPath: '/messages', routeScope: 'unscoped', stream: true, viaPublicEdge: true },
-      { modelId: 'messages-model', endpointPath: '/messages', routeScope: 'unscoped', stream: true, viaPublicEdge: false },
-      { modelId: 'messages-model', endpointPath: '/messages', routeScope: 'unscoped', stream: true, viaPublicEdge: true },
+      { modelId: 'chat-model', endpointPath: '/messages', routeScope: 'unscoped', stream: true },
+      { modelId: 'messages-model', endpointPath: '/messages', routeScope: 'unscoped', stream: true },
     ]);
   });
 
@@ -775,7 +753,7 @@ describe('preflight LLM execution', () => {
       pick('reasoning', (row) => row.reasoningEffort === 'none'),
       pick('stream'),
       planned.find((row) => row.kind === 'near-limit')!,
-      planned.find((row) => row.kind === 'long-prefill' && !row.viaPublicEdge)!,
+      planned.find((row) => row.kind === 'long-prefill')!,
     ];
     const pending: Array<{ url: string; init?: RequestInit; resolve: (response: Response) => void }> = [];
     vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => new Promise<Response>((resolve) => {
@@ -1004,7 +982,7 @@ describe('preflight LLM execution', () => {
   });
 });
 
-describe('preflight near-limit content anchor and public edge', () => {
+describe('preflight near-limit content anchor', () => {
   const sparkEndpoint = {
     id: 'spark',
     name: 'Spark',
@@ -1040,57 +1018,6 @@ describe('preflight near-limit content anchor and public edge', () => {
 
     expect(check.status).toBe('fail');
     expect(check.reason).toContain('Content anchor not echoed');
-  });
-
-  it('plans a public-edge twin of the long-prefill probe and sends it to the public origin', async () => {
-    const deepseek = model('deepseek-v4-flash', ['/responses'], { max_model_len: 1_048_576 });
-    const planned = buildProviderPreflightCases(
-      [selfHostState([deepseek])],
-      normalizePreflightProfiles({ 'self-host': 'full' }),
-    );
-    const longs = planned.filter((row) => row.kind === 'long-prefill');
-    expect(longs.map((row) => row.viaPublicEdge)).toEqual([false, true]);
-    const publicCase = longs.find((row) => row.viaPublicEdge)!;
-    expect(publicCase.label).toContain('Long prefill via public edge');
-    expect(publicCase.id).toContain('.public.stream');
-
-    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push({ url, init });
-      return responsesSseFrame(anchorFromInit(init) ?? 'OK', 500_000);
-    }));
-
-    const results = await runLlmPreflightCases([publicCase], {
-      hubBaseUrl: 'http://hub.test',
-      hubPublicBaseUrl: 'https://ai-preview.test',
-      hubApiKey: 'hub-key',
-      selfHostEndpoints: [sparkEndpoint],
-    });
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe('https://ai-preview.test/api/v1/responses');
-    expect(calls[0].init?.headers).toMatchObject({ Authorization: 'Bearer hub-key' });
-    expect(results[0].status).toBe('pass');
-  });
-
-  it('skips the public-edge probe when the instance has no public base URL', async () => {
-    const deepseek = model('deepseek-v4-flash', ['/responses'], { max_model_len: 1_048_576 });
-    const planned = buildProviderPreflightCases(
-      [selfHostState([deepseek])],
-      normalizePreflightProfiles({ 'self-host': 'full' }),
-    );
-    const publicCase = planned.find((row) => row.kind === 'long-prefill' && row.viaPublicEdge)!;
-    expect(publicCase).toBeTruthy();
-
-    const results = await runLlmPreflightCases([publicCase], {
-      hubBaseUrl: 'http://hub.test',
-      hubApiKey: 'hub-key',
-      selfHostEndpoints: [sparkEndpoint],
-    });
-
-    expect(results).toHaveLength(1);
-    expect(results[0].status).toBe('skipped');
-    expect(results[0].reason).toBe('Skipped: no public base URL configured for this instance.');
   });
 
 });

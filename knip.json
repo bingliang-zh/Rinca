@@ -1,7 +1,6 @@
 {
   "$schema": "./node_modules/knip/schema.json",
   "ignore": [
-    "deploy/scripts/verify-matrix-edge.cjs",
     "server/src/preflightCli.ts"
   ]
 }

@@ -100,8 +100,8 @@ describe('real fake-service transport', () => {
       expect(observedAuth).toBe('Bearer exa-test-key');
     } finally { backend.closeAllConnections(); await new Promise<void>(r => backend.close(() => r())); server?.closeAllConnections(); }
   });
-  it('exa mode without a key answers 503 on both search surfaces and names nothing sensitive', async () => {
-    const config = loadBridgeConfig({ PI_AGENT_INTERNAL_TOKEN: token, PI_SEARCH_PROVIDER: 'exa' });
+  it('a custom Exa gateway without a key stays unconfigured rather than sending queries elsewhere', async () => {
+    const config = loadBridgeConfig({ PI_AGENT_INTERNAL_TOKEN: token, PI_SEARCH_PROVIDER: 'exa', PI_EXA_BASE_URL: 'https://private.example' });
     expect(config.searchReady).toBe(false);
     const { createAgentBridgeServer } = await import('../src/server.js');
     const deps = { createExecutor: vi.fn(), createCompactor: vi.fn(), searxng: { search: vi.fn() }, sdkProbe: { ok: true, tools: ['web_search'] } };

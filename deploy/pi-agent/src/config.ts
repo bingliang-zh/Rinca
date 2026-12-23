@@ -54,7 +54,7 @@ export function createSearxngService(baseUrl: string, deadlineMs: number, maxRet
   };
 }
 
-export function createExaService(baseUrl: string, apiKey: string, deadlineMs: number, maxRetries: number): SearchService {
+export function createExaService(baseUrl: string, apiKey: string | null, deadlineMs: number, maxRetries: number): SearchService {
   return {
     search: (opts) =>
       searchExa({
@@ -99,7 +99,7 @@ export interface BridgeConfig {
   searchProvider: SearchProviderName;
   /** `null` means web search is not configured: the bridge runs disabled. */
   searxngBaseUrl: string | null;
-  /** Exa API key (`EXA_API_KEY`); required for readiness in exa mode. */
+  /** Exa API key (`EXA_API_KEY`); omit for hosted MCP. */
   exaApiKey: string | null;
   /** Exa REST base URL (gateway override; default https://api.exa.ai). */
   exaBaseUrl: string;
@@ -172,13 +172,13 @@ export function loadBridgeConfig(env: NodeJS.ProcessEnv = process.env): BridgeCo
     exaBaseUrl: exaBaseUrlRaw ? normalizeHttpUrl(exaBaseUrlRaw, 'PI_EXA_BASE_URL') : DEFAULT_EXA_BASE_URL,
   };
   // Selected-provider readiness: searxng mode is ready iff PI_SEARXNG_BASE_URL
-  // is present (unchanged); exa mode is ready iff EXA_API_KEY is present.
+  // is present (unchanged); Exa uses hosted MCP unless a REST gateway is specified.
   // An unready bridge stays up with an unready health response so Compose
   // does not crash-loop the sidecar; a present-but-malformed URL, an unknown
   // provider name, or a weak token is a real misconfiguration and still fails
   // fast.
   if (searchProvider === 'exa') {
-    if (!exaApiKey) {
+    if (!exaApiKey && exaBaseUrlRaw) {
       return { ...base, searxngBaseUrl: null, searchReady: false };
     }
     if (internalToken.length < PI_AGENT_INTERNAL_TOKEN_MIN_BYTES) {
@@ -254,7 +254,7 @@ export function createSearchService(
     deadlineMs?: number;
   }): Promise<import('./searxng.js').SearxngResult[]> } | null {
   const deadlineMs = DEFAULT_SEARCH_LIMITS.searchDeadlineMs;
-  if (config.searchProvider === 'exa' && config.exaApiKey) {
+  if (config.searchProvider === 'exa' && config.searchReady) {
     return createExaService(config.exaBaseUrl, config.exaApiKey, deadlineMs, config.searchMaxRetries);
   }
   if (config.searchProvider === 'searxng' && config.searxngBaseUrl) {

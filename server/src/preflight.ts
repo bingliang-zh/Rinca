@@ -42,7 +42,6 @@ import {
 } from './preflightMedia';
 import {
   buildProviderPreflightCases,
-  defaultPublicHubBaseUrl,
   normalizePreflightProfiles,
   runLlmPreflightCases,
 } from './preflightLlm';
@@ -413,7 +412,6 @@ async function retryProviderNode(
       prerequisite ? [prerequisite, targetCase] : [targetCase],
       {
         hubBaseUrl,
-        hubPublicBaseUrl: defaultPublicHubBaseUrl(),
         hubApiKey: probeKey.key,
         selfHostEndpoints: listSelfHostEndpointRecords(),
         signal,
@@ -713,7 +711,6 @@ async function performPreflight(
     try {
       await runLlmPreflightCases(llmCases, {
         hubBaseUrl,
-        hubPublicBaseUrl: defaultPublicHubBaseUrl(),
         hubApiKey: probeKey.key,
         selfHostEndpoints: listSelfHostEndpointRecords(),
         signal,

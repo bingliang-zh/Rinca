@@ -459,25 +459,6 @@ test_online_deployment_verification_script() {
   assert_file_contains "$REPO_ROOT/AGENTS.md" 'Merge and Production Deployment Order'
 }
 
-test_matrix_local_deployment_script() {
-  local script="$REPO_ROOT/deploy/scripts/deploy-matrix-local.sh"
-  [[ -x "$script" ]]
-  assert_file_contains "$script" "SSH_TARGET=\"\${MATRIX_SSH_TARGET:-matrix}\""
-  assert_file_contains "$script" "docker-compose.matrix.yml"
-  assert_file_contains "$script" "docker compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml -f docker-compose.matrix.yml"
-  assert_file_contains "$script" '"${compose[@]}" up -d --no-build --pull never'
-  assert_file_not_contains "$script" '"${compose[@]}" build'
-  assert_file_not_contains "$script" 'rsync -az --delete'
-  assert_file_contains "$script" 'docker image load'
-  assert_file_contains "$script" 'stage-preview-images.sh'
-  assert_file_contains "$script" 'bash deploy/scripts/migrate-data.sh'
-  assert_file_contains "$script" "verify-matrix-edge.cjs"
-  assert_file_contains "$script" "configure-matrix-caddy.py"
-  assert_file_contains "$script" 'matrix_backup_archive "$PWD" "$(docker inspect -f'
-  assert_file_contains "$script" 'ai-proxy-hub-matrix-pi-agent)" "$backup/service.tar.gz"'
-  assert_file_not_contains "$script" "--approve-gate1"
-  assert_file_not_contains "$script" "--candidate-version"
-}
 
 
 test_pi_agent_compose_service() {
@@ -857,7 +838,6 @@ test_hardware_control_deployment_check() {
   local verifier="$REPO_ROOT/deploy/scripts/verify-hardware-control.cjs"
   local prod="$REPO_ROOT/deploy/scripts/deploy-release-to-prod.sh"
   local preview="$REPO_ROOT/deploy/scripts/deploy-preview.sh"
-  local matrix="$REPO_ROOT/deploy/scripts/deploy-matrix-local.sh"
   local readme="$REPO_ROOT/deploy/hardware-control/README.md"
 
   # The check asks the running Hub itself, so it reports what the Admin panel
@@ -870,7 +850,7 @@ test_hardware_control_deployment_check() {
   assert_file_contains "$verifier" "--allow-missing-control"
 
   # Every deployment path runs it: production before anything is stopped and
-  # again after the switch, preview and Matrix after the Hub is healthy.
+  # again after the switch, preview after the Hub is healthy.
   assert_file_contains "$prod" "check_hardware_control predeploy"
   assert_file_contains "$prod" "check_hardware_control postdeploy"
   assert_file_contains "$prod" "postdeploy hardware control verification failed; restoring previous production"
@@ -878,14 +858,11 @@ test_hardware_control_deployment_check() {
   assert_file_contains "$preview" "timed_phase preview.hardware.control check_hardware_control"
   # A candidate that predates the check must not fail its own deploy for it.
   assert_file_contains "$preview" 'skipped, this checkout has no verifier'
-  assert_file_contains "$matrix" 'skipped, this checkout has no verifier'
-  assert_file_contains "$matrix" "deploy/scripts/verify-hardware-control.cjs"
   # Production resolves the verifier next to itself, so the check always runs
   # the same revision as the deploy script; the other paths run the instance
   # checkout they just synced.
   assert_file_contains "$prod" '$SCRIPT_DIR/verify-hardware-control.cjs'
   assert_file_contains "$preview" "deploy/scripts/verify-hardware-control.cjs"
-  assert_file_contains "$matrix" "deploy/scripts/verify-hardware-control.cjs"
 
   # The runtime directory is instance-owned, so absence is a configuration
   # question with an explicit opt-out, documented by the config owner.
@@ -1964,10 +1941,7 @@ test_fleet_lab_bundle() {
 test_fleet_lab_bundle
 test_caddy_request_body_budget
 python3 "$REPO_ROOT/deploy/tests/caddy-websocket.test.py"
-python3 "$REPO_ROOT/deploy/tests/matrix-caddy.test.py"
-python3 "$REPO_ROOT/deploy/tests/matrix-backup-docker.test.py"
-CADDY_TEMPLATE="$REPO_ROOT/deploy/caddy/Caddyfile.matrix.example" \
-  python3 "$REPO_ROOT/deploy/tests/caddy-websocket.test.py"
+python3 "$REPO_ROOT/deploy/tests/local-backup-docker.test.py"
 node --test "$REPO_ROOT/deploy/tests/preview-rollback-health.test.cjs"
 node --test "$REPO_ROOT/deploy/tests/hardware-control-verifier.test.cjs"
 test_image_workspace_manifests
@@ -1992,7 +1966,7 @@ test_backup_prod_archive_integrity
 test_comfyui_deployment_hardening
 test_rebecca_backup_assets
 test_online_deployment_verification_script
-test_matrix_local_deployment_script
+bash "$REPO_ROOT/deploy/tests/local-install.test.sh"
 python3 "$REPO_ROOT/deploy/tests/preview-change-scope.test.py"
 python3 "$REPO_ROOT/deploy/tests/preview-version-bump.test.py"
 
