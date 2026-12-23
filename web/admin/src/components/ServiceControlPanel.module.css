@@ -46,7 +46,7 @@
 /* The dense sheet cannot fit the full 48×30 knob without the state text
    crowding it; scale the shared primitive as a whole so knob, track and
    glyphs keep their proportions. */
-.rowKnob { zoom: .82; position: relative; left: -1px; }
+.rowKnob { zoom: .82; }
 .row[data-state="running"] .rowState { color: var(--ok); }
 .row[data-state="failed"] .rowState { color: var(--error); }
 .failedNote { display: block; color: var(--muted-hi); }
