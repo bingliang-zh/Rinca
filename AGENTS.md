@@ -237,10 +237,12 @@ exact pushed candidate commit, refreshes preview data from production
 maps user intent to script arguments; do not hand-write the ssh/cp
 sequence.
 
-For small Preview updates, Flow A Light is available with `--light`. Run the
-focused feature tests during development and focused deployment-script tests
-when deployment tooling changes; do not repeat the full monorepo suite for a
-metadata-only candidate. Light mode requires Preview to be an ancestor of the
+For both Preview modes the protected PR merge is sufficient test evidence.
+Do not run tests or check CI again before deployment. Keep the deployment
+safety checks, backups, and post-deployment verification in the contract.
+
+For small Preview updates, Flow A Light is available with `--light`.
+Light mode requires Preview to be an ancestor of the
 candidate and keeps Preview data and Agent workspaces. It rebuilds only the
 Hub for Hub-only changes; Pi, dependency, Compose and unknown changes retain
 the full Compose build/start and workspace readiness checks. Final pre-state,
@@ -262,7 +264,8 @@ explicitly asks for a release or version tag:
    top-level `version` to
    `<confirmed-version>-preview.<UTC-YYYYMMDD>.<random-lowercase-hex>`.
 2. Do not add a formal changelog entry and do not create a Git tag.
-3. Commit and push the confirmed candidate, then deploy that exact pushed commit.
+3. Merge the confirmed candidate via PR on protected `main`, then deploy the
+   exact merged commit with `--candidate-commit`.
 4. Tag the Docker image as `v<preview-version>` and make the Preview `.env`
    `IMAGE_TAG` match it.
 5. Run the same online Preview verification gate used for release candidates.

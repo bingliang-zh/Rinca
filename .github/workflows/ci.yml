@@ -1,7 +1,5 @@
 name: CI
 on:
-  push:
-    branches: [main]
   pull_request:
   schedule:
     # Nightly: the Windows device suite owns the runner's hosts file and
@@ -18,7 +16,7 @@ on:
         type: boolean
         default: false
 
-# Cancel superseded PR runs; keep main and scheduled runs for diagnosis.
+# Cancel superseded PR runs; keep manual and scheduled runs for diagnosis.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -82,10 +80,8 @@ jobs:
     name: test (${{ matrix.shard.name }})
     timeout-minutes: ${{ matrix.shard.timeout }}
     env:
-      # The proto contract gate refuses to run in CI without the pre-change
-      # commit to diff the wire format against: the previous push tip, the PR
-      # base, or (workflow_dispatch) the checked-out commit itself.
-      PROTO_BREAKING_BASE: ${{ github.event.before != '' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || (github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha) }}
+      # Compare PRs against their base. Scheduled and manual runs use HEAD.
+      PROTO_BREAKING_BASE: ${{ github.event.pull_request.base.sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:

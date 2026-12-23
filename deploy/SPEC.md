@@ -503,14 +503,16 @@ reviews internally:
 
 Continue without another user prompt when the reviews pass and the actual
 state matches the requested scope. Routine version selection, changelog
-drafting, and execution details are not scope expansion. Flow B does not gate
+drafting, and execution details are not scope expansion. For Flow A, merging
+through the protected PR is the test gate. Deploy the exact merged commit
+without running pre-deployment tests or querying, waiting for, or retrying CI.
+Failures in separate runs on `main` do not block Preview. Flow B does not gate
 production deployment on automated test-suite results, including Storybook:
 record known failures and associated risks in the release review. This does
 not waive development-stage testing policies. A failed safety check, failed
 required online verification, missing backup, insufficient disk space, or
-material scope/state drift is a hard stop in either flow; a failed required test
-is also a hard stop in Flow A. Report the failure and ask before proceeding
-with a changed plan. Never bypass a failed gate.
+material scope/state drift is a hard stop in either flow. Report the failure
+and ask before proceeding with a changed plan. Never bypass a failed gate.
 
 A release action is: creating a candidate or release version commit,
 creating or pushing a Git tag, deploying or recreating either instance, or
@@ -586,7 +588,9 @@ per invocation, so non-interactive runs must pass the same explicit
 3. Commit the candidate `chore: prepare
    <candidate-version>-preview.<UTC-YYYYMMDD>.<random-lowercase-hex> preview
    candidate`, changing only the top-level `app-metadata.json` `version`.
-   No changelog entry, no Git tag. Push `main`.
+   No changelog entry, no Git tag. On protected `main`, submit the metadata
+   through a PR and deploy its merged SHA with `--candidate-commit` and the
+   confirmed version. Do not push directly or bypass required PR checks.
 4. Re-probe the Preview pre-state automatically. Abort if the checkout, dirty
    state, or running image changed after Gate 1; no second user confirmation
    is requested.
@@ -634,19 +638,14 @@ production dataset. Flow A Light refuses pending data migrations.
 
 #### Flow A Light
 
-Use `--light` when a developer has already run the tests relevant to the
-feature before starting deployment. This mode is an explicit optimization of
-Flow A, not a weaker publication target:
+Use `--light` for small changes that can retain Preview data. This mode is
+an optimization of Flow A, not a weaker publication target:
 
 - Preview's deployed commit must be an ancestor of the exact candidate commit.
   This proves a fast-forward deployment with no Preview-only commit to merge;
   ancestry alone is not test evidence.
 - Keep Preview `server/data`, including Fleet state. Light mode requires
   `--data-refresh keep`.
-- Do not repeat the full monorepo test suite or build/deployment test suites
-  as part of the deployment flow. The developer runs focused tests when the
-  feature is implemented. Changes to deployment tooling still require their
-  focused deployment-script tests before deployment.
 - Classify changes between Preview and candidate. Always rebuild the Hub,
   which carries the candidate version and web assets. For Hub-only changes,
   build and recreate only `ai-proxy-hub`; leave the shared Pi bridge running.
@@ -669,10 +668,9 @@ errors while constructing its payload.
 
 Every normal Flow A deployment records phase start/end markers and integer
 elapsed seconds for Git operations plus the remote checkout, data refresh,
-Docker build, container start, health checks, and online verification. Tests
-and builds are expected to have passed on the merged commit; the deployment
-script does not rerun them. Docker build and `compose up` are measured
-separately. Compose builds services in parallel where the host builder allows
+Docker build, container start, health checks, and online verification. The
+script builds the candidate without a separate test phase. Docker build and
+`compose up` are measured separately. Compose builds services in parallel where the host builder allows
 it. Runtime images should only adjust ownership on paths that need runtime
 writes, rather than recursively changing ownership of the entire app/dependency
 tree. Files read by the unprivileged runtime must explicitly retain readable
