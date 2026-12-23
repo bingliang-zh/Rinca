@@ -162,7 +162,16 @@ if [[ $monitor_only != 1 ]]; then
   lan_address=${HUB_ENGINE_LAN_ADDRESS:-}
   if [[ -z $lan_address ]]; then
     hub_host=${HUB_ENGINE_HUB_URL#*://}; hub_host=${hub_host%%/*}; hub_host=${hub_host%%:*}
-    lan_address=$(ip route get "$hub_host" 2>/dev/null | sed -n 's/.*src \([0-9.]*\).*/\1/p' | head -n1) || true
+    # `ip route get` takes a prefix, never a hostname: real iproute2 exits
+    # with "any valid prefix is expected" for a DNS name (rebecca enrollment
+    # regression). Resolve the Hub to an IPv4 first, then ask the kernel for
+    # the source address of the route back.
+    hub_ip=$hub_host
+    [[ $hub_ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+      || hub_ip=$(getent ahostsv4 "$hub_host" 2>/dev/null | awk '{print $1; exit}' || true)
+    lan_address=$(ip route get "$hub_ip" 2>/dev/null | sed -n 's/.*src \([0-9.]*\).*/\1/p' | head -n1) || true
+    is_lan_ipv4 "$lan_address" \
+      || fail "No RFC 1918 LAN route to Hub $hub_host (resolved to: ${hub_ip:-unresolved}; route source found: ${lan_address:-none}). List this host's addresses with 'ip -4 -br addr', then rerun the same command with HUB_ENGINE_LAN_ADDRESS=<the LAN address> exported (an auth-off Hub trusts the LAN)."
   fi
   is_lan_ipv4 "$lan_address" \
     || fail 'No RFC 1918 LAN address for the data plane; set HUB_ENGINE_LAN_ADDRESS (an auth-off Hub trusts the LAN).'

@@ -20,9 +20,17 @@ case "${0##*/}" in
     # Fake systemd user manager: the preflight probes must pass silently.
     if [[ ${2:-} == show-environment ]]; then exit 0; fi ;;
   ip)
-    # ip route get <hub>: the LAN source address the Hub will reach back on.
+    # ip route get <ip>: the LAN source address the Hub will reach back on.
+    # Real iproute2 resolves nothing: a hostname destination is a hard error.
     [[ $1 == route && $2 == get ]] || exit 1
+    [[ $3 =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+      || { printf 'Error: any valid prefix is expected rather than "%s".\n' "$3" >&2; exit 2; }
     printf 'default via 192.168.7.1 dev eth0 src %s \n' "${FAKE_ROUTE_LAN:-${FAKE_LAN:-192.168.7.30}}" ;;
+  getent)
+    # getent ahostsv4 <hub>: resolve the Hub hostname the installer must
+    # resolve to an IP before asking iproute2 for the outbound source.
+    [[ $1 == ahostsv4 && ${2:-} == hub.example.test && ${FAKE_HUB_UNKNOWN:-0} != 1 ]] || exit 2
+    printf '%s  STREAM ai.matrix.test\n' "${FAKE_HUB_IP:-192.168.9.9}" ;;
   loginctl)
     # Preflight reads the Linger property; later the installer only uses
     # `sudo loginctl enable-linger`. Answer the probe, keep linger off.
@@ -73,7 +81,7 @@ case "${0##*/}" in
 esac
 SH
 chmod +x "$TMP/bin/fake"
-for cmd in uname hostname systemctl loginctl journalctl sleep sudo tailscale openssl curl ip; do ln -s fake "$TMP/bin/$cmd"; done
+for cmd in uname hostname systemctl loginctl journalctl sleep sudo tailscale openssl curl ip getent; do ln -s fake "$TMP/bin/$cmd"; done
 export FAKE_AGENT="$TMP/agent"
 cat >"$FAKE_AGENT" <<'SH'
 #!/usr/bin/env bash
@@ -216,6 +224,24 @@ mkdir "$HOME"
 if bash "$ROOT/server/engine/enroll.sh" >/dev/null 2>&1; then exit 1; fi
 [[ ! -e "$HOME/registered" && ! -e "$HOME/.hub-engine-daemon" ]]
 
+# Regression (rebecca enrollment): the Hub URL names a DNS hostname, and
+# real iproute2 refuses hostnames in `ip route get`. The installer must
+# resolve the Hub to an IPv4 first; the route lookup then yields the LAN
+# source (the hostname alone used to leave lan_address empty here).
+export HOME="$TMP/hostname-hub" FAKE_HUB_IP=192.168.9.9 FAKE_LAN=192.168.7.77 FAKE_READY=1 HUB_ENGINE_HOST=spark HUB_ENGINE_DEVICE_NAME='Resolved Spark' EXPECTED_DEVICE_NAME='Resolved Spark'
+mkdir "$HOME"
+bash "$ROOT/server/engine/enroll.sh"
+grep -qx 'HUB_ENGINE_BIND=192.168.7.77' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
+
+# An unresolvable Hub hostname fails closed with a message naming the host,
+# the resolution result, and the pinned-address escape hatch.
+export HOME="$TMP/unresolved-hub" FAKE_HUB_UNKNOWN=1 HUB_ENGINE_HOST=spark
+mkdir "$HOME"
+if output=$(FAKE_HUB_UNKNOWN=1 bash "$ROOT/server/engine/enroll.sh" 2>&1); then exit 1; fi
+grep -q 'hub.example.test' <<<"$output"
+grep -q 'HUB_ENGINE_LAN_ADDRESS' <<<"$output"
+[[ ! -e "$HOME/registered" && ! -e "$HOME/.hub-engine-daemon" ]]
+
 # Preflight: a missing tool must stop the installer before it downloads or
 # creates anything, reporting the dependency with the original error and a fix.
 export HOME="$TMP/preflight"
@@ -223,7 +249,7 @@ mkdir "$HOME"
 missing_bin="$TMP/preflight-bin"
 mkdir "$missing_bin"
 ln -s "$(command -v bash)" "$missing_bin/bash"
-for cmd in uname hostname flock loginctl systemctl curl gzip openssl ip; do ln -s "$TMP/bin/fake" "$missing_bin/$cmd"; done
+for cmd in uname hostname flock loginctl systemctl curl gzip openssl ip getent; do ln -s "$TMP/bin/fake" "$missing_bin/$cmd"; done
 if output=$(PATH="$missing_bin" HUB_ENGINE_HOST=spark HUB_ENGINE_DEVICE_NAME=Preflight EXPECTED_DEVICE_NAME=Preflight bash "$ROOT/server/engine/enroll.sh" 2>&1); then exit 1; fi
 grep -q 'stopped before downloading' <<<"$output"
 grep -q 'od is required' <<<"$output"
