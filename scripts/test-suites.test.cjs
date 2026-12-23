@@ -141,6 +141,10 @@ test('the deploy tier reaches every mode-matrix suite through exactly one named 
 test('CI and the manual-only AI review cover the full plan exactly once', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
   const suites = [...workflow.matchAll(/^\s+suites: '([^']+)'$/gm)].flatMap(([, names]) => names.split(';'));
+  // The nightly e2e lab job carries its suites inline in the test:ci --only.
+  const e2eOnly = workflow.match(/run: pnpm test:ci --only '([^']+)'/)?.[1];
+  assert.ok(e2eOnly, 'test (e2e) job must run its suites via test:ci --only');
+  suites.push(...e2eOnly.split(';'));
   assert.doesNotMatch(workflow, /ai-review|Storybook AI review|STORYBOOK_AI_/);
   const ai = fs.readFileSync(path.join(__dirname, '../.github/workflows/ai-review.yml'), 'utf8');
   assert.match(ai, /^on:\s*\n  workflow_dispatch:\s*\n\S/m);
@@ -197,8 +201,14 @@ test('CI installs Playwright OS packages once per browser runner, including Dock
   const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
   const browser = workflow.match(/- name: Install Playwright browsers\n([\s\S]*?)(?=^      (?:#|-) |$(?![\s\S]))/m)?.[1];
   assert.ok(browser);
-  assert.match(browser, /matrix\.shard\.name == 'e2e'/);
+  // The browser apt step belongs to the storybook shard; the Docker E2E lab
+  // moved to the nightly test (e2e) job with its own browser install.
+  assert.match(browser, /matrix\.shard\.name == 'storybook'/);
   assert.doesNotMatch(browser, /matrix\.shard\.name == 'ai-review'/);
+  const e2eJob = workflow.split(/\n  test-e2e-lab:/)[1]?.split(/\n  [a-z]/)[0] ?? '';
+  assert.match(e2eJob, /name: test \(e2e\)/);
+  assert.match(e2eJob, /if: \$\{\{ github\.event_name != 'pull_request'/);
+  assert.match(e2eJob, /pnpm --filter @hub\/e2e exec playwright install --only-shell chromium/);
   const apt = browser.trim().split('\n').filter(line => line.includes('playwright install-deps'));
   assert.equal(apt.length, 1);
   assert.equal(apt[0].match(/--filter\b/g)?.length, 1);
