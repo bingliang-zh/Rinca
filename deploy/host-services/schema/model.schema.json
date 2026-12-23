@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bingliang/ai-proxy-hub/deploy/host-services/model.schema.json",
+  "title": "Model launch spec",
+  "description": "Launch spec for pack-style inference services, at ~/Services/_config/host-services/models/<name>.json and referenced by a registry entry's launch field. run-model.sh assembles: <binary> serve <pack…> <args…>, redirects logs, records the PGID. Secrets come from env_file, never from this file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "binary", "pack", "port"],
+  "properties": {
+    "version": { "const": 1 },
+    "binary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Absolute path or ~-path to the engine executable, e.g. ~/Services/basalt/basalt-v0.10.0-linux-x64/bin/basalt."
+    },
+    "pack": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 }
+      ],
+      "description": "Model file(s) handed to the engine's serve subcommand, in order."
+    },
+    "args": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "Engine flags as separate array items (no shell strings): [\"--kv\", \"nvfp4\", \"--max-context\", \"131072\"]. run-model.sh appends the port itself; do not put --port here."
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "description": "HTTP port the engine serves on; also the health probe (GET /v1/models) run-model.sh waits on before reporting running."
+    },
+    "cwd": {
+      "type": ["string", "null"],
+      "default": null,
+      "description": "Working directory for the engine process; null runs in the engine install dir when it has one, else the config dir."
+    },
+    "env_file": {
+      "type": ["string", "null"],
+      "pattern": "^\\.env\\.d/[a-z0-9][a-z0-9._-]{0,62}\\.env$",
+      "default": null,
+      "description": "Key=Value lines exported before start; path relative to _config/host-services/. Keep it 0600."
+    },
+    "log": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "default": null,
+      "description": "Log file path; null defaults to <runstate>/<name>.log next to the pid files."
+    },
+    "stop_grace_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 300,
+      "default": 30,
+      "description": "TIMEOUT the group gets between TERM and KILL; engines unpin tens of GB of host RAM on exit, so do not starve it."
+    }
+  }
+}
