@@ -13,6 +13,19 @@ it('correlates a mocked gateway response and rejects pending requests on close',
   await expect(disconnected).rejects.toThrow('Device disconnected');
 });
 
+it('accepts a cold session creation after the ordinary RPC timeout without replaying it', async () => {
+  vi.useFakeTimers();
+  try {
+    const send = vi.fn(), rpc = createFleetPiRpc(send);
+    const pending = rpc.createSession();
+    vi.advanceTimersByTime(30_000);
+    const { id } = JSON.parse(send.mock.calls[0][0]);
+    rpc.receive(JSON.stringify({ v: 1, type: 'response', id, ok: true, result: { id: 'cold' } }));
+    await expect(pending).resolves.toEqual({ id: 'cold' });
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
 it('forwards bounded Pi UI events only to the subscribed chat stream', async () => {
   const send = vi.fn(), event = vi.fn();
   const rpc = createFleetPiRpc(send);

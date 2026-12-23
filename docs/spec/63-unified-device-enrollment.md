@@ -238,11 +238,24 @@ and emitting a JSON report (enrollment through Connect-PTY lifecycle:
 interactive session, interrupt cadence, no orphan worker, restart
 recovery). The `node.exe` + bundle launch rule and termination order are
 asserted by this pack, mirroring the experiment that validated them.
-- The os-matrix pack is wired as `test:e2e:irl` (deploy/tests/
-real-devices.test.sh) inside `test:all`, driven by
-`HUB_REAL_DEVICE_TARGETS`: an empty list reports a visible skip (the gate
-is honest about not having run), and a configured target that produces no
-evidence is a failure.
+- Engine onboarding must also pass from a fresh auth-on device without an
+  injected interruption: execute the Hub-issued installer, observe the user
+  service and the enrolled device, prove inference, restart without consuming
+  a second enrollment, and verify retirement. The interrupted continuation and
+  trusted-LAN variants remain required.
+- The Fleet native smoke matrix uses disposable GitHub-hosted Linux, macOS and
+  Windows VMs. Each runs `test:e2e:irl` against an isolated, loopback-only
+  trusted-LAN Hub and executes the served connector with a fresh one-time
+  enrollment. It must observe the native service, the enrolled device online,
+  and a new Pi session answering `hello world` through the Hub with a local
+  deterministic model. Check unenrollment and publish credential-free JSON
+  evidence per OS. No production credentials, external model calls or
+  Docker Desktop are needed. The auth-on/tailnet labs remain separate.
+- A stable CI check must depend on every native matrix leg and fail on missing
+  evidence or a skipped, cancelled or failed leg. Do not run the native suite
+  in the Linux deploy shard or call that shard green on the basis of a native
+  suite skip. The Hello World smoke is not a substitute for dedicated
+  interrupt cadence and no-orphan-worker coverage on Windows.
 - A step counts as verification only when its execution is scripted to
 produce an exit code and evidence artifacts; a human reading a report is
 allowed, a human performing steps is not.

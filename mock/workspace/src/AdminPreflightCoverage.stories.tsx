@@ -21,6 +21,14 @@ function Preview() {
     onClose={() => setOpen(false)} onStart={() => setOpen(false)} />;
 }
 
+export const WithGemini = {
+  render: () => <PreflightCoverageDialog open
+    providers={[...providers, { id: 'gemini', name: 'Gemini', catalogModelCount: 3, configured: true, available: true }]}
+    profiles={DEFAULT_PREFLIGHT_PROFILES} loading={false}
+    onChange={() => undefined} onClose={() => undefined} onStart={() => undefined} />,
+  tags: ['!test'],
+};
+
 export const ProviderProfiles = {
   render: () => <Preview />,
   tags: ['test'],

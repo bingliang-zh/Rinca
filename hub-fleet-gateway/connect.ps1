@@ -30,7 +30,7 @@
         return
     }
     $taskName = 'HubFleetGateway-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $launcherFile = Join-Path $root 'run-hidden.vbs'
+    $launcherFile = Join-Path $root 'run-hidden.ps1'
     $gatewayLog = Join-Path $root 'gateway.log'
 
     # PowerShell runs one script per task action; -EncodedCommand keeps quoting safe
@@ -82,6 +82,20 @@ if ($existing -and $existing.State -eq 'Running') {
   }
   Write-Output 'stopped'
 }
+# Task Scheduler can terminate the PowerShell launcher but leave its child
+# holding the installed exe open. Never stop a CLI invocation or another copy.
+foreach ($arch in @('amd64', 'arm64')) {
+  $name = "hub-fleet-gateway-windows-$arch.exe"
+  $installed = Join-Path '__ROOT__' "bin\$name"
+  foreach ($child in (Get-CimInstance Win32_Process -Filter "Name = '$name'")) {
+    if ($child.ExecutablePath -ne $installed -or $child.CommandLine -notmatch '\srun\s*$') { continue }
+    $process = Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue
+    if ($process -and $process.Path -eq $installed) {
+      $process | Stop-Process -Force
+      if (!$process.WaitForExit(10000)) { throw 'Gateway process did not stop.' }
+    }
+  }
+}
 '@
     $startTaskScript = @'
 $ErrorActionPreference = 'Stop'
@@ -102,17 +116,14 @@ Remove-Item -LiteralPath '__LAUNCHER__' -Force -ErrorAction SilentlyContinue
     $registerTaskScript = @'
 $ErrorActionPreference = 'Stop'
 $launcherLines = @(
-  'Set shell = CreateObject("WScript.Shell")',
-  'cmd = ""',
-  'For i = 0 To WScript.Arguments.Count - 1',
-  '  cmd = cmd & " """ & WScript.Arguments(i) & """"',
-  'Next',
-  'rc = shell.Run(cmd, 0, True)',
-  'WScript.Quit rc'
+  'param([Parameter(Mandatory=$true)][string]$Program)',
+  '$ErrorActionPreference = ''Stop''',
+  '$gateway = Start-Process -FilePath $Program -ArgumentList ''run'' -WindowStyle Hidden -Wait -PassThru',
+  'exit $gateway.ExitCode'
 )
 Set-Content -LiteralPath '__LAUNCHER__' -Encoding ASCII -Value $launcherLines
-$wscript = Join-Path (Join-Path $env:SystemRoot 'System32') 'wscript.exe'
-$action = New-ScheduledTaskAction -Execute $wscript -Argument '//B //Nologo "__LAUNCHER__" "__PROGRAM__" run' -WorkingDirectory '__ROOT__'
+$shell = Join-Path (Join-Path $env:SystemRoot 'System32') 'WindowsPowerShell\v1.0\powershell.exe'
+$action = New-ScheduledTaskAction -Execute $shell -Argument '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "__LAUNCHER__" "__PROGRAM__"' -WorkingDirectory '__ROOT__'
 $trigger = New-ScheduledTaskTrigger -AtLogOn
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
@@ -287,8 +298,12 @@ try {
         $ErrorActionPreference = $previous
         return $true
     }
+    function Find-GatewayApplication([string]$Name) {
+        $command = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($command) { return $command.Source }
+    }
     function Test-GatewayTool([string]$Name, [string]$Advice) {
-        if (-not (Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue)) {
+        if (-not (Find-GatewayApplication $Name)) {
             Add-GatewayProbeFailure "$Name is required: $Advice (original error: $Name was not found on PATH)"
             return $false
         }
@@ -305,8 +320,8 @@ try {
     }
 
     if (!$uninstall) {
-        $nodeCommand = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
-        if ($nodeCommand) { $node = $nodeCommand.Source } else {
+        $node = Find-GatewayApplication node.exe
+        if (!$node) {
             Add-GatewayProbeFailure 'node.exe is required: the Gateway launches the Pi worker sidecar through Node.js 22 or newer (original error: node.exe was not found on PATH) - install Node.js 22+ from https://nodejs.org/ and open a new PowerShell window.'
         }
         if (!$OriginBase64 -or !$OriginBase64.Trim()) {
@@ -326,7 +341,7 @@ try {
             }
         }
         if (Test-GatewayTool npm.cmd 'Pi and its packages are installed through npm, which ships with Node.js (original error: npm.cmd was not found on PATH)') {
-            $npm = (Get-Command npm.cmd -CommandType Application).Source
+            $npm = Find-GatewayApplication npm.cmd
             $prefix = $null
             $previous = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
