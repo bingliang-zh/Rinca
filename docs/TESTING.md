@@ -48,10 +48,10 @@ wall time; overlapping durations should not be added together. Pixel logs
 also break down image build, container run, artifact copy, story discovery,
 interaction snapshots, page capture, and comparison or golden updates.
 
-GitHub Actions keeps each suite in exactly one Linux shard. Install Chromium
+Automatic CI partitions non-AI Linux tests across shards. Install Chromium
 only where tests launch it: Storybook browser/Admin and Docker E2E. Use one
 workspace to install system packages, so Playwright processes never contend
-for apt's locks. The AI shard needs the review endpoint and a Storybook index,
+for apt's locks. The manual AI review needs the review endpoint and a Storybook index,
 not a Chromium installation. The separate Windows job exercises the served
 connector against the Linux runtime image, without compiling the Hub on Windows.
 The Git Bash harness must preserve Linux paths in Docker arguments and OpenSSL
@@ -74,9 +74,11 @@ both runtime images the isolated tailnet fixture inspects locally.
 Configure `protect-main` to require `secret-audit`, `test (core)`,
 `test (storybook)`, `test (e2e)`, `test (deploy)`, `build (e2e-irl-fleet)`
 and `test (e2e-irl-{os}-fleet)` for each of `linux`, `macos` and `windows`.
-Keep `test (ai-review)` outside the required checks: it runs independently
-and reports failures, but merging should not wait for the inference endpoint.
-This policy does not change the exit status of local `pnpm test:sb:ai`.
+Keep `test (ai-review)` outside the required checks. It runs only via
+**Actions → Storybook AI Review → Run workflow** or
+`gh workflow run ai-review.yml --ref BRANCH`. Select a trusted branch because
+the review uses repository secrets. Failures remain visible in that run.
+Local `pnpm test:sb:ai`, `pnpm test:storybook` and `pnpm test:all` are unchanged.
 The native job uses GitHub-hosted Linux, macOS and Windows VMs. It starts an
 isolated Hub bound to loopback, downloads its actual Gateway release through
 the served installer and calls a local fixture model from real Pi. Each leg

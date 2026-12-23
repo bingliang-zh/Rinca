@@ -138,11 +138,13 @@ test('the deploy tier reaches every mode-matrix suite through exactly one named 
   }
 });
 
-test('CI shards cover the full plan exactly once', () => {
+test('CI and the manual-only AI review cover the full plan exactly once', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
   const suites = [...workflow.matchAll(/^\s+suites: '([^']+)'$/gm)].flatMap(([, names]) => names.split(';'));
-  const ai = workflow.split('\n  ai-review:\n')[1]?.split('\n  fleet-native-release:')[0];
-  assert.match(ai, /name: test \(ai-review\)\n    needs: secret-audit\n/);
+  assert.doesNotMatch(workflow, /ai-review|Storybook AI review|STORYBOOK_AI_/);
+  const ai = fs.readFileSync(path.join(__dirname, '../.github/workflows/ai-review.yml'), 'utf8');
+  assert.match(ai, /^on:\s*\n  workflow_dispatch:\s*\n\S/m);
+  assert.match(ai, /name: test \(ai-review\)/);
   assert.match(ai, /run: pnpm test:ci --only 'Storybook AI review'/);
   assert.doesNotMatch(ai, /continue-on-error/);
   suites.push('Storybook AI review');

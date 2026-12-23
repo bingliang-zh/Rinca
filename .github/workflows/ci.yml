@@ -49,11 +49,8 @@ jobs:
             exit 1
           }
 
-  # The repository gate, sharded across parallel runners. Every suite in the
-  # plan still runs — `pnpm test:ci` is an alias of the complete local command —
-  # but CI partitions the same suite names through `--only` so each shard
-  # installs and caches only what it needs. Keeping the shard definitions in
-  # one matrix keeps the setup steps single-sourced.
+  # Partition the automatic Linux suites with --only. The model-based
+  # review runs exclusively through a separate manual workflow.
   # ubuntu-24.04 is pinned: the lockfile's Playwright has no ubuntu-26 build.
   test-shards:
     needs: secret-audit
@@ -192,31 +189,6 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
-
-  # Advisory: preserve the real verdict, but no required job waits on it.
-  ai-review:
-    name: test (ai-review)
-    needs: secret-audit
-    if: ${{ !inputs.native_only && !inputs.windows_only }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - name: Fail fast on a missing AI key
-        env:
-          STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
-        run: test -n "$STORYBOOK_AI_API_KEY" || { echo '::error::STORYBOOK_AI_API_KEY secret is not configured'; exit 1; }
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Storybook AI review
-        env:
-          STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
-          STORYBOOK_AI_ENDPOINT: ${{ secrets.STORYBOOK_AI_ENDPOINT }}
-        run: pnpm test:ci --only 'Storybook AI review'
 
   fleet-native-release:
     name: build (e2e-irl-fleet)
