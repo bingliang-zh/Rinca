@@ -144,6 +144,7 @@ type sessionChange struct {
 
 // subscription is one Hub connection's view of one session.
 type subscription struct {
+	chatID  string // Chat follows a persisted session across worker replacement; terminal replay does not.
 	scope   string
 	id      string
 	item    *sessionItem

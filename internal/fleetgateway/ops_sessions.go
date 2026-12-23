@@ -34,20 +34,8 @@ func (o *Ops) sessionRequest(request RequestFrame, scope string, params map[stri
 	}
 	item := o.managed[id]
 	o.mu.Unlock()
-	// A persisted session whose managed worker already exited is re-opened from
-	// its transcript when a TUI client resumes from the beginning or when Chat
-	// requests a snapshot: a fresh worker re-reads the transcript file, so
-	// turns another Pi process appended after the old worker died are visible.
-	reOpen := item != nil && item.persistedFlag() && item.worker.Exited() &&
-		(request.Op == "session.snapshot" ||
-			(request.Op == "session.terminal_read" && intOr(params["cursor"], 0) == 0))
-	if reOpen {
-		o.mu.Lock()
-		if o.managed[id] == item {
-			delete(o.managed, id)
-		}
-		o.mu.Unlock()
-		item = nil
+	if request.Op == "session.snapshot" || (request.Op == "session.terminal_read" && intOr(params["cursor"], 0) == 0) {
+		item = o.liveSession(id, item)
 	}
 	if item == nil && (request.Op == "session.snapshot" || request.Op == "session.terminal_read") {
 		opened, err := o.openSession(id)
@@ -333,7 +321,7 @@ func (o *Ops) snapshot(item *sessionItem, id, scope, reference string, params ma
 		if o.managed[id] == item {
 			delete(o.managed, id)
 		}
-		o.manage(state.SessionID, item)
+		o.managed[state.SessionID] = item
 		o.mu.Unlock()
 		item.mu.Lock()
 		item.id = state.SessionID
@@ -432,9 +420,6 @@ func (o *Ops) subscribe(id, scope string, params map[string]any, send SendReply)
 		return
 	}
 	previous := o.managed[session]
-	if mode == "terminal" && cursor == 0 && previous != nil && previous.persistedFlag() && previous.worker.Exited() {
-		delete(o.managed, session)
-	}
 	group := o.subscriptions[scope]
 	if len(group) >= maxSubscriptionsPerConnection || group[subscriptionID] != nil {
 		o.mu.Unlock()
@@ -443,6 +428,9 @@ func (o *Ops) subscribe(id, scope string, params map[string]any, send SendReply)
 	}
 	o.mu.Unlock()
 
+	if mode != "terminal" || cursor == 0 {
+		o.liveSession(session, previous)
+	}
 	item, err := o.openSession(session)
 	if err != nil {
 		fail(CodeUnavailable, "Subscription unavailable")
@@ -508,17 +496,8 @@ func (o *Ops) subscribe(id, scope string, params map[string]any, send SendReply)
 			})
 		}
 	} else {
-		change := &sessionChange{listener: func(event map[string]any) { publish(event) }}
-		stopWatcher := item.worker.TerminalFlushed(func() {
-			if item.worker.Exited() {
-				change.listener(map[string]any{"type": "changed"})
-			}
-		})
-		item.addChange(change)
-		stream.stop = func() {
-			item.removeChange(change)
-			stopWatcher()
-		}
+		stream.chatID = session
+		stream.bindChat(item)
 	}
 	// A live subscription holds its temporary session, exactly as a browser page
 	// reference does (spec 62: "An active logical subscription holds a temporary
@@ -531,6 +510,9 @@ func (o *Ops) subscribe(id, scope string, params map[string]any, send SendReply)
 		group = map[string]*subscription{}
 		o.subscriptions[scope] = group
 	}
+	if current := o.managed[session]; stream.chatID != "" && current != nil && current != item && item.worker.Exited() {
+		stream.bindChat(current)
+	}
 	group[subscriptionID] = stream
 	stream.remove = func() { o.unsubscribe(scope, subscriptionID) }
 	o.mu.Unlock()
@@ -539,6 +521,24 @@ func (o *Ops) subscribe(id, scope string, params map[string]any, send SendReply)
 	if stream.replay != nil {
 		stream.replay()
 	}
+}
+
+// Keep the Hub subscription, but move its listeners to the replacement worker.
+func (stream *subscription) bindChat(item *sessionItem) {
+	if stream.stop != nil {
+		stream.stop()
+		stream.item.dropStream(stream)
+		item.addStream(stream)
+	}
+	stream.item = item
+	change := &sessionChange{listener: stream.publish}
+	stop := item.worker.TerminalFlushed(func() {
+		if item.worker.Exited() {
+			stream.publish(map[string]any{"type": "changed"})
+		}
+	})
+	item.addChange(change)
+	stream.stop = func() { item.removeChange(change); stop() }
 }
 
 // unsubscribe stops delivery to one subscription and releases the temporary
@@ -703,7 +703,16 @@ func (o *Ops) openSession(id string) (*sessionItem, error) {
 		opened.sessionFile = state.SessionFile
 		opened.persisted = true
 		opened.id = id
-		o.manage(id, opened)
+		o.mu.Lock()
+		o.managed[id] = opened
+		for _, group := range o.subscriptions {
+			for _, stream := range group {
+				if stream.chatID == id && stream.item.worker.Exited() {
+					stream.bindChat(opened)
+				}
+			}
+		}
+		o.mu.Unlock()
 		o.discoverCommands(opened)
 		item = opened
 	}()
@@ -788,6 +797,20 @@ func (o *Ops) manage(id string, item *sessionItem) {
 	o.mu.Lock()
 	o.managed[id] = item
 	o.mu.Unlock()
+}
+
+// Only persisted sessions can be resumed. Keep the old terminal ring for
+// clients draining an exited process from a non-zero cursor.
+func (o *Ops) liveSession(id string, item *sessionItem) *sessionItem {
+	if item == nil || !item.worker.Exited() || !item.persistedFlag() || item.closingFlag() {
+		return item
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.managed[id] == item {
+		delete(o.managed, id)
+	}
+	return o.managed[id]
 }
 
 func (o *Ops) lookupManaged(id string) (*sessionItem, bool) {

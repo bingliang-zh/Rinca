@@ -1192,26 +1192,23 @@ func TestSnapshotReopensAnExitedWorkerSoExternalTurnsBecomeVisible(t *testing.T)
 		t.Fatalf("snapshots of a live worker launched %d workers, want 1", len(launches))
 	}
 
-	// The worker dies and an SSH Pi process appends to the transcript.
-	worker.exited = true
-	entry := `{"type":"message","message":{"role":"user","content":"ssh turn","timestamp":1760000001000}}` + "\n"
-	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := file.WriteString(entry); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
+	harness.ok(scope, "watch", "session.subscribe", map[string]any{
+		"session": "persisted-1", "subscription": "chat", "mode": "chat",
+	})
+	worker.Stop()
 
 	// The next snapshot re-opens a fresh worker on the same transcript instead
 	// of failing on the dead one.
-	factory.pending = append(factory.pending, newFakeWorker("persisted-1", path))
+	fresh := newFakeWorker("persisted-1", path)
+	factory.pending = append(factory.pending, fresh)
 	harness.ok(scope, "snapshot-3", "session.snapshot", map[string]any{"session": "persisted-1"})
 	launches := factory.launches()
 	if len(launches) != 2 || launches[1][1] != path {
 		t.Fatalf("an exited worker was not replaced from the transcript: %v", launches)
+	}
+	before := len(harness.subscriptionEvents("chat"))
+	fresh.emit(WorkerEvent{Type: "session_changed"})
+	if len(harness.subscriptionEvents("chat")) != before+1 {
+		t.Fatal("open Chat lost its subscription when the worker was replaced")
 	}
 }

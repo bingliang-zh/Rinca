@@ -98,24 +98,14 @@ stop the process. On normal Gateway shutdown or restart, stop Pi processes it
 started; independently started terminal Pi processes are unaffected. Handling
 unexpected Gateway crashes and residual processes remains to be designed.
 
-A persisted session transcript is appendable from outside the worker: the user
-can ssh into the device and continue the same session in a terminal Pi, whose
-process only appends to the transcript file. The worker treats the file as the
-shared truth, but adoption is read-only and guarded: while its own Pi turn is
-quiet, the worker notices a changed file revision, verifies the file is a
-complete session (valid header, matching session id, no half-written line) and
-only then reloads its entries — a file it cannot verify is retried later, and
-the worker never writes to the transcript or mints a session from it. Entries
-the worker wrote itself are recognized and never trigger a reload. When the
-file's newest entry continues the worker's current leaf, the leaf advances
-onto the external turns; when an external writer branched off an older entry,
-the worker's own leaf is kept and the external entries stay available as
-dormant branches. A streaming, retrying, or compacting turn is never
-disturbed; the adoption happens when the worker next goes quiet (including
-right after a turn ends). A detected adoption notifies subscribers as a
-session change. A persisted session whose worker process has already exited
-is instead re-opened fresh from the transcript by the Gateway, so turns
-appended after the worker died are visible on the next snapshot or TUI read.
+Fleet and terminal Pi (including over SSH) resume the same persisted session
+as native Pi would. After an external turn, an idle worker refreshes open
+Chat views and resumes before accepting a new turn. Pi owns the active path:
+`/tree` stays in the same file; `/fork` creates a separate session. Unsaved
+navigation and simultaneous writers are not synchronized. Do not interrupt
+an active turn or start a new one on stale context if resume fails. When a
+persisted worker exits, reopen it on the next Chat subscription, snapshot or
+fresh terminal read, and keep existing Chat subscriptions receiving changes.
 
 Hub stores workspace and layout. A Gateway disconnection does not delete the
 device, workspace, or layout; Fleet shows the device as disconnected. When a client reconnects, Hub restores them,
