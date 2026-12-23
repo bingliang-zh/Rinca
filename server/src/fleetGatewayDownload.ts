@@ -28,7 +28,7 @@ const gatewayAssets = path.resolve(__dirname, '../../hub-fleet-gateway');
 
 /** Node Pi worker sidecar files: the only Node program files the Go gateway ships. */
 const SIDECAR_PROGRAM_FILES = ['pi-images.js', 'pi-native-worker.mjs', 'pi-path.mjs', 'pi-reply.js',
-  'pi-ui-component.js', 'pi-ui-dialogs.js'];
+  'pi-transcript-sync.js', 'pi-ui-component.js', 'pi-ui-dialogs.js'];
 /** Installer scripts, served at the Hub origin and kept at the Gateway root. */
 const INSTALLER_FILES = ['connect.ps1', 'connect.sh'];
 /**

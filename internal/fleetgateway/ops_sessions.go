@@ -35,11 +35,17 @@ func (o *Ops) sessionRequest(request RequestFrame, scope string, params map[stri
 	item := o.managed[id]
 	o.mu.Unlock()
 	// A persisted session whose managed worker already exited is re-opened from
-	// its transcript when a TUI client resumes from the beginning.
-	if request.Op == "session.terminal_read" && intOr(params["cursor"], 0) == 0 && item != nil &&
-		item.persistedFlag() && item.worker.Exited() {
+	// its transcript when a TUI client resumes from the beginning or when Chat
+	// requests a snapshot: a fresh worker re-reads the transcript file, so
+	// turns another Pi process appended after the old worker died are visible.
+	reOpen := item != nil && item.persistedFlag() && item.worker.Exited() &&
+		(request.Op == "session.snapshot" ||
+			(request.Op == "session.terminal_read" && intOr(params["cursor"], 0) == 0))
+	if reOpen {
 		o.mu.Lock()
-		delete(o.managed, id)
+		if o.managed[id] == item {
+			delete(o.managed, id)
+		}
 		o.mu.Unlock()
 		item = nil
 	}

@@ -1,8 +1,10 @@
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import readline from 'node:readline';
+import { watchFile, unwatchFile } from 'node:fs';
 import { installedPi } from './pi-path.mjs';
 import replies from './pi-reply.js';
+import sync from './pi-transcript-sync.js';
 import dialogs from './pi-ui-dialogs.js';
 import components from './pi-ui-component.js';
 import images from './pi-images.js';
@@ -17,6 +19,7 @@ const factory = async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => 
 const sessionManager = options.sessionFile ? pi.SessionManager.open(options.sessionFile, undefined, options.cwd) : pi.SessionManager.create(options.cwd);
 const runtime = await pi.createAgentSessionRuntime(factory, { cwd: options.cwd, agentDir: pi.getAgentDir(), sessionManager });
 const ui = new pi.InteractiveMode(runtime, { startupDiagnostics: runtime.diagnostics, modelFallbackMessage: runtime.modelFallbackMessage });
+const syncTranscript = sync.createTranscriptSync();
 let localUi = false;
 const broker = dialogs.createDialogBroker(scheduleUi);
 const componentBridge = components.createComponentBridge(ui);
@@ -42,6 +45,26 @@ const socket = net.connect({ host: '127.0.0.1', port: options.port });
 await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('error', reject); });
 const send = value => socket.write(`${JSON.stringify(value)}\n`);
 let scheduled, stateChanged = false, previousUi, unsubscribe, watchedUi;
+/* A user ssh'd into the device continues this session from another Pi
+   process, which only appends to the transcript file. watchFile polls the
+   path (so it survives Pi replacing the file on /new or compaction) and the
+   sync adopts external entries promptly, which makes open panes refresh.
+   The sync is quiet-time only: a streaming, retrying or compacting turn
+   defers it, and the agent_end hook retries once the turn is over. */
+let transcriptListener;
+function quietSync() {
+  void syncTranscript.sync(runtime.session).then(changed => { if (changed) scheduleUi(true); }).catch(() => {});
+}
+function watchTranscript(file) {
+  if (transcriptListener?.file === file) return;
+  if (transcriptListener) { try { unwatchFile(transcriptListener.file, transcriptListener.run); } catch {} transcriptListener = undefined; }
+  if (!file) return;
+  const run = quietSync;
+  try {
+    watchFile(file, { interval: 1000 }, run);
+    transcriptListener = { file, run };
+  } catch { transcriptListener = undefined; }
+}
 const liveTools = new Map();
 function scheduleUi(changed = false) {
   stateChanged ||= changed === true;
@@ -69,6 +92,7 @@ function observeSession(session) {
     } else if (event.type === 'tool_execution_end') liveTools.delete(event.toolCallId);
     else if (event.type === 'agent_end') {
       liveTools.clear();
+      quietSync();
       if (replies.isCompletedReply(event)) send({ event: { type: 'reply.completed', session: session.sessionId, completionId: randomUUID() } });
     }
     scheduleUi(true);
@@ -93,9 +117,12 @@ const rebindSession = runtime.rebindSession;
 runtime.setRebindSession(async session => {
   await rebindSession?.(session);
   observeSession(session);
+  syncTranscript.reset(session);
+  watchTranscript(session.sessionFile);
   scheduleUi(true);
 });
 observeSession(runtime.session);
+watchTranscript(runtime.session.sessionFile);
 void ui.run().catch(() => process.exit(1));
 send({ ready: true });
 readline.createInterface({ input: socket }).on('line', async line => {
@@ -103,6 +130,14 @@ readline.createInterface({ input: socket }).on('line', async line => {
   try {
     request = JSON.parse(line);
     const session = runtime.session;
+    // Another Pi process (a user ssh'd into the device) may have appended to
+    // this transcript since the last call. Adopt those entries before any
+    // read so Chat and the next turn see them, and tell subscribers the
+    // session changed. While a turn runs or compacts, syncing waits.
+    if (request.op === 'state' || request.op === 'messages' || request.op === 'prompt') {
+      watchTranscript(session.sessionFile);
+      if (await syncTranscript.sync(session)) scheduleUi(true);
+    }
     let result;
     switch (request.op) {
       case 'state': result = {

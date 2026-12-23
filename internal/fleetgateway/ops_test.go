@@ -1164,3 +1164,54 @@ func (w *fakeWorker) persistedFlagForTest(ops *Ops, id string) bool {
 	ops.mu.Unlock()
 	return item != nil && item.persistedFlag()
 }
+
+// TestSnapshotReopensAnExitedWorkerSoExternalTurnsBecomeVisible pins the
+// lifecycle half of the shared-transcript rule in spec 61: when a persisted
+// session's managed worker has exited, a Chat snapshot must not answer
+// `unavailable` from the dead worker — the gateway drops the stale item and
+// opens a fresh worker on the transcript, which re-reads every entry,
+// including turns another Pi process appended after the old worker died.
+func TestSnapshotReopensAnExitedWorkerSoExternalTurnsBecomeVisible(t *testing.T) {
+	scope := "pane-a"
+	catalog := newStaticCatalog(t, 0)
+	factory := &workerFactory{}
+	harness := newOpsHarness(t, OpsOptions{
+		WorkingDirectory: func() string { return catalog.dir },
+		Catalog:          catalog,
+		NewWorker:        factory.factory(),
+	})
+	defer harness.ops.Stop()
+
+	path, worker := sessionFileFor(t, catalog, "persisted-1")
+	factory.pending = append(factory.pending, worker)
+
+	// A live worker serves any number of snapshots without a relaunch.
+	harness.ok(scope, "snapshot-1", "session.snapshot", map[string]any{"session": "persisted-1"})
+	harness.ok(scope, "snapshot-2", "session.snapshot", map[string]any{"session": "persisted-1"})
+	if launches := factory.launches(); len(launches) != 1 {
+		t.Fatalf("snapshots of a live worker launched %d workers, want 1", len(launches))
+	}
+
+	// The worker dies and an SSH Pi process appends to the transcript.
+	worker.exited = true
+	entry := `{"type":"message","message":{"role":"user","content":"ssh turn","timestamp":1760000001000}}` + "\n"
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteString(entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The next snapshot re-opens a fresh worker on the same transcript instead
+	// of failing on the dead one.
+	factory.pending = append(factory.pending, newFakeWorker("persisted-1", path))
+	harness.ok(scope, "snapshot-3", "session.snapshot", map[string]any{"session": "persisted-1"})
+	launches := factory.launches()
+	if len(launches) != 2 || launches[1][1] != path {
+		t.Fatalf("an exited worker was not replaced from the transcript: %v", launches)
+	}
+}
