@@ -43,6 +43,17 @@ vitest (assertions, one language)
   pane that holds the head-page cursor when the transcript is rebuilt must
   still scroll to the first message instead of stranding on an invalid
   cursor.
+- `codex-windows.spec.ts` — the Codex Windows-install scenario: the real hub
+  (Pi image, hub-only entrypoint) serves its anonymous
+  `/downloads/codex/install.ps1`, and a PowerShell client container
+  (`mcr.microsoft.com/powershell` + Debian Python for tomllib) runs the
+  manual's exact `irm … | iex` interactive install over the container
+  network. Asserts the documented artifacts: securestring token capture,
+  three shared providers with the windows-native `powershell Get-Content`
+  auth command (executed for real), selected default profile, per-profile
+  configs, `codex-bl*` PowerShell-profile shortcuts, reinstall key reuse and
+  idempotence, backup-on-change with user edits preserved, and the
+  missing-Python guard that changes no files.
 
 ## Running
 
