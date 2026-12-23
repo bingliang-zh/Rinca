@@ -68,15 +68,29 @@ export function captureTextRasterFacts(target) {
   const inClip = box => box.width > 0 && box.height > 0 && box.right > clip.x && box.bottom > clip.y
     && box.left < clip.right && box.top < clip.bottom;
   const bounds = [], visible = [], walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  // Renderers can move trailing whitespace into a separate transparent span
+  // (for example around a terminal cursor) without changing what is painted.
+  const inkSpan = (node, style) => node.localName === 'span' && !node.childElementCount
+    && !node.matches('[role], [tabindex], [aria-label], [title]')
+    && style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.backgroundImage === 'none'
+    && style.borderWidth === '0px' && style.outlineStyle === 'none' && style.boxShadow === 'none'
+    && style.textDecorationLine === 'none' && style.textShadow === 'none' && style.transform === 'none'
+    && ['::before', '::after'].every(pseudo => ['none', 'normal'].includes(getComputedStyle(node, pseudo).content));
+  const textRange = (node, text) => {
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, text.length);
+    return range;
+  };
   let noFallback = false;
   for (let node = root; node; node = walker.nextNode()) {
     if (node.nodeType === Node.TEXT_NODE) {
-      if (!node.textContent.trim() || getComputedStyle(node.parentElement).visibility !== 'visible') continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const boxes = [...range.getClientRects()].filter(inClip);
+      const parent = node.parentElement, style = getComputedStyle(parent);
+      const text = inkSpan(parent, style) && parent.childNodes.length === 1 ? node.textContent.trimEnd() : node.textContent;
+      if (!text.trim() || style.visibility !== 'visible') continue;
+      const boxes = [...textRange(node, text).getClientRects()].filter(inClip);
       if (!boxes.length) continue;
-      visible.push(['text', node.textContent]);
+      visible.push(['text', text]);
       for (const box of boxes) bounds.push([Math.floor(box.left - clip.x) - 2, Math.floor(box.top - clip.y) - 2,
         Math.ceil(box.right - clip.x) + 2, Math.ceil(box.bottom - clip.y) + 2]);
       continue;
@@ -85,9 +99,18 @@ export function captureTextRasterFacts(target) {
     const box = node.getBoundingClientRect();
     if (!inClip(box)) continue;
     const s = getComputedStyle(node);
+    const geometry = relative(box);
+    if (inkSpan(node, s)) {
+      const text = node.textContent.trimEnd();
+      if (!text) continue;
+      if (text !== node.textContent && node.childNodes.length === 1 && node.firstChild.nodeType === Node.TEXT_NODE) {
+        const ink = textRange(node.firstChild, text).getBoundingClientRect();
+        geometry[2] = round(ink.right - box.left);
+      }
+    }
     // Do not authorize a neutral raster change when non-DOM content could overlap the text.
     if (node.matches('canvas, video, iframe, object')) noFallback = true;
-    visible.push([node.localName, relative(box), s.color, s.backgroundColor, s.backgroundImage, s.opacity,
+    visible.push([node.localName, geometry, s.color, s.backgroundColor, s.backgroundImage, s.opacity,
       s.transform, s.borderColor, s.boxShadow, s.textShadow, s.font, s.textDecoration,
       node.getAttribute('aria-label'), node.matches('input, textarea, select') ? node.value : null]);
   }
