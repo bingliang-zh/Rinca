@@ -261,7 +261,9 @@ Gateway 建立快照与事件的边界，在订阅响应发出之前缓冲边界
 ### Preparing a session
 
 `POST /api/fleet/devices/{id}/sessions` checks device ownership and requests
-`sessions.create`. Gateway starts Pi in the configured working directory and
+`sessions.create`. The Hub allows 45 seconds for creation, as for subscription,
+so Pi's 30-second cold start can finish before the RPC expires. Gateway starts
+Pi in the configured working directory and
 returns `{id, status: "temporary"}`. The process is a temporary session until
 Pi writes its first conversation to disk; it is excluded from `sessions.list`
 and does not trigger `sessions.changed` on preparation. Gateway retains the

@@ -35,9 +35,11 @@ jobs:
       - run: pnpm build
       - name: Re-record pixel baselines
         working-directory: mock/workspace
+        env:
+          STORY_FILTER: ${{ inputs.filter }}
         run: |
-          if [[ -n '${{ inputs.filter }}' ]]; then
-            pnpm test:sb:ui --update-vis '${{ inputs.filter }}'
+          if [[ -n "$STORY_FILTER" ]]; then
+            pnpm test:sb:ui --update-vis "$STORY_FILTER"
           else
             pnpm test:sb:ui --update-vis
           fi
@@ -50,7 +52,14 @@ jobs:
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add mock/workspace/__visual__
-          git commit -m "test(storybook): regold the Linux pixel baselines on a native amd64 runner"
+          author=()
+          # Attribute the owner's requested regolds to their linked GitHub
+          # identity (including dispatches via the automation account). Keep
+          # Actions as committer and other dispatches as bot-authored.
+          case "$GITHUB_ACTOR_ID" in
+            7690318|257718364) author=(--author='bingliang <bingliang.zh@gmail.com>') ;;
+          esac
+          git commit "${author[@]}" -m "test(storybook): regold the Linux pixel baselines on a native amd64 runner"
           # The suite leaves build/runtime dirt behind; autostash keeps the
           # rebase against a possibly-advanced main from tripping over it.
           git pull --rebase --autostash origin main

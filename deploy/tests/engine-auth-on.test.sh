@@ -8,6 +8,8 @@
 # no host Tailscale anywhere. Ubuntu runs systemd and the TensorFold wire
 # fixtures, not a production engine.
 set -euo pipefail
+scenario=${1:-resume}
+case "$scenario" in fresh|resume) ;; *) echo 'Expected fresh or resume' >&2; exit 2 ;; esac
 umask 077
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 fixtures="$ROOT/deploy/tests/fixtures/compat-lab"
@@ -236,21 +238,22 @@ gate_status=$(act_as_device curl -sS -o /lab-work/gate.json -w '%{http_code}' \
 [[ $gate_status == 403 ]] || { echo "Plain-network device arrival returned $gate_status, want 403." >&2; exit 1; }
 grep -q tailnet_required "$work/dev/gate.json" || { cat "$work/dev/gate.json" >&2; exit 1; }
 
-# Mint, then interrupt the installer with a real kill after the join has
-# landed: one Headscale node exists, and the continuation retry must finish
-# the enrollment without re-joining.
+# Fresh setup runs the exact Admin command once. The separate resume
+# scenario kills the installer at each early boundary and retries the token.
 hub_request /admin/api/engine/enrollments -H 'Content-Type: application/json' -d '{}' > "$work/enrollment.json"
-for boundary in binary host-ready; do
-  status=0
-  run_install BASH_ENV=/lab-fixtures/installer-fault.sh "COMPAT_LAB_CUT=$boundary" \
-    2>"$work/install-cut.log" || status=$?
-  if [[ $status != 137 ]]; then
-    sed -E 's/(token=)[[:alnum:]_-]+/\1[redacted]/g' "$work/install-cut.log" >&2
-    echo "Expected SIGKILL at $boundary (exit 137); got exit $status." >&2; exit 1
-  fi
-  # The kill landed before the pairing joined: no engine node may exist.
-  node_count 0
-done
+if [[ $scenario == resume ]]; then
+  for boundary in binary host-ready; do
+    status=0
+    run_install BASH_ENV=/lab-fixtures/installer-fault.sh "COMPAT_LAB_CUT=$boundary" \
+      2>"$work/install-cut.log" || status=$?
+    if [[ $status != 137 ]]; then
+      sed -E 's/(token=)[[:alnum:]_-]+/\1[redacted]/g' "$work/install-cut.log" >&2
+      echo "Expected SIGKILL at $boundary (exit 137); got exit $status." >&2; exit 1
+    fi
+    node_count 0
+  done
+fi
+printf 'Engine auth-on onboarding scenario: %s\n' "$scenario"
 if ! run_install; then
   docker exec "$device" journalctl --no-pager -n 30 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service
   headscale nodes list -o json | python3 -c 'import json,sys; print([(n.get("name"), n.get("tags"), n.get("ip_addresses")) for n in json.load(sys.stdin)])'

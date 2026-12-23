@@ -62,11 +62,11 @@ On Windows, install and enroll with Node.js 22+ and npm from an interactive Powe
 irm 'https://hub.example.com/connect.ps1' | iex
 ```
 
-Windows uses `%LOCALAPPDATA%\HubFleetGateway` and a current-user logon task. The
-task starts a generated hidden launcher (`run-hidden.vbs`), so no console
-window appears and closing a window cannot stop the Gateway. To
-uninstall from PowerShell, run `& ([scriptblock]::Create((Get-Content -Raw
--LiteralPath "$env:LOCALAPPDATA\HubFleetGateway\connect.ps1"))) '--uninstall'`
+Windows uses `%USERPROFILE%\.hub-fleet-gateway` and a current-user logon task.
+The task starts the Gateway hidden through `run-hidden.ps1`, independently of
+any open terminal. To uninstall from PowerShell, run
+`& ([scriptblock]::Create((Get-Content -Raw
+-LiteralPath "$env:USERPROFILE\.hub-fleet-gateway\connect.ps1"))) '--uninstall'`
 as one line. To inspect errors, check `gateway.log` in the Gateway directory
 or the `HubFleetGateway-<user SID>` task in Task Scheduler.
 

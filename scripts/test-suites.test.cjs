@@ -141,7 +141,31 @@ test('the deploy tier reaches every mode-matrix suite through exactly one named 
 test('CI shards cover the full plan exactly once', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
   const suites = [...workflow.matchAll(/^\s+suites: '([^']+)'$/gm)].flatMap(([, names]) => names.split(';'));
-  assert.deepEqual(suites.sort(), plans.all.map(suite => suite.name).sort());
+  const native = plans.all.find(suite => suite.name === 'Real-device matrix');
+  assert.equal(native?.command, 'pnpm');
+  assert.deepEqual(native?.args, ['test:e2e:irl']);
+  assert.match(workflow, /- name: Real-device matrix\n(?:[^\n]*\n)*?        run: pnpm test:e2e:irl\n/);
+  assert.deepEqual([...suites, native.name].sort(), plans.all.map(suite => suite.name).sort());
+});
+
+test('the device enrollment gate requires every native OS and every Linux shard', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
+  const native = workflow.split('\n  fleet-native:\n')[1]?.split('\n  device-enrollment-gate:\n')[0];
+  assert.match(native, /os: \[ubuntu-24\.04, macos-15, windows-2025\]/);
+  assert.match(native, /if-no-files-found: error/);
+  // The native runtime must not depend on compiling Buf's Go plugins on Windows.
+  assert.match(native, /pnpm --filter @hub\/server exec tsc\n/);
+  assert.doesNotMatch(native, /pnpm --filter @hub\/server build/);
+  const gate = workflow.split('\n  device-enrollment-gate:\n')[1]?.split('\n  # Plan B')[0];
+  assert.match(gate, /needs: \[test-shards, fleet-native\]/);
+  assert.match(gate, /always\(\)/);
+  assert.match(gate, /test "\$LINUX_RESULT" = success && test "\$NATIVE_RESULT" = success/);
+});
+
+test('CI engine onboarding keeps both uninterrupted and interrupted auth-on scenarios', () => {
+  const scripts = JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).scripts;
+  const engine = scripts['test:e2e:deploy:engine-device'];
+  for (const scenario of ['fresh', 'resume']) assert.ok(engine.includes(`engine-auth-on.test.sh ${scenario}`));
 });
 
 test('CI installs Playwright OS packages once per browser runner, including Docker E2E', () => {

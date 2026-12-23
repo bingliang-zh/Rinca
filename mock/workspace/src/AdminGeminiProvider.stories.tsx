@@ -7,7 +7,7 @@ import type { ProviderInfo, ServicesConfig } from '../../../web/admin/src/api';
 import { ProvidersCatalog } from '../../../web/admin/src/pages/ProvidersCatalog';
 import '../../../web/admin/src/index.module.css';
 
-export default { title: 'Admin/Providers/Gemini Mock' };
+export default { title: 'Admin/Providers/Gemini Catalog Preview', id: 'admin-providers-gemini-mock' };
 
 /* Mock fixtures for the planned Gemini (Google AI Studio) LLM provider.
  * Shapes mirror the real /admin/api fixtures; the server-side implementation

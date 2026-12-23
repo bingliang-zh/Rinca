@@ -45,7 +45,9 @@ func (PtyLauncher) Start(ctx context.Context, launch WorkerLaunch) (WorkerProces
 		return nil, err
 	}
 	env := append(os.Environ(), environmentPairs(launch.Env)...)
-	pid, handle, err := terminal.Spawn(node, []string{launch.Script}, &syscall.ProcAttr{
+	// Spawn composes the entire Windows command line from args. Without
+	// argv[0], Node consumes the script name as its own and opens a REPL.
+	pid, handle, err := terminal.Spawn(node, []string{node, launch.Script}, &syscall.ProcAttr{
 		Dir:   launch.Cwd,
 		Env:   env,
 		Files: []uintptr{terminal.InPipeReadFd(), terminal.OutPipeWriteFd(), terminal.OutPipeWriteFd()},

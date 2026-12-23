@@ -403,17 +403,3 @@ func rememberHub(state *State, hubURL string) error {
 	config.Hubs = append(config.Hubs, Hub{URL: hubURL})
 	return state.SaveConfig(config)
 }
-
-// readEnrollmentToken reads the piped one-time token. Empty stdin is legal: an
-// auth-off (trusted-LAN) Hub enrolls with no credential.
-func readEnrollmentToken() (string, error) {
-	info, err := os.Stdin.Stat()
-	if err != nil || info.Mode()&os.ModeCharDevice != 0 {
-		return "", nil
-	}
-	contents, err := io.ReadAll(io.LimitReader(os.Stdin, 4096))
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(contents)), nil
-}
