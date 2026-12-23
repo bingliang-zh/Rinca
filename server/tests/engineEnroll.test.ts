@@ -12,7 +12,7 @@ import { engineInstanceConfig, hubInstanceIdentity } from '../src/engineInstance
 import * as engineHeadscale from '../src/engineHeadscale';
 import { getSelfHostEndpointRecord, listSelfHostEndpoints } from '../src/selfHostEndpoints';
 import { getHardwareTopology, resetHardwareMonitorConfigForTests } from '../src/hardwareMonitor';
-import { getHardwareControlStatus, resetHardwareControlConfigForTests, startHardwareControlOperation } from '../src/hardwareControl';
+import { getHardwareControlStatus, resetHardwareControlConfigForTests, startServiceOperation } from '../src/hardwareControl';
 
 
 let dir: string;
@@ -171,7 +171,7 @@ it('overrides a unique matching manual card without editing its configuration or
   expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: 'spark2', label: 'Existing Spark', groupId: 'rack' })]);
   expect(getHardwareTopology().endpoints).toEqual([expect.objectContaining({ id: `engine:${id}`, targetIds: ['spark2'] })]);
   expect((await getHardwareControlStatus()).targets).toEqual([]);
-  await expect(startHardwareControlOperation('spark2', 'glm')).rejects.toMatchObject({ message: 'hardware_control_not_configured' });
+  await expect(startServiceOperation('spark2', { id: 'glm', action: 'start' })).rejects.toMatchObject({ message: 'hardware_control_target_not_found' });
   expect(await revokeEngineEnrollment(id)).toBe(true);
   expect(getHardwareTopology().targets).toEqual([expect.objectContaining({ id: 'spark2', label: 'Existing Spark' })]);
   expect(getHardwareTopology().endpoints).toEqual([]);

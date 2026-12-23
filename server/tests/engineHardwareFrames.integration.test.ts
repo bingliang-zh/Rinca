@@ -154,7 +154,7 @@ it('shows monitor-only workers on the panel without control, even with a stale g
   const { id, token } = await enrollEngineDevice('spark-monitor-worker', true);
   const { getDb } = await import('../src/db');
   const { getHardwareTopology } = await import('../src/hardwareMonitor');
-  const { getHardwareControlStatus, startHardwareControlOperation } = await import('../src/hardwareControl');
+  const { getHardwareControlStatus, startServiceOperation } = await import('../src/hardwareControl');
   const { setEngineControlScope } = await import('../src/engineEnroll');
   const { engineHardwareConnection, engineHardwareControlReady, engineHardwareMonitorReady } = await import('../src/engineHardwareFrames');
 
@@ -173,7 +173,7 @@ it('shows monitor-only workers on the panel without control, even with a stale g
     expect(engineHardwareControlReady(id)).toBe(false);
     expect(setEngineControlScope(id, true)).toBe(false);
     expect((await getHardwareControlStatus()).targets.map(target => target.targetId)).not.toContain(targetId);
-    await expect(startHardwareControlOperation(targetId, 'dsv41')).rejects.toMatchObject({ statusCode: 404 });
+    await expect(startServiceOperation(targetId, { id: 'dsv41', action: 'stop' })).rejects.toMatchObject({ statusCode: 404 });
     expect(await engineHardwareConnection(id)!.getSnapshot()).toMatchObject({ host: { bootId: 'boot-frame' } });
     expect(ops).toEqual(['hardware.get_snapshot']);
   } finally {
@@ -265,21 +265,21 @@ it('a replaced daemon connection keeps the newer registration when the old one c
 
 it('a device operation refusal keeps its HTTP semantics through the frame plane', async () => {
   const { id, token } = await enrollEngineDevice('spark-pending');
-  // The Go control surface answers a refused switch as an aborted Connect
+  // The Go control surface answers a refused service action as an aborted Connect
   // error whose message is the business code; the frame must carry both so
-  // startHardwareControlOperation can answer 409 operation_pending, the same
+  // startServiceOperation can answer 409 operation_pending, the same
   // answer the retired dial-in path produced.
   const { socket } = await connectDaemon(token, {
     'hardware.set_mode': () => ({ __frameError: { code: 'aborted', message: 'operation_pending' } }),
-    'hardware.get_status': statusResult,
+    'hardware.get_status': () => ({ ...statusResult(), panel: { pools: [], rows: [{ id: 'model', name: 'Model', state: 'running' }] } }),
   });
   const { engineHardwareMonitorReady, engineHardwareConnection } = await import('../src/engineHardwareFrames');
   await settled();
   expect(engineHardwareMonitorReady(id)).toBe(true);
   const { setEngineControlScope } = await import('../src/engineEnroll');
   expect(setEngineControlScope(id, true)).toBe(true);
-  const { startHardwareControlOperation } = await import('../src/hardwareControl');
-  const error = await startHardwareControlOperation(`engine-${id}`, 'dsv41')
+  const { startServiceOperation } = await import('../src/hardwareControl');
+  const error = await startServiceOperation(`engine-${id}`, { id: 'model', action: 'stop' })
     .then(() => null, (cause: any) => cause);
   socket.close();
   expect(error).toMatchObject({ name: 'HardwareControlError', statusCode: 409, message: 'operation_pending' });

@@ -91,11 +91,6 @@ if [[ $1 == discover ]]; then
   echo tensorfold-glm
   exit 0
 fi
-if [[ $1 == probe-rebecca-control ]]; then
-  [[ $HARDWARE_CONTROL_ROLE == rebecca && -w $HARDWARE_CONTROL_STRATA_CONFIG && -n $HARDWARE_CONTROL_STATE_FILE ]]
-  echo 1
-  exit 0
-fi
 [[ $1 == enroll ]]
 [[ "$HUB_ENGINE_DEVICE_NAME" == "$EXPECTED_DEVICE_NAME" ]]
 # The plain flow is the auth-off flow: no pairing identity is in play.
@@ -139,7 +134,7 @@ for profile in rebecca spark; do
   grep -qx "HUB_ENGINE_HOST=$profile" "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
   grep -qx 'HUB_ENGINE_BIND=192.168.7.30' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
   if [[ $profile == spark ]]; then
-    grep -qx 'HARDWARE_CONTROL_ROLE=spark-head' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
+    grep -qx 'HARDWARE_MEMORY_ARCHITECTURE=unified' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
   fi
   grep -q '"device_token"' "$HOME/.hub-engine-daemon/enrollment.json"
   test -f "$HOME/registered"

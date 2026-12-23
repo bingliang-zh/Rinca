@@ -847,7 +847,7 @@ test_hardware_control_deployment_check() {
   # The pre-deploy call asks the image that is still running, so a missing
   # module must skip rather than block a release that only adds the check.
   assert_file_contains "$verifier" "predates the hardware runtime reader"
-  assert_file_contains "$verifier" "--allow-missing-control"
+  assert_file_contains "$verifier" "No optional engine service control is configured"
 
   # Every deployment path runs it: production before anything is stopped and
   # again after the switch, preview after the Hub is healthy.
@@ -864,8 +864,7 @@ test_hardware_control_deployment_check() {
   assert_file_contains "$prod" '$SCRIPT_DIR/verify-hardware-control.cjs'
   assert_file_contains "$preview" "deploy/scripts/verify-hardware-control.cjs"
 
-  # The runtime directory is instance-owned, so absence is a configuration
-  # question with an explicit opt-out, documented by the config owner.
+  # The instance-owned runtime and optional service controls are documented.
   assert_file_contains "$readme" "deploy/scripts/verify-hardware-control.cjs"
   assert_file_contains "$readme" "--allow-missing-control"
 }

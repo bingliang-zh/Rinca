@@ -50,10 +50,10 @@ func discoverLocalProfile(profiles map[string]*devicecompat.CompatProfile, model
 	return matches
 }
 
-func runDiscoverCLI() {
-	profiles, err := devicecompat.ResolveHost(devicecompat.HostID(os.Getenv("HUB_ENGINE_HOST")))
+func runningProfiles(host devicecompat.HostID) ([]string, error) {
+	profiles, err := devicecompat.ResolveHost(host)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{},
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
@@ -78,6 +78,14 @@ func runDiscoverCLI() {
 		}
 		return names
 	})
+	return matches, nil
+}
+
+func runDiscoverCLI() {
+	matches, err := runningProfiles(devicecompat.HostID(os.Getenv("HUB_ENGINE_HOST")))
+	if err != nil {
+		log.Fatal(err)
+	}
 	if len(matches) != 1 {
 		log.Fatalf("cannot identify a single supported loopback engine (matches: %v); set HUB_ENGINE_STATIC_PROFILE explicitly", matches)
 	}

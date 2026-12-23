@@ -15,7 +15,7 @@ func TestDiscoverServicesConfig(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("HUB_ENGINE_SERVICES_CONFIG", "")
 	if got, err := servicesConfigPath(); got != "" || err != nil {
-		t.Fatalf("missing config should preserve legacy modes: %q, %v", got, err)
+		t.Fatalf("missing config should leave control unconfigured: %q, %v", got, err)
 	}
 	path := filepath.Join(home, ".config", "rinca", "engine-services.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

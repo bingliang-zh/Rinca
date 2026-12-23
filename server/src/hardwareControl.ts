@@ -10,10 +10,8 @@ import {
   GetStatusResponseSchema,
   HardwareMode,
   ModeClassification,
-  type SetModeRequest,
   OperationState,
   ServiceState,
-  SetModeResponseSchema,
 } from '@hub/proto/gen/hub/hardware/control/v1/control_pb';
 
 const REQUEST_TIMEOUT_MS = 5_000;
@@ -249,7 +247,7 @@ type StatusResponse = Awaited<ReturnType<HardwareControlClient['getStatus']>>;
 
 async function request(
   target: HardwareControlTargetConfig,
-  mode?: Pick<SetModeRequest, 'mode'> | Pick<SetModeRequest, 'modeId'> | { service: { id: string; action: string } },
+  action?: { service: { id: string; action: string } },
 ): Promise<{ status?: StatusResponse; operation?: StatusResponse['operation'] }> {
   // Engine devices answer control requests on their device-initiated
   // connection when it is up (spec 63); the direct URL is transitional.
@@ -258,23 +256,19 @@ async function request(
     // Dialed device: control answers on the frame plane or not at all; the
     // Hub never dials into the engine device (spec 63).
     if (!frames?.controlCapable) throw new HardwareControlError(502, 'hardware_control_unavailable');
-    if (mode === undefined) {
+    if (action === undefined) {
       const status = await frames.getStatus() as StatusResponse;
       return { status };
     }
-    const response = await frames.setMode(mode) as { operation?: StatusResponse['operation'] };
+    const response = await frames.setMode(action) as { operation?: StatusResponse['operation'] };
     return { operation: response.operation };
   }
+  if (action) throw new HardwareControlError(404, 'hardware_control_target_not_found');
   const client = hardwareControlClient(target.baseUrl);
   const headers = { Authorization: `Bearer ${target.token}` };
-  if (mode === undefined) {
-    const response = await client.getStatus({}, { headers, timeoutMs: REQUEST_TIMEOUT_MS });
-    validateHardwareContract(GetStatusResponseSchema, response);
-    return { status: response };
-  }
-  const response = await client.setMode(mode, { headers, timeoutMs: REQUEST_TIMEOUT_MS });
-  validateHardwareContract(SetModeResponseSchema, response);
-  return { operation: response.operation };
+  const response = await client.getStatus({}, { headers, timeoutMs: REQUEST_TIMEOUT_MS });
+  validateHardwareContract(GetStatusResponseSchema, response);
+  return { status: response };
 }
 
 function modeOptions(target: HardwareControlTarget, catalog?: StatusResponse['modes']): HardwareControlModeOption[] {
@@ -397,34 +391,6 @@ export async function startServiceOperation(id: string, input: unknown) {
     const result = controlOperation(operation, []);
     if (!result) throw new HardwareControlError(502, 'hardware_control_invalid_response');
     return result;
-  } catch (error) {
-    throw error instanceof HardwareControlError ? error : controlError(error);
-  }
-}
-
-export async function startHardwareControlOperation(id: string, mode: unknown): Promise<unknown> {
-  const legacy = TARGETS.has(id);
-  const validMode = typeof mode === 'string' && modeIdPattern.test(mode);
-  if (legacy && !validMode) throw new HardwareControlError(400, 'hardware_control_mode_invalid');
-  const view = managedControlView();
-  const managed = view.targets.find((entry) => entry.id === id);
-  if (!managed && !legacy && !view.overridden.has(id)) throw new HardwareControlError(404, 'hardware_control_target_not_found');
-  if (!validMode) throw new HardwareControlError(400, 'hardware_control_mode_invalid');
-  const target = managed ?? (view.overridden.has(id) ? undefined : getConfig()?.targets.find((entry) => entry.id === id));
-  if (!target) throw new HardwareControlError(503, 'hardware_control_not_configured');
-  const definition = definitionFor(target);
-  try {
-    const { status } = await request(target);
-    if (!status) throw new HardwareControlError(502, 'hardware_control_invalid_response');
-    if (status.panel) throw new HardwareControlError(400, 'hardware_control_mode_invalid');
-    const modes = modeOptions(definition, status.modes);
-    if (!modes.some(({ id }) => id === mode)) throw new HardwareControlError(400, 'hardware_control_mode_invalid');
-    const legacyMode = legacyModes.get(mode);
-    const input = status.modes.length ? { modeId: mode } : { mode: legacyMode! };
-    const { operation } = await request(target, input);
-    const converted = controlOperation(operation, modes);
-    if (!converted) throw new HardwareControlError(502, 'hardware_control_invalid_response');
-    return converted;
   } catch (error) {
     throw error instanceof HardwareControlError ? error : controlError(error);
   }

@@ -1,66 +1,22 @@
-import { useEffect, useState } from 'react';
 import { userEvent, waitFor, within } from 'storybook/test';
 import { TooltipLayer } from '../../../web/shared/src/components/TooltipLayer';
 import { InferenceDeviceCard } from '../../../web/admin/src/components/InferenceDeviceCard';
 import hardwareStyles from '../../../web/admin/src/pages/HardwareMonitor.module.css';
 import '../../../web/admin/src/index.module.css';
 import { captureInRunner } from './acceptance';
-import { completeMockEnrollment, deviceControl, deviceTarget, MockAdminEngineDevice } from './adminEngineDeviceFixture';
+import { completeMockEnrollment, deviceTarget, MockAdminEngineDevice } from './adminEngineDeviceFixture';
 
 export default { title: 'Admin/Engine Device' };
 
-function CardPreview() {
-  const [now, setNow] = useState(Date.now);
-  const [mode, setMode] = useState('strata');
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 5_000);
-    return () => clearInterval(timer);
-  }, []);
-  return <main className={hardwareStyles.root}>
-    <div data-hardware-shot="device-card" style={{ padding: 24, maxWidth: 400 }}>
-      <InferenceDeviceCard target={deviceTarget(now)} controlStatus={deviceControl(mode)} controlEnabled
-        onSetMode={async next => setMode(next)} />
+export const NoServiceConfig = {
+  render: () => <main className={hardwareStyles.root}>
+    <div data-hardware-shot="no-service-config" style={{ padding: 24, maxWidth: 400 }}>
+      <InferenceDeviceCard target={deviceTarget()} />
     </div>
     <TooltipLayer />
-  </main>;
-}
-
-export const DeviceCard = {
-  render: () => <CardPreview />,
+  </main>,
   tags: ['test'],
-  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
-    const canvas = within(canvasElement);
-    const hybrid = canvas.getByRole('button', { name: 'Hybrid' });
-    await userEvent.click(hybrid);
-    const dialog = await within(document.body).findByRole('dialog');
-    await userEvent.unhover(hybrid);
-    await captureInRunner(dialog, 'hardware-switch-confirmation');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm switch' }));
-    await waitFor(() => {
-      if (hybrid.getAttribute('aria-pressed') !== 'true') throw new Error('Waiting for mode switch');
-    });
-    hybrid.blur();
-    await userEvent.unhover(hybrid);
-    await captureInRunner('[data-hardware-shot="device-card"]', 'inference-device-card');
-  },
-};
-
-export const EnrolledDeviceControl = {
-  render: () => {
-    const id = 'engine-ef68f7cb-de2f-4020-9289-f572769ed79b';
-    const target = { ...deviceTarget(), id };
-    const control = { ...deviceControl('strata'), targetId: id, modes: [
-      { id: 'basalt-comfyui', label: 'Hybrid', compactLabel: 'Hybrid' },
-      { id: 'basalt', label: 'Basalt', compactLabel: 'Basalt' },
-      { id: 'tensorfold', label: 'TensorFold', compactLabel: 'TensorFold' },
-      { id: 'strata', label: 'Strata', compactLabel: 'Strata' },
-    ] };
-    return <main className={hardwareStyles.root}><div data-hardware-shot="enrolled-control" style={{ padding: 24, maxWidth: 500 }}>
-      <InferenceDeviceCard target={target} controlStatus={control} controlEnabled onSetMode={async () => undefined} />
-    </div><TooltipLayer /></main>;
-  },
-  tags: ['test'],
-  play: async () => { await captureInRunner('[data-hardware-shot="enrolled-control"]', 'enrolled-device-control'); },
+  play: async () => { await captureInRunner('[data-hardware-shot="no-service-config"]', 'inference-without-controls'); },
 };
 
 // Mask only the textarea: the button, field border and layout remain in the comparison.

@@ -63,7 +63,7 @@ import {
   getHardwareTopology,
   HardwareMonitorValidationError,
 } from './hardwareMonitor';
-import { getHardwareControlStatus, HardwareControlError, startHardwareControlOperation, startServiceOperation } from './hardwareControl';
+import { getHardwareControlStatus, HardwareControlError, startServiceOperation } from './hardwareControl';
 
 function dataDir(): string {
   return process.env.AI_PROXY_HUB_DATA_DIR || path.join(__dirname, '..', 'data');
@@ -528,10 +528,11 @@ router.get(paths.admin.hardware.control, adminAuth, async (_req: Request, res: R
 router.post(paths.admin.hardware.controlByTargetId, adminAuth, csrfProtection, async (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
+    if (req.body?.mode !== undefined || req.body?.modeId !== undefined) {
+      throw new HardwareControlError(400, 'invalid_action');
+    }
     const target = String(req.params.targetId);
-    const operation = req.body?.service !== undefined
-      ? await startServiceOperation(target, req.body.service)
-      : await startHardwareControlOperation(target, req.body?.mode);
+    const operation = await startServiceOperation(target, req.body?.service);
     res.status(202).json({ operation });
   } catch (error) {
     const status = error instanceof HardwareControlError ? error.statusCode : 503;

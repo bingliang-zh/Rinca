@@ -91,48 +91,6 @@ describe('the deployed Hub control proxy against the Go agent', () => {
     expect(target.operation).toBeNull();
   }, 180_000);
 
-  it('switches profiles through the Hub and observes the new profile', async () => {
-    const { fixture } = await hubAgainst({ reserve: 12288, comfy: true, strata: false, basalt: true });
-    const module = await control();
-
-    // The hybrid is the incoming mode's rival: the switch retires the
-    // container, retunes the shared engine, and never stops Basalt itself.
-    const accepted = await module.startHardwareControlOperation('rebecca', 'basalt');
-    expect(accepted).toMatchObject({ state: 'pending', phase: 'queued', mode: 'basalt' });
-
-    const done = await settled('rebecca');
-    expect(done.operation).toMatchObject({ state: 'complete', phase: 'verified', mode: 'basalt' });
-    expect(done.errorCode).toBeNull();
-
-    // The host really moved: the container stopped and the engine restarted
-    // to serve the pack the exclusive mode names. Strata's launch config —
-    // and with it the reserve — is untouched by a Basalt switch.
-    expect(fixture.reserve()).toBe(12288);
-    expect(fixture.comfyRunning()).toBe(false);
-    expect(fixture.calls().some((line) => line.includes('stop') && line.includes('comfyui'))).toBe(true);
-    expect(fixture.calls().some((line) => line.includes('restart basalt.service'))).toBe(true);
-    const observed = await (await control()).getHardwareControlStatus();
-    expect(observed.targets[0]).toMatchObject({ observedMode: 'basalt', ready: true });
-
-    // Asking for the profile already running is a no-op the Hub reports as such.
-    expect(await module.startHardwareControlOperation('rebecca', 'basalt'))
-      .toMatchObject({ state: 'complete', phase: 'already-active' });
-  }, 180_000);
-
-  it('reports a busy host as a conflict the Admin UI can show', async () => {
-    await hubAgainst({ reserve: 65536, comfy: true, strata: true });
-    const module = await control();
-    await module.startHardwareControlOperation('rebecca', 'basalt');
-    await expect(module.startHardwareControlOperation('rebecca', 'basalt-comfyui'))
-      .rejects.toMatchObject({ statusCode: 409, message: 'operation_pending' });
-  }, 180_000);
-
-  it('rejects a profile the target does not offer', async () => {
-    await hubAgainst({ reserve: 65536, comfy: true, strata: true });
-    await expect((await control()).startHardwareControlOperation('rebecca', 'glm'))
-      .rejects.toMatchObject({ statusCode: 400, message: 'hardware_control_mode_invalid' });
-  }, 180_000);
-
   it('degrades to a safe error code when the agent is unreachable', async () => {
     await hubAgainst({ reserve: 65536, comfy: true, strata: true });
     stopAgents();

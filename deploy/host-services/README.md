@@ -14,7 +14,8 @@ For manual editing, use the [dedicated GPU](templates/config.example.json) or
 [unified memory](templates/config.unified.example.json) examples. Their names,
 budgets and commands are illustrative. An explicit absolute
 `HUB_ENGINE_SERVICES_CONFIG` overrides the default file. If neither exists,
-legacy modes still work. Monitor-only workers ignore either file. Set
+there is no service control menu. Legacy modes are not supported.
+Monitor-only workers ignore either file. Set
 `HARDWARE_MEMORY_ARCHITECTURE=unified` on shared-memory machines as for existing
 monitoring.
 

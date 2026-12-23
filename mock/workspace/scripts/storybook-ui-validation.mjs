@@ -26,7 +26,6 @@ export function visualSnapshotCoverage(stories, snapshotsBySource) {
 }
 
 const VISUAL_STATE_MINIMUMS = {
-  'admin-engine-device--device-card': 2,
   'admin-engine-device--engine-enrollment': 5,
   'app-fleet-workspace--rename-workspace': 2,
   'app-fleet-workspace--duplicate-and-create-workspace': 2,

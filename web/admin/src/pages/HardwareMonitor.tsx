@@ -37,7 +37,6 @@ import {
 import { InferenceDeviceCard } from '../components/InferenceDeviceCard';
 import { EngineEnrollDialog, type EngineEnrollmentRow } from '../components/EngineEnrollDialog';
 import deviceStyles from '../components/InferenceDeviceCard.module.css';
-import { HardwareModeSwitch } from '../components/HardwareModeSwitch';
 import { ServiceControls } from '../components/ServiceControlPanel';
 import styles from './HardwareMonitor.module.css';
 
@@ -241,10 +240,10 @@ function DeviceLayoutControl({ layout, onChange }: { layout: 'cards' | 'list'; o
   </ToggleButtonGroup>;
 }
 
-function RealtimeTargets({ targets, responseAvailable, layout, controls, controlEnabled, controlStale, onSetMode, onService }: {
+function RealtimeTargets({ targets, responseAvailable, layout, controls, controlEnabled, controlStale, onService }: {
   onService: (targetId: string, id: string, action: 'start' | 'stop') => Promise<void>;
   targets: HardwareCurrentTarget[]; responseAvailable: boolean; layout: 'cards' | 'list';
-  controls: HardwareControlStatus[]; controlEnabled: boolean; controlStale: boolean; onSetMode: (targetId: string, mode: string) => Promise<void>;
+  controls: HardwareControlStatus[]; controlEnabled: boolean; controlStale: boolean;
 }) {
   const byId = new Map(controls.map((control) => [control.targetId, control]));
   function serviceControls(targetId: string) {
@@ -259,8 +258,7 @@ function RealtimeTargets({ targets, responseAvailable, layout, controls, control
         {layout === 'cards' ? <div className={deviceStyles.deviceGrid}>
           {targets.map((target) => (
             <InferenceDeviceCard key={target.id} target={target} responseAvailable={responseAvailable}
-              headStatus={serviceControls(target.id)} controlStatus={byId.get(target.id) ?? null} controlEnabled={controlEnabled} controlStale={controlStale}
-              onSetMode={(mode) => onSetMode(target.id, mode)} />
+              headStatus={serviceControls(target.id)} />
           ))}
         </div> : <div className="hardware-table-wrap">
         <table className="hardware-target-table" aria-label="Hardware target breakdown">
@@ -282,9 +280,7 @@ function RealtimeTargets({ targets, responseAvailable, layout, controls, control
               <tr key={target.id}>
                 <td>
                   <span className="hardware-device-name">
-                    {serviceControls(target.id) ?? (byId.has(target.id) && controlEnabled &&
-                      <HardwareModeSwitch targetId={target.id} status={byId.get(target.id) ?? null} stale={controlStale} enabled
-                        onSetMode={(mode) => onSetMode(target.id, mode)} />)}
+                    {serviceControls(target.id)}
                     <TargetStatusDot target={target} />
                     <span>
                       <strong>{target.label}</strong>
@@ -746,11 +742,6 @@ export function HardwareMonitor() {
     }
   }, []);
 
-  const setMode = useCallback(async (targetId: string, mode: string) => {
-    await api.setHardwareMode(targetId, mode);
-    await refreshControls();
-  }, [refreshControls]);
-
   const acceptEnrollments = useCallback((data: EngineEnrollmentsSnapshot) => {
     enrollSnapshotVersion.current++;
     setEnrollEnabled(data.enabled);
@@ -957,7 +948,7 @@ export function HardwareMonitor() {
                 <>
                   <RealtimeTargets targets={status.targets} responseAvailable={!statusError} layout={layout}
                     controls={controlResult?.targets ?? []} controlEnabled={controlResult?.enabled ?? false}
-                    controlStale={controlStale} onSetMode={setMode} onService={async (targetId, id, action) => {
+                    controlStale={controlStale} onService={async (targetId, id, action) => {
                       try { await api.setHardwareService(targetId, id, action); }
                       finally { await refreshControls(); }
                     }} />

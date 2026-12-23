@@ -1,15 +1,14 @@
 # Hardware Control Panel Spec
 
-Status: Telemetry implemented on 2026-08-27; fixed-profile mode control
-implemented locally. Both agents run the Go contract implementation and speak
+Status: Hardware telemetry and declared service controls. Go agents speak
 the single Connect encoding (see
 [Wire Contract, Agent Revision, and Release Gate](#wire-contract-agent-revision-and-release-gate));
 the legacy JSON encodings and the Python agents are retired. Host runtime
 installation and Preview deployment pending.
 
 This document owns hardware telemetry collection, aggregation, retention,
-Admin APIs, and the Admin Hardware Control Panel at `/admin/hardware`. It also
-owns fixed-profile Strata and Spark mode control on that page. ComfyUI queue,
+Admin APIs, and the Admin Hardware Control Panel at `/admin/hardware`.
+ComfyUI queue,
 job, plugin, and service-operation behavior remains owned by
 `22-comfyui-operations-and-plugins.md`. Persistent table definitions remain
 owned by `02-storage-db-schema.md`. General Admin layout rules remain owned by
@@ -85,95 +84,12 @@ ComfyUI-specific concepts from leaking back into Hardware Monitor.
   id values inside containers; the remaining host mount/metadata probes are
   covered by the read-only root bind mount without extra dependencies.
 
-## Hardware Control Panel and Mode Control
+## Hardware Control Panel
 
-TARGET: The Admin page and navigation label are **Hardware Control Panel**;
-the route remains `/admin/hardware` and the existing Realtime and History
-monitoring views remain available.
-
-TARGET: Realtime hardware cards expose agent-reported operating profiles
-in their title bars, immediately to the left of the existing hardware status
-light. A card or list row displays the control catalog returned for its exact
-target ID, including enrollment-generated IDs; devices without a matching
-control status do not display a mode switch. Rebecca's catalog includes
-**Hybrid** (Basalt + ComfyUI + BreezeTTS), **Basalt**,
-**TensorFold**, and **Strata**. The Hybrid
-confirmation title is `Switch to Hybrid mode (Basalt + ComfyUI + BreezeTTS)?`.
-Spark 2's head card controls the Spark cluster profiles **GLM 5.3** and
-**DS V4.1**. The switch reflects the last observed, verified mode, not
-the requested mode. Hover/focus explains the observed mode. Clicking opens a
-confirmation popover that describes the target profile and effects; a second,
-explicit confirmation starts the transition. The shared DoubleConfirmDialog
-has only a confirmation button; outside click or Escape dismisses it. While pending, the switch shows
-a pending state and rejects duplicate requests. A failure displays safe
-diagnostics and then refreshes the observed state; it never optimistically
-changes the switch.
-
-TARGET: The browser refreshes control state with the Realtime refresh it
-already performs, automatic and manual alike, and once after a mode request is
-sent. Control state has no timer of its own; one Realtime cycle collects the
-telemetry and the switch's observed profile together, so the page runs a
-single clock instead of two. A pending transition is therefore followed on the
-Realtime cadence until it leaves pending.
-
-Mode control uses a token-authenticated Connect endpoint on the legacy
-standalone agents, or control frames over the persistent connection of an
-enrolled [hub-engine-daemon](61-device-compat.md) (63). The Hub proxies
-selections from the device's catalog, with a legacy enum fallback, to fixed
-per-host origins or the daemon's connection. The browser never receives agent
-origins or tokens. Control
-routes expose status and mode transitions only; no shell, arbitrary path,
-unit name, container name, or command input is accepted. A per-host lock
-serializes transitions, and operation state survives agent restarts.
-
-Rebecca's exclusive Strata transition stops the named `comfyui` container,
-waits for its GPU allocations to be released, sets Strata's free-VRAM reserve
-to 12,288 MiB (12 GiB) for background GPU services, restarts Strata, and
-verifies its health and loaded model before reporting success. Strata can use
-the remaining VRAM. The Basalt hybrid transition never rewrites the engine's
-configuration: it stops Strata for the shared upstream port, starts and
-verifies Basalt with the configuration it already has, then starts `comfyui`
-and verifies its container state before starting Breeze TTS. ComfyUI sizes
-itself to the VRAM Basalt leaves free (DynamicVRAM), so the engine's KV cache
-never shrinks to make room. A failed
-transition restores the previous engine, reserve, ComfyUI and Breeze TTS
-running state where possible; actual observed state remains visible if recovery
-also fails. With Rebecca Breeze management enabled, the fixed system unit
-`breeze-tts.service` must be active for the verified Hybrid and inactive for
-every exclusive profile. The controller stops it before starting an exclusive engine.
-The unit has no independent boot enablement; on startup the agent reconciles it
-only after identifying a ready engine profile, without racing a pending switch.
-The mode identifiers and engine-compat routing remain unchanged.
-
-Spark mode is coordinated by the Spark 2 head service. Each profile is one
-systemd unit named after its service directory under `~/Services`: **GLM 5.3** selects `tensorfold-glm53.service`,
-backed by `~/Services/tensorfold-glm53` and the `tensorfold-glm` compatibility
-profile; **DS V4.1** selects
-`tensorfold-dsv41.service`, backed by `~/Services/tensorfold-dsv41` and the
-`tensorfold-dsv41` profile. Their existing mutual exclusion and cluster
-readiness checks remain authoritative.
-
-TARGET: A Spark switch carries enablement with itself: it retires the other
-profile with `disable --now`, waits until systemd reports it inactive, and only
-then brings up the requested unit with `enable --now`. Exactly one of the two
-units is therefore enabled, and that enablement is the host's whole record of
-the operator's choice, because `Conflicts=` stops a unit but never clears its
-enablement. Observed mode is read from active state, so a unit started by hand
-stays visible as a temporary deviation that a reboot resolves back to the
-selected profile; no separate mode file exists. Stopping a profile releases
-more than 100 GiB per node, which the incoming profile's preflight
-requires, and systemd resolves `Conflicts=` at activation time without
-ordering the two jobs: a start can run while the other unit is still stopping,
-so a switch that relies on implicit conflict-stop fails its memory preflight
-and reports a failure even though the host is fine. Waiting for the inactive
-state keeps the switch serial, and a unit that is already inactive is not an
-error. If the switch fails, the retired profile is enabled again so the host is
-never left with no selected profile; it stays stopped, because starting it would
-mean a second engine start on a node that has not freed memory yet. If even
-that enable fails, the record says rollback failed and a person recovers the
-host. Mode completion is based on inference service readiness and observed
-mode. The existing mode IDs remain unchanged for compatibility with deployed
-Hub and agent versions.
+The Admin route remains `/admin/hardware`, with Realtime and History views.
+Cards and list rows show the service-settings gear only for targets reporting a
+service panel. The browser refreshes service state with Realtime telemetry and
+after each service action; it does not run a separate polling clock.
 
 ### Opt-in manual services (config v1)
 
@@ -187,15 +103,18 @@ the final line shows the path and the token-free, static Engine Services Skill
 on the enrolling Hub. The Skill inventories the host read-only, proposes service
 entries and writes validated JSON only after operator confirmation. It does not
 run start/stop commands or restart the daemon. A daemon-only restart activates
-the file without re-enrollment. Absent: preserve legacy profiles and mode switching.
-Present: validate at daemon startup, replace
-mode control with independent switches, never run mode reconciliation. Monitor-only
+the file without re-enrollment. Service controls are the only supported way to
+mutate inference hardware from the Hub. Absent: no control UI or hardware
+control surface; telemetry and read-only routing to an existing inference backend
+remain available. Present: validate at daemon startup and expose independent
+switches. Never run mode reconciliation. Monitor-only
 workers never load it. The Hub sends only a service ID and start/stop through the
 existing authorized control channel. Never send commands, local origins, output or
 secrets to the Hub. The local operator controls scripts and execution privileges.
 No auto-start, eviction, migration or process supervision. Closing the sheet
-neither cancels nor commits anything. Both device views retain the old switch for
-older agents. Unknown state is not stopped. Pending operations are observed via
+neither cancels nor commits anything. Both device views omit the control when no
+service panel is reported, including from old agents. Reject mode-change requests.
+Unknown state is not stopped. Pending operations are observed via
 polling and bounded by timeout; a failed command must not assert a state change.
 
 **`memoryBudget` is only an estimate for Hub admission and display.** Neither
@@ -265,18 +184,16 @@ baseline or its Protobuf workspace is unavailable. Locally the check defaults
 to `main` when available; set `PROTO_BREAKING_BASE` to require a specific Git
 ref or commit. In addition, the server suite builds the real agent binaries, serves them against a
 synthetic host, validates the Connect bytes with Protovalidate for JavaScript,
-asserts the values the Hub stores, and drives one real mode switch and one real
+asserts the values the Hub stores, and drives a service action and one real
 telemetry sample through the deployed Hub poller and proxy code. A cross-language
 disagreement must therefore fail locally, never in Preview or Production.
 
 TARGET: Admin routes are `GET /admin/api/hardware/control` and
-`POST /admin/api/hardware/control/:targetId` (body `{ "mode": ... }`). Both
-require the existing Admin session; POST also requires CSRF protection. Only
-`rebecca` and `spark2` accept control requests. Unknown targets/modes are
-rejected. Status returns observed mode, service states, active operation
-phase, and a bounded safe error code. Starting a transition returns an
-operation id; polling status reports pending/complete/failed. Agent tokens
-remain in instance-owned runtime secret files.
+`POST /admin/api/hardware/control/:targetId` with `{ "service": { "id": ..., "action": "start" | "stop" } }`.
+The existing Admin session or Trusted LAN policy applies; POST additionally
+requires CSRF. Unknown or undeclared services and mode requests are rejected.
+Starting a service action returns operation state. Tokens and commands remain
+private to their respective hosts.
 
 ## Reviewed Topology and Terms
 
@@ -482,7 +399,7 @@ flowchart TB
       route_topology["topology<br/>GET /admin/api/hardware/topology<br/>ordered groups/targets + endpoint views<br/>(live registry join), labels,<br/>safe capability flags"]
       route_status["status<br/>GET /admin/api/hardware/status, scope param<br/>current target snapshots + server-computed<br/>selected-scope summary"]
       route_metrics["metrics<br/>GET /admin/api/hardware/metrics<br/>scope, from, to, series params<br/>bounded aligned history buckets,<br/>range summary, target breakdown, coverage"]
-      route_control["mode control<br/>GET /admin/api/hardware/control<br/>POST /admin/api/hardware/control/:targetId<br/>Admin session + CSRF; enum-only target/mode"]
+      route_control["service control<br/>GET /admin/api/hardware/control<br/>POST /admin/api/hardware/control/:targetId<br/>Admin authorization + CSRF; declared service ID + action"]
     end
 
     subgraph domain["Server-side domain"]
@@ -507,7 +424,7 @@ flowchart TB
 
   daemon["Enrolled hub-engine-daemon (61/63)<br/>persistent device-token connection<br/>monitor snapshots + control frames<br/>inference endpoint engine:&lt;uuid&gt; over the mode network :8192"]
   poller -- "GetSnapshot frames" --> daemon
-  route_control -- "manual service actions or legacy mode frames" --> daemon
+  route_control -- "manual service actions" --> daemon
   host_json["Optional config.json: headroom, memoryBudget, local commands"] --> daemon
   daemon -- "one enrollment, independent LLM endpoints" --> endpoint_db
 
@@ -1069,7 +986,7 @@ TARGET: Hardware Monitor has dedicated Admin-session routes:
 | `GET /admin/api/hardware/status?scope=...` | Current target snapshots, inference slots ([spec 56](./56-sparkdash-companion.md)), and server-computed physical selected-scope summary. |
 | `GET /admin/api/hardware/metrics?scope=...&from=...&to=...&series=...` | Bounded, aligned history buckets, range summary, target breakdown, and coverage. |
 | `GET /admin/api/hardware/control` | Current verified host profiles and pending/finished operations. |
-| `POST /admin/api/hardware/control/:targetId` | Starts a selectable mode transition; requires Admin session and CSRF token. |
+| `POST /admin/api/hardware/control/:targetId` | Starts or stops a declared service; requires Admin authorization and CSRF token. |
 
 Supported scope values are `fleet`, `group:<id>`, `target:<id>`, and
 `endpoint:<id>` (see Self-Host Endpoint Views).

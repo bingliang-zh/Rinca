@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createServer, type Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getHardwareControlStatus, HardwareControlError, resetHardwareControlConfigForTests, startHardwareControlOperation } from '../src/hardwareControl';
+import { getHardwareControlStatus, HardwareControlError, resetHardwareControlConfigForTests } from '../src/hardwareControl';
 
 const TOKEN = 'a'.repeat(64);
 
@@ -128,50 +128,13 @@ describe('Hardware Control proxy', () => {
       // Service keys outside the safe pattern are dropped, not surfaced.
       expect(JSON.stringify(status)).not.toContain('/etc/passwd');
 
-      const operation = await startHardwareControlOperation('rebecca', 'future-profile');
-      expect(operation).toMatchObject({ id: 'job-1', mode: 'future-profile', state: 'pending' });
-      expect(agent.lastMode).toBe('future-profile');
-      await expect(startHardwareControlOperation('rebecca', 'not-advertised')).rejects.toMatchObject({ statusCode: 400 });
     } finally {
       await agent.close();
     }
   });
 
-  it('maps a busy host to the conflict the Admin UI can show', async () => {
-    const agent = await listenControlAgent({
-      status: legacyStatus,
-      mode: () => ({ code: 409, body: { code: 'aborted', message: 'operation_pending' } }),
-    });
-    try {
-      writeConfig(agent.url);
-      await expect(startHardwareControlOperation('rebecca', 'strata'))
-        .rejects.toMatchObject({ statusCode: 409, message: 'operation_pending' });
-    } finally {
-      await agent.close();
-    }
-  });
-
-  it('speaks the original enum to a deployed agent without a catalog', async () => {
-    const agent = await listenControlAgent({
-      status: legacyStatus,
-      mode: () => ({ code: 200, body: { operation: { mode: 'HARDWARE_MODE_STRATA_EXCLUSIVE', state: 'OPERATION_STATE_COMPLETE' } } }),
-    });
-    try {
-      writeConfig(agent.url);
-      const status = await getHardwareControlStatus();
-      expect(status.targets[0]).toMatchObject({ observedMode: 'strata' });
-      expect(status.targets[0].modes.some(({ id }) => id === 'basalt')).toBe(false);
-      expect(await startHardwareControlOperation('rebecca', 'strata')).toMatchObject({ mode: 'strata', state: 'complete' });
-      expect(agent.lastLegacyMode).toBe('HARDWARE_MODE_STRATA_EXCLUSIVE');
-      expect(agent.lastMode).toBeNull();
-    } finally {
-      await agent.close();
-    }
-  });
-
-  it('rejects public origins and malformed mode IDs', async () => {
+  it('rejects public origins', async () => {
     writeConfig('https://example.com:443');
     await expect(getHardwareControlStatus()).rejects.toBeInstanceOf(HardwareControlError);
-    await expect(startHardwareControlOperation('rebecca', '/not-a-mode')).rejects.toMatchObject({ statusCode: 400 });
   });
 });
