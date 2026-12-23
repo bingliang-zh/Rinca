@@ -93,6 +93,13 @@ finish_enrollment() {
   rm -f -- "$checkpoint" "$proof_file"
 }
 
+print_services_hint() {
+  local config="$HOME/.config/rinca/engine-services.json"
+  if [[ $monitor_only != 1 && ! -e $config && ! -L $config ]]; then
+    printf 'Service menu not configured: give your LLM assistant %s/engine/services/SKILL.md on this host to create %s.\n' "${HUB_ENGINE_HUB_URL%/}" "$config"
+  fi
+}
+
 if [[ ! -L $install_dir && -f $checkpoint && ! -L $checkpoint && ! -L $proof_file && -s $proof_file && -x $install_dir/hub-engine-daemon && ! -L $unit_path && -f $unit_path ]]; then
   {
     IFS= read -r previous_fingerprint && IFS= read -r profile && IFS= read -r monitor_only &&
@@ -102,6 +109,7 @@ if [[ ! -L $install_dir && -f $checkpoint && ! -L $checkpoint && ! -L $proof_fil
   systemctl --user enable --now hub-engine-daemon.service
   finish_enrollment
   printf 'hub-engine-daemon LAN enrollment completed.\n'
+  print_services_hint
   exit 0
 fi
 
@@ -335,5 +343,6 @@ else
   printf 'hub-engine-daemon is enrolled and running on %s.\n' "$data_plane"
 fi
 if [[ -n $control_available ]]; then
-  printf 'Mode control is available once the daemon connects to the Hub.\n'
+  printf 'Control is available once the daemon connects to the Hub.\n'
 fi
+print_services_hint

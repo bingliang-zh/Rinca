@@ -175,6 +175,7 @@ export const paths = {
   engineBinary:     '/engine/binary',
   engineEnroll:     '/engine/enroll',
   engineEnrollSh:   '/engine/enroll.sh',
+  engineServicesDocs: '/engine/services/:file',
   engineStatus:     '/engine/status',
   engineTailnetKey: '/engine/tailnet-key',
   fleet: {

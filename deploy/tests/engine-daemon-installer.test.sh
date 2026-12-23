@@ -125,9 +125,16 @@ for profile in rebecca spark; do
   mkdir -p "$HOME/Services/strata"
   touch "$HOME/Services/strata/strata-nvfp4-coexist.json"
   if [[ $profile == rebecca ]]; then
-    HUB_ENGINE_DEVICE_NAME= EXPECTED_DEVICE_NAME=actual-hostname run_without_terminal
+    HUB_ENGINE_DEVICE_NAME= EXPECTED_DEVICE_NAME=actual-hostname run_without_terminal > "$HOME/install.out"
+    tail -1 "$HOME/install.out" | grep -F 'https://hub.example.test/engine/services/SKILL.md'
+    tail -1 "$HOME/install.out" | grep -F "$HOME/.config/rinca/engine-services.json"
+    test ! -e "$HOME/.config/rinca/engine-services.json"
   else
-    HUB_ENGINE_DEVICE_NAME='Rack Spark' EXPECTED_DEVICE_NAME='Rack Spark' bash "$ROOT/server/engine/enroll.sh"
+    mkdir -p "$HOME/.config/rinca"
+    printf '%s\n' 'existing config' > "$HOME/.config/rinca/engine-services.json"
+    HUB_ENGINE_DEVICE_NAME='Rack Spark' EXPECTED_DEVICE_NAME='Rack Spark' bash "$ROOT/server/engine/enroll.sh" > "$HOME/install.out"
+    if grep -Fq '/engine/services/SKILL.md' "$HOME/install.out"; then exit 1; fi
+    grep -qx 'existing config' "$HOME/.config/rinca/engine-services.json"
   fi
   grep -qx "HUB_ENGINE_HOST=$profile" "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
   grep -qx 'HUB_ENGINE_BIND=192.168.7.30' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
@@ -171,6 +178,7 @@ log=$(printf '%s\n' 2 spark 'Spark worker' | HUB_ENGINE_HOST= HUB_ENGINE_MONITOR
   python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
   bash -c 'bash -s < "$1"' _ "$ROOT/server/engine/enroll.sh")
 [[ "$log" == *'Monitor only (worker)'*'enrolled on the LAN as a monitor-only device'* ]]
+[[ "$log" != *'/engine/services/SKILL.md'* ]]
 [[ -f "$HOME/registered" && ! -e "$HOME/profile.ready" ]]
 
 # A pinned LAN address wins over route discovery.

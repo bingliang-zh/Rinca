@@ -356,6 +356,15 @@ func main() {
 		case "managed-stage", "managed-enroll":
 			runManagedInstallCLI(os.Args[1] == "managed-stage")
 			return
+		case "check-services":
+			if len(os.Args) != 4 || (os.Args[3] != "host-only" && os.Args[3] != "unified") {
+				log.Fatal("usage: hub-engine-daemon check-services /absolute/path.json host-only|unified")
+			}
+			if _, err := readServices(os.Args[2], os.Args[3] == "unified"); err != nil {
+				log.Fatal(err)
+			}
+			fmt.Println("Service configuration is valid; no commands were run.")
+			return
 		case "probe-rebecca-control":
 			runRebeccaProbeCLI()
 			return
@@ -474,9 +483,13 @@ func engineSurfaces(host devicecompat.HostID, monitorOnly bool, validator protov
 		// or expose inference (even if controller variables are configured).
 		return surfaces, nil
 	}
-	if path := os.Getenv("HUB_ENGINE_SERVICES_CONFIG"); path != "" {
+	configPath, err := servicesConfigPath()
+	if err != nil {
+		return compatSurfaces{}, err
+	}
+	if configPath != "" {
 		unified := monitorConfig.MemoryArchitecture == monitorv1.MemoryArchitecture_MEMORY_ARCHITECTURE_UNIFIED
-		cfg, err := readServices(path, unified)
+		cfg, err := readServices(configPath, unified)
 		if err != nil {
 			return compatSurfaces{}, err
 		}

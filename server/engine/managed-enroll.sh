@@ -275,3 +275,7 @@ if [[ -f $restart_pending ]]; then
   rm -f -- "$restart_pending"
 fi
 "$binary" managed-enroll
+services_config="$HOME/.config/rinca/engine-services.json"
+if [[ $HUB_ENGINE_MONITOR_ONLY != 1 && ! -e $services_config && ! -L $services_config ]]; then
+  printf 'Service menu not configured: give your LLM assistant %s/engine/services/SKILL.md on this host to create %s.\n' "${HUB_ENGINE_HUB_URL%/}" "$services_config"
+fi

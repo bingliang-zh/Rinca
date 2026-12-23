@@ -6,7 +6,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import express from 'express';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { closeDbForTests, getDb } from '../src/db';
-import { engineBinaryHandler, engineEnrollmentEvents, engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineTailnetKeyHandler, createEngineEnrollment, listEngineEnrollments, revokeEngineEnrollment } from '../src/engineEnroll';
+import { engineBinaryHandler, engineEnrollmentEvents, engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineServicesDocsHandler, engineTailnetKeyHandler, createEngineEnrollment, listEngineEnrollments, revokeEngineEnrollment } from '../src/engineEnroll';
 import { authenticateFleetDevice } from '../src/fleetDevices';
 import { engineInstanceConfig, hubInstanceIdentity } from '../src/engineInstance';
 import * as engineHeadscale from '../src/engineHeadscale';
@@ -49,6 +49,7 @@ async function withEnroll(run: (enroll: (token: string, baseUrl?: string, profil
   app.use(express.json());
   app.post('/engine/enroll', engineEnrollHandler);
   app.get('/engine/enroll.sh', engineEnrollScriptHandler);
+  app.get('/engine/services/:file', engineServicesDocsHandler);
   app.get('/engine/binary', engineBinaryHandler);
   app.get('/engine/status', engineEnrollmentStatusHandler);
   app.post('/engine/tailnet-key', engineTailnetKeyHandler);
@@ -91,6 +92,20 @@ async function withEnroll(run: (enroll: (token: string, baseUrl?: string, profil
     }, origin);
   } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
 }
+
+it('serves the services skill and schema without an enrollment token, but no other files', async () => {
+  await withEnroll(async (_enroll, origin) => {
+    const base = `${origin}/engine/services`;
+    const skill = await fetch(`${base}/SKILL.md`);
+    expect(skill.status).toBe(200);
+    expect(skill.headers.get('content-type')).toContain('text/plain');
+    expect(await skill.text()).toContain('$HOME/.config/rinca/engine-services.json');
+    const schema = await fetch(`${base}/config.schema.json`);
+    expect(schema.status).toBe(200);
+    expect(await schema.json()).toMatchObject({ type: 'object', required: ['version', 'services'] });
+    expect((await fetch(`${base}/..%2Fenroll.sh`)).status).toBe(404);
+  });
+});
 
 it('keeps same-host Hub registrations independent without creating a Fleet device', async () => {
   await withEnroll(async (enroll, origin) => {

@@ -177,9 +177,17 @@ Hub and agent versions.
 
 ### Opt-in manual services (config v1)
 
-`HUB_ENGINE_SERVICES_CONFIG` points at a single host-owned absolute `config.json`
-([schema and examples](../../deploy/host-services/README.md)). Absent: preserve
-legacy profiles and mode switching. Present: validate at daemon startup, replace
+Linux engine daemons look for one host-owned file at
+`$HOME/.config/rinca/engine-services.json` unless `HUB_ENGINE_SERVICES_CONFIG`
+explicitly points at another absolute path ([schema and examples](../../deploy/host-services/README.md)).
+Linux enrollment never chooses or writes service definitions. On successful
+interactive or non-interactive inference enrollment without either config,
+the final line shows the path and the token-free, static Engine Services Skill
+on the enrolling Hub. The Skill inventories the host read-only, proposes service
+entries and writes validated JSON only after operator confirmation. It does not
+run start/stop commands or restart the daemon. A daemon-only restart activates
+the file without re-enrollment. Absent: preserve legacy profiles and mode switching.
+Present: validate at daemon startup, replace
 mode control with independent switches, never run mode reconciliation. Monitor-only
 workers never load it. The Hub sends only a service ID and start/stop through the
 existing authorized control channel. Never send commands, local origins, output or
