@@ -19,9 +19,10 @@
 }
 
 .panel .head {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  display: grid; gap: 8px;
   padding: 12px 14px; border-bottom: 1px solid var(--border);
 }
+.headTop { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .budget { display: grid; gap: 3px; min-width: 0; }
 .budget small { color: var(--muted-hi); font-size: var(--font-meta); }
 .budget strong { font-size: var(--font-ui); }
@@ -42,6 +43,10 @@
 .rowName strong { font-size: var(--font-ui); font-weight: 500; overflow-wrap: anywhere; }
 .rowName small { color: var(--muted-hi); font-size: var(--font-meta); }
 .rowState { color: var(--muted-hi); font-size: var(--font-meta); white-space: nowrap; min-width: 74px; text-align: right; }
+/* The dense sheet cannot fit the full 48×30 knob without the state text
+   crowding it; scale the shared primitive as a whole so knob, track and
+   glyphs keep their proportions. */
+.rowKnob { zoom: .82; }
 .row[data-state="running"] .rowState { color: var(--ok); }
 .row[data-state="failed"] .rowState { color: var(--error); }
 .failedNote { display: block; color: var(--muted-hi); }

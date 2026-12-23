@@ -38,12 +38,14 @@ export function ServiceControlPanel({ rows, gpuTotalMiB, onToggle, onClose }: {
   const usedPercent = gpuTotalMiB === 0 ? 0 : Math.min(100, (usedMiB / gpuTotalMiB) * 100);
   return <div className={styles.panel} role="dialog" aria-label="Services and GPU budget">
     <header className={styles.head}>
-      <div className={styles.budget} tabIndex={0} data-tooltip={`${gib(usedMiB)} reserved by running services · ${gib(freeMiB)} free`}>
-        <small>GPU BUDGET</small>
-        <strong>{gib(usedMiB)} <span>/ {gib(gpuTotalMiB)}</span></strong>
-        <div className={styles.budgetTrack}><div className={styles.budgetFill} style={{ width: `${usedPercent}%` }} /></div>
+      <div className={styles.headTop}>
+        <div className={styles.budget} tabIndex={0} data-tooltip={`${gib(usedMiB)} reserved by running services · ${gib(freeMiB)} free`}>
+          <small>GPU BUDGET</small>
+          <strong>{gib(usedMiB)} <span>/ {gib(gpuTotalMiB)}</span></strong>
+        </div>
+        <button type="button" className={styles.icon} onClick={onClose} aria-label="Close">✕</button>
       </div>
-      <button type="button" className={styles.icon} onClick={onClose} aria-label="Close">✕</button>
+      <div className={styles.budgetTrack} role="img" aria-label={`GPU budget ${Math.round(usedPercent)} percent used`}><div className={styles.budgetFill} style={{ width: `${usedPercent}%` }} /></div>
     </header>
     <ul className={styles.list}>
       {rows.map((row) => {
@@ -66,7 +68,7 @@ export function ServiceControlPanel({ rows, gpuTotalMiB, onToggle, onClose }: {
           <span className={styles.rowState}>{pending
             ? <CircularProgress size={13} aria-label={`${STATE_LABEL[row.state]} ${row.label}`} />
             : STATE_LABEL[row.state]}{row.state === 'failed' && <small className={styles.failedNote}>exit 1 · logs</small>}</span>
-          <KnobSwitch label={`${running ? 'Stop' : 'Start'} ${row.label}`} checked={running}
+          <KnobSwitch className={styles.rowKnob} label={`${running ? 'Stop' : 'Start'} ${row.label}`} checked={running}
             disabled={pending || (!running && startDisabled)} checkedSide="right"
             onToggle={(next) => void onToggle(row.id, next)}
             icon={<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>}
