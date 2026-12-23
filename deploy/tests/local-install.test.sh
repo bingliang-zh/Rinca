@@ -9,6 +9,21 @@ test ! -e "$tmp/.rinca/.env"
 source "$script"
 repo=$(cd "$(dirname "$script")/../.." && pwd)
 cd "$tmp"
+(
+  # With no native Go/Buildx, all three outputs must still use the disposable CLI.
+  scripts=$repo/deploy/scripts
+  revision=abc operation=test target=searxng-runtime version=1.0.0
+  docker() {
+    case "$*" in
+      'run --rm '*docker:*' buildx inspect'*) ;;
+      'run --rm '*docker:*' buildx build '*--load*) echo image >> builds ;;
+      'run --rm '*docker:*' buildx build '*type=tar*) echo installers >> builds; tar -cf - -T /dev/null ;;
+      *) echo "unexpected host command: docker $*" >&2; exit 1 ;;
+    esac
+  }
+  build_local_images /var/run/docker.sock
+  [[ $(<builds) == $'image\nimage\ninstallers' ]]
+)
 init_local_env off
 [[ $(<.env) == TRUSTED_LAN_MODE=1 ]]
 test ! -e .runtime/session.env

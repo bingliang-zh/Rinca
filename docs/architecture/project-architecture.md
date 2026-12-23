@@ -487,23 +487,26 @@ flowchart TB
   share one cluster-wide sample and never enter hardware history or Usage
   accounting.
 
-## Preview and Matrix deployment
+## Preview and private local deployment
 
 [Preview distribution contract](../../deploy/SPEC.md#preview-build-and-distribution).
 Production is not a target of this pipeline.
 
 ```mermaid
 flowchart LR
-  localctl[Local deployment script] -->|reuse or dispatch| build[GitHub Actions build on main]
+  previewctl[Preview deployment] -->|reuse or dispatch| build[GitHub Actions build on main]
   build --> inspect[Private-data scan of all staged outputs]
   inspect -->|Hub, Pi and installer bundle| registry[GHCR]
   inspect -->|bundle and digest receipt| bundle[Actions Artifact]
-  bundle -->|public run metadata| localctl
-  registry -->|OCI bundle by digest| localctl
-  localctl -->|SSH orchestration| preview[Preview or private Matrix host]
+  bundle -->|public run metadata| previewctl
+  previewctl -->|SSH orchestration| preview[Preview host]
   registry -->|pull images by digest| preview
-  preview -->|backup, migrate and start without build| services[Instance Compose]
-  localctl -->|verify public version and auth| services
+  preview -->|backup, migrate and start without build| services[Preview Compose]
+  bundle -->|matching run if available| localctl[Private local installer]
+  registry -->|verified digest| localctl
+  localctl -->|if no matching artifact| builder[Disposable Docker CLI and BuildKit stages]
+  builder -->|images and installers| local[Local Compose]
+  localctl -->|startup and loopback verification| local
 ```
 
 ## Notation
