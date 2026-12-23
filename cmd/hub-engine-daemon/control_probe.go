@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/hardwarecontrol"
-	controlv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
+	"github.com/bingliang-zh/Rinca/internal/hardwarecontrol"
+	controlv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 )
 
 // sudo -ll with an exact command can return only a single command line,

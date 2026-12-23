@@ -10,7 +10,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/devicecompat"
+	"github.com/bingliang-zh/Rinca/internal/devicecompat"
 )
 
 // discoverLocalProfile never takes the observed model name as a destination.

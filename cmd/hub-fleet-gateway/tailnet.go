@@ -25,8 +25,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/enginetailnet"
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/fleetgateway"
+	"github.com/bingliang-zh/Rinca/internal/enginetailnet"
+	"github.com/bingliang-zh/Rinca/internal/fleetgateway"
 )
 
 // tailnetService owns this Gateway's embedded nodes, one per Hub pairing.

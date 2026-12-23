@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/enginetailnet"
+	"github.com/bingliang-zh/Rinca/internal/enginetailnet"
 )
 
 type managedBootstrap struct {

@@ -7,7 +7,7 @@ stage a restore.
 ## Current backup contract
 
 - Source: `/home/bl/Services`
-- SMB share: `smb://matrix.local.com/bot-space`
+- SMB share: `smb://matrix.example.invalid/bot-space`
 - Boot mount: `/mnt/riko-space`
 - Backup directory: `/mnt/riko-space/rebecca`
 - Archive name: `Services_YYYYMMDD_HHMMSS_bak.tar.gz`
@@ -47,7 +47,7 @@ sudo install -d -o bl -g bl -m 0750 /mnt/riko-space
 Add this single line to `/etc/fstab`:
 
 ```fstab
-//matrix.local.com/bot-space /mnt/riko-space cifs credentials=/etc/samba/credentials/riko-space,uid=1000,gid=1000,forceuid,forcegid,dir_mode=0750,file_mode=0640,vers=3.1.1,iocharset=utf8,nosuid,nodev,noexec,_netdev,nofail,x-systemd.device-timeout=15s,x-systemd.mount-timeout=30s 0 0
+//matrix.example.invalid/bot-space /mnt/riko-space cifs credentials=/etc/samba/credentials/riko-space,uid=1000,gid=1000,forceuid,forcegid,dir_mode=0750,file_mode=0640,vers=3.1.1,iocharset=utf8,nosuid,nodev,noexec,_netdev,nofail,x-systemd.device-timeout=15s,x-systemd.mount-timeout=30s 0 0
 ```
 
 Validate and mount it:

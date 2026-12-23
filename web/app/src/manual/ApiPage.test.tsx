@@ -47,7 +47,7 @@ describe('API manual catalog', () => {
     expect(pageText).toContain('POST /api/v1/chat/completions');
     expect(pageText).toContain('MODEL_ID_FROM_MODELS');
     expect(pageText).not.toContain('POST /api/image/gen');
-    expect(pageText).not.toContain('https://ai.matrix.local.com');
+    expect(pageText).not.toContain('https://ai.matrix.example.invalid');
   });
 
   it('keeps Responses content isolated under the Responses route', () => {

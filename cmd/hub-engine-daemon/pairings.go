@@ -17,10 +17,10 @@ import (
 
 	"buf.build/go/protovalidate"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/enginetailnet"
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/privatefs"
-	"github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1/controlv1connect"
-	"github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
+	"github.com/bingliang-zh/Rinca/internal/enginetailnet"
+	"github.com/bingliang-zh/Rinca/internal/privatefs"
+	"github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1/controlv1connect"
+	"github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
 )
 
 type compatSurfaces struct {

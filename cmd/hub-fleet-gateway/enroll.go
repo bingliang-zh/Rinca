@@ -36,7 +36,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/fleetgateway"
+	"github.com/bingliang-zh/Rinca/internal/fleetgateway"
 )
 
 const (

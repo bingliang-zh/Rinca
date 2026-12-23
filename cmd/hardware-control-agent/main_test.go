@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"buf.build/go/protovalidate"
-	controlv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
+	controlv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/hardwarecontrol"
+	"github.com/bingliang-zh/Rinca/internal/hardwarecontrol"
 )
 
 // stub is the host the HTTP layer believes it controls.

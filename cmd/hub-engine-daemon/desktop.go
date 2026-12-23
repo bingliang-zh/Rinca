@@ -17,7 +17,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/devicecompat"
+	"github.com/bingliang-zh/Rinca/internal/devicecompat"
 )
 
 func enginePlatform() string {

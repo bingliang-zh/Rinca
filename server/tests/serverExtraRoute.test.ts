@@ -72,7 +72,7 @@ async function startComfyUI(): Promise<void> {
       if (comfyuiHistoryFailure === 'top-level') {
         res.end(JSON.stringify({
           error: 'comfyui_upstream_error',
-          message: 'getaddrinfo ENOTFOUND rebecca.local.com',
+          message: 'getaddrinfo ENOTFOUND backend.example.invalid',
         }));
         return;
       }
@@ -81,7 +81,7 @@ async function startComfyUI(): Promise<void> {
           [promptId]: {
             status: { completed: true },
             error: 'comfyui_upstream_error',
-            message: 'getaddrinfo ENOTFOUND rebecca.local.com',
+            message: 'getaddrinfo ENOTFOUND backend.example.invalid',
           },
         }));
         return;
@@ -452,7 +452,7 @@ describe('catalog configuration routes', () => {
     await jobs.refreshComfyUIJobsOnce();
     expect(jobs.getComfyUIJob(ownerId, queued.job_id)).toMatchObject({
       status: 'failed',
-      error: expect.stringContaining('getaddrinfo ENOTFOUND rebecca.local.com'),
+      error: expect.stringContaining('getaddrinfo ENOTFOUND backend.example.invalid'),
     });
   }
 

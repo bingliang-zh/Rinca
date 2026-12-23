@@ -6,7 +6,7 @@ routes or change request handling.
 Set the base URL and API key once:
 
 ```bash
-BASE="https://ai.matrix.local.com"
+BASE="https://ai.matrix.example.invalid"
 API_KEY="cpx_..."
 ```
 

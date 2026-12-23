@@ -21,7 +21,7 @@ function installerConfig(options: CodexInstallerOptions): { prodBaseUrl: string;
   return {
     prodBaseUrl: options.prodBaseUrl ?? CODEX_PROD_BASE_URL,
     previewBaseUrl: options.previewBaseUrl ?? CODEX_PREVIEW_BASE_URL,
-    localBaseUrl: options.localBaseUrl ?? CODEX_LOCAL_BASE_URL,
+    localBaseUrl: options.localBaseUrl ?? (process.env.CODEX_LOCAL_BASE_URL?.trim() || CODEX_LOCAL_BASE_URL),
   };
 }
 

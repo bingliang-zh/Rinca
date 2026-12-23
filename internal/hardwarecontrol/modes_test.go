@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	controlv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
+	controlv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 )
 
 // The modes file is the only place a Rebecca mode is declared, so the tests

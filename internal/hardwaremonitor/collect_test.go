@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	monitorv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1"
+	monitorv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1"
 )
 
 // A GPU host must not be reported as having no accelerator collector. The

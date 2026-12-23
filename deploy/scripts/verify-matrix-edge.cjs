@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { WebSocket } = require('/app/server/node_modules/ws');
 const { version } = require('/app/app-metadata.json');
-const base = new URL(process.env.MATRIX_BASE_URL || 'https://ai.matrix.local.com');
+const base = new URL(process.env.MATRIX_BASE_URL);
 
 async function snapshot(origin, expectedStatus) {
   return new Promise((resolve, reject) => {

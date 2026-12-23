@@ -39,6 +39,6 @@ describe('Manual API reference', () => {
     expect(pageText).not.toContain('Direct HTTP requests');
     expect(pageText).not.toContain('reasoning_effort');
     expect(pageText).not.toContain('client.chat.completions.create');
-    expect(pageText).not.toContain('curl https://ai.matrix.local.com/api/v1/messages');
+    expect(pageText).not.toContain('curl https://ai.matrix.example.invalid/api/v1/messages');
   });
 });

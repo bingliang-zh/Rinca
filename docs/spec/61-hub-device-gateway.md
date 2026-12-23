@@ -313,7 +313,7 @@ creation fails without falling back to another directory:
 
 ```yaml
 hubs:
-  - http://ai.matrix.local.com  # matrix
+  - https://ai.matrix.example.invalid  # matrix
   - url: https://ai.example.com  # prod
     protocol: websocket
   - https://preview.example.com # preview

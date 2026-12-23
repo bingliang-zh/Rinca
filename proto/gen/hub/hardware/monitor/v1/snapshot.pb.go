@@ -1080,7 +1080,7 @@ const file_hub_hardware_monitor_v1_snapshot_proto_rawDesc = "" +
 	"\x1dTEMPERATURE_COMPONENT_STORAGE\x10\x03\x12\x1f\n" +
 	"\x1bTEMPERATURE_COMPONENT_OTHER\x10\x042\x82\x01\n" +
 	"\x16HardwareMonitorService\x12h\n" +
-	"\vGetSnapshot\x12+.hub.hardware.monitor.v1.GetSnapshotRequest\x1a,.hub.hardware.monitor.v1.GetSnapshotResponseBWZUgithub.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1;monitorv1b\x06proto3"
+	"\vGetSnapshot\x12+.hub.hardware.monitor.v1.GetSnapshotRequest\x1a,.hub.hardware.monitor.v1.GetSnapshotResponseBKZIgithub.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1;monitorv1b\x06proto3"
 
 var (
 	file_hub_hardware_monitor_v1_snapshot_proto_rawDescOnce sync.Once

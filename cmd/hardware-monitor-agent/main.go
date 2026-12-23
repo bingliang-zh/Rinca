@@ -23,10 +23,10 @@ import (
 
 	"buf.build/go/protovalidate"
 	"connectrpc.com/connect"
-	monitorv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1"
-	"github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
+	monitorv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1"
+	"github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/hardwaremonitor"
+	"github.com/bingliang-zh/Rinca/internal/hardwaremonitor"
 )
 
 // messageSource is the collector role the agent needs: produce one contract

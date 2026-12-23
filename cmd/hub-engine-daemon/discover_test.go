@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/devicecompat"
+	"github.com/bingliang-zh/Rinca/internal/devicecompat"
 )
 
 func TestDiscoverLocalProfile(t *testing.T) {

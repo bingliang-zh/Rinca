@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"buf.build/go/protovalidate"
-	monitorpb "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1"
-	monitorv1connect "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
+	monitorpb "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1"
+	monitorv1connect "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
 	"github.com/coder/websocket"
 )
 

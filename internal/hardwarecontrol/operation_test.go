@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	controlv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
+	controlv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 )
 
 // The record is what makes an interrupted switch visible after a restart, so it

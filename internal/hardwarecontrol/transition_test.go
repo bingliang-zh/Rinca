@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	controlv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
+	controlv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 )
 
 // The order of a Basalt pack switch is the whole point of it: ComfyUI stops

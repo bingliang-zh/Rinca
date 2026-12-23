@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	telemetryv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/telemetry/v1"
+	telemetryv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/telemetry/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 

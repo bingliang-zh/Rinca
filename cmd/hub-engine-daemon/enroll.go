@@ -3,7 +3,7 @@
 // The operator flow is one line on the device:
 //
 //	HUB_ENGINE_HOST=rebecca \
-//	HUB_ENGINE_HUB_URL=https://ai.matrix.local.com \
+//	HUB_ENGINE_HUB_URL=https://ai.matrix.example.invalid \
 //	HUB_ENGINE_ENROLL_TOKEN=<admin-generated token> \
 //	HUB_ENGINE_PUBLIC_URL=http://<device>:8192 \
 //	hub-engine-daemon enroll
@@ -27,7 +27,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/devicecompat"
+	"github.com/bingliang-zh/Rinca/internal/devicecompat"
 )
 
 func readFirstLine(path string) string {

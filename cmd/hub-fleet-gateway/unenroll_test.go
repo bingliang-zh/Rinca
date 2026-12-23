@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/fleetgateway"
+	"github.com/bingliang-zh/Rinca/internal/fleetgateway"
 )
 
 const unenrollDeviceToken = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"

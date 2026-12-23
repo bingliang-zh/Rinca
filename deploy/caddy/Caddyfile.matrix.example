@@ -33,10 +33,10 @@
 		header_up Connection ""
 	}
 }
-{$AI_PROXY_MATRIX_DOMAIN:ai.matrix.local.com} {
+{$AI_PROXY_MATRIX_DOMAIN:ai.matrix.example.invalid} {
 	tls internal
 	import ai_proxy_matrix
 }
-{$AI_PROXY_MATRIX_HTTP_DOMAIN:http://ai.matrix.local.com} {
+{$AI_PROXY_MATRIX_HTTP_DOMAIN:http://ai.matrix.example.invalid} {
 	import ai_proxy_matrix
 }

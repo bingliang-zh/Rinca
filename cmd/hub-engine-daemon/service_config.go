@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	pb "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
+	pb "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 	"github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
 )

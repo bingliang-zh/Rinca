@@ -9,7 +9,7 @@ package hub.hardware.monitor.v1;
 
 import "buf/validate/validate.proto";
 
-option go_package = "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1;monitorv1";
+option go_package = "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1;monitorv1";
 
 // Snapshot is the full telemetry sample returned by one agent poll.
 message Snapshot {

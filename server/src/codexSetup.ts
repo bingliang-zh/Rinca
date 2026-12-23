@@ -15,8 +15,8 @@ import {
 // Hub base URLs (single source for installers, manual page, and tests).
 export const CODEX_PROD_BASE_URL = 'https://ai.example.invalid/api/v1';
 export const CODEX_PREVIEW_BASE_URL = 'https://ai-preview.example.invalid/api/v1';
-// Matrix local self-host deployment (LAN, plain HTTP).
-export const CODEX_LOCAL_BASE_URL = 'http://ai.matrix.local.com/api/v1';
+// The private Hub supplies its own address only at installer request time.
+export const CODEX_LOCAL_BASE_URL = 'https://local.example.invalid/api/v1';
 
 // On-disk layout ($CODEX_HOME defaults to ~/.codex). "~" paths are the
 // user-facing form documented in the manual page; the file-name constants

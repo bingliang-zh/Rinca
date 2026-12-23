@@ -30,7 +30,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/fleetgateway"
+	"github.com/bingliang-zh/Rinca/internal/fleetgateway"
 )
 
 // hubURLPattern accepts a plain http(s) origin: no credentials, path, query or

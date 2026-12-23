@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/privatefs"
+	"github.com/bingliang-zh/Rinca/internal/privatefs"
 	"net"
 	"net/netip"
 	"net/url"
