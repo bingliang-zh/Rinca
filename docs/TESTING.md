@@ -57,7 +57,8 @@ The Git Bash harness must preserve Linux paths in Docker arguments and OpenSSL
 subjects, and normalize CRLF when exchanging values with native Windows tools.
 On the disposable GitHub Windows runner, install the ephemeral lab CA in the
 machine root store to avoid the interactive user-store confirmation, and remove
-only that certificate by thumbprint on exit. Print fixed stage labels as the
+only that certificate by thumbprint on exit. Verify Windows resolves both lab
+names to loopback before starting the Hub. Print fixed stage labels as the
 lab advances and bound the lab separately from image construction.
 On failure the job reports the stage, line and status, never the full command
 or the ephemeral lab directory (which contains private fixture material).

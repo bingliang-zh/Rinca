@@ -207,8 +207,21 @@ json.dump({'adminUsername': 'lab-admin',
            'sessionEpoch': 1, 'githubToken': '', 'copilotPlan': '', 'setupAt': 'lab'},
           open(sys.argv[1], 'w'))
 PY
-printf '127.0.0.1 compat-hub.test\n127.0.0.1 compat-headscale.test\n' | \
-  powershell -NoProfile -Command "Add-Content -Path C:\Windows\System32\drivers\etc\hosts -Value \$input"
+begin_stage host-resolution
+# -Command does not populate $input with the piped hosts lines on Windows
+# PowerShell. Write explicit records, even if the old file lacks a final LF.
+powershell -NoProfile -NonInteractive -Command '
+  $ErrorActionPreference = "Stop"
+  $names = @("compat-hub.test", "compat-headscale.test")
+  $records = $names | ForEach-Object { "127.0.0.1 $_" }
+  Add-Content -LiteralPath "$env:SystemRoot\System32\drivers\etc\hosts" -Encoding ASCII -Value (@("") + $records)
+  Clear-DnsClientCache
+  foreach ($name in $names) {
+    if ([Net.Dns]::GetHostAddresses($name).IPAddressToString -notcontains "127.0.0.1") {
+      throw "$name did not resolve to the Windows loopback address"
+    }
+  }
+'
 
 begin_stage hub-ingress
 # Use the Hub and Gateway binaries from the same Linux runtime image, not
