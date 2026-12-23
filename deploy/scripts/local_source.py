@@ -73,7 +73,7 @@ def resolve(root, commit, run_id, arch):
     (root / 'selection').write_text(f'{revision} {version} {target}\n')
 
 
-def build_installers(root, revision, version, target, hub, pi):
+def build_installers(root, revision, version, target, platform, hub, pi):
     import os
     for name in INSTALLERS:
         system, arch = name.removesuffix('.exe').split('-')[-2:]
@@ -81,6 +81,12 @@ def build_installers(root, revision, version, target, hub, pi):
                         '-o', root / name, './cmd/hub-engine-daemon'], cwd=root / 'source',
                        env=dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED='0'), check=True)
     pack(root, revision, version, target, hub, pi)
+    # Preview receipts describe linux/amd64. Local builds are native, and
+    # the image IDs here are local config digests, not registry references.
+    manifest = root / 'manifest.json'
+    receipt = json.loads(manifest.read_text())
+    receipt.update(platform=platform, source='local')
+    manifest.write_text(json.dumps(receipt, indent=2) + '\n')
 
 
 if __name__ == '__main__':

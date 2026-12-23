@@ -79,7 +79,9 @@ stage_images() {
   local arch labels
   arch=$(docker info --format '{{.Architecture}}')
   cd "$repo"
-  python3 "$scripts/local_source.py" resolve "$tmp" "$commit" "$run" "$arch"
+  # The private staging directory stays 0700. Allow non-root image users to
+  # read files copied out of the archived Docker context.
+  (umask 022; python3 "$scripts/local_source.py" resolve "$tmp" "$commit" "$run" "$arch")
   read -r revision version target < "$tmp/selection"
   if [[ -f $tmp/images ]]; then
     read -r hub pi < "$tmp/images"
@@ -92,6 +94,7 @@ stage_images() {
     docker build "${labels[@]}" -t "$hub" --target "$target" "$tmp/source"
     docker build "${labels[@]}" -t "$pi" -f "$tmp/source/deploy/pi-agent/Dockerfile" "$tmp/source"
     python3 "$scripts/local_source.py" installers "$tmp" "$revision" "$version" "$target" \
+      "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$hub")" \
       "$(docker image inspect -f '{{.Id}}' "$hub")" "$(docker image inspect -f '{{.Id}}' "$pi")"
   fi
   (cd "$tmp"; for file in hub-engine-daemon-*.gz; do gzip -dc "$file" > "${file%.gz}"; done
@@ -191,7 +194,9 @@ for name in rinca-local rinca-local-pi-agent; do
     [[ $owner == "rinca-local:$instance" ]] || fail "$name belongs to another installation"
   elif ((upgrade)); then fail "cannot back up missing $name"; fi
 done
-if ((!upgrade)) && [[ -e server/data/DATA_VERSION ]]; then fail 'refusing to initialize over existing data'; fi
+if ((!upgrade)) && [[ -d server/data && -n $(ls -A server/data) ]]; then
+  fail 'refusing to initialize over existing data'
+fi
 operation="local-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 tmp=$(mktemp -d)
 restart_old=0
@@ -230,6 +235,8 @@ for file in "$tmp"/hub-engine-daemon-*; do
 done
 phase 'starting rinca-local'
 "${compose[@]}" -f "$override" up -d --no-build --pull never
-verify_local
+# Remember what was started even if a container fails its readiness gate;
+# retries must back up the new data rather than reinitialize the instance.
 cp "$tmp/manifest.json" .runtime/local-build.json
+verify_local
 phase "healthy: $version ($revision) in $instance"
