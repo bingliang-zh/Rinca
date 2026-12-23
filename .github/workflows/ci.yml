@@ -264,7 +264,10 @@ jobs:
         shell: bash
         run: |
           docker pull headscale/headscale:0.29.7
-          docker build --target runtime -t compat-lab-hub:runtime .
+          # Docker Desktop DNS can time out mid-download. Retry once with
+          # BuildKit's warm module cache; never retry the device assertions.
+          build_hub() { docker build --target runtime -t compat-lab-hub:runtime .; }
+          build_hub || { sleep 15; build_hub; }
       - name: Windows fleet-device suite
         timeout-minutes: 25
         shell: bash
