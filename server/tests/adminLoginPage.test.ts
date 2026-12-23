@@ -82,6 +82,14 @@ afterEach(async () => {
 });
 
 describe('admin login failure feedback', () => {
+  it('rejects Admin login gracefully for a provider-only credentials file', async () => {
+    writeFileSync(join(dataDir, 'credentials.json'), JSON.stringify({ githubToken: 'test-token', copilotPlan: 'pro' }));
+    await startApp();
+    const { cookie, csrf } = await scrapeLogin();
+    const result = await postLogin('admin', '', csrf, cookie);
+    expect(result.status).toBe(302);
+    expect(result.headers.get('location')).toBe('/admin/login?error=credentials');
+  });
   it('renders the bare login form without an error banner', async () => {
     await startApp();
     const res = await realFetch(`${baseUrl}/admin/login`, { redirect: 'manual' });

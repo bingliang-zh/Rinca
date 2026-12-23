@@ -27,6 +27,8 @@ Admin starts the GitHub OAuth device flow with the existing Copilot OAuth client
    interval using `authorization_pending` and `slow_down` semantics.
 4. Fetch the Copilot plan from `https://api.github.com/copilot_internal/user`.
 5. Atomically update only `githubToken` and `copilotPlan` in `credentials.json`.
+   In Trusted LAN, create the file with only those fields if it does not exist.
+   Do not overwrite an unreadable or malformed existing file.
 
 The server records `pending`, `connected`, `error`, and `disconnected` state in
 memory. Disconnect clears the saved GitHub token and Copilot plan while
@@ -34,8 +36,9 @@ preserving Admin credentials and session state.
 
 ## Admin API
 
-All routes require an Admin session. POST and DELETE also require the existing
-Admin CSRF header:
+Routes require an Admin session in authenticated mode. Trusted LAN uses its
+existing Admin access and CSRF contract. POST and DELETE require the applicable
+CSRF header:
 
 | Method | Route | Behavior |
 | --- | --- | --- |

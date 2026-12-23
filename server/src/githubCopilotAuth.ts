@@ -4,6 +4,7 @@ import { clearCopilotModelCatalogCache } from './copilotModels';
 import { clearCopilotTokenCache } from './token';
 import { fetchWithUpstreamTimeout } from './upstream';
 import { oauthUserAgent, parseOAuthJsonResponse, writeSecureJsonFile } from './oauthHelpers';
+import { isTrustedLanMode } from './trustedLanMode';
 
 export const GITHUB_COPILOT_OAUTH_CLIENT_ID = 'Iv1.b507a08c87ecfe98';
 export const GITHUB_COPILOT_DEVICE_URL = 'https://github.com/login/device';
@@ -51,10 +52,15 @@ function credentialsPath(): string {
   return path.join(dataDir(), 'credentials.json');
 }
 
-function readCredentials(): StoredCredentials | null {
+function readCredentials(forWrite = false): StoredCredentials | null {
   try {
-    return JSON.parse(fs.readFileSync(credentialsPath(), 'utf8')) as StoredCredentials;
-  } catch {
+    const stored = JSON.parse(fs.readFileSync(credentialsPath(), 'utf8'));
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) throw new Error('Invalid credentials');
+    return stored as StoredCredentials;
+  } catch (error) {
+    if (forWrite && (error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw new Error('Could not read the existing credentials file. It was not changed.');
+    }
     return null;
   }
 }
@@ -132,8 +138,10 @@ async function completeDeviceLogin(pending: PendingLogin): Promise<void> {
       if (typeof body.access_token === 'string' && body.access_token.trim()) {
         const copilotPlan = await fetchCopilotPlan(body.access_token);
         if (pendingLogin !== pending) return;
-        const credentials = readCredentials();
-        if (!credentials) throw new Error('Admin credentials are not initialized. Run the initial setup first.');
+        const credentials = readCredentials(true);
+        if (!credentials && !isTrustedLanMode()) {
+          throw new Error('Admin credentials are not initialized. Run the initial setup first.');
+        }
         writeCredentials({ ...credentials, githubToken: body.access_token, copilotPlan });
         clearCopilotTokenCache();
         clearCopilotModelCatalogCache();

@@ -12,11 +12,7 @@ function credentialsPath(): string {
 }
 
 interface Credentials {
-  githubToken: string;
-  copilotPlan: string;
-  setupAt: string;
-  adminUsername: string;
-  adminPasswordHash: string;
+  githubToken?: string;
 }
 
 interface CopilotToken {
@@ -36,7 +32,7 @@ export function loadCredentials(): Credentials {
   const file = credentialsPath();
   if (!fs.existsSync(file)) {
     throw new Error(
-      'Credentials not found. Run `pnpm live:setup` to configure Admin credentials.'
+      'No GitHub token saved. Connect GitHub Copilot from the Admin dashboard.'
     );
   }
   return JSON.parse(fs.readFileSync(file, 'utf-8'));

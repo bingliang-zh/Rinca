@@ -304,7 +304,9 @@ router.post(paths.admin.auth.login, loginLimiter, csrfProtection, (req: Request,
   const creds = loadAdminCredentials();
 
   const usernameOk = typeof username === 'string' && username === creds.adminUsername;
-  const { ok: passwordOk, legacy } = verifyPassword(typeof password === 'string' ? password : '', creds.adminPasswordHash);
+  const { ok: passwordOk, legacy } = typeof creds.adminPasswordHash === 'string'
+    ? verifyPassword(typeof password === 'string' ? password : '', creds.adminPasswordHash)
+    : { ok: false, legacy: false };
 
   if (!usernameOk || !passwordOk) {
     emitLogEvent({

@@ -2,9 +2,8 @@
 
 ## Runtime Startup
 
-CURRENT: `server/src/server.ts` calls `loadCredentials()` at module startup.
-If `server/data/credentials.json` is missing, the server fails before mounting
-routes.
+CURRENT: Trusted LAN runs without Admin setup. Authenticated Admin login
+requires real Admin credentials, not just the presence of `credentials.json`.
 
 CURRENT: Existing `credentials.json` files contain a GitHub token, Copilot plan,
 setup time, admin username, password hash, and lazily migrated `sessionEpoch`.
@@ -13,8 +12,8 @@ TARGET: `server/src/setup.ts` creates or updates the Admin credentials without
 requiring provider OAuth. Existing provider fields are preserved, and provider
 OAuth is completed from the Admin dashboard.
 
-TARGET: After Admin setup exists, GitHub Copilot OAuth can be connected or
-disconnected from the Admin dashboard. The Admin flow owns only the GitHub
+TARGET: GitHub Copilot OAuth can be connected or disconnected from the Admin
+dashboard. The Admin flow owns only the GitHub
 token and Copilot plan fields; it preserves Admin credentials and session data.
 The detailed device-flow contract lives in
 `23-target-copilot-subscription-auth.md`.
@@ -22,10 +21,11 @@ The detailed device-flow contract lives in
 TARGET: Provider-aware startup should not let one unavailable provider break
 other configured providers.
 
-TARGET: Missing Copilot credentials must not fail service startup after admin
-setup exists. `copilot` is just one provider; when its credentials are missing,
-the service starts with Copilot unavailable and reports that state through
-provider diagnostics. Admin setup remains required.
+TARGET: Missing Copilot credentials must not fail service startup. `copilot`
+is just one provider; when its credentials are missing, the service starts with
+Copilot unavailable and reports that state through provider diagnostics.
+In Trusted LAN, binding or configuring any provider must work without creating
+an Admin password. Provider credentials and the Trusted LAN CSRF check still apply.
 
 CURRENT: GitHub Copilot becomes available after an administrator completes
 the Admin OAuth flow. Provider availability derives from saved credentials;
