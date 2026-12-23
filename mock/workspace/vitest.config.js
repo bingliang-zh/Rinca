@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import { playwright } from '@vitest/browser-playwright';
+import { reviewTextRaster } from './scripts/text-raster-gate.mjs';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const visualContainer = process.env.STORYBOOK_VISUAL_CONTAINER === '1';
@@ -52,6 +53,7 @@ export default defineConfig({
         includeSourceTags: [],
         browser: {
           enabled: true, headless: true,
+          commands: { reviewTextRaster },
           api: { allowWrite: true, ...(visualContainer ? { host: '127.0.0.1', port: 63315, strictPort: true } : {}) },
           // Blink's own font-render knobs (independent of fontconfig) plus a
           // color-profile pin: the fontconfig drop-in pins FreeType's choices,

@@ -11,6 +11,8 @@ import { parseReview, requirePassingReview, storySource } from './storybook-revi
 import { componentTestCoverage, obsoleteGoldens, visualSnapshotCoverage, obsoleteVisualSnapshots } from './storybook-ui-validation.mjs';
 import { createLlmCallManager } from './llm-call-manager.mjs';
 import { reasoningEffort, selectModels } from './storybook-model.mjs';
+import { captureTextRasterFacts } from './text-raster.mjs';
+import { checkTextRaster, needsTextRasterFacts } from './text-raster-gate.mjs';
 
 const startedAt = Date.now();
 let llmCalls = 0, inputTokens = 0, outputTokens = 0, totalTokens = 0, missingUsage = 0;
@@ -201,6 +203,7 @@ try {
     gate = next.catch(() => {});
     return next;
   };
+  const acceptedRaster = new Set();
   const capturePool = async story => {
     const { page, errors } = await newBoundPage();
     try {
@@ -228,8 +231,13 @@ try {
       await writeFile(path, previous);
       evidence.push({ id: story.id });
       if (!update) {
-        try { await copyFile(join(baseline, file), join(expected, file)); await copyFile(path, join(comparable, file)); }
-        catch { fail(story.id, `missing golden: ${join(baseline, file)}`); }
+        try { await copyFile(join(baseline, file), join(expected, file)); }
+        catch { fail(story.id, `missing golden: ${join(baseline, file)}`); return; }
+        await copyFile(path, join(comparable, file));
+        const key = `__page__/${file}`;
+        if (needsTextRasterFacts(key) && await checkTextRaster(key, previous, await page.evaluate(captureTextRasterFacts))) {
+          acceptedRaster.add(file);
+        }
       }
     } catch (error) { fail(story.id, error); }
     finally { await page.close(); }
@@ -253,7 +261,8 @@ try {
     if (goldenNames.size) {
       // Raw RGBA counting has no perceptual/AA filter, so its budget is the
       // unfiltered floor: half of visShot's capped perceptual allowance.
-      const comparison = spawnSync(python, [join(root, 'tests/compare-pixels.py'), expected, comparable, '--max-different', '32'], { stdio: 'inherit' });
+      const comparison = spawnSync(python, [join(root, 'tests/compare-pixels.py'), expected, comparable, '--max-different', '32',
+        ...[...acceptedRaster].sort().flatMap(file => ['--accepted-text-raster', file])], { stdio: 'inherit' });
       if (comparison.status !== 0) fail('Golden image comparison', '32-pixel tolerance exceeded');
     }
     if (missing.length) fail('Golden image comparison', `${missing.length} rendered stories have no page-level golden image`);

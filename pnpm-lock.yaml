@@ -128,6 +128,9 @@ importers:
       playwright:
         specifier: 1.56.1
         version: 1.56.1
+      pngjs:
+        specifier: 7.0.0
+        version: 7.0.0
       storybook:
         specifier: 10.6.6
         version: 10.6.6(@types/react@19.3.3)(react@19.2.8)
