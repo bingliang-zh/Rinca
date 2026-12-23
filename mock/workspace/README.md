@@ -194,6 +194,19 @@ Golden files live under `__visual__/linux/`. Raw results and diffs are exported
 under the repository's `.runtime/storybook-ui/run.*`; the runner prints the
 exact path. The suite is opt-in via `test:sb:ui` or `test:all`.
 
+A failed pixel comparison can only be classified as text rasterization noise
+when the screenshot has reviewed DOM metadata for that exact golden, the
+visible text and element geometry/paint still agree, and the changed pixels
+are confined to text with bounded local shape differences. A missing or stale
+metadata entry never grants tolerance. Both the raw screenshots and the
+original diff remain available for review. No AI review is used by this gate.
+To refresh a metadata entry without touching the PNGs, use
+`STORYBOOK_RECORD_TEXT_RASTER=1 pnpm test:sb:ui --vis <story file>`
+(or omit `--vis` to include page captures). Only byte-equal decoded pixels
+produce a candidate under `run.*/page/text-raster/`. Review the affected states
+and copy their records, keyed by `key`, into `text-raster-goldens.json` beside
+`__baselines__/`. Do not import every candidate from a full run automatically.
+
 ### App Chat and Session Flow pixel regression
 
 Both cases are part of `pnpm test:sb:ui`. They compare

@@ -90,6 +90,8 @@ run_started=$SECONDS
 # Smoke-test the pinned browser in the very same container and sandbox as the suite.
 # On ARM, an emulator can run Node while Chromium still crashes on startup.
 container=$(docker create --platform "$platform" --network none --shm-size 1g --init \
+  --env "STORYBOOK_RECORD_TEXT_RASTER=${STORYBOOK_RECORD_TEXT_RASTER:-0}" \
+  --env "VITE_STORYBOOK_RECORD_TEXT_RASTER=${STORYBOOK_RECORD_TEXT_RASTER:-0}" \
   "$(<"$artifacts/image-id")" bash -c '
     if ! node --input-type=module -e '\''
       import { chromium } from "playwright";

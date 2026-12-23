@@ -39,27 +39,9 @@ if [[ ! -f "$ROOT/server/dist/server.js" ]]; then echo 'Run pnpm build first.' >
 for image in "$hub_image" "$device_image" "$headscale_image"; do docker image inspect "$image" >/dev/null; done
 case "$(docker info --format '{{.Architecture}}')" in aarch64|arm64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; *) exit 1 ;; esac
 # The runner must own the directory which will hold the Hub's root-written link.
-mkdir -p "$work/public" "$work/dev" "$work/hub" "$work/hub-data/hub-engine-daemon" "$work/hs" \
-  "$work/fleet/bin" "$work/fleet/app"
+mkdir -p "$work/public" "$work/dev" "$work/hub" "$work/hub-data/hub-engine-daemon" "$work/hs"
 chmod 0777 "$work/dev"
-# The published Gateway release layout (internal/fleetgateway/release.go): the
-# Node Pi worker sidecar files and the installer's Pi setup program under `app/`,
-# one Gateway program per supported platform under `bin/`, and the installers at
-# the Gateway root. The gateway digests exactly that tree into `gateway.revision`,
-# so the lab installs the real layout rather than a stub.
-for node_program in pi-images.js pi-native-worker.mjs pi-path.mjs pi-provider.js pi-reply.js pi-ui-component.js pi-ui-dialogs.js; do
-  cp "$ROOT/hub-fleet-gateway/$node_program" "$work/fleet/app/$node_program"
-done
-cp "$ROOT/hub-fleet-gateway/connect.sh" "$ROOT/hub-fleet-gateway/connect.ps1" "$work/fleet/"
-for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64; do
-  goos=${target%-*}; goarch=${target#*-}
-  case $target in windows-*) suffix=.exe ;; *) suffix= ;; esac
-  (cd "$ROOT" && CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath \
-    -o "$work/fleet/bin/hub-fleet-gateway-$target$suffix" ./cmd/hub-fleet-gateway)
-  chmod 0755 "$work/fleet/bin/hub-fleet-gateway-$target$suffix"
-done
-# Only the public release payload is readable across host/container UIDs.
-chmod -R a+rX "$work/fleet"
+bash "$ROOT/deploy/tests/stage-fleet-gateway.sh" "$work/fleet"
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
   -o "$work/public/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
 chmod 0755 "$work/public/hub-engine-daemon-linux-$arch"

@@ -45,6 +45,10 @@ jobs:
       - name: Render the FULL suite (contention repro)
         working-directory: mock/workspace
         run: pnpm test:sb:ui --vis || true
+      - name: CI entry path repro (test:ci pixel shard)
+        env:
+          PROTO_BREAKING_BASE: ${{ github.sha }}
+        run: pnpm test:ci --only 'Storybook pixel regression' || true
       - name: Render the Pi image replay story (twice)
         working-directory: mock/workspace
         run: |

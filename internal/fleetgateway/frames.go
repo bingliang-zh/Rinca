@@ -106,10 +106,14 @@ func EventFrame(op string, fields map[string]any) map[string]any {
 	return event
 }
 
-// SessionEventFrame delivers one Pi event to one subscription.
+// SessionEventFrame delivers one Pi event to one subscription. The Hub's
+// device transport demultiplexes these by `op: "session.event"` (the wire
+// shape every hub and the frozen legacy gateway speak); the bare
+// `{v, type:"event", subscription, event}` shape of spec 62's example is
+// silently dropped by the Hub's receive path.
 func SessionEventFrame(subscription string, event any) map[string]any {
 	return map[string]any{
-		"v": ProtocolVersion, "type": "event", "subscription": subscription, "event": event,
+		"v": ProtocolVersion, "type": "event", "op": "session.event", "subscription": subscription, "event": event,
 	}
 }
 

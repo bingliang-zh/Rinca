@@ -60,7 +60,7 @@ def _near(adata: bytes, bdata: bytes, width: int, height: int, x: int, y: int, d
     return False
 
 
-def compare(before: Path, after: Path, max_different: int = 0) -> bool:
+def compare(before: Path, after: Path, max_different: int = 0, accepted_text_raster=()) -> bool:
     originals = {path.name for path in before.glob('*.png')}
     candidates = {path.name for path in after.glob('*.png')}
     if not originals or originals != candidates:
@@ -97,7 +97,10 @@ def compare(before: Path, after: Path, max_different: int = 0) -> bool:
                 )
             shift_note = f' ({strict} strict)' if count != strict else ''
             print(f'{name}: {count} differing pixels{shift_note} ({raw} raw, gate {max_different})')
-            passed &= count <= max_different
+            accepted = count > max_different and name in accepted_text_raster
+            if accepted:
+                print(f'{name}: accepted text rasterization; raw screenshots retained')
+            passed &= count <= max_different or accepted
     return passed
 
 
@@ -106,10 +109,12 @@ def main() -> int:
     parser.add_argument('before', type=Path)
     parser.add_argument('after', type=Path)
     parser.add_argument('--max-different', type=int, default=0, help='Maximum differing pixels per image')
+    parser.add_argument('--accepted-text-raster', action='append', default=[],
+                        help='Image classified by the shared DOM and text-raster gate (internal)')
     args = parser.parse_args()
     if args.max_different < 0:
         parser.error('--max-different must be non-negative')
-    return 0 if compare(args.before, args.after, args.max_different) else 1
+    return 0 if compare(args.before, args.after, args.max_different, set(args.accepted_text_raster)) else 1
 
 
 if __name__ == '__main__':

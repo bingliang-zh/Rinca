@@ -4,10 +4,11 @@
 // never byte equality against the raw child stream).
 //
 // Rules pinned here: output appends in chunks of at most 8192 code points with
-// a monotonically increasing cursor; the ring retains roughly the last MiB; a
-// read behind the evicted window (or ahead of the stream) reports `reset`; a
-// page holds at most 64 KiB; `exited` rides only on the page that caught up
-// with the stream after the child exited.
+// a monotonically increasing cursor; the ring retains roughly the last MiB but
+// never evicts the stream prefix within terminalPinnedBytes (the worker's
+// mode-setting sequences); a read behind the evicted window (or ahead of the
+// stream) reports `reset`; a page holds at most 64 KiB; `exited` rides only on
+// the page that caught up with the stream after the child exited.
 
 package fleetgateway
 
@@ -25,6 +26,14 @@ const (
 	terminalChunkRunes = 8192
 	// terminalRingBytes is the retained terminal history budget.
 	terminalRingBytes = 1024 * 1024
+	// terminalPinnedBytes is the stream prefix trimming may never evict. A
+	// worker's first output carries the mode-setting sequences (alternate
+	// screen, mouse tracking, bracketed paste, kitty keyboard) every TUI
+	// subscriber needs; a long-lived worker easily paints past the MiB budget,
+	// and a pane that opens afterwards must still replay them or its xterm
+	// never enters the live viewport and wheel input scrolls dead painted
+	// frames instead of reaching the TUI.
+	terminalPinnedBytes = 16 * 1024
 	// terminalPageBytes bounds one readTerminal page.
 	terminalPageBytes = 64 * 1024
 )
@@ -53,6 +62,12 @@ type TerminalRing struct {
 	bytes  int
 	cursor int
 	exited bool
+	// The stream's first terminalPinnedBytes, retained across trimming: a
+	// worker's first output carries the mode-setting sequences every TUI
+	// subscriber needs. Trimmed windows replay it ahead of the surviving
+	// chunks so a pane that opens late still boots xterm into the live
+	// viewport with mouse tracking on.
+	pinned string
 }
 
 // NewTerminalRing starts an empty stream with a fresh stream key.
@@ -92,6 +107,15 @@ func (t *TerminalRing) Append(data string) {
 	if data == "" {
 		return
 	}
+	t.mu.Lock()
+	if len(t.pinned) < terminalPinnedBytes {
+		take := terminalPinnedBytes - len(t.pinned)
+		if take > len(data) {
+			take = len(data)
+		}
+		t.pinned += data[:take]
+	}
+	t.mu.Unlock()
 	start, runes := 0, 0
 	for index, r := range data {
 		runes++
@@ -176,7 +200,10 @@ func (t *TerminalRing) Read(cursor int) TerminalPage {
 	if len(selected) > 0 {
 		next = selected[len(selected)-1].cursor
 	}
-	data := make([]byte, 0, bytes)
+	data := make([]byte, 0, bytes+len(t.pinned))
+	if reset && len(t.pinned) > 0 {
+		data = append(data, t.pinned...)
+	}
 	for _, chunk := range selected {
 		data = append(data, chunk.data...)
 	}

@@ -197,6 +197,11 @@ Harness contract:
   reach the public internet — the whole scenario runs on one Docker network,
   with the "LAN" being that network and the tailnet provided by a
   Headscale container.
+- Linux deploy CI stages all five Gateway binaries once from the runtime
+  image for both Fleet suites. An incomplete bundle fails the lab; local
+  runs without a bundle build from source. A comment in the device copy of
+  `connect.sh` keeps its revision distinct for the upgrade assertion without
+  changing the binaries or the Hub's release.
 - Suites assert the mode boundaries themselves, not just the happy path:
   starting an authenticated Hub without `HUB_HEADSCALE_*` must fail as a
   configuration error, and an auth-on suite must observe at least one
