@@ -73,6 +73,15 @@ For local runs, select the suites for which your host has prerequisites (e.g.
 `pnpm test:ci --only 'Deployment: engine devices'`); the native harness refuses
 to install a service into a non-disposable machine's user profile.
 
+To diagnose a GitHub failure, use `gh run view RUN_ID --log-failed` and look
+for `[FAIL] <suite>` in the failing shard's `pnpm test:ci` step. For a focused
+local reproduction, run `pnpm test:ci --only '<suite>'` with that shard's
+prerequisites. For a transient runner failure, `gh run rerun RUN_ID --failed`
+reuses the same commit and avoids rebuilding successful shards. Push a new
+commit instead when verifying a code or workflow fix. The separate Windows
+lab runs on the nightly schedule or manual dispatch, not on a normal `main`
+push. Hosted VM results do not certify physical devices.
+
 ## Prerequisites for `pnpm test:all`
 
 Go, Buf, Python, a running Docker engine, and browsers for the two host

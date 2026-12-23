@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
 
-# A newer push revalidates the whole gate; an older in-flight run adds nothing.
+# Cancel superseded PR runs; keep main and scheduled runs for diagnosis.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -190,11 +190,9 @@ jobs:
           echo "kernel: $(uname -r)"
       - name: pnpm test:ci (${{ matrix.shard.name }})
         env:
-          # The Storybook AI review talks to the self-hosted inference endpoint;
-          # the endpoint and key are repository secrets, never committed, masked
-          # in logs and unavailable to fork PRs.
-          STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
-          STORYBOOK_AI_ENDPOINT: ${{ secrets.STORYBOOK_AI_ENDPOINT }}
+          # Only the AI review needs the self-hosted inference endpoint and key.
+          STORYBOOK_AI_API_KEY: ${{ matrix.shard.name == 'ai-review' && secrets.STORYBOOK_AI_API_KEY || '' }}
+          STORYBOOK_AI_ENDPOINT: ${{ matrix.shard.name == 'ai-review' && secrets.STORYBOOK_AI_ENDPOINT || '' }}
         run: pnpm test:ci --only "${{ matrix.shard.suites }}"
       # The screenshot container exports its page captures and pixel diffs here.
       - name: Upload Storybook screenshots
