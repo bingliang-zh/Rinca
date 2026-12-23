@@ -82,6 +82,20 @@ if ($existing -and $existing.State -eq 'Running') {
   }
   Write-Output 'stopped'
 }
+# Task Scheduler can terminate the PowerShell launcher but leave its child
+# holding the installed exe open. Never stop a CLI invocation or another copy.
+foreach ($arch in @('amd64', 'arm64')) {
+  $name = "hub-fleet-gateway-windows-$arch.exe"
+  $installed = Join-Path '__ROOT__' "bin\$name"
+  foreach ($child in (Get-CimInstance Win32_Process -Filter "Name = '$name'")) {
+    if ($child.ExecutablePath -ne $installed -or $child.CommandLine -notmatch '\srun\s*$') { continue }
+    $process = Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue
+    if ($process -and $process.Path -eq $installed) {
+      $process | Stop-Process -Force
+      if (!$process.WaitForExit(10000)) { throw 'Gateway process did not stop.' }
+    }
+  }
+}
 '@
     $startTaskScript = @'
 $ErrorActionPreference = 'Stop'

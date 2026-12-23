@@ -51,15 +51,15 @@ function run(program, args, options = {}) {
   if (result.status !== 0) throw Error(`${program}: ${result.error?.message ?? result.status ?? result.signal}\n${redact((result.stdout + result.stderr).slice(-2500))}`);
   return result.stdout;
 }
-async function request(route, { method = 'GET', body, auth = true } = {}) {
+async function request(route, { method = 'GET', body, auth = true, timeout = 18_000 } = {}) {
   const headers = { 'X-CSRF-Token': 'trusted-lan' };
   if (auth && apiKey) headers.Authorization = `Bearer ${apiKey}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const operation = `${method} ${route.split('?')[0]}`;
   let response;
   try {
-    // Let the Hub's 15-second device RPC report its own outcome first.
-    response = await fetch(`${origin}${route}`, { method, headers, body: JSON.stringify(body), signal: AbortSignal.timeout(18_000) });
+    // Let the Hub report its RPC outcome first, including cold Pi starts.
+    response = await fetch(`${origin}${route}`, { method, headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout) });
   } catch (error) { throw Error(`${operation}: ${error.message}`); }
   if (!response.ok) throw Error(`${operation}: HTTP ${response.status} ${redact((await response.text()).slice(0, 400))}`);
   return response;
@@ -181,20 +181,22 @@ try {
 
   phase = 'Pi hello world';
   const sessions = `/api/fleet/devices/${encodeURIComponent(device.id)}/sessions`;
-  const { id } = await json(sessions, { method: 'POST', body: {} });
+  const { id } = await json(sessions, { method: 'POST', body: {}, timeout: 48_000 });
   assert.ok(typeof id === 'string' && id);
   const session = `${sessions}/${encodeURIComponent(id)}`;
-  // The first read starts Pi. Poll the idempotent snapshot instead of making
+  // Creation starts Pi. Poll the idempotent snapshot instead of making
   // a model mutation or resending a prompt while a cold ConPTY is attaching.
   await waitFor('Pi worker ready', async () => assert.ok((await json(session)).pi), 75_000);
   await request(`${session}/model`, { method: 'POST', body: { provider: 'fixture', model: 'fixture' } });
   await request(`${session}/prompt`, { method: 'POST', body: { message: 'Native Fleet smoke test: say hello world.' } });
   await waitFor('Pi assistant reply', async () => {
-    const { messages, streaming } = await json(session);
+    const { messages, streaming, temporary } = await json(session);
+    assert.equal(temporary, false, 'Pi has not persisted the conversation yet');
     assert.ok(!streaming && messages.some(m => m.role === 'assistant' && m.text === 'hello world'));
     assert.ok(answerRequests > 0, 'Pi did not call the fixture model');
   });
-  await request(`${session}/close`, { method: 'POST', body: {} });
+  // close is only valid for a temporary session, before the first reply.
+  await request(session, { method: 'DELETE' });
 
   phase = 'uninstall';
   writeFileSync(installer, await (await request(connector, { auth: false })).text());

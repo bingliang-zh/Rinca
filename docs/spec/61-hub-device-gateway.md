@@ -610,8 +610,9 @@ no login password. The task runs the generated `run-hidden.ps1` through
 Windows PowerShell. The launcher starts the Gateway executable hidden with
 `Start-Process -Wait -PassThru` and propagates its exit code. This avoids
 Windows Script Host's failure to wait for a child on some hosts. The hidden
-launch keeps task Running state, restart-on-failure and stop semantics. The
-installer hides the task and removes the launcher on uninstall. Re-running Connect preserves the installation and other
+launch keeps task Running state and restart-on-failure semantics. After stopping
+the task, the installer must also stop any surviving `run` child from this
+installation before replacing or removing its files. The installer hides the task and removes the launcher on uninstall. Re-running Connect preserves the installation and other
 Hub connections. The downloaded Windows installer is kept with the installation;
 its local `--uninstall` stops and removes the task, attempts to unregister
 and removes Gateway state without removing Pi. Gateway-only upgrades on Windows

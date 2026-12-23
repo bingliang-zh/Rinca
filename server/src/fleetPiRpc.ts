@@ -38,7 +38,7 @@ export function createFleetPiRpc(send: (message: string) => void) {
           lateSubscriptions.set(id, subscription);
         }
         reject(new Error('Device timeout'));
-      }, subscription ? 45_000 : 15_000);
+      }, subscription || op === 'sessions.create' ? 45_000 : 15_000);
       pending.set(id, { resolve, reject, timer });
       try { send(JSON.stringify({ v: 1, type: 'request', id, op, params })); }
       catch { clearTimeout(timer); pending.delete(id); reject(notForwarded()); }
