@@ -48,6 +48,9 @@ wall time; overlapping durations should not be added together. Pixel logs
 also break down image build, container run, artifact copy, story discovery,
 interaction snapshots, page capture, and comparison or golden updates.
 
+CI runs on pull requests, the nightly schedule and manual dispatch, not again
+on push to `main`. Preview relies on the protected merge and does not wait for
+another run; see the [deployment contract](../deploy/SPEC.md#release-flow-contract).
 Automatic CI partitions non-AI Linux tests across shards. Install Chromium
 only where tests launch it: Storybook browser/Admin and Docker E2E. Use one
 workspace to install system packages, so Playwright processes never contend

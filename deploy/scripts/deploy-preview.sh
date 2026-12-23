@@ -587,7 +587,7 @@ if [[ -n "$VERSION_STABLE_ESTIMATE" ]]; then
 fi
 add "  candidate version    : $CANDIDATE_VERSION"
 if [[ $LIGHT -eq 1 ]]; then
-  add "  flow                 : Flow A Light (focused tests already run; no full-suite rerun)"
+  add "  flow                 : Flow A Light"
   add "  change scope         : $LIGHT_SCOPE$( [[ $LIGHT_HUB_ONLY -eq 1 ]] && printf ' (Hub only; Pi/workspaces remain running)' )"
   if [[ $LIGHT_HUB_ONLY -eq 1 ]]; then
     add "  container actions    : build and restart ai-proxy-hub only; skip Agent reconciliation/readiness sweep"
@@ -602,11 +602,7 @@ else
   add "  candidate commit     : created after Gate 1 (chore: prepare $CANDIDATE_VERSION preview candidate)"
   add "  git operations       : fetch; require clean main; merge --ff-only origin/$BRANCH; push; version commit; push"
 fi
-if [[ $LIGHT -eq 1 ]]; then
-  add "  tests                : focused tests already run during development; no full-suite rerun"
-else
-  add "  tests                : expected to have passed on the merged commit"
-fi
+add "  tests                : rely on PR merge; no pre-deployment test run or CI status check"
 add "  preview checkout     : ${PREVIEW_HEAD:-(unprobed)} -> ${CANDIDATE_SHA:-(after Gate 1)}"
 add "  .env                 : IMAGE_TAG=v$CANDIDATE_VERSION (backup: .env.<utc-ts>.bak)"
 if [[ -n "$PI_AGENT_TOKEN" ]]; then
