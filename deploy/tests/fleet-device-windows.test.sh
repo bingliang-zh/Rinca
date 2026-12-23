@@ -6,11 +6,23 @@
 # NTFS, and the gateway lives in a real scheduled task. Every Windows-only
 # regression (simulated Go perm bits, NTFS directory fsync, ScheduledTasks
 # phantom exit codes, irm|iex console probes, NTFS ACL privacy) fails here.
-set -euo pipefail
+set -Eeuo pipefail
 umask 077
+stage=setup
+# Report only fixed labels and numbers: command lines can contain enrollment data.
+report_failure() {
+  local detail="Windows lab: $stage failed at line $1 (exit $2)"
+  printf '%s\n' "$detail" >&2
+  if [[ -n ${GITHUB_WORKSPACE:-} ]]; then printf '%s\n' "$detail" >> "$ROOT/windows-lab-status.log"; fi
+}
+trap 'failure_line=$LINENO' ERR
+# Bind sources are already Windows paths; all other Docker paths are Linux paths.
+docker() { MSYS2_ARG_CONV_EXCL='*' command docker "$@"; }
+openssl() { MSYS2_ARG_CONV_EXCL='/CN=' command openssl "$@"; }
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 # Git-Bash on the Windows runner has python.exe but not necessarily python3.
-command -v python3 >/dev/null || python3() { python "$@"; }
+# Native Python writes CRLF even into redirected files. Keep shell values LF-only.
+python3() { command python -X utf8 "$@" | tr -d '\r'; }
 fixtures="$ROOT/deploy/tests/fixtures/compat-lab"
 work=$(mktemp -d "${TMPDIR:-$HOME}/fleet-win.XXXXXXXX")
 win_work=$(cygpath -w "$work")
@@ -37,7 +49,7 @@ cleanup() {
   docker network rm win-fleet >/dev/null 2>&1 || true
   rm -rf -- "$work"
 }
-trap cleanup EXIT
+trap 'status=$?; if (( status )); then report_failure "${failure_line:-$LINENO}" "$status"; fi; cleanup' EXIT
 docker image inspect "$hub_image" >/dev/null
 docker image inspect "$headscale_image" >/dev/null
 curl --version >/dev/null
@@ -45,9 +57,11 @@ mkdir -p "$work/public" "$work/dev" "$work/hub" "$work/hub-data" "$work/hs"
 chmod 0777 "$work/dev" 2>/dev/null || true
 # The ingress node runs the same linux engine daemon the device suites build;
 # cross-compile it for the container from this Windows host.
+stage=ingress-build
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
   -o "$work/public/hub-engine-daemon-linux-amd64" ./cmd/hub-engine-daemon)
 
+stage=lab-certificates
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Fleet Windows Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
@@ -70,6 +84,7 @@ powershell -NoProfile -Command "
     ForEach-Object { \$_.FriendlyName = 'fleet-win-lab-ca' }
 " >/dev/null
 
+export CURL_CA_BUNDLE="$win_ca"
 start_seconds=$SECONDS
 retry() {
   local count=$1; shift
@@ -104,9 +119,10 @@ if sys.argv[1] != "0":
 hub_node_ready() {
   headscale nodes list -o json | python3 -c 'import json,sys
 nodes = json.load(sys.stdin)
-assert any("tag:hub" in (n.get("tags") or []) and any(str(a).startswith("100.64.") for a in (n.get("ip_addresses") or [])) for n in nodes], [(n.get("name"), n.get("tags")) for n in nodes]'
+assert any("tag:hub" in (n.get("tags") or []) and any(str(a).startswith("100.64.") for a in (n.get("ip_addresses") or [])) for n in nodes), [(n.get("name"), n.get("tags")) for n in nodes]'
 }
 
+stage=headscale
 docker network create win-fleet >/dev/null
 cat > "$work/hs/config.yaml" <<'YAML'
 server_url: https://compat-headscale.test:8443
@@ -187,6 +203,7 @@ PY
 printf '127.0.0.1 compat-hub.test\n127.0.0.1 compat-headscale.test\n' | \
   powershell -NoProfile -Command "Add-Content -Path C:\Windows\System32\drivers\etc\hosts -Value \$input"
 
+stage=hub-ingress
 # Use the Hub and Gateway binaries from the same Linux runtime image, not
 # Windows-built host files. The connector digest-checks the served release.
 docker run -d --name "$hub" --network win-fleet --network-alias compat-hub.test --user 0 \
@@ -208,6 +225,7 @@ docker exec -d -e HUB_ENGINE_INSTANCE_ID_FILE=/lab-hub/hub-id \
 retry 40 hub_node_ready 2>/dev/null || { docker logs "$hub" | tail -30; docker logs "$hs" | tail -20; exit 1; }
 retry 30 curl -fsS --max-time 5 https://compat-hub.test:4443/health >/dev/null || { docker logs "$hub" | tail -40; exit 1; }
 
+stage=fixture-enrollment
 # Admin session, owner key, and the one-time enrollment — from the Windows
 # host, over the lab TLS, with nothing preinstalled in the gateway home.
 curl -sS --max-time 20 -c "$work/jar" -o "$work/login.html" https://compat-hub.test:4443/admin/login
@@ -229,6 +247,7 @@ enroll_token=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["
 # skip local Pi setup). The tty probe is satisfied by the documented
 # automation hook; everything else (downloads, digests, ACLs, the embedded
 # tailnet node, the scheduled task) runs for real.
+stage=connector
 connect_out="$work/connect.log"; connect_in="$work/connect.stdin"
 printf '\nN\n' > "$connect_in"
 curl --fail --silent --show-error --max-time 60 \
@@ -245,22 +264,28 @@ row, = [row for row in rows if row["id"] == sys.argv[1]]
 assert row["usedAt"] and row["deviceId"], row
 assert re.fullmatch(r"tag:fleet-[a-f0-9]{16}", row["tag"]), row' "$enroll_id"
 
+stage=scheduled-task
 task_running() {
   powershell -NoProfile -Command "
     \$task = Get-ScheduledTask -TaskName 'HubFleetGateway-*' -ErrorAction Stop
     if (\$task.State -notin @('Running','Ready')) { exit 1 }
     \$info = \$task | Get-ScheduledTaskInfo
-    if (\$info.LastTaskResult -ne 0) { exit 1 }
+    # SCHED_S_TASK_RUNNING (0x41301) is valid only while the task is running.
+    if (\$info.LastTaskResult -ne 0 -and !(\$task.State -eq 'Running' -and \$info.LastTaskResult -eq 0x41301)) { exit 1 }
     if (-not (Get-Process hub-fleet-gateway* -ErrorAction SilentlyContinue)) { exit 1 }
   " >/dev/null 2>&1
 }
 retry 40 task_running || { echo 'the Gateway scheduled task is not running on the host' >&2; tail -20 "$connect_out" >&2; exit 1; }
 [[ -d "$HOME/.hub-fleet-gateway/pairings" ]] || { echo 'the connector wrote no pairing state' >&2; exit 1; }
-if ! retry 90 fleet_request /api/fleet/devices | python3 -c 'import json,sys
+stage=device-online
+device_online() {
+  fleet_request /api/fleet/devices | python3 -c 'import json,sys
 devices = json.load(sys.stdin)["devices"]
 assert len(devices) == 1, devices
 device, = devices
-assert device["online"] and device["platform"] == "Windows", device' ; then
+assert device["online"] and device["platform"] == "Windows", device'
+}
+if ! retry 90 device_online; then
   echo 'the Windows device never came online over the tailnet' >&2
   docker logs "$hub" 2>&1 | tail -20 >&2 || true
   exit 1
@@ -277,6 +302,7 @@ device_surface_live() {
 }
 retry 20 device_surface_live || { echo 'no live device-surface session through the tailnet ingress' >&2; exit 1; }
 
+stage=uninstall
 # Uninstall: the task is gone, the Hub retires the device row, and the
 # Headscale node logs out — the same lifecycle the POSIX suites assert.
 curl --fail --silent --show-error --max-time 60 \
@@ -287,8 +313,11 @@ powershell -NoProfile -ExecutionPolicy Bypass \
 grep -q 'Gateway directory removed' "$work/uninstall.log" || { tail -20 "$work/uninstall.log" >&2; exit 1; }
 powershell -NoProfile -Command "if (Get-ScheduledTask -TaskName 'HubFleetGateway-*' -ErrorAction SilentlyContinue) { exit 1 }"
 [[ ! -e "$HOME/.hub-fleet-gateway" ]]
-if ! retry 30 fleet_request /api/fleet/devices | python3 -c 'import json,sys
-assert json.load(sys.stdin)["devices"] == []'; then
+device_removed() {
+  fleet_request /api/fleet/devices | python3 -c 'import json,sys
+assert json.load(sys.stdin)["devices"] == []'
+}
+if ! retry 30 device_removed; then
   echo 'the unenrolled Windows device still appears on the Hub' >&2
   exit 1
 fi

@@ -53,6 +53,10 @@ workspace to install system packages, so Playwright processes never contend
 for apt's locks. The AI shard needs the review endpoint and a Storybook index,
 not a Chromium installation. The separate Windows job exercises the served
 connector against the Linux runtime image, without compiling the Hub on Windows.
+The Git Bash harness must preserve Linux paths in Docker arguments and OpenSSL
+subjects, and normalize CRLF when exchanging values with native Windows tools.
+On failure the job reports the stage, line and status, never the full command
+or the ephemeral lab directory (which contains private fixture material).
 Linux engine-device tests pass the engine mode explicitly because the runner
 has no controlling terminal. The interrupted-install check requires SIGKILL,
 not just any installer failure. The deployment shard frees disk before
