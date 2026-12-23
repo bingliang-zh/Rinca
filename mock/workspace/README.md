@@ -5,6 +5,10 @@ Device controls and chat responses are mocks, not live Pi or Codex connections.
 
 ## Storybook screenshot tests
 
+For the planned migration and screenshot scope criteria, see the
+[single-runner design](../../docs/TESTING.md#storybook-single-runner-design-planned).
+The commands below describe the current implementation.
+
 Each `storybook-addon-vis` capture compares against a committed PNG under
 `__visual__/linux/__baselines__/<file>/<name>`. Comparisons stay strict: a zero
 color threshold, anti-aliased pixels counted, and a small pixel allowance.
