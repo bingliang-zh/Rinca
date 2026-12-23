@@ -39,14 +39,29 @@ interface PendingCall {
   timer: NodeJS.Timeout;
 }
 
+type ControlInput = { mode?: HardwareMode; modeId?: string; service?: { id: string; action: string } };
+
+// Only identifiers and display names cross the device boundary, never origins.
+function readEngines(raw: unknown): { id: string; name: string }[] | undefined {
+  if (!Array.isArray(raw) || raw.length > 64) return undefined;
+  const engines = new Map<string, string>();
+  for (const item of raw) {
+    if (typeof item?.id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(item.id) || engines.has(item.id)
+      || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 160) return undefined;
+    engines.set(item.id, item.name);
+  }
+  return Array.from(engines, ([id, name]) => ({ id, name }));
+}
+
 export interface EngineHardwareConnection {
+  engines?: { id: string; name: string }[];
   readonly deviceId: string;
   /** Whether the daemon announced the monitor/control surfaces on this connection. */
   monitorCapable: boolean;
   controlCapable: boolean;
   getSnapshot(timeoutMs?: number): Promise<unknown>;
   getStatus(timeoutMs?: number): Promise<unknown>;
-  setMode(request: { mode?: HardwareMode; modeId?: string }, timeoutMs?: number): Promise<unknown>;
+  setMode(request: ControlInput, timeoutMs?: number): Promise<unknown>;
 }
 
 const connections = new Map<string, EngineHardwareConnection & { close(): void }>();
@@ -128,7 +143,7 @@ export function attachEngineHardware(
     return message;
   };
   connection.setMode = async (input, timeoutMs = REQUEST_TIMEOUT_MS) => {
-    const params = input.modeId !== undefined
+    const params = input.service ? { service: input.service } : input.modeId !== undefined
       ? { modeId: input.modeId }
       : { mode: Number(input.mode) };
     const result = await request('hardware.set_mode', params, timeoutMs);
@@ -176,6 +191,7 @@ export function attachEngineHardware(
           // plane and cannot opt into control by announcing an older capability.
           connection.controlCapable = frame.control && !!db.prepare(`SELECT 1 FROM engine_devices
             WHERE id = ? AND hardware_origin IS NOT NULL`).get(deviceId);
+          connection.engines = connection.controlCapable ? readEngines(frame.engines) : undefined;
           if (connection.controlCapable) {
             // Enrollment grants mode control automatically once the authenticated
             // device announces a usable control surface. A deliberate Admin

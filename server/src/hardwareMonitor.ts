@@ -464,7 +464,8 @@ function endpointViews(current: HardwareMonitorConfig): HardwareTopologyEndpoint
 function inferenceEndpoints(current = config()): InferenceEndpoint[] {
   if (!current.enabled) return [];
   return listSelfHostEndpointRecords().flatMap((endpoint) => {
-    const targetIds = boundEndpointTargets(current, endpoint).map(target => target.id);
+    const binding = endpoint.parentEndpointId ? { ...endpoint, id: endpoint.parentEndpointId } : endpoint;
+    const targetIds = boundEndpointTargets(current, binding).map(target => target.id);
     return targetIds.length ? [{ ...endpoint, targetIds }] : [];
   });
 }

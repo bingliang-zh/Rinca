@@ -1,0 +1,287 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bingliangWithBots/ai-proxy-hub/internal/devicecompat"
+	"github.com/bingliangWithBots/ai-proxy-hub/internal/hardwaremonitor"
+	pb "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+type serviceManager struct {
+	cfg        servicesConfig
+	engines    map[string]*devicecompat.Engine
+	primary    string
+	measure    func() []*pb.MemoryPool
+	mu         sync.Mutex
+	rows       []*pb.ManualService
+	generation []uint64
+	busy       []bool
+}
+
+func newServices(cfg servicesConfig, measure func() []*pb.MemoryPool) *serviceManager {
+	m := &serviceManager{cfg: cfg, measure: measure, engines: map[string]*devicecompat.Engine{}, generation: make([]uint64, len(cfg.Services)), busy: make([]bool, len(cfg.Services))}
+	for _, s := range cfg.Services {
+		m.rows = append(m.rows, &pb.ManualService{Id: s.ID, Name: s.Name, State: "unknown", IsLlm: s.IsLLM, MemoryBudget: s.MemoryBudget.message()})
+		if s.IsLLM {
+			if m.primary == "" {
+				m.primary = s.ID
+			}
+			m.engines[s.ID] = devicecompat.NewEngine(s.port)
+		}
+	}
+	return m
+}
+
+// This is always behind the per-pairing data-plane guard. No local URL,
+// command or arbitrary path is supplied over the control connection.
+func (m *serviceManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	id := m.primary
+	if path, ok := strings.CutPrefix(r.URL.Path, "/services/"); ok {
+		var rest string
+		id, rest, ok = strings.Cut(path, "/")
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		r = r.Clone(r.Context())
+		r.URL.Path = "/" + rest
+		r.URL.RawPath = ""
+	}
+	engine := m.engines[id]
+	if engine == nil {
+		http.NotFound(w, r)
+		return
+	}
+	engine.ServeHTTP(w, r)
+}
+
+func memoryReader(c *hardwaremonitor.Collector, unified bool) func() []*pb.MemoryPool {
+	read := func(kind string, total, used *float64) *pb.MemoryPool {
+		p := &pb.MemoryPool{Kind: kind}
+		if total != nil && used != nil && *total > 0 && *used >= 0 && *used <= *total {
+			p.Total = proto.Uint32(uint32(*total / (1 << 20)))
+			p.Free = proto.Uint32(uint32((*total - *used) / (1 << 20)))
+		}
+		return p
+	}
+	return func() []*pb.MemoryPool {
+		ram, _ := c.MemoryMetrics()
+		if unified {
+			return []*pb.MemoryPool{read("unifiedMiB", ram.TotalBytes, ram.UsedBytes)}
+		}
+		pools := []*pb.MemoryPool{read("ramMiB", ram.TotalBytes, ram.UsedBytes)}
+		ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+		defer cancel()
+		devices, _ := c.AcceleratorsContext(ctx)
+		if len(devices) == 1 {
+			gpu := devices[0]
+			pools = append(pools, read("vramMiB", gpu.MemoryTotalBytes, gpu.MemoryUsedBytes))
+		}
+		return pools
+	}
+}
+
+// Must hold mu. Physical free memory already includes running workloads.
+func (m *serviceManager) pools() []*pb.MemoryPool {
+	pools := m.measure()
+	for _, p := range pools {
+		p.Headroom = m.cfg.Headroom[p.Kind]
+		for i, row := range m.rows {
+			if row.State == "starting" {
+				p.Pending += m.cfg.Services[i].MemoryBudget[p.Kind]
+			}
+		}
+	}
+	return pools
+}
+func (m *serviceManager) panel() *pb.ServicePanel {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	panel := proto.CloneOf(&pb.ServicePanel{Rows: m.rows, Pools: m.pools()})
+	// A running process can be stopped even when its model is not serving.
+	for _, row := range panel.Rows {
+		if row.Backend == "not_ready" {
+			row.Backend = ""
+			if row.Error == "" {
+				row.Error = "model_not_ready"
+			}
+		}
+	}
+	return panel
+}
+func fits(pools []*pb.MemoryPool, need budget) bool {
+	for k, v := range need {
+		if v == 0 {
+			continue
+		}
+		ok := false
+		for _, p := range pools {
+			if p.Kind == k && p.Free != nil && *p.Free >= v+p.Headroom+p.Pending {
+				ok = true
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// The only shell strings executed are operator-authored config values. Never
+// interpolate a Hub parameter or send process output back to a paired Hub.
+func localCommand(ctx context.Context, command string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+	cmd.WaitDelay = 200 * time.Millisecond
+	return cmd
+}
+
+type statusText []byte
+
+func (s *statusText) Write(p []byte) (int, error) {
+	if len(*s) < 256 {
+		*s = append(*s, p[:min(256-len(*s), len(p))]...)
+	}
+	return len(p), nil
+}
+func observeService(ctx context.Context, command string) string {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cmd := localCommand(ctx, command)
+	var output statusText
+	cmd.Stdout = &output
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return "unknown"
+	}
+	switch strings.TrimSpace(string(output)) {
+	case "activating":
+		return "starting"
+	case "deactivating":
+		return "stopping"
+	case "failed":
+		return "unknown"
+	}
+	if err == nil {
+		return "running"
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 3 {
+		return "stopped"
+	}
+	return "unknown"
+}
+func (m *serviceManager) probe(ctx context.Context, i int) (string, string) {
+	s := m.cfg.Services[i]
+	state := observeService(ctx, s.Commands["status"])
+	engine := m.engines[s.ID]
+	if engine == nil {
+		return state, ""
+	}
+	if state != "running" {
+		engine.Reset()
+		return state, ""
+	}
+	if !engine.Discover(ctx) {
+		return "running", "not_ready"
+	}
+	return state, engine.Label()
+}
+func (m *serviceManager) watch(ctx context.Context, i int) {
+	for ctx.Err() == nil {
+		m.mu.Lock()
+		generation, busy := m.generation[i], m.busy[i]
+		m.mu.Unlock()
+		if !busy {
+			state, label := m.probe(ctx, i)
+			m.mu.Lock()
+			if m.generation[i] == generation {
+				m.rows[i].State = state
+				m.rows[i].Backend = label
+			}
+			m.mu.Unlock()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
+func (m *serviceManager) apply(a *pb.ServiceAction) (*pb.Operation, string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if a == nil || a.Action != "start" && a.Action != "stop" {
+		return nil, "invalid_action"
+	}
+	for i, row := range m.rows {
+		if row.Id != a.Id {
+			continue
+		}
+		s := m.cfg.Services[i]
+		if m.busy[i] || row.State == "starting" || row.State == "stopping" {
+			return nil, "operation_pending"
+		}
+		if row.State == "unknown" {
+			return nil, "status_unavailable"
+		}
+		op := &pb.Operation{Id: fmt.Sprintf("%x", time.Now().UnixNano()), Phase: a.Action, State: pb.OperationState_OPERATION_STATE_COMPLETE}
+		if (row.State == "running") == (a.Action == "start") {
+			return op, ""
+		}
+		if a.Action == "start" && len(s.MemoryBudget) > 0 && !fits(m.pools(), s.MemoryBudget) {
+			return nil, "insufficient_memory"
+		}
+		m.busy[i] = true
+		m.generation[i]++
+		row.Error = ""
+		row.State = "starting"
+		if a.Action == "stop" {
+			row.State = "stopping"
+		}
+		op.State = pb.OperationState_OPERATION_STATE_PENDING
+		go m.run(i, a.Action)
+		return op, ""
+	}
+	return nil, "unknown_service"
+}
+func (m *serviceManager) run(i int, action string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	failed := ""
+	if localCommand(ctx, m.cfg.Services[i].Commands[action]).Run() != nil {
+		failed = "command_failed"
+	}
+	state, label := "unknown", ""
+	for ctx.Err() == nil {
+		state, label = m.probe(ctx, i)
+		started := action == "start" && state == "running" && label != "not_ready"
+		stopped := action == "stop" && state == "stopped"
+		if failed != "" || started || stopped {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
+	}
+	if ctx.Err() != nil {
+		failed = "operation_timeout"
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row := m.rows[i]
+	row.State = state
+	row.Backend = label
+	row.Error = failed
+	m.busy[i] = false
+}

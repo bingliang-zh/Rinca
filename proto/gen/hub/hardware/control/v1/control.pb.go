@@ -530,7 +530,9 @@ type GetStatusResponse struct {
 	Operation *Operation `protobuf:"bytes,3,opt,name=operation,proto3" json:"operation,omitempty"`
 	// The modes this host accepts, in display order; the hub renders this
 	// catalog without knowing the individual mode families.
-	Modes         []*ModeCatalogEntry `protobuf:"bytes,4,rep,name=modes,proto3" json:"modes,omitempty"`
+	Modes []*ModeCatalogEntry `protobuf:"bytes,4,rep,name=modes,proto3" json:"modes,omitempty"`
+	// When present replaces the legacy mode catalog, never supplements it.
+	Panel         *ServicePanel `protobuf:"bytes,5,opt,name=panel,proto3" json:"panel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -593,6 +595,13 @@ func (x *GetStatusResponse) GetModes() []*ModeCatalogEntry {
 	return nil
 }
 
+func (x *GetStatusResponse) GetPanel() *ServicePanel {
+	if x != nil {
+		return x.Panel
+	}
+	return nil
+}
+
 // ModeCatalogEntry is one selectable mode: the contract id and a display label.
 type ModeCatalogEntry struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -646,17 +655,350 @@ func (x *ModeCatalogEntry) GetLabel() string {
 	return ""
 }
 
+type MemoryBudget struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RamMiB        uint32                 `protobuf:"varint,1,opt,name=ram_mi_b,json=ramMiB,proto3" json:"ram_mi_b,omitempty"`
+	VramMiB       uint32                 `protobuf:"varint,2,opt,name=vram_mi_b,json=vramMiB,proto3" json:"vram_mi_b,omitempty"`
+	UnifiedMiB    uint32                 `protobuf:"varint,3,opt,name=unified_mi_b,json=unifiedMiB,proto3" json:"unified_mi_b,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MemoryBudget) Reset() {
+	*x = MemoryBudget{}
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemoryBudget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemoryBudget) ProtoMessage() {}
+
+func (x *MemoryBudget) ProtoReflect() protoreflect.Message {
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemoryBudget.ProtoReflect.Descriptor instead.
+func (*MemoryBudget) Descriptor() ([]byte, []int) {
+	return file_hub_hardware_control_v1_control_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *MemoryBudget) GetRamMiB() uint32 {
+	if x != nil {
+		return x.RamMiB
+	}
+	return 0
+}
+
+func (x *MemoryBudget) GetVramMiB() uint32 {
+	if x != nil {
+		return x.VramMiB
+	}
+	return 0
+}
+
+func (x *MemoryBudget) GetUnifiedMiB() uint32 {
+	if x != nil {
+		return x.UnifiedMiB
+	}
+	return 0
+}
+
+type MemoryPool struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Total         *uint32                `protobuf:"varint,2,opt,name=total,proto3,oneof" json:"total,omitempty"`
+	Free          *uint32                `protobuf:"varint,3,opt,name=free,proto3,oneof" json:"free,omitempty"`
+	Headroom      uint32                 `protobuf:"varint,4,opt,name=headroom,proto3" json:"headroom,omitempty"`
+	Pending       uint32                 `protobuf:"varint,5,opt,name=pending,proto3" json:"pending,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MemoryPool) Reset() {
+	*x = MemoryPool{}
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemoryPool) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemoryPool) ProtoMessage() {}
+
+func (x *MemoryPool) ProtoReflect() protoreflect.Message {
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemoryPool.ProtoReflect.Descriptor instead.
+func (*MemoryPool) Descriptor() ([]byte, []int) {
+	return file_hub_hardware_control_v1_control_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *MemoryPool) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *MemoryPool) GetTotal() uint32 {
+	if x != nil && x.Total != nil {
+		return *x.Total
+	}
+	return 0
+}
+
+func (x *MemoryPool) GetFree() uint32 {
+	if x != nil && x.Free != nil {
+		return *x.Free
+	}
+	return 0
+}
+
+func (x *MemoryPool) GetHeadroom() uint32 {
+	if x != nil {
+		return x.Headroom
+	}
+	return 0
+}
+
+func (x *MemoryPool) GetPending() uint32 {
+	if x != nil {
+		return x.Pending
+	}
+	return 0
+}
+
+type ManualService struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	IsLlm         bool                   `protobuf:"varint,3,opt,name=is_llm,json=isLlm,proto3" json:"is_llm,omitempty"`
+	MemoryBudget  *MemoryBudget          `protobuf:"bytes,4,opt,name=memory_budget,json=memoryBudget,proto3" json:"memory_budget,omitempty"`
+	State         string                 `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
+	Error         string                 `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	Backend       string                 `protobuf:"bytes,7,opt,name=backend,proto3" json:"backend,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ManualService) Reset() {
+	*x = ManualService{}
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ManualService) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ManualService) ProtoMessage() {}
+
+func (x *ManualService) ProtoReflect() protoreflect.Message {
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ManualService.ProtoReflect.Descriptor instead.
+func (*ManualService) Descriptor() ([]byte, []int) {
+	return file_hub_hardware_control_v1_control_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ManualService) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ManualService) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ManualService) GetIsLlm() bool {
+	if x != nil {
+		return x.IsLlm
+	}
+	return false
+}
+
+func (x *ManualService) GetMemoryBudget() *MemoryBudget {
+	if x != nil {
+		return x.MemoryBudget
+	}
+	return nil
+}
+
+func (x *ManualService) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *ManualService) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *ManualService) GetBackend() string {
+	if x != nil {
+		return x.Backend
+	}
+	return ""
+}
+
+type ServicePanel struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Pools         []*MemoryPool          `protobuf:"bytes,1,rep,name=pools,proto3" json:"pools,omitempty"`
+	Rows          []*ManualService       `protobuf:"bytes,2,rep,name=rows,proto3" json:"rows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServicePanel) Reset() {
+	*x = ServicePanel{}
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServicePanel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServicePanel) ProtoMessage() {}
+
+func (x *ServicePanel) ProtoReflect() protoreflect.Message {
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServicePanel.ProtoReflect.Descriptor instead.
+func (*ServicePanel) Descriptor() ([]byte, []int) {
+	return file_hub_hardware_control_v1_control_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ServicePanel) GetPools() []*MemoryPool {
+	if x != nil {
+		return x.Pools
+	}
+	return nil
+}
+
+func (x *ServicePanel) GetRows() []*ManualService {
+	if x != nil {
+		return x.Rows
+	}
+	return nil
+}
+
+type ServiceAction struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Action        string                 `protobuf:"bytes,2,opt,name=action,proto3" json:"action,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServiceAction) Reset() {
+	*x = ServiceAction{}
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServiceAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServiceAction) ProtoMessage() {}
+
+func (x *ServiceAction) ProtoReflect() protoreflect.Message {
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServiceAction.ProtoReflect.Descriptor instead.
+func (*ServiceAction) Descriptor() ([]byte, []int) {
+	return file_hub_hardware_control_v1_control_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ServiceAction) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ServiceAction) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
 type SetModeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Mode          HardwareMode           `protobuf:"varint,1,opt,name=mode,proto3,enum=hub.hardware.control.v1.HardwareMode" json:"mode,omitempty"`
 	ModeId        string                 `protobuf:"bytes,2,opt,name=mode_id,json=modeId,proto3" json:"mode_id,omitempty"`
+	Service       *ServiceAction         `protobuf:"bytes,3,opt,name=service,proto3" json:"service,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SetModeRequest) Reset() {
 	*x = SetModeRequest{}
-	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[5]
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -668,7 +1010,7 @@ func (x *SetModeRequest) String() string {
 func (*SetModeRequest) ProtoMessage() {}
 
 func (x *SetModeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[5]
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -681,7 +1023,7 @@ func (x *SetModeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetModeRequest.ProtoReflect.Descriptor instead.
 func (*SetModeRequest) Descriptor() ([]byte, []int) {
-	return file_hub_hardware_control_v1_control_proto_rawDescGZIP(), []int{5}
+	return file_hub_hardware_control_v1_control_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SetModeRequest) GetMode() HardwareMode {
@@ -698,6 +1040,13 @@ func (x *SetModeRequest) GetModeId() string {
 	return ""
 }
 
+func (x *SetModeRequest) GetService() *ServiceAction {
+	if x != nil {
+		return x.Service
+	}
+	return nil
+}
+
 type SetModeResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Accepted asynchronously, or already active.
@@ -708,7 +1057,7 @@ type SetModeResponse struct {
 
 func (x *SetModeResponse) Reset() {
 	*x = SetModeResponse{}
-	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[6]
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -720,7 +1069,7 @@ func (x *SetModeResponse) String() string {
 func (*SetModeResponse) ProtoMessage() {}
 
 func (x *SetModeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[6]
+	mi := &file_hub_hardware_control_v1_control_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -733,7 +1082,7 @@ func (x *SetModeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetModeResponse.ProtoReflect.Descriptor instead.
 func (*SetModeResponse) Descriptor() ([]byte, []int) {
-	return file_hub_hardware_control_v1_control_proto_rawDescGZIP(), []int{6}
+	return file_hub_hardware_control_v1_control_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SetModeResponse) GetOperation() *Operation {
@@ -775,19 +1124,51 @@ const file_hub_hardware_control_v1_control_proto_rawDesc = "" +
 	"error_code\x18\a \x01(\tB\a\xbaH\x04r\x02\x18@R\terrorCodeB\r\n" +
 	"\v_started_atB\x0e\n" +
 	"\f_finished_at\"\x12\n" +
-	"\x10GetStatusRequest\"\xae\x02\n" +
+	"\x10GetStatusRequest\"\xeb\x02\n" +
 	"\x11GetStatusResponse\x12J\n" +
 	"\x04role\x18\x01 \x01(\x0e2'.hub.hardware.control.v1.ControllerRoleB\r\xbaH\n" +
 	"\xc8\x01\x01\x82\x01\x04\x10\x01 \x00R\x04role\x12J\n" +
 	"\bobserved\x18\x02 \x01(\v2&.hub.hardware.control.v1.ObservedStateB\x06\xbaH\x03\xc8\x01\x01R\bobserved\x12@\n" +
 	"\toperation\x18\x03 \x01(\v2\".hub.hardware.control.v1.OperationR\toperation\x12?\n" +
-	"\x05modes\x18\x04 \x03(\v2).hub.hardware.control.v1.ModeCatalogEntryR\x05modes\"J\n" +
+	"\x05modes\x18\x04 \x03(\v2).hub.hardware.control.v1.ModeCatalogEntryR\x05modes\x12;\n" +
+	"\x05panel\x18\x05 \x01(\v2%.hub.hardware.control.v1.ServicePanelR\x05panel\"J\n" +
 	"\x10ModeCatalogEntry\x12\x17\n" +
 	"\x02id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x18@R\x02id\x12\x1d\n" +
-	"\x05label\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x18@R\x05label\"m\n" +
+	"\x05label\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x18@R\x05label\"f\n" +
+	"\fMemoryBudget\x12\x18\n" +
+	"\bram_mi_b\x18\x01 \x01(\rR\x06ramMiB\x12\x1a\n" +
+	"\tvram_mi_b\x18\x02 \x01(\rR\avramMiB\x12 \n" +
+	"\funified_mi_b\x18\x03 \x01(\rR\n" +
+	"unifiedMiB\"\xc1\x01\n" +
+	"\n" +
+	"MemoryPool\x126\n" +
+	"\x04kind\x18\x01 \x01(\tB\"\xbaH\x1fr\x1dR\x06ramMiBR\avramMiBR\n" +
+	"unifiedMiBR\x04kind\x12\x19\n" +
+	"\x05total\x18\x02 \x01(\rH\x00R\x05total\x88\x01\x01\x12\x17\n" +
+	"\x04free\x18\x03 \x01(\rH\x01R\x04free\x88\x01\x01\x12\x1a\n" +
+	"\bheadroom\x18\x04 \x01(\rR\bheadroom\x12\x18\n" +
+	"\apending\x18\x05 \x01(\rR\apendingB\b\n" +
+	"\x06_totalB\a\n" +
+	"\x05_free\"\xd2\x02\n" +
+	"\rManualService\x121\n" +
+	"\x02id\x18\x01 \x01(\tB!\xbaH\x1er\x1c2\x1a^[a-z0-9][a-z0-9_-]{0,47}$R\x02id\x12\x1d\n" +
+	"\x04name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18PR\x04name\x12\x15\n" +
+	"\x06is_llm\x18\x03 \x01(\bR\x05isLlm\x12J\n" +
+	"\rmemory_budget\x18\x04 \x01(\v2%.hub.hardware.control.v1.MemoryBudgetR\fmemoryBudget\x12J\n" +
+	"\x05state\x18\x05 \x01(\tB4\xbaH1r/R\arunningR\astoppedR\bstartingR\bstoppingR\aunknownR\x05state\x12\x1d\n" +
+	"\x05error\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x18@R\x05error\x12!\n" +
+	"\abackend\x18\a \x01(\tB\a\xbaH\x04r\x02\x18@R\abackend\"\x9b\x01\n" +
+	"\fServicePanel\x12C\n" +
+	"\x05pools\x18\x01 \x03(\v2#.hub.hardware.control.v1.MemoryPoolB\b\xbaH\x05\x92\x01\x02\x10\x02R\x05pools\x12F\n" +
+	"\x04rows\x18\x02 \x03(\v2&.hub.hardware.control.v1.ManualServiceB\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10@R\x04rows\"n\n" +
+	"\rServiceAction\x121\n" +
+	"\x02id\x18\x01 \x01(\tB!\xbaH\x1er\x1c2\x1a^[a-z0-9][a-z0-9_-]{0,47}$R\x02id\x12*\n" +
+	"\x06action\x18\x02 \x01(\tB\x12\xbaH\x0fr\rR\x05startR\x04stopR\x06action\"\xaf\x01\n" +
 	"\x0eSetModeRequest\x129\n" +
 	"\x04mode\x18\x01 \x01(\x0e2%.hub.hardware.control.v1.HardwareModeR\x04mode\x12 \n" +
-	"\amode_id\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x18@R\x06modeId\"[\n" +
+	"\amode_id\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x18@R\x06modeId\x12@\n" +
+	"\aservice\x18\x03 \x01(\v2&.hub.hardware.control.v1.ServiceActionR\aservice\"[\n" +
 	"\x0fSetModeResponse\x12H\n" +
 	"\toperation\x18\x01 \x01(\v2\".hub.hardware.control.v1.OperationB\x06\xbaH\x03\xc8\x01\x01R\toperation*n\n" +
 	"\x0eControllerRole\x12\x1f\n" +
@@ -833,7 +1214,7 @@ func file_hub_hardware_control_v1_control_proto_rawDescGZIP() []byte {
 }
 
 var file_hub_hardware_control_v1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_hub_hardware_control_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_hub_hardware_control_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_hub_hardware_control_v1_control_proto_goTypes = []any{
 	(ControllerRole)(0),       // 0: hub.hardware.control.v1.ControllerRole
 	(HardwareMode)(0),         // 1: hub.hardware.control.v1.HardwareMode
@@ -845,32 +1226,42 @@ var file_hub_hardware_control_v1_control_proto_goTypes = []any{
 	(*GetStatusRequest)(nil),  // 7: hub.hardware.control.v1.GetStatusRequest
 	(*GetStatusResponse)(nil), // 8: hub.hardware.control.v1.GetStatusResponse
 	(*ModeCatalogEntry)(nil),  // 9: hub.hardware.control.v1.ModeCatalogEntry
-	(*SetModeRequest)(nil),    // 10: hub.hardware.control.v1.SetModeRequest
-	(*SetModeResponse)(nil),   // 11: hub.hardware.control.v1.SetModeResponse
-	nil,                       // 12: hub.hardware.control.v1.ObservedState.ServicesEntry
+	(*MemoryBudget)(nil),      // 10: hub.hardware.control.v1.MemoryBudget
+	(*MemoryPool)(nil),        // 11: hub.hardware.control.v1.MemoryPool
+	(*ManualService)(nil),     // 12: hub.hardware.control.v1.ManualService
+	(*ServicePanel)(nil),      // 13: hub.hardware.control.v1.ServicePanel
+	(*ServiceAction)(nil),     // 14: hub.hardware.control.v1.ServiceAction
+	(*SetModeRequest)(nil),    // 15: hub.hardware.control.v1.SetModeRequest
+	(*SetModeResponse)(nil),   // 16: hub.hardware.control.v1.SetModeResponse
+	nil,                       // 17: hub.hardware.control.v1.ObservedState.ServicesEntry
 }
 var file_hub_hardware_control_v1_control_proto_depIdxs = []int32{
 	1,  // 0: hub.hardware.control.v1.ObservedState.mode:type_name -> hub.hardware.control.v1.HardwareMode
 	3,  // 1: hub.hardware.control.v1.ObservedState.classification:type_name -> hub.hardware.control.v1.ModeClassification
-	12, // 2: hub.hardware.control.v1.ObservedState.services:type_name -> hub.hardware.control.v1.ObservedState.ServicesEntry
+	17, // 2: hub.hardware.control.v1.ObservedState.services:type_name -> hub.hardware.control.v1.ObservedState.ServicesEntry
 	1,  // 3: hub.hardware.control.v1.Operation.mode:type_name -> hub.hardware.control.v1.HardwareMode
 	4,  // 4: hub.hardware.control.v1.Operation.state:type_name -> hub.hardware.control.v1.OperationState
 	0,  // 5: hub.hardware.control.v1.GetStatusResponse.role:type_name -> hub.hardware.control.v1.ControllerRole
 	5,  // 6: hub.hardware.control.v1.GetStatusResponse.observed:type_name -> hub.hardware.control.v1.ObservedState
 	6,  // 7: hub.hardware.control.v1.GetStatusResponse.operation:type_name -> hub.hardware.control.v1.Operation
 	9,  // 8: hub.hardware.control.v1.GetStatusResponse.modes:type_name -> hub.hardware.control.v1.ModeCatalogEntry
-	1,  // 9: hub.hardware.control.v1.SetModeRequest.mode:type_name -> hub.hardware.control.v1.HardwareMode
-	6,  // 10: hub.hardware.control.v1.SetModeResponse.operation:type_name -> hub.hardware.control.v1.Operation
-	2,  // 11: hub.hardware.control.v1.ObservedState.ServicesEntry.value:type_name -> hub.hardware.control.v1.ServiceState
-	7,  // 12: hub.hardware.control.v1.HardwareControlService.GetStatus:input_type -> hub.hardware.control.v1.GetStatusRequest
-	10, // 13: hub.hardware.control.v1.HardwareControlService.SetMode:input_type -> hub.hardware.control.v1.SetModeRequest
-	8,  // 14: hub.hardware.control.v1.HardwareControlService.GetStatus:output_type -> hub.hardware.control.v1.GetStatusResponse
-	11, // 15: hub.hardware.control.v1.HardwareControlService.SetMode:output_type -> hub.hardware.control.v1.SetModeResponse
-	14, // [14:16] is the sub-list for method output_type
-	12, // [12:14] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	13, // 9: hub.hardware.control.v1.GetStatusResponse.panel:type_name -> hub.hardware.control.v1.ServicePanel
+	10, // 10: hub.hardware.control.v1.ManualService.memory_budget:type_name -> hub.hardware.control.v1.MemoryBudget
+	11, // 11: hub.hardware.control.v1.ServicePanel.pools:type_name -> hub.hardware.control.v1.MemoryPool
+	12, // 12: hub.hardware.control.v1.ServicePanel.rows:type_name -> hub.hardware.control.v1.ManualService
+	1,  // 13: hub.hardware.control.v1.SetModeRequest.mode:type_name -> hub.hardware.control.v1.HardwareMode
+	14, // 14: hub.hardware.control.v1.SetModeRequest.service:type_name -> hub.hardware.control.v1.ServiceAction
+	6,  // 15: hub.hardware.control.v1.SetModeResponse.operation:type_name -> hub.hardware.control.v1.Operation
+	2,  // 16: hub.hardware.control.v1.ObservedState.ServicesEntry.value:type_name -> hub.hardware.control.v1.ServiceState
+	7,  // 17: hub.hardware.control.v1.HardwareControlService.GetStatus:input_type -> hub.hardware.control.v1.GetStatusRequest
+	15, // 18: hub.hardware.control.v1.HardwareControlService.SetMode:input_type -> hub.hardware.control.v1.SetModeRequest
+	8,  // 19: hub.hardware.control.v1.HardwareControlService.GetStatus:output_type -> hub.hardware.control.v1.GetStatusResponse
+	16, // 20: hub.hardware.control.v1.HardwareControlService.SetMode:output_type -> hub.hardware.control.v1.SetModeResponse
+	19, // [19:21] is the sub-list for method output_type
+	17, // [17:19] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_hub_hardware_control_v1_control_proto_init() }
@@ -880,13 +1271,14 @@ func file_hub_hardware_control_v1_control_proto_init() {
 	}
 	file_hub_hardware_control_v1_control_proto_msgTypes[0].OneofWrappers = []any{}
 	file_hub_hardware_control_v1_control_proto_msgTypes[1].OneofWrappers = []any{}
+	file_hub_hardware_control_v1_control_proto_msgTypes[6].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hub_hardware_control_v1_control_proto_rawDesc), len(file_hub_hardware_control_v1_control_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   8,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

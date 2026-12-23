@@ -740,7 +740,7 @@ async function responseContainsImageFeatures(response: Response): Promise<boolea
 
 function selfHostAbsoluteRouteUrl(baseUrl: string, path: string): string {
   const parsed = new URL(baseUrl);
-  if (isEngineLinkUrl(baseUrl)) {
+  if (isEngineLinkUrl(baseUrl) || /^\/services\/[a-z0-9_-]+$/.test(parsed.pathname)) {
     if (!path.startsWith('/') || path.startsWith('//')) throw new Error('invalid managed Compat route');
     const prefix = parsed.pathname.replace(/\/+$/, '');
     const destination = new URL(`${prefix}${path}`, parsed.origin);

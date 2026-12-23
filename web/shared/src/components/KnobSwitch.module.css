@@ -25,6 +25,18 @@
 }
 .wide:global(.MuiSwitch-root) { width: 56px; height: 34px; }
 .wide:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase) { top: calc((100% - 32px) / 2); }
+/* compact: the dense service sheet's row height cannot fit the 48×30 knob
+   without a zoom (which clips the knob against its own layout box). Same
+   edge-to-edge travel geometry at root 40×26, knob 20, padding 6, so
+   TRAVEL = rootW - knob = 20; the .right pair is declared on the combined
+   class so it outranks the shared side rules for this size. */
+.compact:global(.MuiSwitch-root) { width: 40px; height: 26px; padding: 6px; }
+.compact:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase) { top: calc((100% - 20px) / 2); transform: translateX(20px); }
+.compact:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase.Mui-checked) { transform: translateX(0px); }
+.compact.right:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase) { transform: translateX(0px); }
+.compact.right:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase.Mui-checked) { transform: translateX(20px); }
+.compact .icon { width: 20px; height: 20px; border-radius: 50%; }
+.compact .icon svg { width: 12px; height: 12px; }
 .wide:global(.MuiSwitch-root) :global(.MuiSwitch-track),
 .wide:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase.Mui-checked) + :global(.MuiSwitch-track),
 .wide:global(.MuiSwitch-root) :global(.MuiSwitch-switchBase.Mui-disabled) + :global(.MuiSwitch-track) { border-radius: 10px; }
