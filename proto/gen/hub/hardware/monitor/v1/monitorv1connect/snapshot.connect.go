@@ -14,7 +14,7 @@ import (
 	connect "connectrpc.com/connect"
 	context "context"
 	errors "errors"
-	v1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1"
+	v1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1"
 	http "net/http"
 	strings "strings"
 )

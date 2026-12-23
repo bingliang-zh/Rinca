@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/devicecompat"
+	"github.com/bingliang-zh/Rinca/internal/devicecompat"
 )
 
 func TestMonitorOnlyEngineDoesNotLoadControllerOrServeInference(t *testing.T) {

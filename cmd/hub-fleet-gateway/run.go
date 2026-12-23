@@ -27,7 +27,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/fleetgateway"
+	"github.com/bingliang-zh/Rinca/internal/fleetgateway"
 )
 
 // Gateway is the running gateway: one ops handler plus one device connection

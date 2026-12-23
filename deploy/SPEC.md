@@ -137,15 +137,23 @@ switch.
 
 ### Private Matrix verification
 
-`deploy/scripts/deploy-matrix-local.sh` deploys the current worktree only to
-the private Matrix instance. It does not bump versions, tag a release, refresh
+`deploy/scripts/deploy-matrix-local.sh` deploys only to the private Matrix
+instance. It requires either `--artifact-run` for a matching build of a clean
+checkout or `--local-images` for an explicit pair of Linux amd64 images built
+from the operator's worktree. Never silently fall back to compilation. Stage
+images by digest or stream `docker save` into `docker load` before downtime.
+Check image identity, keep the Matrix-specific image selection in a generated
+`.runtime/matrix-images.yml` Compose override, and run `up --no-build --pull
+never`. Log UTC phase boundaries for transfer, backup, sync, migration,
+startup and verification. Matrix's previous image IDs remain rollback points.
+This flow does not bump versions, tag a release, refresh
 from production or deploy public Preview. Preserve instance `.env`, data,
 certificates, `.runtime`, and the Matrix Compose override. Matrix does not
 install or run the retired hosted-Agent supervisor as part of deployment.
-The source sync uses `rsync --delete` and does not exclude `.agent-workspaces/`;
-if an old directory is still needed for rollback, retain it outside the synced
-checkout. See [Fleet and the retired hosted overlay](#fleet-and-the-retired-hosted-overlay).
-Matrix is reached over SSH; when `matrix.local.com` does not resolve and the
+Sync only Compose files, deployment scripts, Caddy templates and migrations.
+Do not mirror or delete the service root. After the verified backup, stop the Hub
+for any pending data migration before switching images.
+Matrix is reached over SSH; when the configured LAN host does not resolve and the
 WAN forward is unreachable, run the script with `MATRIX_SSH_TARGET` set to an
 alias that uses `ProxyJump rebecca.remote`, because the script uses plain
 `ssh` and `rsync`.
@@ -156,14 +164,17 @@ as a network-disabled backup reader with
 a read-only service-root mount. It may read container-owned private files
 without changing their ownership/mode; stream the archive to the host user's
 private backup directory. Never omit unreadable data or make it world-readable
-to pass the backup gate. Build/dependency exclusions are scoped to known source
-directories, never similarly named descendants of `server/data`.
+to pass the backup gate. Build/dependency exclusions (including the root
+`.pnpm-store`) are scoped to known source directories, never similarly named
+descendants of `server/data`.
 A failed archive restarts the old Hub and must not reach source sync or deployment.
 The real Docker regression is opt-in: set `HUB_MATRIX_BACKUP_TEST_IMAGE` to an
 existing Pi image ID when running `pnpm test:e2e:deploy`.
 
-The maintained Matrix Caddy template is installed by
-`configure-matrix-caddy.py`. It owns only the exact AI HTTP/HTTPS host blocks
+Supply `MATRIX_BASE_URL` or `--base-url` as the private HTTPS origin at
+deployment time. It is never a build input. `configure-matrix-caddy.py`
+installs the maintained Matrix Caddy template for the supplied host. It owns
+only the exact AI HTTP/HTTPS host blocks
 and its marked snippet, never the wildcard or another service. Validate the
 candidate before applying it and restore the previous file if reload fails.
 Matrix checks both the Hub and the shared Pi sidecar's container health. By
@@ -564,15 +575,53 @@ candidate preparation, and supports `--data-refresh keep` and `--rollback
 --preview-commit <sha>` to undo a deploy; `--up-to plan` prints a read-only
 plan.
 
-To redeploy an existing commit instead of creating a candidate (for example,
-validating Preview at a release-tag commit under Flow B), pass
-`--candidate-commit <sha>`; any hex abbreviation of at least 6 characters is
-accepted and resolved to the full SHA. `--candidate-version` is optional but
-must exactly match that commit's `app-metadata.json` version when given. The
-Gate 1 approval value is compared against the exact candidate version string;
-for a Flow A created candidate that string embeds a random suffix regenerated
-per invocation, so non-interactive runs must pass the same explicit
-`--candidate-version` to both flags or Gate 1 fails closed.
+#### Preview build and distribution
+
+Only GitHub Actions compiles Preview. The operator runs `deploy-preview.sh`
+from a trusted checkout. Public downloads need ORAS 1.3+ and Python 3, not
+GitHub credentials. Only automatic dispatch needs an authenticated GitHub CLI;
+otherwise dispatch in the Actions UI and specify the run ID. `--branch main`
+selects the merged tip without writing Git; use `--candidate-version` to
+repeat the exact version from the read-only plan. `--candidate-commit <sha>`
+selects an immutable ancestor of `origin/main`; `--candidate-version`, if
+supplied here, must match the committed version. For Preview-only version
+injection use `--build-version` instead. No release tag or version PR.
+
+After approval, reuse a matching successful `build.yml` workflow dispatch
+or start one on `main`. `--artifact-run <id>` pins a specific build and
+must never silently trigger another. This is a build, not a CI test gate.
+The workflow accepts only a main-history revision, version and Hub target
+(`runtime` or `searxng-runtime`). A clean staging tree receives the version
+before the web and server build. Publish Linux amd64 Hub and Pi images to
+GHCR under the repository owner, labelled with revision and version. Publish
+`manifest.json` and six precompressed Engine Daemons (Linux, Darwin and
+Windows on amd64 and arm64) as an OCI artifact and retain an Actions copy.
+The Actions artifact name carries the immutable OCI digest for anonymous
+pulls. Only accept successful main dispatches from the same repository.
+The manifest binds the revision, version, platform, target, image digests
+and installer checksums.
+Never consume a PR artifact. The workflow requires package write permission;
+public distribution requires the owner to make each of the three packages
+public individually. No deployment credentials or instance files go to Actions.
+
+Before any package, artifact or build cache publication, inspect every final
+OCI layer (including files later deleted), image configuration, installer and
+manifest. Require `PUBLICATION_DENYLIST` as a newline-separated Actions secret
+of private literal domains, IPs, addresses and paths. Scan case-insensitively;
+never print match contents. Also reject sensitive files and recognizable
+credential formats. Missing policy, unreadable layers or findings stop the
+build. No tokens, production domain list or instance settings in Docker args.
+The denylist is not proof against unknown or encoded data.
+
+Validate the manifest and fetch images by digest before changing the instance.
+Retain versioned local aliases, not a shared mutable Pi `latest`. Transfer
+only the verified installer bundle when needed. Keep the existing Git checkout
+for Compose, migrations and operational scripts. Run Compose with `--no-build`
+and `--pull never` on deployment and rollback. Keep the old images and `.env`
+for rollback; restore the recorded version even when the same SHA was stamped
+twice. A missing, expired, untrusted or mismatched pinned artifact, pull failure
+or missing rollback image stops the operation. Never compile on the host or
+fall back to a local build. Production deployment remains separate.
 
 1. After the intended feature commits on `main`, inspect commit subjects and
    bodies since the newest stable release tag. Infer the next SemVer version:
@@ -582,15 +631,16 @@ per invocation, so non-interactive runs must pass the same explicit
    exact estimated version to the user, then wait for them to confirm or select
    a different bump/exact version before any candidate commit, push, or deploy.
    `deploy-preview.sh --up-to plan` prints the same inferred recommendation;
-   a non-interactive mutation requires the selected exact `--candidate-version`.
+   a non-interactive deployment requires the exact approved version.
 2. **Gate 1 — plan review** (after the user confirms the version; no further
    deployment confirmation is required unless material scope/state changes).
-3. Commit the candidate `chore: prepare
-   <candidate-version>-preview.<UTC-YYYYMMDD>.<random-lowercase-hex> preview
-   candidate`, changing only the top-level `app-metadata.json` `version`.
-   No changelog entry, no Git tag. On protected `main`, submit the metadata
-   through a PR and deploy its merged SHA with `--candidate-commit` and the
-   confirmed version. Do not push directly or bypass required PR checks.
+3. For a local Preview rollout use `--candidate-commit <merged-main-sha>`
+   with `--build-version <confirmed-preview-version>` and the same version
+   for `--approve-gate1`. Change only the top-level `app-metadata.json`
+   version in the Actions build context, not in either deployment checkout.
+   Record both SHA and image tag. No version commit, push, PR,
+   changelog entry or Git tag is needed. Omit `--build-version` for immutable
+   release deployments, which retain exact commit-version matching.
 4. Re-probe the Preview pre-state automatically. Abort if the checkout, dirty
    state, or running image changed after Gate 1; no second user confirmation
    is requested.
@@ -618,7 +668,7 @@ per invocation, so non-interactive runs must pass the same explicit
    and data version in `<preview-data-backup-root>/pre-refresh-<UTC-timestamp>`.
    Do not copy loose SQLite WAL/SHM alongside the coherent snapshot. Then run
    `deploy/scripts/migrate-data.sh --data-dir <preview-dir>/server/data`.
-   Then build/start the candidate. A deployment with neither imports nor
+   Then start the prebuilt candidate. A deployment with neither imports nor
    pending migrations does not need another database snapshot. If acceptance
    fails, roll back using the recorded old commit, environment and data
    backup; an image-only rollback after a schema change is insufficient.
@@ -646,7 +696,7 @@ an optimization of Flow A, not a weaker publication target:
   ancestry alone is not test evidence.
 - Keep Preview `server/data`, including Fleet state. Light mode requires
   `--data-refresh keep`.
-- Classify changes between Preview and candidate. Always rebuild the Hub,
+- Classify changes between Preview and candidate. Always replace the Hub,
   which carries the candidate version and web assets. For Hub-only changes,
   build and recreate only `ai-proxy-hub`; leave the shared Pi bridge running.
   Changes to `deploy/pi-agent/`, workspace dependencies or Compose topology
@@ -668,10 +718,9 @@ errors while constructing its payload.
 
 Every normal Flow A deployment records phase start/end markers and integer
 elapsed seconds for Git operations plus the remote checkout, data refresh,
-Docker build, container start, health checks, and online verification. The
-script builds the candidate without a separate test phase. Docker build and
-`compose up` are measured separately. Compose builds services in parallel where the host builder allows
-it. Runtime images should only adjust ownership on paths that need runtime
+artifact preparation, container start, health checks, and online verification.
+Build logs live in Actions. The deployment host never invokes the builder.
+Runtime images should only adjust ownership on paths that need runtime
 writes, rather than recursively changing ownership of the entire app/dependency
 tree. Files read by the unprivileged runtime must explicitly retain readable
 permissions when copied into the final image (including `app-metadata.json`).
@@ -784,9 +833,8 @@ environment.
    git checkout <preview-commit-or-release-tag>
    ```
 
-2. Build or pull the candidate image tagged with `v<preview-version>` for an
-   ordinary Preview deployment, or the release tag for explicit formal
-   release validation.
+2. Use the [Preview artifact pipeline](#preview-build-and-distribution)
+   for both Preview candidates and formal release validation.
 3. Apply preview compose/env config:
    `<preview-container>`, `<port-preview>`, `<preview-domain>`, and
    independent `server/data`. If preview `.env` is generated from production
@@ -801,7 +849,7 @@ environment.
 
    ```bash
    cd <preview-dir>
-   docker compose up -d --build
+   docker compose up -d --no-build --pull never
    docker compose ps
    docker compose logs --tail 100
    ```
@@ -1013,12 +1061,8 @@ clear message otherwise.
 
 `deploy-release-to-prod.sh` and `promote-preview-to-prod.sh` clone the
 release tag directly from the repository origin on the deploy host, so the
-deploy account needs a git pull path with read access. The
-`bingliangWithBots` org policy disables repo-level deploy keys (the GitHub
-Settings > Deploy keys page is gated), so the standard path is the account's
-personal SSH key already installed on the deploy host: the sailor `bl` key
-authenticates to GitHub as `bingliang-zh`, and tag fetch + clone on the host
-were verified on 2026-09-20. If that key is rotated, re-verify read access
+deploy account needs a Git pull path with read access. Use public read-only
+access or an instance-owned read-only deploy key. After rotation, verify access
 (`git ls-remote` against the repository URL) before the next release. A local
 `git bundle` copied to the host remains a documented escape hatch, not the
 normal flow.

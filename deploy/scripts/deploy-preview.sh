@@ -34,6 +34,9 @@ REPO_DIR=""
 BRANCH=""
 CANDIDATE_COMMIT=""
 CANDIDATE_VERSION=""
+BUILD_VERSION=""
+ARTIFACT_RUN=""
+ARTIFACTS=""
 VERSION_BUMP="auto"
 VERSION_BASE_TAG=""
 VERSION_BUMP_INFERRED=""
@@ -72,24 +75,26 @@ Modes:
   --rollback       roll preview back to a previous candidate commit
 
 Selecting what to deploy (exactly one, not in rollback mode):
-  --branch <origin-branch>       ff-merge origin/<branch> into local main,
-                                 create the candidate version commit, deploy
+  --branch main                  use the merged tip; never create a version commit
   --candidate-commit <sha>       deploy an already-pushed candidate commit
                                  on origin/main (skips merge + version commit)
 
 Options:
   --repo-dir <path>        local main worktree (default: this repo)
+  --build-version <v>      inject a Preview version in Actions for --candidate-commit
+  --artifact-run <id>      require this exact successful build.yml run instead
+                           of reusing or dispatching a matching main build
   --candidate-version <v>  exact preview version (default: infer a bump from
                            conventional commits since the newest stable tag)
   --version-bump auto|major|minor|patch
                            override the inferred bump; exact candidate-version wins
   --up-to plan|candidate|deploy   stop after the plan, or after the
-                           pushed candidate commit (default: deploy)
+                           verified build artifact (default: deploy)
   --dry-run                same as --up-to plan: print the plan, change nothing
   --data-refresh auto|keep refresh allowlisted Preview catalog keys from production
                            (verified snapshot + migrate + selective import), or keep
                            all Preview configuration (default: auto)
-  --light                  skip repeated full tests and update only affected
+  --light                  update only affected
                            Compose services; requires a fast-forward + keep data
   --pi-agent-token <hex>   32-byte random token for the required Pi capability
                            (default: auto-generated; an existing non-empty
@@ -147,6 +152,7 @@ finish_script() {
   local status=$?
   trap - EXIT
   log "phase.end name=deployment.total status=$status elapsed_seconds=$((SECONDS - SCRIPT_START_SECONDS))"
+  if [[ -n "$ARTIFACTS" ]]; then rm -rf -- "$ARTIFACTS"; fi
   rm -f "${PROBE_FILE:-}" "${ROLLB_FILE:-}" "${DEPLOY_FILE:-}" "${UP_FILE:-}" "${PRUNE_FILE:-}"
   exit "$status"
 }
@@ -174,6 +180,8 @@ while [[ $# -gt 0 ]]; do
     --branch) BRANCH="${2:-}"; shift 2 ;;
     --candidate-commit) CANDIDATE_COMMIT="${2:-}"; shift 2 ;;
     --candidate-version) CANDIDATE_VERSION="${2:-}"; shift 2 ;;
+    --build-version) BUILD_VERSION="${2:?missing build version}"; shift 2 ;;
+    --artifact-run) ARTIFACT_RUN="${2:?missing build run ID}"; shift 2 ;;
     --version-bump) VERSION_BUMP="${2:-}"; shift 2 ;;
     --up-to) UP_TO="${2:-}"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
@@ -223,6 +231,15 @@ if [[ $ROLLBACK -eq 0 && -z "$BRANCH" && -z "$CANDIDATE_COMMIT" ]]; then
 fi
 if [[ -n "$BRANCH" && -n "$CANDIDATE_COMMIT" ]]; then
   die "--branch and --candidate-commit are mutually exclusive"
+fi
+if [[ -n "$ARTIFACT_RUN" ]]; then
+  [[ $ARTIFACT_RUN =~ ^[0-9]+$ && $ROLLBACK -eq 0 && $SKIP_DOCKER -eq 0 ]] || die 'invalid --artifact-run'
+fi
+if [[ -n "$BUILD_VERSION" ]]; then
+  [[ -n "$CANDIDATE_COMMIT" && -z "$CANDIDATE_VERSION" && $SKIP_DOCKER -eq 0 ]] ||
+    die '--build-version requires --candidate-commit and Docker, without --candidate-version'
+  [[ $BUILD_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]{8}\.[0-9a-f]+$ ]] ||
+    die '--build-version must be a Preview version'
 fi
 if [[ $DRY_RUN -eq 1 ]]; then
   UP_TO="plan"
@@ -344,7 +361,7 @@ print(json.load(sys.stdin)["version"])' 2>/dev/null || true
 log "repo: $REPO_DIR"
 log "remote: $SSH_TARGET (preview: $PREVIEW_DIR | prod: $PROD_DIR — read-only)"
 timed git.fetch_origin git -C "$REPO_DIR" fetch origin --prune --quiet
-LOCAL_MAIN_BRANCH="$(git -C "$REPO_DIR" branch --show-current || true)"
+
 
 PROD_HEALTH_BEFORE="$(prod_health)"
 log "prod /health now: ${PROD_HEALTH_BEFORE:-(unreachable)}"
@@ -359,14 +376,15 @@ if [[ $ROLLBACK -eq 0 ]]; then
     if [[ -n "$CANDIDATE_VERSION" && "$CANDIDATE_VERSION" != "$COMMIT_VERSION" ]]; then
       die "--candidate-version '$CANDIDATE_VERSION' does not match the commit version '$COMMIT_VERSION'"
     fi
-    CANDIDATE_VERSION="$COMMIT_VERSION"
+    CANDIDATE_VERSION="${BUILD_VERSION:-$COMMIT_VERSION}"
     log "candidate: $CANDIDATE_SHA ($CANDIDATE_VERSION)"
   else
-    git -C "$REPO_DIR" ls-remote --heads origin "$BRANCH" | grep -q . \
-      || die "branch not found on origin: $BRANCH"
+    [[ $BRANCH == main ]] || die 'Preview builds require merged main; use --candidate-commit for an earlier SHA'
+    CANDIDATE_SHA="$(git -C "$REPO_DIR" rev-parse origin/main)"
     estimate_candidate_version
+    [[ $CANDIDATE_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]{8}\.[0-9a-f]+$ ]] || die 'invalid Preview version'
     log "version estimate: $VERSION_BASE_TAG + $VERSION_BUMP_INFERRED -> $VERSION_STABLE_ESTIMATE ($VERSION_EVIDENCE)"
-    log "candidate (to be created): $CANDIDATE_VERSION from origin/$BRANCH"
+    log "candidate: $CANDIDATE_VERSION from origin/$BRANCH ($CANDIDATE_SHA)"
   fi
 else
   ROLLBACK_COMMIT="$(resolve_commit "$ROLLBACK_COMMIT" --preview-commit)"
@@ -476,6 +494,36 @@ normalize_tracked_modes() {
 
 # ---------------------------------------------------------------- rollback mode
 if [[ $ROLLBACK -eq 1 ]]; then
+  ROLLBACK_VERSION="$(read_app_version "$REPO_DIR" "$ROLLBACK_COMMIT")"
+  if [[ $SKIP_DOCKER -eq 0 ]]; then
+    # A single merged SHA can have several stamped builds. Pin the backup
+    # before approval, and fail before checkout if either image was pruned.
+    [[ -z $ROLLBACK_ENV_BACKUP || $ROLLBACK_ENV_BACKUP =~ ^[a-zA-Z0-9_./-]+$ ]] || die 'invalid env backup path'
+    ROLLB_FILE=$(tmp_payload)
+    cat > "$ROLLB_FILE" <<CHECK
+set -euo pipefail
+cd '$PREVIEW_DIR'
+backup='$ROLLBACK_ENV_BACKUP'
+if [[ -z \$backup ]]; then backup=\$(ls -1 .env.*.bak | sort | tail -1); fi
+[[ -f \$backup ]] || exit 1
+value() { awk -F= -v k="\$1" '\$1==k {print \$2;exit}' "\$backup"; }
+revision=\$(value PREVIEW_REVISION)
+tag=\$(value IMAGE_TAG)
+pi=\$(value PI_AGENT_IMAGE_TAG)
+[[ -z \$revision || \$revision == '$ROLLBACK_COMMIT' ]] || { echo 'rollback SHA and backup disagree' >&2; exit 1; }
+[[ \$tag =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+(-preview\\.[0-9]{8}\\.[a-f0-9]+)?$ ]] || exit 1
+bundle='$BUNDLE'
+case \$(value PREVIEW_TARGET) in runtime) bundle=0 ;; searxng-runtime) bundle=1 ;; esac
+hub=ai-proxy-hub
+if [[ \$bundle == 1 ]]; then hub=ai-proxy-hub-searxng; fi
+docker image inspect "\$hub:\$tag" "ai-proxy-hub-pi-agent:\${pi:-latest}" >/dev/null
+printf '%s %s %s\\n' "\$backup" "\${tag#v}" "\$bundle"
+CHECK
+    rollback_info=$(run_remote "$ROLLB_FILE") || die 'rollback backup or retained images unavailable'
+    rm -f "$ROLLB_FILE"
+    read -r ROLLBACK_ENV_BACKUP ROLLBACK_VERSION BUNDLE <<< "$rollback_info"
+    [[ $ROLLBACK_ENV_BACKUP =~ ^[a-zA-Z0-9_./-]+$ && $BUNDLE =~ ^[01]$ ]] || die 'invalid rollback metadata'
+  fi
   echo ""
   echo "==================== ROLLBACK — pre-state ====================="
   printf '%s\n' "$PROBE_OUT"
@@ -485,11 +533,7 @@ if [[ $ROLLBACK -eq 1 ]]; then
     echo "  restore data         : $ROLLBACK_RESTORE_DATA -> server/data (+ migrate)"
   fi
   if [[ $SKIP_DOCKER -eq 0 ]]; then
-    if [[ $BUNDLE -eq 1 ]]; then
-      echo "  recreate containers  : docker compose up -d --build (searxng-bundle override)"
-    else
-      echo "  recreate containers  : docker compose up -d --build"
-    fi
+    echo "  retained images      : $ROLLBACK_VERSION (bundle=$BUNDLE); no pull or build"
   fi
   echo "================================================================"
   echo ""
@@ -499,7 +543,6 @@ if [[ $ROLLBACK -eq 1 ]]; then
   ROLLBACK_TS="$(date -u +%Y%m%dT%H%M%SZ)"
   ROLLBACK_BUNDLE_FLAG=0
   if [[ $BUNDLE -eq 1 ]]; then ROLLBACK_BUNDLE_FLAG=1; fi
-  ROLLBACK_VERSION="$(read_app_version "$REPO_DIR" "$ROLLBACK_COMMIT")"
   ROLLB_FILE="$(tmp_payload)"
   cat > "$ROLLB_FILE" <<ROLLB
 set -euo pipefail
@@ -545,11 +588,11 @@ if [[ "\$SKIP_DOCKER" == "1" ]]; then
   echo 'skip-docker: not starting containers'
   exit 0
 fi
-echo "== compose up -d --build =="
+echo "== start retained images =="
 CF='-f docker-compose.yml'
 if [[ "\$BUNDLE_FLAG" == "1" ]]; then CF+=' -f docker-compose.searxng-bundle.yml'; fi
 # shellcheck disable=SC2086
-docker compose \$CF up -d --build
+docker compose \$CF up -d --no-build --pull never
 HUB_CONTAINER="\$(grep -E '^CONTAINER_NAME=' .env | head -1 | cut -d= -f2)"
 for ((i = 0; i < 36; i++)); do
   ST="\$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "\$HUB_CONTAINER" 2>/dev/null || echo missing)"
@@ -590,18 +633,14 @@ if [[ $LIGHT -eq 1 ]]; then
   add "  flow                 : Flow A Light"
   add "  change scope         : $LIGHT_SCOPE$( [[ $LIGHT_HUB_ONLY -eq 1 ]] && printf ' (Hub only; Pi/workspaces remain running)' )"
   if [[ $LIGHT_HUB_ONLY -eq 1 ]]; then
-    add "  container actions    : build and restart ai-proxy-hub only; skip Agent reconciliation/readiness sweep"
+    add "  container actions    : replace ai-proxy-hub only; keep the current Pi image"
   else
-    add "  container actions    : full Compose build/start and Agent workspace checks"
+    add "  container actions    : full Compose start and Agent workspace checks"
   fi
 fi
-if [[ -n "${CANDIDATE_SHA:-}" ]]; then
-  add "  candidate commit     : $CANDIDATE_SHA"
-  add "  git operations       : none (deploying an already-pushed main commit)"
-else
-  add "  candidate commit     : created after Gate 1 (chore: prepare $CANDIDATE_VERSION preview candidate)"
-  add "  git operations       : fetch; require clean main; merge --ff-only origin/$BRANCH; push; version commit; push"
-fi
+add "  candidate commit     : $CANDIDATE_SHA"
+add "  git operations       : no commit or push (merged main history only)"
+add "  build source         : GitHub Actions build.yml (${ARTIFACT_RUN:-reuse or dispatch}); GHCR by digest; no host builds"
 add "  tests                : rely on PR merge; no pre-deployment test run or CI status check"
 add "  preview checkout     : ${PREVIEW_HEAD:-(unprobed)} -> ${CANDIDATE_SHA:-(after Gate 1)}"
 add "  .env                 : IMAGE_TAG=v$CANDIDATE_VERSION (backup: .env.<utc-ts>.bak)"
@@ -616,11 +655,10 @@ if [[ $DATA_REFRESH == auto ]]; then
 else
   add "  data refresh         : keep current preview server/data (full deploy backs up and migrates if needed)"
 fi
-if [[ $BUNDLE -eq 1 ]]; then
-  add "  image                : ai-proxy-hub-searxng:v$CANDIDATE_VERSION (pi-agent:latest)"
-else
-  add "  image                : ai-proxy-hub:v$CANDIDATE_VERSION (pi-agent:latest)"
-fi
+TARGET=runtime
+HUB_IMAGE=ai-proxy-hub
+if [[ $BUNDLE -eq 1 ]]; then TARGET=searxng-runtime; HUB_IMAGE=ai-proxy-hub-searxng; fi
+add "  image                : $HUB_IMAGE:v$CANDIDATE_VERSION (linux/amd64)"
 add "  data snapshots       : retain at most 5 after verification"
 add "  deploy logs          : $SERVICE_ROOT/ai-proxy-hub-preview-deploy-logs (0600 files, keep newest 20)"
 add "  verification         : hub healthy + pi never restarting; local /health == candidate version; verify-online-deployment.sh $PREVIEW_URL; prod version unchanged (now: ${PROD_VERSION:-(unknown)})"
@@ -636,49 +674,29 @@ fi
 gate "Gate 1 (plan confirm)" "$CANDIDATE_VERSION" "$APPROVE_GATE1" \
   "[re-run with --approve-gate1 $CANDIDATE_VERSION after user approval]"
 
-# ---------------------------------------------------------------- local git operations
-if [[ -n "$BRANCH" ]]; then
-  if [[ "$LOCAL_MAIN_BRANCH" != "main" ]]; then
-    die "repo dir must be on branch main (current: ${LOCAL_MAIN_BRANCH:-(detached HEAD)})"
+# Prepare immutable inputs before the final drift check. Dry runs and the
+# Docker-free fixture mode must not publish images or call GitHub Actions.
+if [[ $SKIP_DOCKER -eq 0 ]]; then
+  remote=$(git -C "$REPO_DIR" remote get-url origin)
+  case "$remote" in
+    git@github.com:*) repo=${remote#git@github.com:} ;;
+    https://github.com/*) repo=${remote#https://github.com/} ;;
+    *) die 'expected a GitHub origin for Preview artifacts' ;;
+  esac
+  ARTIFACTS=$(mktemp -d "${TMPDIR:-/tmp}/preview-bundle.XXXXXXXX")
+  timed artifacts.fetch python3 "$SCRIPT_DIR/preview_artifacts.py" fetch "$ARTIFACTS" \
+    "$CANDIDATE_SHA" "$CANDIDATE_VERSION" "$TARGET" "${repo%.git}" "$ARTIFACT_RUN"
+  read -r HUB_REF PI_REF < "$ARTIFACTS/images"
+  if [[ $UP_TO != candidate ]]; then
+    timed artifacts.pull "$SSH_BIN" "$SSH_TARGET" bash -s -- "$CANDIDATE_SHA" "$CANDIDATE_VERSION" \
+      "$TARGET" "$HUB_REF" "$PI_REF" "$LIGHT_HUB_ONLY" < "$SCRIPT_DIR/stage-preview-images.sh"
   fi
-  if git -C "$REPO_DIR" status --porcelain | grep -q .; then
-    die "repo dir worktree is not clean:
-$(git -C "$REPO_DIR" status --porcelain | head -10)"
-  fi
-  log "ff-merging origin/$BRANCH into main"
-  timed git.pull_main git -C "$REPO_DIR" pull --ff-only origin main
-  timed git.merge_candidate git -C "$REPO_DIR" merge --ff-only "origin/$BRANCH"
-  timed git.push_main git -C "$REPO_DIR" push origin main
-fi
-
-if [[ -z "${CANDIDATE_SHA:-}" ]]; then
-  MAIN_VERSION="$(read_app_version "$REPO_DIR" main)"
-  if [[ "$MAIN_VERSION" != "$CANDIDATE_VERSION" ]]; then
-    log "creating candidate version commit ($CANDIDATE_VERSION)"
-    python3 - "$REPO_DIR/app-metadata.json" "$CANDIDATE_VERSION" <<'PY'
-import json, sys
-path, version = sys.argv[1], sys.argv[2]
-with open(path, encoding="utf-8") as f:
-    data = json.load(f)
-data["version"] = version
-with open(path, "w", encoding="utf-8") as f:
-    json.dump(data, f, indent=2)
-    f.write("\n")
-PY
-    git -C "$REPO_DIR" add app-metadata.json
-    timed git.commit_candidate git -C "$REPO_DIR" commit -m "chore: prepare $CANDIDATE_VERSION preview candidate"
-    timed git.push_candidate git -C "$REPO_DIR" push origin main
-  else
-    log "main HEAD is already at $CANDIDATE_VERSION; no version commit"
-  fi
-  CANDIDATE_SHA="$(git -C "$REPO_DIR" rev-parse main)"
 fi
 CANDIDATE_TAG="v$CANDIDATE_VERSION"
 log "candidate ready: $CANDIDATE_SHA ($CANDIDATE_VERSION)"
 
 if [[ $UP_TO == "candidate" ]]; then
-  log "stopped after pushed candidate commit (--up-to candidate)"
-  log "next: run again with --candidate-commit $CANDIDATE_SHA to deploy"
+  log "stopped before changing Preview (--up-to candidate)"
   exit 0
 fi
 
@@ -707,19 +725,7 @@ echo "  will: git checkout $CANDIDATE_SHA; .env IMAGE_TAG=$CANDIDATE_TAG"
 if [[ $DATA_REFRESH == auto ]]; then
   echo "  will: refresh only allowlisted catalog settings; preserve Preview identity, Fleet and local files"
 fi
-if [[ $BUNDLE -eq 1 ]]; then
-  if [[ $LIGHT_HUB_ONLY -eq 1 ]]; then
-    echo "  will: docker compose build ai-proxy-hub + up -d ai-proxy-hub (with searxng-bundle override)"
-  else
-    echo "  will: docker compose build --parallel + up -d (with searxng-bundle override)"
-  fi
-else
-  if [[ $LIGHT_HUB_ONLY -eq 1 ]]; then
-    echo "  will: docker compose build ai-proxy-hub + up -d ai-proxy-hub"
-  else
-    echo "  will: docker compose build --parallel + up -d"
-  fi
-fi
+echo "  will: start staged images only (docker compose up -d --no-build --pull never)"
 echo "  deploy logs          : $SERVICE_ROOT/ai-proxy-hub-preview-deploy-logs (0600 files, keep newest 20)"
 echo "======================================================================="
 
@@ -741,23 +747,11 @@ if [[ $SKIP_DOCKER -eq 0 ]]; then
   ENGINE_LINK="$(printf '%s\n' "$ENGINE_PROBE" | awk '/^@ENGINE_LINK /{print $2}')"
   [[ $ENGINE_LINK == 0 || $ENGINE_LINK == 1 ]] || die 'invalid Preview engine-daemon preflight result'
   if [[ $ENGINE_LINK == 1 ]]; then
-    ARTIFACTS="$(mktemp -d "${TMPDIR:-/tmp}/preview-engine.XXXXXXXX")"
-    [[ "$(git -C "$REPO_DIR" rev-parse HEAD)" == "$CANDIDATE_SHA" && -z $(git -C "$REPO_DIR" status --porcelain) ]] \
-      || die 'the engine-daemon installer build requires the exact clean candidate checkout'
-    engine_files=()
-    for os in linux darwin windows; do
-      for arch in amd64 arm64; do
-        file="hub-engine-daemon-$os-$arch"
-        if [[ $os == windows ]]; then file+=.exe; fi
-        (cd "$REPO_DIR" && CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags='-s -w' -o "$ARTIFACTS/$file" ./cmd/hub-engine-daemon)
-        engine_files+=("$file")
-      done
-    done
-    printf '%s\n' "$CANDIDATE_SHA" > "$ARTIFACTS/revision"
-    (cd "$ARTIFACTS" && shasum -a 256 "${engine_files[@]}" revision > SHA256SUMS)
-    tar -C "$ARTIFACTS" -cf - SHA256SUMS revision "${engine_files[@]}" \
-      | "$SSH_BIN" "$SSH_TARGET" "umask 077; cd '$PREVIEW_DIR' && mkdir '$ENGINE_INSTALLER_STAGE' && tar -xf - -C '$ENGINE_INSTALLER_STAGE'"
-    rm -rf -- "$ARTIFACTS"
+    (cd "$ARTIFACTS" && COPYFILE_DISABLE=1 tar -cf - SHA256SUMS RAW_SHA256SUMS revision manifest.json \
+      hub-engine-daemon-{linux,darwin}-{amd64,arm64}.gz hub-engine-daemon-windows-{amd64,arm64}.exe.gz) \
+      | "$SSH_BIN" "$SSH_TARGET" "set -eo pipefail; umask 077; cd '$PREVIEW_DIR'; mkdir '$ENGINE_INSTALLER_STAGE';
+        cd '$ENGINE_INSTALLER_STAGE'; tar -xf -; sha256sum --strict -c SHA256SUMS;
+        for f in *.gz; do gzip -dc -- \"\$f\" > \"\${f%.gz}\"; done; sha256sum --strict -c RAW_SHA256SUMS"
   fi
 fi
 DEPLOY_FILE="$(tmp_payload)"
@@ -767,6 +761,7 @@ PREVIEW_DIR='$PREVIEW_DIR'
 PROD_DIR='$PROD_DIR'
 SHA='$CANDIDATE_SHA'
 IMAGE_TAG='$CANDIDATE_TAG'
+LIGHT_HUB_ONLY='$LIGHT_HUB_ONLY'
 TS='$DEPLOY_TS'
 DEPLOY_ID='$DEPLOY_ID'
 SERVICE_ROOT='$SERVICE_ROOT'
@@ -866,6 +861,11 @@ remove_env_key() {
   fi
 }
 set_env_key IMAGE_TAG "\$IMAGE_TAG"
+if [[ \$SKIP_DOCKER == 0 ]]; then
+  set_env_key PREVIEW_REVISION "\$SHA"
+  set_env_key PREVIEW_TARGET '$TARGET'
+  if [[ \$LIGHT_HUB_ONLY == 0 ]]; then set_env_key PI_AGENT_IMAGE_TAG "\$IMAGE_TAG"; fi
+fi
 # Preserve instance identity and secrets, but drop retired Hub/bridge settings
 # from the existing Preview environment. The original file is backed up above.
 for retired_key in \
@@ -959,29 +959,22 @@ timed_phase() {
   return "\$status"
 }
 REMOTE_START_SECONDS=\$SECONDS
-printf '@timing start phase=remote.compose_build_and_start at=%s\n' "\$(date -u +%Y%m%dT%H%M%SZ)"
+printf '@timing start phase=remote.compose_start at=%s\n' "\$(date -u +%Y%m%dT%H%M%SZ)"
 report_remote_compose_total() {
   local status=\$?
   trap - EXIT
-  printf '@timing end phase=remote.compose_build_and_start status=%s elapsed_seconds=%s at=%s\n' \
+  printf '@timing end phase=remote.compose_start status=%s elapsed_seconds=%s at=%s\n' \
     "\$status" "\$((SECONDS - REMOTE_START_SECONDS))" "\$(date -u +%Y%m%dT%H%M%SZ)"
   exit "\$status"
 }
 trap report_remote_compose_total EXIT
 CF=(-f docker-compose.yml)
 if [[ "\$BUNDLE" == "1" ]]; then CF+=(-f docker-compose.searxng-bundle.yml); fi
-if [[ "\$LIGHT_HUB_ONLY" == "1" ]]; then
-  echo "== compose build ai-proxy-hub (Flow A Light) =="
-  timed_phase preview.compose.build.hub-only docker compose "\${CF[@]}" build ai-proxy-hub
-else
-  echo "== compose build --parallel =="
-  timed_phase preview.compose.build docker compose "\${CF[@]}" build --parallel
-fi
 echo "== compose up -d =="
 if [[ "\$LIGHT_HUB_ONLY" == "1" ]]; then
-  timed_phase preview.compose.up.hub-only docker compose "\${CF[@]}" up -d ai-proxy-hub
+  timed_phase preview.compose.up.hub-only docker compose "\${CF[@]}" up -d --no-build --pull never --no-deps ai-proxy-hub
 else
-  timed_phase preview.compose.up docker compose "\${CF[@]}" up -d
+  timed_phase preview.compose.up docker compose "\${CF[@]}" up -d --no-build --pull never
 fi
 echo "== compose ps =="
 docker compose "\${CF[@]}" ps
@@ -1029,7 +1022,7 @@ if [[ "\$ENGINE_LINK" == 1 ]]; then
   timed_phase preview.engine.verify bash deploy/scripts/preview-engine-tailnet.sh verify "\$PREVIEW_URL"
 fi
 UPLO
-  timed remote.compose_build_and_start run_remote "$UP_FILE"
+  timed remote.compose_start run_remote "$UP_FILE"
   log "verifying online ($PREVIEW_URL)"
   timed verification.online bash "$REPO_DIR/deploy/scripts/verify-online-deployment.sh" --base-url "$PREVIEW_URL" --expect-version "$CANDIDATE_VERSION"
   PROD_HEALTH_AFTER="$(prod_health)"

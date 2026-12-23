@@ -471,7 +471,11 @@ TARGET: Codex installer and manual provider configuration use
 provider `/api/v1/models` route, omit `model_catalog_json`, and read the API
 key through the provider auth command. The setup command stores or exports
 only the credential; it does not download a model list. Manual configuration
-must not place a real key in TOML or repository files.
+must not place a real key in TOML or repository files. The Codex installer's
+local profile uses a reserved `.invalid` placeholder unless an operator sets
+`CODEX_LOCAL_BASE_URL` on that Hub at runtime. Only configure a private URL
+on an instance whose users are allowed to see it. Do not compile LAN domains
+into downloadable clients or shared server images.
 
 TARGET: The manual Codex setup page shows three tabbed code blocks — the
 key/setup commands, named profile settings, and shared provider registration — each with macOS / Linux /

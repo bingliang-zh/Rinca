@@ -1,0 +1,120 @@
+name: Build Preview
+run-name: Preview ${{ inputs.revision }} ${{ inputs.version }} ${{ inputs.target }}
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full merged commit SHA on main
+        required: true
+        type: string
+      version:
+        description: Approved Preview version or committed version for Matrix
+        required: true
+        type: string
+      target:
+        description: Hub runtime
+        type: choice
+        options: [searxng-runtime, runtime]
+        default: searxng-runtime
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: preview-build-${{ inputs.revision }}-${{ inputs.version }}-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REVISION: ${{ inputs.revision }}
+      VERSION: ${{ inputs.version }}
+      TARGET: ${{ inputs.target }}
+    steps:
+      - name: Require site-specific publication policy
+        env:
+          PUBLICATION_DENYLIST: ${{ secrets.PUBLICATION_DENYLIST }}
+        run: |
+          [[ -n ${PUBLICATION_DENYLIST//[[:space:]]/} ]] || { echo 'Configure PUBLICATION_DENYLIST first'; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Stage merged source and inject only the approved application version
+        run: |
+          [[ $REVISION =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
+          mkdir candidate bundle
+          git archive "$REVISION" | tar -x -C candidate
+          python3 deploy/scripts/preview_artifacts.py stamp candidate "$REVISION" "$VERSION" "$TARGET"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: candidate/go.mod
+          cache: false
+      - name: Cross-compile Engine Daemon installers
+        working-directory: candidate
+        run: |
+          for os in linux darwin windows; do
+            for arch in amd64 arm64; do
+              file="hub-engine-daemon-$os-$arch"
+              if [[ $os == windows ]]; then file+=.exe; fi
+              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags='-s -w' \
+                -o "../bundle/$file" ./cmd/hub-engine-daemon
+            done
+          done
+      - uses: docker/setup-buildx-action@v3
+      - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1.2.4
+        with:
+          version: 1.5.0
+      - name: Stage both OCI images locally, without pushing any layers or caches
+        run: |
+          build() {
+            docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$REVISION" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --output "type=oci,dest=$RUNNER_TEMP/$1,tar=false,compression=gzip,force-compression=true" \
+              --file "candidate/$2" --target "$3" candidate
+          }
+          build hub Dockerfile "$TARGET"
+          build pi-agent deploy/pi-agent/Dockerfile runtime
+      - name: Check image history, installers and manifest before any upload
+        id: inspect
+        env:
+          PUBLICATION_DENYLIST: ${{ secrets.PUBLICATION_DENYLIST }}
+        run: |
+          hub=$(jq -er '.manifests[0].digest' "$RUNNER_TEMP/hub/index.json")
+          pi=$(jq -er '.manifests[0].digest' "$RUNNER_TEMP/pi-agent/index.json")
+          python3 deploy/scripts/preview_artifacts.py pack bundle "$REVISION" "$VERSION" "$TARGET" "$hub" "$pi"
+          python3 deploy/scripts/publication_scan.py "$RUNNER_TEMP/hub" "$RUNNER_TEMP/pi-agent" bundle
+          (cd bundle && oras push --oci-layout "$RUNNER_TEMP/bundle:release" \
+            --artifact-type application/vnd.rinca.installers.v1 \
+            --annotation "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" *)
+          digest=$(oras resolve --oci-layout "$RUNNER_TEMP/bundle:release")
+          [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "bundle=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Copy only the inspected OCI objects to GHCR
+        run: |
+          for package in hub pi-agent bundle; do
+            layout="$RUNNER_TEMP/$package"
+            digest=$(jq -er '.manifests[0].digest' "$layout/index.json")
+            dest="ghcr.io/${GITHUB_REPOSITORY,,}-$package:$VERSION-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            oras cp --from-oci-layout "$layout@$digest" "$dest"
+            [[ $(oras resolve "$dest") == "$digest" ]]
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-bundle-${{ github.run_attempt }}-${{ steps.inspect.outputs.bundle }}
+          path: bundle/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

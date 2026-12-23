@@ -486,6 +486,25 @@ flowchart TB
   share one cluster-wide sample and never enter hardware history or Usage
   accounting.
 
+## Preview and Matrix deployment
+
+[Preview distribution contract](../../deploy/SPEC.md#preview-build-and-distribution).
+Production is not a target of this pipeline.
+
+```mermaid
+flowchart LR
+  localctl[Local deployment script] -->|reuse or dispatch| build[GitHub Actions build on main]
+  build --> inspect[Private-data scan of all staged outputs]
+  inspect -->|Hub, Pi and installer bundle| registry[GHCR]
+  inspect -->|bundle and digest receipt| bundle[Actions Artifact]
+  bundle -->|public run metadata| localctl
+  registry -->|OCI bundle by digest| localctl
+  localctl -->|SSH orchestration| preview[Preview or private Matrix host]
+  registry -->|pull images by digest| preview
+  preview -->|backup, migrate and start without build| services[Instance Compose]
+  localctl -->|verify public version and auth| services
+```
+
 ## Notation
 
 - Solid arrows are runtime request/data paths.

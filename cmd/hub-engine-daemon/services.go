@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/devicecompat"
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/hardwaremonitor"
-	pb "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
+	"github.com/bingliang-zh/Rinca/internal/devicecompat"
+	"github.com/bingliang-zh/Rinca/internal/hardwaremonitor"
+	pb "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 	"google.golang.org/protobuf/proto"
 )
 

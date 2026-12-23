@@ -90,7 +90,7 @@ prepare() {
   [[ $stage =~ ^\.engine-installers\.[0-9]{8}T[0-9]{6}Z-[0-9]+$ && $expected =~ ^[a-f0-9]{40}$ ]] || fail 'invalid artifact stage'
   local src="$stage" file
   [[ $(<"$src/revision") == "$expected" && $(git rev-parse HEAD) == "$expected" ]] || fail 'installer build revision does not match Preview'
-  (cd "$src" && sha256sum --strict -c SHA256SUMS) || fail 'installer checksum verification failed'
+  (cd "$src" && sha256sum --strict -c SHA256SUMS RAW_SHA256SUMS) || fail 'installer checksum verification failed'
   install -d -m 0700 "$data" "$runtime"
   local backup
   backup=$(mktemp -d "$runtime/installers-before.XXXXXXXX")
@@ -98,8 +98,7 @@ prepare() {
     if [[ -f "$data/$file" ]]; then cp -a -- "$data/$file" "$backup/"; fi
     install -m 0755 "$src/$file" "$data/.$file.next"
     mv -f -- "$data/.$file.next" "$data/$file"
-    gzip -n -9 -c "$data/$file" > "$data/.$file.gz.next"
-    chmod 0644 "$data/.$file.gz.next"
+    install -m 0644 "$src/$file.gz" "$data/.$file.gz.next"
     mv -f -- "$data/.$file.gz.next" "$data/$file.gz"
     printf 'Preview installer %s: %s raw -> %s gzip\n' "$file" \
       "$(wc -c < "$data/$file" | tr -d ' ')" "$(wc -c < "$data/$file.gz" | tr -d ' ')"

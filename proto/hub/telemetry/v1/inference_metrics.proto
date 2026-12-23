@@ -22,7 +22,7 @@ package hub.telemetry.v1;
 
 import "buf/validate/validate.proto";
 
-option go_package = "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/telemetry/v1;telemetryv1";
+option go_package = "github.com/bingliang-zh/Rinca/proto/gen/hub/telemetry/v1;telemetryv1";
 
 // One rate reading: tokens per second over a measurement window, the peak
 // over the trailing 60 seconds, and how the reading was produced.

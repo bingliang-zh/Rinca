@@ -20,7 +20,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/fleetgateway"
+	"github.com/bingliang-zh/Rinca/internal/fleetgateway"
 )
 
 // enrollToken is a Hub-minted one-time enrollment code: the same 43-character

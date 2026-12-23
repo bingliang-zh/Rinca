@@ -57,7 +57,7 @@ jobs:
           # identity (including dispatches via the automation account). Keep
           # Actions as committer and other dispatches as bot-authored.
           case "$GITHUB_ACTOR_ID" in
-            7690318|257718364) author=(--author='bingliang <bingliang.zh@gmail.com>') ;;
+            7690318|257718364) author=(--author='bingliang-zh <7690318+bingliang-zh@users.noreply.github.com>') ;;
           esac
           git commit "${author[@]}" -m "test(storybook): regold the Linux pixel baselines on a native amd64 runner"
           # The suite leaves build/runtime dirt behind; autostash keeps the

@@ -23,7 +23,7 @@ import (
 	"sync"
 	"time"
 
-	controlv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
+	controlv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 )
 
 // Codes the Hub surfaces to operators. They are contract-visible strings.
