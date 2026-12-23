@@ -329,8 +329,9 @@ hub_request /admin/api/hardware/topology > "$work/topology.json"
 python3 - "$work/topology.json" <<'PY'
 import json, sys
 card = json.load(open(sys.argv[1]))
-assert len(card['targets']) == len(card['endpoints']) == 1, card
+assert len(card['targets']) == 1 and len(card['endpoints']) == 2, card
 assert card['endpoints'][0]['targetIds'] == [card['targets'][0]['id']], card
+assert card['endpoints'][1]['id'] == card['endpoints'][0]['id'] + ':dsv41', card
 PY
 
 # Data plane on 100.64/10: inference is forwarded through the Hub's own
