@@ -95,8 +95,8 @@ func basaltConfigStep(pack, alias string) Step {
 	// The path rides BASALT_CONFIG so a test host can point the catalog at a
 	// stand-in file; agents export their configured path under the same name.
 	return Step{Cmd: fmt.Sprintf(
-		"F=\"${BASALT_CONFIG:-%s}\"; jq --arg p %q --arg a %q '.models[0].model=$p | .models[0].alias=$a' \"$F\" > \"$F.tmp\" && mv \"$F.tmp\" \"$F\"",
-		BasaltConfigPath, pack, alias)}
+		"F=\"${BASALT_CONFIG:-${HOME:?}/Services/basalt/basalt_config.json}\"; jq --arg p %q --arg a %q '.models[0].model=$p | .models[0].alias=$a' \"$F\" > \"$F.tmp\" && mv \"$F.tmp\" \"$F\"",
+		pack, alias)}
 }
 
 // defaultModes mirrors the catalog the v0.18.0 agent shipped, minus the
@@ -151,7 +151,7 @@ func defaultModes() []ConfiguredMode {
 		// Preparation downloads and validates the image and checkpoint and
 		// may run for hours; it gets its own timeout.
 		Start: append(append(append(append(append([]Step{}, stopComfy...), stopStrata...), stopBasalt...),
-			Step{Cmd: "/home/bl/Services/tensorfold-qwen38/scripts/prepare.sh", TimeoutSeconds: 21600}),
+			Step{Cmd: `"${HOME:?}/Services/tensorfold-qwen38/scripts/prepare.sh"`, TimeoutSeconds: 21600}),
 			Step{Cmd: "systemctl --user start tensorfold-qwen38.service"}),
 	}
 	return []ConfiguredMode{basaltHybrid, basaltExclusive, basaltMistral, tensorFold}

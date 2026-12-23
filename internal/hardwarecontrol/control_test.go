@@ -179,6 +179,18 @@ func (h *host) run(_ context.Context, _ time.Duration, argv ...string) (string, 
 	return "", nil
 }
 
+func TestDefaultControlPathsUseRuntimeHome(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "device owner")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	c := &Controller{}
+	for _, path := range []string{c.basaltConfig(), c.modesFilePath(), c.tensorFoldPrepareCommand()} {
+		if !strings.HasPrefix(path, home+string(os.PathSeparator)) {
+			t.Errorf("default path outside runtime home: %q", path)
+		}
+	}
+}
+
 func boolWord(value bool, whenTrue, whenFalse string) string {
 	if value {
 		return whenTrue
@@ -190,7 +202,7 @@ func boolWord(value bool, whenTrue, whenFalse string) string {
 // rewrite lands in the stand-in Basalt config, and the systemctl/docker verbs
 // move the unit and container states the observed reading reads back.
 func (h *host) simulateStep(body string) {
-	if strings.Contains(body, BasaltConfigPath) && strings.Contains(body, "jq") {
+	if strings.Contains(body, "BASALT_CONFIG") && strings.Contains(body, "jq") {
 		if pack := regexp.MustCompile(`--arg p "([^"]+)"`).FindStringSubmatch(body); pack != nil {
 			h.writeBasaltConfig(pack[1])
 		}

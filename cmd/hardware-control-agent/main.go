@@ -197,7 +197,7 @@ func configure() (*hardwarecontrol.Controller, error) {
 	// variables the Hub process itself exports.
 	strataConfig := valueOr(firstNonEmpty(
 		os.Getenv("HARDWARE_CONTROL_STRATA_CONFIG"), os.Getenv("STRATA_CONFIG_FILE")),
-		"/home/bl/Services/strata-nvfp4-20261027/strata-nvfp4-coexist.json")
+		hardwarecontrol.DefaultStrataConfig())
 
 	readyTimeout := 900
 	if raw := strings.TrimSpace(os.Getenv("HARDWARE_CONTROL_READY_TIMEOUT_SECONDS")); raw != "" {
@@ -209,7 +209,7 @@ func configure() (*hardwarecontrol.Controller, error) {
 	}
 	hardwarecontrol.StrataReadyTimeout = time.Duration(readyTimeout) * time.Second
 
-	basaltConfig := valueOr(os.Getenv("HARDWARE_CONTROL_BASALT_CONFIG"), hardwarecontrol.BasaltConfigPath)
+	basaltConfig := valueOr(os.Getenv("HARDWARE_CONTROL_BASALT_CONFIG"), hardwarecontrol.BasaltConfigPath())
 	// Modes-file steps rewrite the deployed config through BASALT_CONFIG so a
 	// test host can point the catalog at a stand-in file.
 	os.Setenv("BASALT_CONFIG", basaltConfig)
@@ -220,7 +220,7 @@ func configure() (*hardwarecontrol.Controller, error) {
 		StrataUnit:               "strata.service",
 		TensorFoldUnit:           valueOr(os.Getenv("HARDWARE_CONTROL_TENSORFOLD_UNIT"), hardwarecontrol.TensorFoldUnit),
 		BasaltConfig:             basaltConfig,
-		ModesFile:                valueOr(os.Getenv("HARDWARE_CONTROL_MODES_FILE"), hardwarecontrol.DefaultModesFile),
+		ModesFile:                valueOr(os.Getenv("HARDWARE_CONTROL_MODES_FILE"), hardwarecontrol.DefaultModesFile()),
 		TensorFoldPrepareCommand: strings.TrimSpace(os.Getenv("HARDWARE_CONTROL_TENSORFOLD_PREPARE_COMMAND")),
 		EngineCompatCommand:      strings.TrimSpace(os.Getenv("HARDWARE_CONTROL_ENGINE_COMPAT_COMMAND")),
 		Run:                      commandRunner,

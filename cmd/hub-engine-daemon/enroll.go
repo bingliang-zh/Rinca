@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/bingliang-zh/Rinca/internal/devicecompat"
+	"github.com/bingliang-zh/Rinca/internal/privatefs"
 )
 
 func readFirstLine(path string) string {
@@ -265,6 +266,14 @@ func verifyEnrollmentStatus(target enrollTarget) (enrolled, authoritative bool) 
 	}
 }
 
+func enrollmentStatePath(service string) string {
+	path := env("HUB_ENGINE_ENROLL_STATE_FILE", privatefs.UserPath(filepath.Join("Services", service, "enrollment.json")))
+	if path == "" {
+		log.Fatal("set HUB_ENGINE_ENROLL_STATE_FILE when no user home is available")
+	}
+	return path
+}
+
 // runEnrollCLI is the `hub-engine-daemon enroll` subcommand: read the env, enroll
 // once, print the outcome. It is the whole operator flow.
 func runEnrollCLI() {
@@ -274,9 +283,8 @@ func runEnrollCLI() {
 	}
 	hostname, _, _ = strings.Cut(hostname, ".")
 	target := enrollTarget{
-		HubURL: strings.TrimRight(os.Getenv("HUB_ENGINE_HUB_URL"), "/"),
-		StateFile: env("HUB_ENGINE_ENROLL_STATE_FILE",
-			"/home/bl/Services/engine/enrollment.json"),
+		HubURL:            strings.TrimRight(os.Getenv("HUB_ENGINE_HUB_URL"), "/"),
+		StateFile:         enrollmentStatePath("engine"),
 		Token:             os.Getenv("HUB_ENGINE_ENROLL_TOKEN"),
 		ContinuationProof: readFirstLine(os.Getenv("HUB_ENGINE_ENROLL_PROOF_FILE")),
 		Hostname:          env("HUB_ENGINE_DEVICE_NAME", hostname),

@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bingliang-zh/Rinca/internal/privatefs"
 	controlv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 )
 
@@ -56,11 +57,19 @@ const BasaltUnit = "basalt.service"
 // BasaltConfigPath is the Rebecca Basalt server config the pack modes rewrite
 // to select which pack the engine serves. The observed reading uses it to name
 // the active mode; the rewrite itself is a shell step from the modes file.
-const BasaltConfigPath = "/home/bl/Services/basalt/basalt_config.json"
+func BasaltConfigPath() string {
+	return privatefs.UserPath("Services/basalt/basalt_config.json")
+}
+
+func DefaultStrataConfig() string {
+	return privatefs.UserPath("Services/strata-nvfp4-20261027/strata-nvfp4-coexist.json")
+}
 
 // DefaultModesFile is where the client's mode catalog lives when the env does
 // not name another path.
-const DefaultModesFile = "/home/bl/.device-compat-managed/modes.json"
+func DefaultModesFile() string {
+	return privatefs.UserPath(".device-compat-managed/modes.json")
+}
 
 // Strata VRAM reserve values, in MiB. Exclusive mode leaves headroom for background
 // GPU services; the Basalt hybrid leaves room for ComfyUI through Basalt's
@@ -235,7 +244,7 @@ func (c *Controller) basaltConfig() string {
 	if c.BasaltConfig != "" {
 		return c.BasaltConfig
 	}
-	return BasaltConfigPath
+	return BasaltConfigPath()
 }
 
 // modesFilePath returns the configured modes file path while allowing tests
@@ -244,7 +253,7 @@ func (c *Controller) modesFilePath() string {
 	if c.ModesFile != "" {
 		return c.ModesFile
 	}
-	return DefaultModesFile
+	return DefaultModesFile()
 }
 
 // ConfiguredCompatProfile returns the compatibility profile one catalog mode
@@ -429,7 +438,7 @@ func (c *Controller) tensorFoldPrepareCommand() string {
 	if c.TensorFoldPrepareCommand != "" {
 		return c.TensorFoldPrepareCommand
 	}
-	return "/home/bl/Services/tensorfold-qwen38/scripts/prepare.sh"
+	return privatefs.UserPath("Services/tensorfold-qwen38/scripts/prepare.sh")
 }
 
 // notifyCompat aligns the hub-facing compatibility layer with the engine whose
