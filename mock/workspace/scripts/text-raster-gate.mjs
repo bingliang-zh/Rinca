@@ -27,13 +27,20 @@ export async function checkTextRaster(key, png, facts) {
   if (!(w > 0 && h > 0)) return false;
   const sx = actual.width / w, sy = actual.height / h;
   const bounds = facts.bounds.map(([l, t, r, b]) => [Math.floor(l * sx), Math.floor(t * sy), Math.ceil(r * sx), Math.ceil(b * sy)]);
-  if (record && expected.width === actual.width && expected.height === actual.height && expected.data.equals(actual.data)) {
-    const dir = join(record, 'text-raster');
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, `${hash(key)}.json`), JSON.stringify({ key, golden, signature, bounds }));
-  }
   const reference = references[key];
-  return reference?.golden === golden && acceptsTextRaster(expected, actual, reference, { signature, bounds });
+  const exact = expected.width === actual.width && expected.height === actual.height && expected.data.equals(actual.data);
+  if (record) {
+    const dir = join(record, 'text-raster');
+    if (exact || reference) await mkdir(dir, { recursive: true });
+    if (exact) await writeFile(join(dir, `${hash(key)}.json`), JSON.stringify({ key, golden, signature, bounds }));
+    if (reference) await writeFile(join(dir, `${hash(key)}.facts.json`), JSON.stringify({ key, ...facts }));
+  }
+  if (exact || reference?.golden !== golden) return false;
+  const accepted = acceptsTextRaster(expected, actual, reference, { signature, bounds });
+  if (!accepted && !record) {
+    console.log(`vis ${key}: text-raster fallback rejected (${reference.signature !== signature ? 'DOM state differs' : 'pixels exceed text-raster bounds'})`);
+  }
+  return accepted;
 }
 
 // Reuse the addon's saved result, never another screenshot taken after the assertion.
