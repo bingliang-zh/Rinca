@@ -15,6 +15,11 @@ const readGolden = key => readFile(join(visual, '__baselines__', key));
 const validComponent = name => /^[\w.-]+$/.test(name) && !['.', '..'].includes(name);
 export const needsTextRasterFacts = key => Boolean(record || Object.hasOwn(references, key));
 
+export function matchesRaster(expected, actual, reference, { signature, bounds }) {
+  const paint = reference?.reviewedPaint ? hash(actual.data) : undefined;
+  return acceptsTextRaster(expected, actual, reference, { signature, bounds, paint });
+}
+
 export async function checkTextRaster(key, png, facts) {
   if (!facts || !key.split('/').every(validComponent) || !needsTextRasterFacts(key)) return false;
   const original = await readGolden(key);
@@ -36,7 +41,7 @@ export async function checkTextRaster(key, png, facts) {
     if (reference) await writeFile(join(dir, `${hash(key)}.facts.json`), JSON.stringify({ key, ...facts }));
   }
   if (exact || reference?.golden !== golden) return false;
-  const accepted = acceptsTextRaster(expected, actual, reference, { signature, bounds });
+  const accepted = matchesRaster(expected, actual, reference, { signature, bounds });
   if (!accepted && !record) {
     console.log(`vis ${key}: text-raster fallback rejected (${reference.signature !== signature ? 'DOM state differs' : 'pixels exceed text-raster bounds'})`);
     if (process.env.STORYBOOK_ARTIFACT_DIR) {

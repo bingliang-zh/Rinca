@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import WorkspacePreview from '../WorkspacePreview.tsx';
+import { agentApi } from '../storybookAgentApi.js';
 import { all, must, one, captureInRunner, settleTerminal } from '../acceptance';
 import { ACCENT_PRESETS, applyAppearance } from '../../../../web/app/src/theme';
 
@@ -174,5 +175,13 @@ export const TuiRenameFollowsTheSharedHeader = {
     await waitFor(() => expect(one('[data-pane-state]').getAttribute('aria-label')).toContain('Renamed by Pi'));
     await settleTerminal();
     await captureInRunner('[data-pane]', 'tui-rename-after');
+    // The component capture deliberately waits for the initial terminal replay.
+    // Request a fresh fixture frame for the page without typing a command:
+    // the standalone preview captured the terminal after the rename arrived.
+    await agentApi('', 'managed').terminalInput(session, '', undefined);
+    await waitFor(() => {
+      if (!one('.xterm-rows').textContent?.includes('Renamed by Pi')) throw new Error('Waiting for renamed terminal frame');
+    });
+    await settleTerminal();
   },
 };

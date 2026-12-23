@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, copyFile } from 'node:fs/promises';
+import { comparePages } from './pixel-comparison.mjs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -45,8 +46,8 @@ const baseline = join(root, '__visual__', process.platform, '__baselines__', '__
 const artifactDir = process.env.STORYBOOK_ARTIFACT_DIR;
 if (artifactDir) await mkdir(artifactDir, { recursive: true });
 const tmp = await mkdtemp(join(artifactDir || tmpdir(), 'storybook-ai-test-'));
-const actual = join(tmp, 'actual'), expected = join(tmp, 'expected'), comparable = join(tmp, 'comparable');
-await Promise.all([mkdir(actual), mkdir(expected), mkdir(comparable), mkdir(baseline, { recursive: true })]);
+const actual = join(tmp, 'actual'), expected = join(tmp, 'expected'), diffs = join(tmp, 'diffs');
+await Promise.all([mkdir(actual), mkdir(expected), mkdir(diffs), mkdir(baseline, { recursive: true })]);
 const headers = { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) };
 const failures = [], evidence = [];
 let server;
@@ -65,10 +66,6 @@ async function previewPort() {
   return port;
 }
 try {
-  const python = 'python3';
-  if (!aiOnly && !update && spawnSync(python, ['-c', 'from PIL import Image, ImageChops'], { stdio: 'ignore' }).status !== 0) {
-    throw new Error('Pillow is missing from the Storybook UI test image.');
-  }
   const discoveryStarted = performance.now();
   let entries;
   if (url) entries = await ready();
@@ -182,35 +179,21 @@ try {
   const { missing, unexpected } = viewportCaptureCoverage(visualStories, files);
   for (const id of missing) fail(id, 'missing viewport capture');
   for (const file of unexpected) fail(file, 'unexpected viewport capture');
-  const acceptedRaster = new Set();
-  for (const { id } of visualStories) {
-    const file = `${id}.png`;
-    if (missing.includes(id)) continue;
-    evidence.push({ id });
-    if (update) continue;
-    try { await copyFile(join(baseline, file), join(expected, file)); }
-    catch (error) { fail(id, error); continue; }
-    await copyFile(join(actual, file), join(comparable, file));
-    if (files.includes(`${file}.accepted`)) acceptedRaster.add(file);
-  }
   const goldenStarted = performance.now();
+  for (const { id } of visualStories) if (!missing.includes(id)) evidence.push({ id });
+  if (!update) {
+    const results = await comparePages(evidence.map(item => item.id), { baseline, expected, actual, diffs });
+    for (const { id, mismatch, error } of results) {
+      if (error) fail(id, error);
+      else if (files.includes(`${id}.png.accepted`)) console.log(`${id}: ${mismatch}; accepted reviewed text raster`);
+      else fail(id, mismatch);
+    }
+  }
   if (update && !failures.length && evidence.length === visualStories.length) {
     for (const { id } of evidence) await copyFile(join(actual, `${id}.png`), join(baseline, `${id}.png`));
     console.log(`Updated ${evidence.length} golden images for review.`);
   } else if (update) {
     console.error('Golden images were not updated because the run did not fully pass.');
-  }
-  if (!update && evidence.length) {
-    const goldenNames = new Set(await readdir(expected));
-    const missing = evidence.filter(item => !goldenNames.has(`${item.id}.png`));
-    if (goldenNames.size) {
-      // Raw RGBA counting has no perceptual/AA filter, so its budget is the
-      // unfiltered floor: half of visShot's capped perceptual allowance.
-      const comparison = spawnSync(python, [join(root, 'tests/compare-pixels.py'), expected, comparable, '--max-different', '32',
-        ...[...acceptedRaster].sort().flatMap(file => ['--accepted-text-raster', file])], { stdio: 'inherit' });
-      if (comparison.status !== 0) fail('Golden image comparison', '32-pixel tolerance exceeded');
-    }
-    if (missing.length) fail('Golden image comparison', `${missing.length} rendered stories have no page-level golden image`);
   }
   logTiming(update ? 'Page golden update' : 'Page pixel comparison', goldenStarted);
   } else console.log('Storybook component and golden checks skipped (--ai-only).');

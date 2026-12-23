@@ -1,4 +1,5 @@
 import 'storybook-addon-vis/matcher';
+import { pixelOptions } from '../scripts/pixel-options.mjs';
 import { captureTextRasterFacts } from '../scripts/text-raster.mjs';
 import { browser, frame, one, settleTerminal } from './acceptance';
 
@@ -36,10 +37,7 @@ export async function visShot(selector: string | HTMLElement | SVGElement, snaps
       snapshotKey, animations: 'disabled',
       createMissingBaseline: import.meta.env.VITE_VIS_CREATE === '1',
       ...(mask.length ? { mask } : {}),
-      failureThreshold: Math.min(32, Math.max(16, Math.round(
-        target.getBoundingClientRect().width * target.getBoundingClientRect().height * 0.00002))),
-      failureThresholdType: 'pixel',
-      diffOptions: { threshold: 0.1, includeAA: false },
+      ...pixelOptions(target.getBoundingClientRect().width, target.getBoundingClientRect().height),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';

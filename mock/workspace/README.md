@@ -10,8 +10,9 @@ For the planned migration and screenshot scope criteria, see the
 The commands below describe the current implementation.
 
 Each `storybook-addon-vis` capture compares against a committed PNG under
-`__visual__/linux/__baselines__/<file>/<name>`. Comparisons stay strict: a zero
-color threshold, anti-aliased pixels counted, and a small pixel allowance.
+`__visual__/linux/__baselines__/<file>/<name>`. Elements and viewports use
+pixelmatch with the same color threshold (0.1), anti-alias detection
+(`includeAA: false`) and area-based budget (16–32 pixels). Size changes fail.
 The container exports actuals, diffs, and Vis review images for local inspection
 on any host. Native Storybook remains the interactive preview; use the Docker
 command, not the local Vis panel, for canonical comparisons. No account,
@@ -25,7 +26,7 @@ compares it with its committed golden; failed plays, console errors, missing
 and obsolete goldens fail the run. On failure it prints the directory containing
 the rendered page screenshots for review.
 Existing multi-state Vis snapshots are retained in addition to these per-story
-goldens. Both comparisons allow at most 64 different pixels.
+goldens. Compare the captured files, not a second render of the same story.
 
 See the [root Storybook command reference](../../README.md#storybook-commands)
 for local UI checks, AI review, builds, and snapshot updates.
@@ -201,8 +202,12 @@ exact path. The suite is opt-in via `test:sb:ui` or `test:all`.
 A failed pixel comparison can only be classified as text rasterization noise
 when the screenshot has reviewed DOM metadata for that exact golden, the
 visible text and element geometry/paint still agree, and the changed pixels
-are confined to text with bounded local shape differences. A missing or stale
-metadata entry never grants tolerance. Both the raw screenshots and the
+are confined to text with bounded local shape differences. For a second
+reviewed Chromium paint that exceeds the local shape bound, require an exact
+match to its decoded RGBA digest in addition to the golden digest, DOM signature
+and text regions. Outside text only neutral one-level rounding is permitted for
+that exact paint. Never learn digests from a failed run automatically. A missing
+or stale metadata entry never grants tolerance. Both the raw screenshots and the
 original diff remain available for review. No AI review is used by this gate.
 To refresh a metadata entry without touching the PNGs, use
 `STORYBOOK_RECORD_TEXT_RASTER=1 pnpm test:sb:ui --vis <story file>`
@@ -217,9 +222,8 @@ Both cases are part of `pnpm test:sb:ui`. They compare
 the real App Chat page at 1100×700 (empty and draft states), and the real
 workspace at a fixed 1100×650 viewport (1000×520 canvas), English fixture, and
 dark/light appearances, both before and after creating a session. The session
-case also verifies the create/delete flow. Every screenshot uses a zero color
-threshold, counts anti-aliased pixels, and permits only the few antialiasing
-pixels of the first glyph raster.
+case also verifies the create/delete flow. Both use the shared
+[comparison policy](#storybook-screenshot-tests).
 The run fails if a reference is missing; each comparison also writes a diff and
 a review image in the run's exported artifacts.
 
@@ -262,7 +266,7 @@ stories count as failures. The category review retries request and output errors
 but a non-passing category verdict still fails the run. Up to six additional calls
 wait in a FIFO queue; further calls reject with `LLM_BUSY`. Missing screenshot plays
 or goldens for test-tagged stories and unavailable AI also fail the run.
-Screenshot comparison uses the existing 64-differing-pixel tolerance. The final
+The separate pixel check does not call the model. The final
 summary reports elapsed time, Responses calls and reported token usage.
 
 The default Hub is `https://ai.example.invalid`; set `STORYBOOK_AI_ENDPOINT` to

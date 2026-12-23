@@ -159,9 +159,10 @@ interaction snapshots. The default capture runs after `play()`; a story
 whose later interactions change the preview state can call `capturePage()`
 at the matching checkpoint instead. Use 1280×800 unless the story requests a
 shared `screenshotViewport`; `runnerViewport` changes only the interaction
-view. A viewport is not the full scrollable document. Page and interaction
-comparators and references are unchanged. Missing, unexpected, or duplicate
-captures, render and console errors, or a failed comparison fail the run.
+view. A viewport is not the full scrollable document. Both scopes use the
+[same pixelmatch policy](../mock/workspace/README.md#storybook-screenshot-tests)
+with the existing reference images. Missing, unexpected, or duplicate captures,
+render and console errors, or a failed comparison fail the run.
 
 ## Lint
 
