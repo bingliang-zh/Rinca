@@ -141,6 +141,11 @@ test('the deploy tier reaches every mode-matrix suite through exactly one named 
 test('CI shards cover the full plan exactly once', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
   const suites = [...workflow.matchAll(/^\s+suites: '([^']+)'$/gm)].flatMap(([, names]) => names.split(';'));
+  const ai = workflow.split('\n  ai-review:\n')[1]?.split('\n  fleet-native-release:')[0];
+  assert.match(ai, /name: test \(ai-review\)\n    needs: secret-audit\n/);
+  assert.match(ai, /run: pnpm test:ci --only 'Storybook AI review'/);
+  assert.doesNotMatch(ai, /continue-on-error/);
+  suites.push('Storybook AI review');
   const native = plans.all.find(suite => suite.name === 'Real-device matrix');
   assert.equal(native?.command, 'pnpm');
   assert.deepEqual(native?.args, ['test:e2e:irl']);
@@ -148,18 +153,19 @@ test('CI shards cover the full plan exactly once', () => {
   assert.deepEqual([...suites, native.name].sort(), plans.all.map(suite => suite.name).sort());
 });
 
-test('the device enrollment gate requires every native OS and every Linux shard', () => {
+test('Fleet checks expose stable per-platform names for branch protection', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
-  const native = workflow.split('\n  fleet-native:\n')[1]?.split('\n  device-enrollment-gate:\n')[0];
-  assert.match(native, /os: \[ubuntu-24\.04, macos-15, windows-2025\]/);
+  const native = workflow.split('\n  fleet-native:\n')[1]?.split('\n  # Plan B')[0];
+  assert.match(native, /name: test \(e2e-irl-\$\{\{ matrix.os \}\}-fleet\)/);
+  assert.deepEqual([...native.matchAll(/- os: (\w+)\n\s+runner: ([\w.-]+)/g)].map(m => m.slice(1)),
+    [['linux', 'ubuntu-24.04'], ['macos', 'macos-15'], ['windows', 'windows-2025']]);
   assert.match(native, /if-no-files-found: error/);
   // The native runtime must not depend on compiling Buf's Go plugins on Windows.
   assert.match(native, /pnpm --filter @hub\/server exec tsc\n/);
   assert.doesNotMatch(native, /pnpm --filter @hub\/server build/);
-  const gate = workflow.split('\n  device-enrollment-gate:\n')[1]?.split('\n  # Plan B')[0];
-  assert.match(gate, /needs: \[test-shards, fleet-native\]/);
-  assert.match(gate, /always\(\)/);
-  assert.match(gate, /test "\$LINUX_RESULT" = success && test "\$NATIVE_RESULT" = success/);
+  assert.match(workflow, /name: build \(e2e-irl-fleet\)/);
+  assert.match(workflow, /name: test \(e2e-irl-windows-device\)/);
+  assert.doesNotMatch(workflow, /device-enrollment-gate:/);
 });
 
 test('CI engine onboarding keeps both uninterrupted and interrupted auth-on scenarios', () => {

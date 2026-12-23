@@ -71,14 +71,19 @@ not just any installer failure. The deployment shard frees disk before
 building its lab images, prunes unneeded build layers afterward, and pulls
 both runtime images the isolated tailnet fixture inspects locally.
 
-The `Device enrollment gate` check requires the Linux shards (including fresh
-and interrupted Engine Daemon onboarding) and all three `Fleet native` legs.
+Configure `protect-main` to require `secret-audit`, `test (core)`,
+`test (storybook)`, `test (e2e)`, `test (deploy)`, `build (e2e-irl-fleet)`
+and `test (e2e-irl-{os}-fleet)` for each of `linux`, `macos` and `windows`.
+Keep `test (ai-review)` outside the required checks: it runs independently
+and reports failures, but merging should not wait for the inference endpoint.
+This policy does not change the exit status of local `pnpm test:sb:ai`.
 The native job uses GitHub-hosted Linux, macOS and Windows VMs. It starts an
 isolated Hub bound to loopback, downloads its actual Gateway release through
 the served installer and calls a local fixture model from real Pi. Each leg
-must emit JSON evidence; missing, skipped, cancelled or failed legs do not
-satisfy the gate. Windows does not need Docker Desktop for this smoke test;
-the separately scheduled auth-on Windows lab is distinct. Use the workflow's
+must emit JSON evidence. Require the build itself as well, since GitHub can
+conclude dependent jobs as skipped if their build fails. Windows does not
+need Docker Desktop for this smoke test; the separately scheduled auth-on
+`test (e2e-irl-windows-device)` lab is distinct. Use the workflow's
 `native_only` dispatch input for native-only diagnosis, not merge verification.
 For local runs, select the suites for which your host has prerequisites (e.g.
 `pnpm test:ci --only 'Deployment: engine devices'`); the native harness refuses
