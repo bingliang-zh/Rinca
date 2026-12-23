@@ -25,8 +25,14 @@ permissions:
   contents: read
 
 jobs:
-  # No secret may ever live in this repository's history (spec 63 hygiene):
-  # the OSS scanner audits every commit of every branch, not just the diff.
+  # No secret may ever live in this repository's history (spec 63 hygiene).
+  # The scan scope depends on the trigger: a pull_request audits only the
+  # commits it introduces (origin/<base>..HEAD), so a finding can only ever
+  # turn red the PR that introduced it — an unrelated branch can never
+  # redden this gate. The nightly schedule, main pushes, and manual
+  # dispatches audit the FULL history of every ref, so anything incremental
+  # scoping could miss (an older commit merged before a rule tightened, a
+  # pinned scanner upgrade) still surfaces within a day, off the PR gate.
   # Allowlisting a finding requires hand verification that it is a fixture,
   # a placeholder or a public identifier (.gitleaks.toml).
   secret-audit:
@@ -38,10 +44,20 @@ jobs:
           fetch-depth: 0
       # Pinned OSS scanner: the image keeps the runner clean and the version
       # reproducible; local audits must use the same version.
-      - name: gitleaks full-history audit
+      - name: gitleaks secret audit
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            [[ -n "$BASE_REF" ]] || { echo 'pull_request event without base_ref' >&2; exit 1; }
+            log_opts="origin/${BASE_REF}..HEAD"
+          else
+            log_opts='--all'
+          fi
+          echo "scan scope: $log_opts"
           docker run --rm -v "$GITHUB_WORKSPACE:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
-            git /repo --redact --no-banner -f json -r /repo/gitleaks-report.json || {
+            git /repo --log-opts="$log_opts" --redact --no-banner -f json -r /repo/gitleaks-report.json || {
             echo '--- redacted findings (file, rule) ---'
             python3 -c "import json; [print(f['File'], f['RuleID']) for f in json.load(open('gitleaks-report.json'))]"
             exit 1

@@ -77,6 +77,14 @@ both runtime images the isolated tailnet fixture inspects locally.
 Configure `protect-main` to require `secret-audit`, `test (core)`,
 `test (storybook)`, `test (e2e)`, `test (deploy)`, `build (e2e-irl-fleet)`
 and `test (e2e-irl-{os}-fleet)` for each of `linux`, `macos` and `windows`.
+The `secret-audit` gate scans incrementally on pull requests
+(`origin/<base>..HEAD`): a finding only ever reddens the PR that introduced
+it, never an unrelated branch. The nightly schedule, `main` pushes, and
+manual dispatches run the full-history audit (`--all`) instead, which is
+what catches pre-existing history and findings introduced by a scanner
+upgrade; when bumping the pinned gitleaks image, run that full audit on a
+branch first and clear or hand-allowlist the new findings before merging
+the bump. `scripts/test-suites.test.cjs` pins both scan scopes.
 Keep `test (ai-review)` outside the required checks. It runs only via
 **Actions → Storybook AI Review → Run workflow** or
 `gh workflow run ai-review.yml --ref BRANCH`. Select a trusted branch because

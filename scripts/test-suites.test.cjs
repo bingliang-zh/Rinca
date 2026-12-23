@@ -170,6 +170,23 @@ test('Fleet checks expose stable per-platform names for branch protection', () =
   assert.doesNotMatch(workflow, /device-enrollment-gate:/);
 });
 
+test('the secret audit gates PRs incrementally and audits full history off the PR path', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
+  const audit = workflow.split(/\n  secret-audit:/)[1]?.split(/\n  [a-z]/)[0] ?? '';
+  // One job keeps the protect-main check name stable; the scope is chosen
+  // from the event, never from a hardcoded string in a shard.
+  assert.match(audit, /EVENT_NAME: \$\{\{ github\.event_name \}\}/);
+  assert.match(audit, /if \[\[ "\$EVENT_NAME" == pull_request \]\]/);
+  // A pull request scans only the commits it introduces against its base.
+  assert.match(audit, /log_opts="origin\/\$\{BASE_REF\}\.\.HEAD"/);
+  // Every other trigger (schedule, main push, dispatch) audits every ref.
+  assert.match(audit, /log_opts='--all'/);
+  assert.match(audit, /git \/repo --log-opts="\$log_opts"/);
+  // Both scopes stay on the pinned scanner image with the same redacted
+  // report, so the nightly evidence shape matches the gate's.
+  assert.match(audit, /ghcr\.io\/gitleaks\/gitleaks:v8\.30\.1/);
+});
+
 test('CI engine onboarding keeps both uninterrupted and interrupted auth-on scenarios', () => {
   const scripts = JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).scripts;
   const engine = scripts['test:e2e:deploy:engine-device'];
