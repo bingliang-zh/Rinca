@@ -113,6 +113,14 @@ it('shares one enrollment across independent model routes and accepts only decla
     running = true;
     await expect(control.startServiceOperation(target.targetId, { id: 'second', action: 'start' })).resolves.toMatchObject({ state: 'complete' });
     expect(ops.filter(op => op === 'hardware.set_mode')).toHaveLength(2);
+    // Reload on the same connection: remove the old child and publish a new one.
+    socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: true,
+      engines: [{ id: 'primary', name: 'Primary' }, { id: 'third', name: 'Third' }] }));
+    await expect.poll(() => endpoints.listSelfHostEndpointRecords().map(r => r.id))
+      .toEqual([`engine:${id}`, `engine:${id}:third`]);
+    socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: false }));
+    await expect.poll(() => endpoints.listSelfHostEndpointRecords().map(r => r.id)).toEqual([`engine:${id}`]);
+    await expect.poll(async () => (await control.getHardwareControlStatus()).targets).toEqual([]);
   } finally { socket.close(); await settled(); }
 });
 

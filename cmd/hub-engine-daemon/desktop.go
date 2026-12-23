@@ -173,9 +173,19 @@ func configureDesktop(root, action string) error {
 	if action != "desktop-run" && (cfg.Managed != managed || !managed && (cfg.Hub != os.Getenv("HUB_ENGINE_HUB_URL") || cfg.Fingerprint != sha256.Sum256([]byte(token)))) {
 		return errors.New("existing desktop installation belongs to a different enrollment")
 	}
-	services, err := cfg.servicesPath(root)
-	if err != nil {
-		return err
+	services := cfg.Services
+	if !cfg.MonitorOnly {
+		if action == "desktop-run" {
+			// Watch the path even when missing or currently unreadable.
+			if services == "" {
+				services = desktopServicesPath(root)
+			}
+		} else {
+			services, err = cfg.servicesPath(root)
+			if err != nil {
+				return err
+			}
+		}
 	}
 	settings := map[string]string{
 		"HUB_ENGINE_HOST": "desktop", "HUB_ENGINE_PORT": "8192",

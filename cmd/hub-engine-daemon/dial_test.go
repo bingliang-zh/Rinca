@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"buf.build/go/protovalidate"
+	controlpb "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 	monitorpb "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1"
 	monitorv1connect "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
 	"github.com/coder/websocket"
@@ -50,7 +51,7 @@ func fixedMonitorHandler(t *testing.T) http.Handler {
 
 // hub simulates the Hub device surface: transport discovery plus a
 // WebSocket connection that issues hardware frames at the daemon.
-func hub(t *testing.T, token string, requests []string, retired bool) *httptest.Server {
+func hub(t *testing.T, token string, requests []string, retired bool, after ...func(context.Context, *websocket.Conn)) *httptest.Server {
 	t.Helper()
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -131,6 +132,9 @@ func hub(t *testing.T, token string, requests []string, retired bool) *httptest.
 					}
 				}
 			}
+			for _, check := range after {
+				check(ctx, conn)
+			}
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -149,11 +153,24 @@ func TestDialAnswersHubHardwareRequestsOnTheDeviceConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hub := hub(t, token, []string{"hardware.get_snapshot", "hardware.get_status", "hardware.bogus_op"}, false)
-	defer hub.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	surfaces := hardwareSurfaces{monitor: fixedMonitorHandler(t)}
+	config := filepath.Join(dir, "services.json")
+	live := newServiceRuntime(config, false, nil, nil, controlpb.ControllerRole_CONTROLLER_ROLE_REBECCA, validator)
+	go live.watch(ctx)
+	hub := hub(t, token, []string{"hardware.get_snapshot", "hardware.get_status", "hardware.bogus_op"}, false,
+		func(_ context.Context, conn *websocket.Conn) {
+			if err := writePrivate(config, []byte(`{"version":1,"services":[{"id":"engine","name":"Engine","isLlm":true,"endpoint":"http://127.0.0.1:8081","commands":{"start":"exit 1","stop":"exit 1","status":"exit 3"}}]}`)); err != nil {
+				t.Error(err)
+				return
+			}
+			_, raw, err := conn.Read(ctx)
+			if err != nil || !strings.Contains(string(raw), `"control":true`) || !strings.Contains(string(raw), `"op":"engine.capabilities"`) || !strings.Contains(string(raw), `"id":"engine"`) {
+				t.Errorf("no hot reload announcement on original socket: %s (%v)", raw, err)
+			}
+		})
+	defer hub.Close()
+	surfaces := hardwareSurfaces{monitor: fixedMonitorHandler(t), live: live}
 	done := make(chan error, 1)
 	go func() {
 		// One session suffices: the Hub ends it by closing, after which the

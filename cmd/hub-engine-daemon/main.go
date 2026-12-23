@@ -32,7 +32,6 @@ import (
 	"buf.build/go/protovalidate"
 	"connectrpc.com/connect"
 	controlv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
-	controlv1connect "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1/controlv1connect"
 	monitorv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1"
 	monitorv1connect "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
 
@@ -252,7 +251,7 @@ func main() {
 	// route — timeouts and backoff, never a downgrade to the bootstrap URL.
 	if hubURL := strings.TrimRight(os.Getenv("HUB_ENGINE_HUB_URL"), "/"); hubURL != "" {
 		stateFile := enrollmentStatePath("hub-engine-daemon")
-		dialSurfaces := hardwareSurfaces{monitor: surfaces.monitor, control: surfaces.control, engines: surfaces.engines}
+		dialSurfaces := surfaces.hardware()
 		go func() {
 			if err := dialHub(context.Background(), hubURL, stateFile, dialSurfaces, validator, nil); err != nil && !errors.Is(err, context.Canceled) {
 				log.Printf("hub dial loop with %s stopped: %v", hubURL, err)
@@ -323,43 +322,45 @@ func engineSurfaces(host devicecompat.HostID, monitorOnly bool, validator protov
 		// or expose inference (even if controller variables are configured).
 		return surfaces, nil
 	}
-	configPath, err := servicesConfigPath()
-	if err != nil {
-		return compatSurfaces{}, err
+	fallback, fallbackErr := readOnlyEngine(host)
+	path := servicesWatchPath()
+	if path == "" {
+		surfaces.data = fallback
+		return surfaces, fallbackErr
 	}
-	if configPath != "" {
-		unified := monitorConfig.MemoryArchitecture == monitorv1.MemoryArchitecture_MEMORY_ARCHITECTURE_UNIFIED
-		cfg, err := readServices(configPath, unified)
-		if err != nil {
-			return compatSurfaces{}, err
-		}
-		manager := newServices(cfg, memoryReader(hardwaremonitor.NewCollector(monitorConfig), unified))
-		surfaces.data = manager
-		surfaces.engines = []engineAnnouncement{}
-		for i, s := range cfg.Services {
-			if s.IsLLM {
-				surfaces.engines = append(surfaces.engines, engineAnnouncement{ID: s.ID, Name: s.Name})
-			}
-			go manager.watch(context.Background(), i)
-		}
-		role := controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA
-		if host == devicecompat.HostSpark {
-			role = controlv1.ControllerRole_CONTROLLER_ROLE_SPARK_HEAD
-		}
-		_, surfaces.control = controlv1connect.NewHardwareControlServiceHandler(&controlService{manual: manager, role: role, validator: validator})
-		return surfaces, nil
+	unified := monitorConfig.MemoryArchitecture == monitorv1.MemoryArchitecture_MEMORY_ARCHITECTURE_UNIFIED
+	role := controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA
+	if host == devicecompat.HostSpark {
+		role = controlv1.ControllerRole_CONTROLLER_ROLE_SPARK_HEAD
 	}
+	live := newServiceRuntime(path, unified, memoryReader(hardwaremonitor.NewCollector(monitorConfig), unified), fallback, role, validator)
+	ctx := context.Background()
+	live.reload(ctx)
+	if live.manager == nil && fallbackErr != nil {
+		return compatSurfaces{}, fallbackErr
+	}
+	go live.watch(ctx)
+	surfaces.data, surfaces.live = live, live
+	return surfaces, nil
+}
+
+func readOnlyEngine(host devicecompat.HostID) (http.Handler, error) {
 	if host == "desktop" {
-		surfaces.data, err = desktopEngine()
-		return surfaces, err
+		engine, err := desktopEngine()
+		if err != nil {
+			return nil, err
+		}
+		return engine, nil
 	}
 	compat, err := devicecompat.New(host, "127.0.0.1")
 	if err != nil {
-		return compatSurfaces{}, err
+		return nil, err
 	}
-	surfaces.data = compat.Handler()
 	if fixed := os.Getenv("HUB_ENGINE_STATIC_PROFILE"); fixed != "" {
-		return surfaces, compat.SetProfile(fixed)
+		if err := compat.SetProfile(fixed); err != nil {
+			return nil, err
+		}
+		return compat.Handler(), nil
 	}
 	// Keep inference reachable when one existing backend can be identified.
 	// Never start, stop, or reconfigure a service in this read-only path.
@@ -373,7 +374,7 @@ func engineSurfaces(host devicecompat.HostID, monitorOnly bool, validator protov
 			time.Sleep(5 * time.Second)
 		}
 	}()
-	return surfaces, nil
+	return compat.Handler(), nil
 }
 
 func environmentConfig() (hardwaremonitor.Config, error) {

@@ -46,6 +46,30 @@ type hardwareSurfaces struct {
 	engines []engineAnnouncement
 	monitor http.Handler // nil on a host whose collector is unavailable
 	control http.Handler // nil without the control role
+	live    *serviceRuntime
+}
+
+func (s hardwareSurfaces) current() (hardwareSurfaces, <-chan struct{}) {
+	if s.live == nil {
+		return s, nil
+	}
+	live := s.live
+	live.mu.RLock()
+	defer live.mu.RUnlock()
+	s.engines = live.engines
+	s.control = nil
+	if live.control != nil {
+		s.control = http.HandlerFunc(live.serveControl)
+	}
+	return s, live.changed
+}
+
+func (s hardwareSurfaces) announce(ctx context.Context, conn *websocket.Conn) (<-chan struct{}, error) {
+	current, changed := s.current()
+	return changed, sendFrame(ctx, conn, map[string]any{
+		"v": 1, "type": "event", "op": "engine.capabilities",
+		"monitor": current.monitor != nil, "control": current.control != nil, "engines": current.engines,
+	})
 }
 
 // devicePlaneDial routes one TCP connection to the Hub device surface. On a
@@ -156,16 +180,31 @@ func runDialSession(ctx context.Context, hubURL, stateFile string, surfaces hard
 	conn.SetReadLimit(dialMaxFrameBytes)
 	sessionCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err := sendFrame(sessionCtx, conn, map[string]any{
-		"v": 1, "type": "event", "op": "engine.capabilities",
-		"monitor": surfaces.monitor != nil, "control": surfaces.control != nil, "engines": surfaces.engines,
-	}); err != nil {
+	changed, err := surfaces.announce(sessionCtx, conn)
+	if err != nil {
 		return err
 	}
 	if err := sendFrame(sessionCtx, conn, map[string]any{
 		"v": 1, "type": "event", "op": "gateway.revision", "revision": fleetGatewayRevision(),
 	}); err != nil {
 		return err
+	}
+	if changed != nil {
+		go func(changed <-chan struct{}) {
+			for {
+				select {
+				case <-sessionCtx.Done():
+					return
+				case <-changed:
+					var err error
+					changed, err = surfaces.announce(sessionCtx, conn)
+					if err != nil {
+						cancel() // Wake the reader so the normal retry can reconnect.
+						return
+					}
+				}
+			}
+		}(changed)
 	}
 	for {
 		_, raw, err := conn.Read(sessionCtx)
@@ -203,6 +242,7 @@ func sendFrame(ctx context.Context, conn *websocket.Conn, frame any) error {
 // reply is validated against the shared contract before it is relayed.
 func answerHardwareRequest(ctx context.Context, surfaces hardwareSurfaces, validator protovalidate.Validator,
 	id, op string, params json.RawMessage) map[string]any {
+	surfaces, _ = surfaces.current()
 	// A frame error carries the Connect code plus, when the device answered
 	// with a safe business message (operation_pending), that detail: the Hub
 	// restores HTTP semantics from the pair, because every control refusal

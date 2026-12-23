@@ -24,19 +24,27 @@ import (
 )
 
 type compatSurfaces struct {
-	engines                []engineAnnouncement
 	data, monitor, control http.Handler
+	live                   *serviceRuntime
 }
 
-// Workers share the handlers (and thus the controller), not their credentials.
+func (s compatSurfaces) hardware() hardwareSurfaces {
+	return hardwareSurfaces{monitor: s.monitor, control: s.control, live: s.live}
+}
+
+// Workers share the handlers (and thus the service runtime), not credentials.
 func (s compatSurfaces) bind(data func() []string, monitor, control func() string) http.Handler {
 	mux := http.NewServeMux()
 	if s.monitor != nil && monitor != nil {
 		mux.Handle(monitorv1connect.HardwareMonitorServiceGetSnapshotProcedure, bearerGuard(monitor, s.monitor))
 	}
-	if s.control != nil && control != nil {
-		mux.Handle(controlv1connect.HardwareControlServiceGetStatusProcedure, bearerGuard(control, s.control))
-		mux.Handle(controlv1connect.HardwareControlServiceSetModeProcedure, bearerGuard(control, s.control))
+	controlHandler := s.control
+	if s.live != nil {
+		controlHandler = http.HandlerFunc(s.live.serveControl)
+	}
+	if controlHandler != nil && control != nil {
+		mux.Handle(controlv1connect.HardwareControlServiceGetStatusProcedure, bearerGuard(control, controlHandler))
+		mux.Handle(controlv1connect.HardwareControlServiceSetModeProcedure, bearerGuard(control, controlHandler))
 	}
 	if s.data != nil {
 		mux.Handle("/", dataPlaneGuard(data, s.data))
@@ -330,7 +338,7 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 	target.route = route
 	go func() {
 		err := dialHub(nodeCtx, manifest.Identity.BootstrapURL, target.StateFile,
-			hardwareSurfaces{monitor: shared.monitor, control: shared.control, engines: shared.engines}, validator, route)
+			shared.hardware(), validator, route)
 		if errors.Is(err, errCredentialRetired) && nodeCtx.Err() == nil {
 			markRevoked()
 			return

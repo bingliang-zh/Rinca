@@ -7,8 +7,9 @@ Hub also serves it at `/engine/services/SKILL.md`, with the
 checks the existing host, asks which services to manage, and prepares one file at
 `$HOME/.config/rinca/engine-services.json` on Linux, or
 `$HOME/.hub-engine-daemon-desktop/engine-services.json` on macOS and Windows
-(use the private directory created by enrollment). Restart only the engine daemon to
-activate the confirmed config; no re-enrollment is needed.
+(use the private directory created by enrollment). The running daemon detects
+valid changes after outstanding service operations finish; no restart or
+re-enrollment is needed. Invalid updates leave the last valid configuration in place.
 
 For manual editing, use the [dedicated GPU](templates/config.example.json) or
 [unified memory](templates/config.unified.example.json) examples. Their names,

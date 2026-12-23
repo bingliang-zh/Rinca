@@ -217,6 +217,17 @@ func (m *serviceManager) watch(ctx context.Context, i int) {
 	}
 }
 
+func (m *serviceManager) hasPending() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, busy := range m.busy {
+		if busy {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *serviceManager) apply(a *pb.ServiceAction) (*pb.Operation, string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

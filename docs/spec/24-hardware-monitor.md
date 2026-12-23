@@ -102,8 +102,13 @@ interactive or non-interactive inference enrollment without either config,
 the final line shows the path and the token-free, static Engine Services Skill
 on the enrolling Hub. The Skill inventories the host read-only, proposes service
 entries and writes validated JSON only after operator confirmation. It does not
-run start/stop commands or restart the daemon. A daemon-only restart activates
-the file without re-enrollment. Service controls are the only supported way to
+run start/stop commands or restart the daemon. The running daemon polls the
+one configured path (including when initially absent). It validates each changed
+file before swapping the active configuration. An invalid or unreadable file
+keeps the previous configuration; a removed file disables service controls.
+A swap waits for in-flight service operations to finish. Already accepted
+inference requests keep their original handler. The daemon publishes its new
+capabilities on each existing Hub connection; no restart or re-enrollment. Service controls are the only supported way to
 mutate inference hardware from the Hub. Absent: no control UI or hardware
 control surface; telemetry and read-only routing to an existing inference backend
 remain available. Present: validate at daemon startup and expose independent
@@ -135,7 +140,8 @@ Additional endpoints use stable service IDs under the same authenticated origin,
 not new device registrations. No failover by position when an engine stops.
 Each gets its own model catalog, metrics window and unchanged stacked inference
 card. Health service/backend precede known model owners; otherwise show Unknown.
-Never fabricate missing rates, capacities or context. Re-read config on restart.
+Never fabricate missing rates, capacities or context. Hot reload invalidates the
+Hub catalog for affected engine routes, including an unchanged ID at a new port.
 
 ### Wire Contract, Agent Revision, and Release Gate
 

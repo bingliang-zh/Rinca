@@ -61,15 +61,15 @@ func TestDesktopServicesAfterEnrollment(t *testing.T) {
 	if err := writePrivate(filepath.Join(root, "runtime.json"), []byte(`{"Name":"test","Memory":"host-only","LocalPort":8080}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := configureDesktop(root, "desktop-run"); err != nil || os.Getenv("HUB_ENGINE_SERVICES_CONFIG") != "" {
-		t.Fatalf("missing config should preserve plain desktop engine: %v", err)
-	}
 	path := desktopServicesPath(root)
+	if err := configureDesktop(root, "desktop-run"); err != nil || servicesWatchPath() != path {
+		t.Fatalf("desktop did not subscribe to the missing config path: %v", err)
+	}
 	if err := writePrivate(path, []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
 	if err := configureDesktop(root, "desktop-run"); err != nil || os.Getenv("HUB_ENGINE_SERVICES_CONFIG") != path || desktopServicesHint(root, "https://hub.example") != "" {
-		t.Fatalf("desktop restart did not select the new config: %v", err)
+		t.Fatalf("desktop did not keep watching the same path after the file appeared: %v", err)
 	}
 }
 

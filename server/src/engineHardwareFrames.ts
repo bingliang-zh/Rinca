@@ -11,6 +11,8 @@ import { onApiKeyChange } from './auth';
 import { getDb } from './db';
 import { authenticateDeviceConnection } from './fleetDevices';
 import { fleetConnections, type FleetConnection } from './fleetConnections';
+import { engineEndpointId } from './engineEndpointId';
+import { clearSelfHostEndpointCatalog } from './providerCatalog';
 
 /**
  * Engine devices answer Hub requests on the device-initiated connection
@@ -191,9 +193,17 @@ export function attachEngineHardware(
           // plane and cannot opt into control by announcing an older capability.
           connection.controlCapable = frame.control && !!db.prepare(`SELECT 1 FROM engine_devices
             WHERE id = ? AND hardware_origin IS NOT NULL`).get(deviceId);
+          const previousEngines = connection.engines;
           connection.engines = connection.controlCapable ? readEngines(frame.engines) : undefined;
+          if (previousEngines || connection.engines) {
+            const parent = engineEndpointId(deviceId);
+            clearSelfHostEndpointCatalog(parent);
+            // The same declared ID can now route to a different local port.
+            const children = [...(previousEngines?.slice(1) ?? []), ...(connection.engines?.slice(1) ?? [])];
+            for (const id of new Set(children.map(child => child.id))) clearSelfHostEndpointCatalog(`${parent}:${id}`);
+          }
           if (connection.controlCapable) {
-            // Enrollment grants mode control automatically once the authenticated
+            // Enrollment grants service control automatically once the authenticated
             // device announces a usable control surface. A deliberate Admin
             // revocation is sticky across reconnects until explicitly re-granted.
             db.prepare(`UPDATE engine_devices SET control_enabled = 1

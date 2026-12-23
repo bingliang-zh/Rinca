@@ -52,14 +52,14 @@ func (b budget) message() *pb.MemoryBudget {
 	return &pb.MemoryBudget{RamMiB: b["ramMiB"], VramMiB: b["vramMiB"], UnifiedMiB: b["unifiedMiB"]}
 }
 
-func servicesConfigPath() (string, error) {
+func servicesWatchPath() string {
 	if path := os.Getenv("HUB_ENGINE_SERVICES_CONFIG"); path != "" {
-		return path, nil
+		return path
 	}
 	if runtime.GOOS != "linux" {
-		return "", nil
+		return ""
 	}
-	return existingServicesConfig(privatefs.UserPath(".config/rinca/engine-services.json"))
+	return privatefs.UserPath(".config/rinca/engine-services.json")
 }
 
 func existingServicesConfig(path string) (string, error) {
@@ -80,7 +80,10 @@ func readServices(path string, unified bool) (servicesConfig, error) {
 		return servicesConfig{}, errors.New("expected absolute services config path")
 	}
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || !trustedServiceConfig(path, info) || info.Size() > 1<<20 {
+	if err != nil {
+		return servicesConfig{}, err
+	}
+	if !info.Mode().IsRegular() || !trustedServiceConfig(path, info) || info.Size() > 1<<20 {
 		return servicesConfig{}, errors.New("services config must be a regular file not writable by group or others")
 	}
 	data, err := os.ReadFile(path)
