@@ -225,6 +225,7 @@ type controller interface {
 }
 
 type controlService struct {
+	manual     *serviceManager
 	controller controller
 	role       controlv1.ControllerRole
 	validator  protovalidate.Validator
@@ -247,6 +248,24 @@ func (a *controlService) statusMessage(ctx context.Context) (*controlv1.GetStatu
 }
 
 func (a *controlService) GetStatus(ctx context.Context, _ *connect.Request[controlv1.GetStatusRequest]) (*connect.Response[controlv1.GetStatusResponse], error) {
+	if a.manual != nil {
+		panel := a.manual.panel()
+		observed := &controlv1.ObservedState{Classification: controlv1.ModeClassification_MODE_CLASSIFICATION_UNKNOWN, Services: map[string]controlv1.ServiceState{}}
+		for _, row := range panel.Rows {
+			state := controlv1.ServiceState_SERVICE_STATE_UNSPECIFIED
+			if row.State == "running" {
+				state = controlv1.ServiceState_SERVICE_STATE_ACTIVE
+			} else if row.State == "stopped" {
+				state = controlv1.ServiceState_SERVICE_STATE_INACTIVE
+			}
+			observed.Services[row.Id] = state
+		}
+		status := &controlv1.GetStatusResponse{Role: a.role, Observed: observed, Panel: panel}
+		if err := a.validator.Validate(status); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.New("invalid_panel"))
+		}
+		return connect.NewResponse(status), nil
+	}
 	status, _, err := a.statusMessage(ctx)
 	if err != nil && connect.CodeOf(err) == connect.CodeInternal {
 		return nil, err
@@ -258,6 +277,16 @@ func (a *controlService) GetStatus(ctx context.Context, _ *connect.Request[contr
 }
 
 func (a *controlService) SetMode(ctx context.Context, req *connect.Request[controlv1.SetModeRequest]) (*connect.Response[controlv1.SetModeResponse], error) {
+	if a.manual != nil || req.Msg.Service != nil {
+		if a.manual == nil || req.Msg.Mode != 0 || req.Msg.ModeId != "" || req.Msg.Service == nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid_action"))
+		}
+		op, reason := a.manual.apply(req.Msg.Service)
+		if reason != "" {
+			return nil, connect.NewError(connect.CodeAborted, errors.New(reason))
+		}
+		return connect.NewResponse(&controlv1.SetModeResponse{Operation: op}), nil
+	}
 	mode := hardwarecontrol.RequestedMode(req.Msg)
 	record, alreadyActive, err := a.controller.SetMode(ctx, mode)
 	if err != nil {
@@ -370,7 +399,7 @@ func main() {
 	if hubURL := strings.TrimRight(os.Getenv("HUB_ENGINE_HUB_URL"), "/"); hubURL != "" {
 		stateFile := env("HUB_ENGINE_ENROLL_STATE_FILE",
 			"/home/bl/Services/hub-engine-daemon/enrollment.json")
-		dialSurfaces := hardwareSurfaces{monitor: surfaces.monitor, control: surfaces.control}
+		dialSurfaces := hardwareSurfaces{monitor: surfaces.monitor, control: surfaces.control, engines: surfaces.engines}
 		go func() {
 			if err := dialHub(context.Background(), hubURL, stateFile, dialSurfaces, validator, nil); err != nil && !errors.Is(err, context.Canceled) {
 				log.Printf("hub dial loop with %s stopped: %v", hubURL, err)
@@ -438,6 +467,28 @@ func engineSurfaces(host devicecompat.HostID, monitorOnly bool, validator protov
 	if monitorOnly {
 		// A worker must not load a controller, run its startup reconciliation,
 		// or expose inference (even if controller variables are configured).
+		return surfaces, nil
+	}
+	if path := os.Getenv("HUB_ENGINE_SERVICES_CONFIG"); path != "" {
+		unified := monitorConfig.MemoryArchitecture == monitorv1.MemoryArchitecture_MEMORY_ARCHITECTURE_UNIFIED
+		cfg, err := readServices(path, unified)
+		if err != nil {
+			return compatSurfaces{}, err
+		}
+		manager := newServices(cfg, memoryReader(hardwaremonitor.NewCollector(monitorConfig), unified))
+		surfaces.data = manager
+		surfaces.engines = []engineAnnouncement{}
+		for i, s := range cfg.Services {
+			if s.IsLLM {
+				surfaces.engines = append(surfaces.engines, engineAnnouncement{ID: s.ID, Name: s.Name})
+			}
+			go manager.watch(context.Background(), i)
+		}
+		role := controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA
+		if host == devicecompat.HostSpark {
+			role = controlv1.ControllerRole_CONTROLLER_ROLE_SPARK_HEAD
+		}
+		_, surfaces.control = controlv1connect.NewHardwareControlServiceHandler(&controlService{manual: manager, role: role, validator: validator})
 		return surfaces, nil
 	}
 	compat, err := devicecompat.New(host, "127.0.0.1")

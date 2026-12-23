@@ -164,7 +164,9 @@ flowchart TB
     hw_agents["Hardware agent(s)<br/>monitor + control, systemd unit or unprivileged Docker sidecar<br/>/:/host ro bind + HARDWARE_AGENT_ROOTFS<br/>per-host token, Connect-only contract routes"]
     hw_control_agents["Hardware Control agents<br/>separate least-privilege service-control boundary<br/>Rebecca, Spark worker, Spark 2 head<br/>token-authenticated status + fixed mode operations"]
     compat_agent["hub-engine-daemon (Rebecca or Spark)<br/>systemd user service; tailnet :8192 inference only<br/>device token + per-pairing provider API key"]
-    compat_engine["Local Strata, Basalt or TensorFold engine"]
+    compat_engine["Local LLM endpoints<br/>Strata, Basalt, TensorFold, vLLM, SGLang, llama.cpp or Unknown"]
+    host_services["Optional host config.json<br/>service commands + memoryBudget estimates"] --> compat_agent
+    compat_agent -->|manual service ID + start or stop| local_services["Host-managed workloads"]
     private_targets["vLLM / search endpoints<br/>private host or tunnel targets"]
   end
 
@@ -461,7 +463,7 @@ flowchart TB
   hw_worker --> hw_poller
   hw_poller -- "telemetry samples,<br/>7-day retention" --> db
   admin_spa -- "Realtime + History<br/>through authenticated Admin APIs" --> hw_poller
-  admin_spa -- "Mode switches + operation state<br/>through Admin session + CSRF" --> hw_control
+  admin_spa -- "Manual service controls or legacy modes<br/>through Admin session + CSRF" --> hw_control
   hw_agents -. "host-local read-only metrics" .-> private_targets
   hw_config -- "stable endpoint bindings only" --> inference_worker
   endpoint_registry --> inference_worker

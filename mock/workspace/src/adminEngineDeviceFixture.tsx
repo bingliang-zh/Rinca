@@ -56,7 +56,8 @@ const topology: HardwareTopologyResponse = {
   targets: [{ id: 'rebecca', label: 'Rebecca', groupId: 'rebecca', role: 'Standalone host', filesystems: ['/'] }],
 };
 
-function mockAdmin(authenticated: boolean) {
+function mockAdmin(authenticated: boolean, manual?: HardwareControlStatus['panel']) {
+  const panel = manual && structuredClone(manual);
   const originalFetch = window.fetch;
   const OriginalEvents = window.EventSource;
   const enrollments: EngineEnrollmentsSnapshot = { enabled: true, enrollments: [] };
@@ -81,7 +82,14 @@ function mockAdmin(authenticated: boolean) {
     if (path === '/health') return Response.json({ accessMode: authenticated ? 'authenticated' : 'trusted-lan' });
     if (path === '/admin/api/csrf') return Response.json({ csrfToken: 'story-csrf' });
     if (path === '/admin/api/hardware/topology') return Response.json(topology);
-    if (path === '/admin/api/hardware/control') return Response.json({ enabled: true, targets: [deviceControl('strata')] });
+    if (path === '/admin/api/hardware/control') return Response.json({ enabled: true, targets: [{ ...deviceControl('strata'), panel }] });
+    if (panel && path === '/admin/api/hardware/control/rebecca' && init?.method === 'POST') {
+      const { service } = JSON.parse(String(init.body));
+      const row = panel.rows.find(r => r.id === service.id)!;
+      row.state = service.action === 'start' ? 'starting' : 'stopping';
+      setTimeout(() => { row.state = service.action === 'start' ? 'running' : 'stopped'; }, 1200);
+      return Response.json({ operation: { state: 'pending' } }, { status: 202 });
+    }
     if (path === '/admin/api/hardware/status') {
       const target = deviceTarget();
       return Response.json({ enabled: true, generatedAt: target.collectedAt!, scope: { id: 'fleet', label: 'All hardware', kind: 'fleet' },
@@ -112,16 +120,16 @@ function mockAdmin(authenticated: boolean) {
   };
 }
 
-export function MockAdminEngineDevice({ authenticated = false }: { authenticated?: boolean }) {
+export function MockAdminEngineDevice({ authenticated = false, manual }: { authenticated?: boolean; manual?: HardwareControlStatus['panel'] }) {
   const [ready, setReady] = useState(false);
   const [router] = useState(() => createMemoryRouter([{
     element: <PageLoadingProvider><UnsavedChangesProvider><Layout /><TooltipLayer /></UnsavedChangesProvider></PageLoadingProvider>,
     children: [{ path: '/hardware', element: <HardwareMonitor /> }],
   }], { basename: '/admin', initialEntries: ['/admin/hardware?scope=fleet&series=summary-and-targets&range=24h'] }));
   useLayoutEffect(() => {
-    const cleanup = mockAdmin(authenticated);
+    const cleanup = mockAdmin(authenticated, manual);
     setReady(true);
     return cleanup;
-  }, [authenticated]);
+  }, [authenticated, manual]);
   return ready && <RouterProvider router={router} />;
 }

@@ -46,13 +46,23 @@ flowchart LR
   Installer -->|script, binary, then enroll| Hub
   Daemon[hub-engine-daemon] -->|persistent outbound connection: monitor, control, events| Hub
   Hub -->|"inference HTTP over the mode network: tailnet or LAN, :8192"| Daemon
-  Daemon -->|loopback| Engine
+  Daemon -->|loopback per service| Engine[Local LLM endpoints]
+  Local[Optional service config.json] --> Daemon
   Hub --> DB[(Engine enrollment, device, and endpoint records)]
 ```
 
 ## Modes and rolling upgrade
 
-The agent's `GetStatus.modes` is the selectable catalog; the agent validates
+With the [manual configuration](24-hardware-monitor.md#opt-in-manual-services-config-v1),
+`engine.capabilities.engines` lists ordered LLM IDs and names only. Null/absent
+means legacy. Empty means no inference endpoint. `GetStatus.panel` replaces
+`modes` and `SetMode.service` takes `{id, action}` instead of a mode. Never mix
+the two. The Hub resolves child IDs `engine:<enrollment>:<service>` only from
+the current connection. They inherit the parent address, scope and credential,
+with a `/services/<service>` path. Stopping a worker does not reassign IDs.
+The existing model selector and duplicate-model rules still apply.
+
+Without a manual configuration, the agent's `GetStatus.modes` is the selectable catalog; the agent validates
 `SetMode`. Rebecca offers `strata`, `strata-comfyui`, `tensorfold`, and
 `basalt`; Spark offers `glm` and `dsv41`. The profile table supplies model
 facts, dialects and telemetry. Verified transitions update the profile in

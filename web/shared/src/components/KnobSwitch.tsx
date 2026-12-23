@@ -28,7 +28,7 @@ import styles from './KnobSwitch.module.css';
  *    would fire twice (net no-op).
  * The focus ring lands on the knob face.
  */
-export type KnobSwitchSize = 'default' | 'wide';
+export type KnobSwitchSize = 'default' | 'wide' | 'compact';
 export type KnobSwitchSide = 'left' | 'right';
 
 export function KnobSwitch({
@@ -79,7 +79,7 @@ export function KnobSwitch({
       onClick={handleRootClick}
     >
       <Switch
-        className={[styles.switch, size === 'wide' && styles.wide, checkedSide === 'right' && styles.right].filter(Boolean).join(' ')}
+        className={[styles.switch, size === 'wide' && styles.wide, size === 'compact' && styles.compact, checkedSide === 'right' && styles.right].filter(Boolean).join(' ')}
         checked={checked}
         disabled={disabled}
         onChange={() => onToggle(!checked)}

@@ -85,6 +85,37 @@ async function connectDaemon(token: string, handlers: Record<string, () => unkno
 
 const settled = (ms = 60) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
+it('shares one enrollment across independent model routes and accepts only declared service actions', async () => {
+  const { id, token } = await enrollEngineDevice('multi');
+  let running = false, free = 4096;
+  const { socket, ops } = await connectDaemon(token, {
+    'hardware.get_status': () => ({ ...statusResult(), modes: [], panel: {
+      pools: [{ kind: 'unifiedMiB', total: 128000, free }],
+      rows: [{ id: 'second', name: 'Second', isLlm: true, state: running ? 'running' : 'stopped', memoryBudget: { unifiedMiB: 2048 } }],
+    } }),
+    'hardware.set_mode': () => ({ operation: { id: 'op', phase: 'start', state: running ? 'OPERATION_STATE_COMPLETE' : 'OPERATION_STATE_PENDING' } }),
+  });
+  try {
+    socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: true,
+      engines: [{ id: 'primary', name: 'Primary' }, { id: 'second', name: 'Second' }] }));
+    await settled();
+    const endpoints = await import('../src/selfHostEndpoints');
+    const rows = endpoints.listSelfHostEndpointRecords();
+    expect(rows.map(r => r.id)).toEqual([`engine:${id}`, `engine:${id}:second`]);
+    expect(endpoints.getSelfHostEndpointRecord(rows[1].id)?.baseUrl).toBe(`${rows[0].baseUrl}/services/second`);
+    const control = await import('../src/hardwareControl');
+    const target = (await control.getHardwareControlStatus()).targets[0];
+    expect(target.panel?.rows[0].memoryBudget.unifiedMiB).toBe(2048);
+    await expect(control.startServiceOperation(target.targetId, { id: 'unknown', action: 'start' })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(control.startServiceOperation(target.targetId, { id: 'second', action: 'start' })).resolves.toMatchObject({ state: 'pending' });
+    free = 512;
+    await expect(control.startServiceOperation(target.targetId, { id: 'second', action: 'start' })).rejects.toMatchObject({ statusCode: 409 });
+    running = true;
+    await expect(control.startServiceOperation(target.targetId, { id: 'second', action: 'start' })).resolves.toMatchObject({ state: 'complete' });
+    expect(ops.filter(op => op === 'hardware.set_mode')).toHaveLength(2);
+  } finally { socket.close(); await settled(); }
+});
+
 it('requests snapshots over the device connection and validates the contract', async () => {
   const { id, token } = await enrollEngineDevice('spark-snap');
   const { socket, ops } = await connectDaemon(token, { 'hardware.get_snapshot': snapshotResult });

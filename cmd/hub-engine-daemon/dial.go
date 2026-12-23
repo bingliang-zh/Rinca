@@ -37,7 +37,13 @@ const (
 // hardwareSurfaces are the local Connect handlers the dialer proxies into —
 // the same handlers the :8192 listener serves, minus the bearer guard (the
 // dialer authenticates with the device token at the Hub instead).
+type engineAnnouncement struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type hardwareSurfaces struct {
+	engines []engineAnnouncement
 	monitor http.Handler // nil on a host whose collector is unavailable
 	control http.Handler // nil without the control role
 }
@@ -152,7 +158,7 @@ func runDialSession(ctx context.Context, hubURL, stateFile string, surfaces hard
 	defer cancel()
 	if err := sendFrame(sessionCtx, conn, map[string]any{
 		"v": 1, "type": "event", "op": "engine.capabilities",
-		"monitor": surfaces.monitor != nil, "control": surfaces.control != nil,
+		"monitor": surfaces.monitor != nil, "control": surfaces.control != nil, "engines": surfaces.engines,
 	}); err != nil {
 		return err
 	}

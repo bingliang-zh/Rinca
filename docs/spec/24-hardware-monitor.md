@@ -175,6 +175,40 @@ host. Mode completion is based on inference service readiness and observed
 mode. The existing mode IDs remain unchanged for compatibility with deployed
 Hub and agent versions.
 
+### Opt-in manual services (config v1)
+
+`HUB_ENGINE_SERVICES_CONFIG` points at a single host-owned absolute `config.json`
+([schema and examples](../../deploy/host-services/README.md)). Absent: preserve
+legacy profiles and mode switching. Present: validate at daemon startup, replace
+mode control with independent switches, never run mode reconciliation. Monitor-only
+workers never load it. The Hub sends only a service ID and start/stop through the
+existing authorized control channel. Never send commands, local origins, output or
+secrets to the Hub. The local operator controls scripts and execution privileges.
+No auto-start, eviction, migration or process supervision. Closing the sheet
+neither cancels nor commits anything. Both device views retain the old switch for
+older agents. Unknown state is not stopped. Pending operations are observed via
+polling and bounded by timeout; a failed command must not assert a state change.
+
+**`memoryBudget` is only an estimate for Hub admission and display.** Neither
+it nor `headroom` changes server-side memory budgets, engine flags, cgroups,
+allocators or system limits. Before a start the device rechecks the same Hub
+policy against fresh telemetry and outstanding starts, under a shared lock across
+pairings. Never subtract running estimates from measured free memory. Host RAM
+and dedicated VRAM are independent; unified hosts count one shared pool once.
+Missing required readings block new starts, not stops. A repeated start on a
+running service needs no additional budget; the device still checks the current
+state under the lock before acknowledging the request. v1 targets one dedicated GPU;
+do not pool unrelated GPUs. Ungated services omit the budget.
+
+One registration owns several independent LLM routes. Only `isLlm: true`
+participates, regardless of endpoint presence. The first declared LLM retains
+the registered endpoint ID and root path for compatibility; keep it first.
+Additional endpoints use stable service IDs under the same authenticated origin,
+not new device registrations. No failover by position when an engine stops.
+Each gets its own model catalog, metrics window and unchanged stacked inference
+card. Health service/backend precede known model owners; otherwise show Unknown.
+Never fabricate missing rates, capacities or context. Re-read config on restart.
+
 ### Wire Contract, Agent Revision, and Release Gate
 
 TARGET: Both hardware agents are Go binaries, and the `.proto` files under
@@ -464,8 +498,9 @@ flowchart TB
 
   daemon["Enrolled hub-engine-daemon (61/63)<br/>persistent device-token connection<br/>monitor snapshots + control frames<br/>inference endpoint engine:&lt;uuid&gt; over the mode network :8192"]
   poller -- "GetSnapshot frames" --> daemon
-  route_control -- "mode catalog + commands as frames" --> daemon
-  daemon -- "auto-bound inference endpoint" --> endpoint_db
+  route_control -- "manual service actions or legacy mode frames" --> daemon
+  host_json["Optional config.json: headroom, memoryBudget, local commands"] --> daemon
+  daemon -- "one enrollment, independent LLM endpoints" --> endpoint_db
 
   subgraph net["Private-network boundary<br/>transport is deployment-specific"]
     tunnels["Per-host tunnels (Sailor reference deployment)<br/>one independent FRP STCP tunnel per host<br/>one stcp visitor port per target on the hub host<br/>a failed tunnel degrades exactly one target"]

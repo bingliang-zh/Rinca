@@ -38,6 +38,7 @@ import { InferenceDeviceCard } from '../components/InferenceDeviceCard';
 import { EngineEnrollDialog, type EngineEnrollmentRow } from '../components/EngineEnrollDialog';
 import deviceStyles from '../components/InferenceDeviceCard.module.css';
 import { HardwareModeSwitch } from '../components/HardwareModeSwitch';
+import { ServiceControls } from '../components/ServiceControlPanel';
 import styles from './HardwareMonitor.module.css';
 
 type HardwareView = 'realtime' | 'history';
@@ -240,18 +241,25 @@ function DeviceLayoutControl({ layout, onChange }: { layout: 'cards' | 'list'; o
   </ToggleButtonGroup>;
 }
 
-function RealtimeTargets({ targets, responseAvailable, layout, controls, controlEnabled, controlStale, onSetMode }: {
+function RealtimeTargets({ targets, responseAvailable, layout, controls, controlEnabled, controlStale, onSetMode, onService }: {
+  onService: (targetId: string, id: string, action: 'start' | 'stop') => Promise<void>;
   targets: HardwareCurrentTarget[]; responseAvailable: boolean; layout: 'cards' | 'list';
   controls: HardwareControlStatus[]; controlEnabled: boolean; controlStale: boolean; onSetMode: (targetId: string, mode: string) => Promise<void>;
 }) {
   const byId = new Map(controls.map((control) => [control.targetId, control]));
+  function serviceControls(targetId: string) {
+    const status = byId.get(targetId);
+    if (!controlEnabled || !status?.panel) return null;
+    return <ServiceControls panel={status.panel} stale={controlStale || !status.enabled || !!status.errorCode}
+      onToggle={(id, action) => onService(targetId, id, action)} />;
+  }
   return (
     <>
       <section className="hardware-device-section" aria-label="Devices">
         {layout === 'cards' ? <div className={deviceStyles.deviceGrid}>
           {targets.map((target) => (
             <InferenceDeviceCard key={target.id} target={target} responseAvailable={responseAvailable}
-              controlStatus={byId.get(target.id) ?? null} controlEnabled={controlEnabled} controlStale={controlStale}
+              headStatus={serviceControls(target.id)} controlStatus={byId.get(target.id) ?? null} controlEnabled={controlEnabled} controlStale={controlStale}
               onSetMode={(mode) => onSetMode(target.id, mode)} />
           ))}
         </div> : <div className="hardware-table-wrap">
@@ -274,9 +282,9 @@ function RealtimeTargets({ targets, responseAvailable, layout, controls, control
               <tr key={target.id}>
                 <td>
                   <span className="hardware-device-name">
-                    {byId.has(target.id) && controlEnabled &&
+                    {serviceControls(target.id) ?? (byId.has(target.id) && controlEnabled &&
                       <HardwareModeSwitch targetId={target.id} status={byId.get(target.id) ?? null} stale={controlStale} enabled
-                        onSetMode={(mode) => onSetMode(target.id, mode)} />}
+                        onSetMode={(mode) => onSetMode(target.id, mode)} />)}
                     <TargetStatusDot target={target} />
                     <span>
                       <strong>{target.label}</strong>
@@ -723,7 +731,11 @@ export function HardwareMonitor() {
     controlRequestInFlight.current = true;
     try {
       const data = await api.hardwareControl();
-      setControlResult(data);
+      setControlResult(previous => ({ ...data, targets: data.targets.map(status => {
+        if (!status.errorCode) return status;
+        const panel = previous?.targets.find(t => t.targetId === status.targetId)?.panel;
+        return panel ? { ...status, panel } : status;
+      }) }));
       setControlStale(false);
     } catch {
       // Keep the last known snapshot so the switch stays visible but disabled while the
@@ -945,7 +957,10 @@ export function HardwareMonitor() {
                 <>
                   <RealtimeTargets targets={status.targets} responseAvailable={!statusError} layout={layout}
                     controls={controlResult?.targets ?? []} controlEnabled={controlResult?.enabled ?? false}
-                    controlStale={controlStale} onSetMode={setMode} />
+                    controlStale={controlStale} onSetMode={setMode} onService={async (targetId, id, action) => {
+                      try { await api.setHardwareService(targetId, id, action); }
+                      finally { await refreshControls(); }
+                    }} />
                 </>
               )}
             </>

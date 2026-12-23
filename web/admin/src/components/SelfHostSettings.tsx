@@ -93,8 +93,8 @@ export function SelfHostSettings({ onClose, onChanged }: { onClose: () => void; 
             {!endpoint.enabled ? 'Disabled' : endpoint.discoveryState === 'ready' ? 'Ready' : endpoint.discoveryState === 'empty' ? 'Empty' : endpoint.discoveryState === 'offline' ? 'Offline' : 'Needs ping'}</span>
           <div className={styles.actions}>
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void ping(endpoint)}>{busy ? 'Pinging…' : 'Ping'}</Button>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => openEditor(endpoint)}>Settings</Button>
-            {!endpoint.legacy && <Button variant="danger" size="sm" disabled={busy} onClick={() => remove(endpoint)}>Delete</Button>}
+            {!endpoint.parentEndpointId && <Button variant="outline" size="sm" disabled={busy} onClick={() => openEditor(endpoint)}>Settings</Button>}
+            {!endpoint.parentEndpointId && !endpoint.legacy && <Button variant="danger" size="sm" disabled={busy} onClick={() => remove(endpoint)}>Delete</Button>}
           </div>
         </div>)}</div>
         {!endpoints.length && readState.checkedAt && <p className={adminUI.emptyCell}>No self-host endpoints configured.</p>}

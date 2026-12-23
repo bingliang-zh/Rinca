@@ -1,3 +1,4 @@
+import { type ReactNode } from 'react';
 import { formatLocalDateTime24 } from '@hub/shared';
 import type { HardwareCurrentTarget, InferenceRate, InferenceSlot } from '../api';
 import type { HardwareControlStatus } from '../../../../server/src/hardwareControl';
@@ -193,9 +194,11 @@ function EngineSlot({ slot, responseAvailable }: { slot: InferenceSlot; response
   </section>;
 }
 
-export function InferenceDeviceCard({ target, responseAvailable = true, controlStatus, controlEnabled = false, controlStale = false, onSetMode }: {
+export function InferenceDeviceCard({ target, responseAvailable = true, controlStatus, controlEnabled = false, controlStale = false, onSetMode, headStatus }: {
   target: HardwareCurrentTarget; responseAvailable?: boolean;
   controlStatus?: HardwareControlStatus | null; controlEnabled?: boolean; controlStale?: boolean; onSetMode?: (mode: string) => Promise<void>;
+  /** Replaces the header mode switch area (e.g. the service-settings gear). */
+  headStatus?: ReactNode;
 }) {
   const s = target.summary;
   const memory = s.memory;
@@ -205,7 +208,7 @@ export function InferenceDeviceCard({ target, responseAvailable = true, controlS
       <CardStatus target={target} responseAvailable={responseAvailable} />
       <strong className={styles['device-name']}>{target.label}</strong>
     </div><div className={styles['device-head-status']}>
-      {controlStatus && onSetMode && <HardwareModeSwitch targetId={target.id} status={controlStatus ?? null} enabled={controlEnabled} stale={controlStale} onSetMode={onSetMode} />}
+      {headStatus ?? (controlStatus && onSetMode && <HardwareModeSwitch targetId={target.id} status={controlStatus ?? null} enabled={controlEnabled} stale={controlStale} onSetMode={onSetMode} />)}
     </div></header>
     <div className={styles['device-sensors']}>
       <div className={styles['device-activity']}>

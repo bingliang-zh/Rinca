@@ -72,6 +72,7 @@ export interface ProviderInfo {
 export type SelfHostDiscoveryState = 'unchecked' | 'ready' | 'empty' | 'offline';
 
 export interface SelfHostEndpointInfo {
+  parentEndpointId?: string;
   verification?: SelfHostVerifyResult & { checkedAt: string };
   id: string;
   name: string;
@@ -737,6 +738,9 @@ export const api = {
   pingService: (service: 'azure' | 'azure-speech' | 'breeze' | 'comfyui' | 'comfyui-ops', body: { foundryImageEndpoint?: string; foundryImageKey?: string; azureSpeechRegion?: string; azureSpeechKey?: string; breezeTtsBaseUrl?: string; comfyuiBaseUrl?: string; comfyuiOpsBaseUrl?: string; comfyuiOpsToken?: string }) => send<ServicePingResult>('POST', '/admin/api/services/ping', { service, ...body }),
   hardwareTopology: (signal?: AbortSignal) => get<HardwareTopologyResponse>('/admin/api/hardware/topology', signal),
   hardwareControl: (signal?: AbortSignal) => get<{ enabled: boolean; targets: HardwareControlStatus[] }>('/admin/api/hardware/control', signal),
+  setHardwareService: (targetId: string, id: string, action: 'start' | 'stop') => send<{ operation: { state: string } }>(
+    'POST', `/admin/api/hardware/control/${encodeURIComponent(targetId)}`, { service: { id, action } },
+  ),
   setHardwareMode: (targetId: string, mode: string) => send<{ operation: { id?: string; state: string; mode?: string } }>(
     'POST', `/admin/api/hardware/control/${encodeURIComponent(targetId)}`, { mode },
   ),

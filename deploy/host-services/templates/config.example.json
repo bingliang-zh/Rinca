@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "headroom": { "ramMiB": 8192, "vramMiB": 2048 },
+  "services": [
+    {
+      "id": "primary", "name": "Primary model", "isLlm": true,
+      "endpoint": "http://127.0.0.1:8080",
+      "memoryBudget": { "ramMiB": 8192, "vramMiB": 24576 },
+      "commands": {
+        "start": "systemctl --user start primary.service",
+        "stop": "systemctl --user stop primary.service",
+        "status": "systemctl --user is-active primary.service"
+      }
+    },
+    {
+      "id": "secondary", "name": "Second model", "isLlm": true,
+      "endpoint": "http://127.0.0.1:8081",
+      "memoryBudget": { "ramMiB": 16384, "vramMiB": 12288 },
+      "commands": {
+        "start": "~/services/secondary start",
+        "stop": "~/services/secondary stop",
+        "status": "~/services/secondary status"
+      }
+    },
+    {
+      "id": "speech", "name": "Speech", "isLlm": false,
+      "endpoint": "http://127.0.0.1:7860",
+      "commands": {
+        "start": "~/services/speech start",
+        "stop": "~/services/speech stop",
+        "status": "~/services/speech status"
+      }
+    }
+  ]
+}
