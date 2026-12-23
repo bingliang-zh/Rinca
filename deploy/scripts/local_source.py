@@ -6,7 +6,7 @@ import subprocess
 import sys
 import urllib.request
 
-from preview_artifacts import INSTALLERS, bundle_digest, fetch, identity, matches, pack, stamp
+from preview_artifacts import bundle_digest, fetch, identity, matches, pack, stamp
 
 
 def git(*args):
@@ -73,13 +73,7 @@ def resolve(root, commit, run_id, arch):
     (root / 'selection').write_text(f'{revision} {version} {target}\n')
 
 
-def build_installers(root, revision, version, target, platform, hub, pi):
-    import os
-    for name in INSTALLERS:
-        system, arch = name.removesuffix('.exe').split('-')[-2:]
-        subprocess.run(['go', 'build', '-trimpath', '-buildvcs=false', '-ldflags=-s -w',
-                        '-o', root / name, './cmd/hub-engine-daemon'], cwd=root / 'source',
-                       env=dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED='0'), check=True)
+def pack_installers(root, revision, version, target, platform, hub, pi):
     pack(root, revision, version, target, hub, pi)
     # Preview receipts describe linux/amd64. Local builds are native, and
     # the image IDs here are local config digests, not registry references.
@@ -91,4 +85,4 @@ def build_installers(root, revision, version, target, platform, hub, pi):
 
 if __name__ == '__main__':
     action, directory, *args = sys.argv[1:]
-    {'resolve': resolve, 'installers': build_installers}[action](Path(directory).resolve(), *args)
+    {'resolve': resolve, 'installers': pack_installers}[action](Path(directory).resolve(), *args)

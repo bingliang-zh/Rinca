@@ -146,7 +146,13 @@ local search to Exa (spec 22). Keep `docker-compose.local.yml` optional.
 Use an explicit successful `--artifact-run` or resolve `--commit` (default
 latest origin/main) and reuse a matching verified build. Only absence of a
 matching build permits a local build from the selected tree. Never replace
-a failed verification with compilation. Stage both images before downtime,
+a failed verification with compilation. Local compilation uses a temporary
+pinned Docker CLI image with Buildx and the local daemon's Unix socket. This
+is privileged daemon access: only trusted builds on a local Docker host are
+supported. Build Go installers in a separate BuildKit stage without that
+socket. Do not install or require host Go or Buildx. Check the builder before
+compilation; a verified artifact skips all build tooling. Stage both images
+before downtime,
 retain previous image IDs, use `.runtime/local-images.yml` and `up --no-build
 --pull never`. Preserve user files. On upgrade verify a backup before sync
 and stop the Hub for pending data migration. This is not a release flow.
