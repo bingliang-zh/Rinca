@@ -83,7 +83,7 @@ func configureController() (*hardwarecontrol.Controller, error) {
 	stateFile := strings.TrimSpace(os.Getenv("HARDWARE_CONTROL_STATE_FILE"))
 	strataConfig := firstNonEmpty(
 		os.Getenv("HARDWARE_CONTROL_STRATA_CONFIG"), os.Getenv("STRATA_CONFIG_FILE"),
-		"/home/bl/Services/strata-nvfp4-20261027/strata-nvfp4-coexist.json")
+		hardwarecontrol.DefaultStrataConfig())
 
 	readyTimeout := 900
 	if raw := strings.TrimSpace(os.Getenv("HARDWARE_CONTROL_READY_TIMEOUT_SECONDS")); raw != "" {
@@ -95,7 +95,7 @@ func configureController() (*hardwarecontrol.Controller, error) {
 	}
 	hardwarecontrol.StrataReadyTimeout = time.Duration(readyTimeout) * time.Second
 
-	basaltConfig := valueOr(os.Getenv("HARDWARE_CONTROL_BASALT_CONFIG"), hardwarecontrol.BasaltConfigPath)
+	basaltConfig := valueOr(os.Getenv("HARDWARE_CONTROL_BASALT_CONFIG"), hardwarecontrol.BasaltConfigPath())
 	// Modes-file steps rewrite the deployed config through BASALT_CONFIG so a
 	// test host can point the catalog at a stand-in file.
 	os.Setenv("BASALT_CONFIG", basaltConfig)
@@ -107,7 +107,7 @@ func configureController() (*hardwarecontrol.Controller, error) {
 		TensorFoldUnit: valueOr(os.Getenv("HARDWARE_CONTROL_TENSORFOLD_UNIT"), hardwarecontrol.TensorFoldUnit),
 		BasaltUnit:     env("DEVICE_BASALT_UNIT", hardwarecontrol.BasaltUnit),
 		BasaltConfig:   basaltConfig,
-		ModesFile:      valueOr(os.Getenv("HARDWARE_CONTROL_MODES_FILE"), hardwarecontrol.DefaultModesFile),
+		ModesFile:      valueOr(os.Getenv("HARDWARE_CONTROL_MODES_FILE"), hardwarecontrol.DefaultModesFile()),
 		Run:            commandRunner,
 		Endpoints: hardwarecontrol.Endpoints{
 			Systemctl:           valueOr(os.Getenv("HARDWARE_CONTROL_SYSTEMCTL"), hardwarecontrol.DefaultEndpoints.Systemctl),
@@ -402,8 +402,7 @@ func main() {
 	// that nonetheless carries a dial address reaches an address it cannot
 	// route — timeouts and backoff, never a downgrade to the bootstrap URL.
 	if hubURL := strings.TrimRight(os.Getenv("HUB_ENGINE_HUB_URL"), "/"); hubURL != "" {
-		stateFile := env("HUB_ENGINE_ENROLL_STATE_FILE",
-			"/home/bl/Services/hub-engine-daemon/enrollment.json")
+		stateFile := enrollmentStatePath("hub-engine-daemon")
 		dialSurfaces := hardwareSurfaces{monitor: surfaces.monitor, control: surfaces.control, engines: surfaces.engines}
 		go func() {
 			if err := dialHub(context.Background(), hubURL, stateFile, dialSurfaces, validator, nil); err != nil && !errors.Is(err, context.Canceled) {
@@ -417,9 +416,8 @@ func main() {
 	if hubURL := os.Getenv("HUB_ENGINE_HUB_URL"); hubURL != "" {
 		go func() {
 			target := enrollTarget{
-				HubURL: strings.TrimRight(hubURL, "/"),
-				StateFile: env("HUB_ENGINE_ENROLL_STATE_FILE",
-					"/home/bl/Services/hub-engine-daemon/enrollment.json"),
+				HubURL:    strings.TrimRight(hubURL, "/"),
+				StateFile: enrollmentStatePath("hub-engine-daemon"),
 			}
 			// An authoritative 401 from the Hub retires the stored device token
 			// locally (spec 63): the agent stops presenting it and waits for a

@@ -27,8 +27,10 @@ class Policy:
         while chunk := stream.read(1024 * 1024):
             data = tail + chunk
             folded = data.lower()
-            if any(term in folded for term in self.forbidden) or CREDENTIAL.search(data):
-                raise ValueError('private material found')
+            if any(term in folded for term in self.forbidden):
+                raise ValueError('site policy match')
+            if CREDENTIAL.search(data):
+                raise ValueError('built-in policy match')
             tail = data[-self.overlap:]
 
     def layer(self, path):
@@ -75,9 +77,14 @@ class Policy:
 if __name__ == '__main__':
     try:
         policy = Policy(os.environ.get('PUBLICATION_DENYLIST', ''))
-        hub, pi, bundle = map(Path, sys.argv[1:])
-        for image in (hub, pi):
-            policy.image(image)
-        policy.bundle(bundle)
+        if len(sys.argv) == 3 and sys.argv[1] == '--installers-only':
+            policy.bundle(Path(sys.argv[2]))
+            print('Verified uncompressed installers')
+        else:
+            hub, pi, bundle = map(Path, sys.argv[1:])
+            for image in (hub, pi):
+                policy.image(image)
+            policy.bundle(bundle)
+            print('Verified compressed installers and manifest')
     except Exception:
         sys.exit('Publication refused: missing policy, unsafe content or unreadable build output. Inspect privately.')
