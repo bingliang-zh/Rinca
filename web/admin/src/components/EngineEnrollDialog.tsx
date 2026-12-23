@@ -35,7 +35,6 @@ export function EngineEnrollDialog({
     <Modal open={open} onClose={onClose} title="Engine enrollment"
       actions={<Button onClick={onClose}>Close</Button>}>
       <div data-engine-enroll>
-        <p>Linux, macOS or Windows · x64 or ARM64</p>
         {enabled === false && <p>Enrollment tokens are unavailable on this Hub.</p>}
         {error && <p role="alert">{error}</p>}
 
