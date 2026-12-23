@@ -9,8 +9,8 @@ import unittest
 from uuid import uuid4
 
 
-IMAGE = os.environ.get('HUB_MATRIX_BACKUP_TEST_IMAGE')
-SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/deploy-matrix-local.sh'
+IMAGE = os.environ.get('HUB_LOCAL_BACKUP_TEST_IMAGE')
+SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/deploy-local.sh'
 
 
 def docker(*args, **kwargs):
@@ -18,12 +18,12 @@ def docker(*args, **kwargs):
                           capture_output=True, timeout=120, **kwargs)
 
 
-@unittest.skipUnless(IMAGE, 'Set HUB_MATRIX_BACKUP_TEST_IMAGE for real Docker backup checks')
-class MatrixBackupTest(unittest.TestCase):
+@unittest.skipUnless(IMAGE, 'Set HUB_LOCAL_BACKUP_TEST_IMAGE for real Docker backup checks')
+class LocalBackupTest(unittest.TestCase):
     def test_preserves_private_data_without_granting_host_read_access(self):
-        function = re.search(r'(?ms)^matrix_backup_archive\(\) \{\n.*?^\}', SCRIPT.read_text())
-        self.assertIsNotNone(function, 'Matrix must use the maintained ownership-safe archive function')
-        volume = 'hub-matrix-backup-test-' + uuid4().hex
+        function = re.search(r'(?ms)^local_backup_archive\(\) \{\n.*?^\}', SCRIPT.read_text())
+        self.assertIsNotNone(function, 'Local must use the maintained ownership-safe archive function')
+        volume = 'hub-local-backup-test-' + uuid4().hex
         docker('volume', 'create', volume)
         try:
             mount = f'type=volume,src={volume},dst=/source'
@@ -48,8 +48,8 @@ class MatrixBackupTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as temp:
                 archive = Path(temp) / 'service.tar.gz'
                 result = subprocess.run(
-                    ['bash', '-c', function.group() + '\nmatrix_backup_archive "$1" "$2" "$3"',
-                     'matrix-backup-test', source, IMAGE, str(archive)],
+                    ['bash', '-c', function.group() + '\nlocal_backup_archive "$1" "$2" "$3"',
+                     'local-backup-test', source, IMAGE, str(archive)],
                     capture_output=True, text=True, timeout=120)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 with tarfile.open(archive) as saved:

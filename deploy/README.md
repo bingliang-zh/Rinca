@@ -20,7 +20,7 @@ session is needed.
    developer emails, home paths and retired project identities). Never put
    the list in source control. No personal access token is needed.
 2. Run **Actions → Build Preview** on `main`. Use the full merged SHA, the
-   exact approved version (for Matrix, the `app-metadata.json` version at
+   exact approved version (for local auto-selection, the `app-metadata.json` version at
    that SHA) and `searxng-runtime` for the bundled Hub. Only a successful
    publication scan permits the workflow to upload anything to GHCR.
 3. For anonymous distribution the package owner must explicitly set all
@@ -33,25 +33,34 @@ session is needed.
    gate. See the [distribution contract](./SPEC.md#preview-build-and-distribution).
    Nothing is built on the deployment host, including during rollback.
 
-## Private Matrix verification
+## Private local installation
 
-From a clean checkout of the exact build revision, with `MATRIX_BASE_URL`
-set privately to the instance HTTPS origin:
+Run from a Git checkout **on the Docker host** with Bash, Python 3.9+, Docker
+Compose v2, curl, shasum, Go (local builds) and ORAS (published builds).
 
 ```bash
-bash deploy/scripts/deploy-matrix-local.sh --artifact-run RUN_ID
+# First install, only on an access-controlled LAN: disables authentication!
+bash deploy/scripts/deploy-local.sh --auth-mode off
+# Upgrade the same instance to latest origin/main
+bash deploy/scripts/deploy-local.sh
+# Alternative host layout: repeat both path options on upgrades
+bash deploy/scripts/deploy-local.sh --auth-mode off --service-root "$HOME/Services" --service-dir-name rinca-local
 ```
 
-The script checks the build receipt, downloads the OCI manifest and installers,
-pulls Hub and Pi by digest, verifies a stopped-Hub backup, syncs deployment
-files, migrates if needed and starts Compose without pulling or building.
-It keeps the image references in `.runtime/matrix-images.yml` (include that
-file after `docker-compose.matrix.yml` for subsequent Compose operations).
-The instance's `.env`, certificates, owner state and overrides stay private.
-`--local-images TAG` is a separate, explicit development path for existing
-`rinca-matrix-{hub,pi}:TAG` Linux amd64 images labelled with the HEAD revision;
-it cannot validate the Actions/GHCR path. There is no automatic fallback.
-See the [Matrix deployment contract](./SPEC.md#private-matrix-verification).
+Default directory: `$HOME/.rinca`. For `--auth-mode on`, provision managed
+[Headscale](headscale/README.md) and its five `.env` settings first. Use
+`--commit SHA` to pin a revision or `--artifact-run ID` to pin a verified
+Build Preview run. With no run, prefer a matching bundled build on amd64;
+otherwise compile both images and installers locally. Older revisions must
+support the chosen search backend. No SSH or proxy changes. A proxy needs
+its own upstream connection to the Hub (e.g. optional `docker-compose.local.yml`).
+
+`.env` records the explicit `TRUSTED_LAN_MODE` choice. Optional overrides:
+`HOST_PORT` (4002), `HOST_BIND` (127.0.0.1; keep loopback reachable),
+`PI_SEARCH_PROVIDER` (exa), `EXA_API_KEY` (blank uses hosted Exa MCP; queries
+leave the LAN), `PI_SEARXNG_BASE_URL` (optional for bundled SearXNG).
+Keep `.runtime` private and persistent. The generated `.runtime/local-images.yml`
+comes last in Compose file order. See the [local contract](./SPEC.md#private-local-installation).
 
 The old provider-specific TLS and reverse-proxy deployment files have been
 removed because they described a retired deployment path and referenced domains

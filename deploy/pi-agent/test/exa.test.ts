@@ -20,6 +20,18 @@ function installFetch(impl: (url: URL, init?: RequestInit) => Promise<Response>)
   });
 }
 
+it('uses keyless advanced MCP with filters and normalizes the SSE result', async () => {
+  installFetch(async (url, init) => {
+    expect(url.origin).toBe('https://mcp.exa.ai');
+    expect(new Headers(init?.headers).has('authorization')).toBe(false);
+    expect(JSON.parse(String(init?.body)).params.arguments).toMatchObject({ includeDomains: ['example.org'] });
+    const text = JSON.stringify({ results: [{ url: 'https://example.org/a', text: 'hello' }] });
+    return new Response(`event: message\ndata: ${JSON.stringify({ result: { content: [{ text }] } })}\n\n`);
+  });
+  expect(await searchExa({ ...BASE, apiKey: null, query: 'test', maxResults: 1, domains: ['example.org'] }))
+    .toMatchObject([{ snippet: 'hello' }]);
+});
+
 const BASE = {
   baseUrl: 'https://api.exa.ai',
   apiKey: 'exa-test-key',

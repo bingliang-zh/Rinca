@@ -139,7 +139,7 @@ textareas, engine switching, advanced defaults, history Resume and download.
 ### Accepted Matrix deployment: 2026-10-28
 
 - Matrix Hub: `https://ai.matrix.example.invalid/app/tts`, deployed with
-  `deploy-matrix-local.sh`; Hub and Pi agent health checks passed. Existing
+  the retired private deployment helper; Hub and Pi agent health checks passed. Existing
   trusted-LAN access and other services were retained. No version bump or tag.
 - Rebecca: `breeze-tts.service` enabled and active on `192.0.2.10:7860`.
   Health reported sample rate 24000; the model endpoint returned digest

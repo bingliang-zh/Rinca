@@ -1161,8 +1161,8 @@ size, block allocation, model, and concurrent workload.
 - Its root filesystem is read-only except for bounded tmpfs paths used for
   request-local runtime data.
 - Production and Preview use different internal tokens and containers.
-- SearXNG is the default search provider; the operator may select `exa`
-  with `PI_SEARCH_PROVIDER` (plus `EXA_API_KEY`), in which case queries
+- SearXNG is the general default; local installs default to `exa`.
+  With `PI_SEARCH_PROVIDER=exa` (optional `EXA_API_KEY`), queries
   leave the LAN to a hosted API and the bundled SearXNG supervisor skips
   launching its process entirely. The backend URL or API endpoint is
   operator-owned configuration; model/user text cannot select a URL.
@@ -1287,7 +1287,9 @@ are owned by `deploy/SPEC.md`; this document does not duplicate them.
 Search-backend selection is operator-owned environment configuration on the
 bridge: `PI_SEARCH_PROVIDER` (`searxng` default | `exa`),
 `PI_SEARXNG_BASE_URL` (searxng readiness), and `EXA_API_KEY` /
-`PI_EXA_BASE_URL` (exa readiness and gateway override). An unready selected
+`PI_EXA_BASE_URL` (keyed REST gateway override). Without a key use Exa's
+hosted advanced MCP tool with the same filters, deadlines and result limits.
+Never send custom gateway traffic to the hosted fallback. An unready selected
 provider keeps the bridge process up with `ready:false` (503) exactly as a
 missing SearXNG URL did before; an unknown provider name fails startup. The
 pi-web-access provider defaults follow the same knob: the image bakes both

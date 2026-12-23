@@ -187,12 +187,12 @@ shared deliberately.
 
 Matrix uses the transport contract in the owner spec's
 [Deployment Configuration](../../docs/spec/24-hardware-monitor.md#deployment-configuration).
-Its instance-owned `docker-compose.matrix.yml` includes the
+Its instance-owned `docker-compose.local.yml` includes the
 `hardware-monitor-visitors` service, whose listener ports feed both sections of
 `config.json`. The separate transport secret
 `.runtime/hardware-monitor-transport/frpc.toml` is mode `0600`, outside the
 Hub's read-only mount. Keep both runtime paths and the Matrix override when
-redeploying; `deploy-matrix-local.sh` already preserves them.
+redeploying; `deploy-local.sh` already preserves them.
 
 After initial setup, start the visitor service with the same Compose file set
 as the Matrix deploy script, then restart only the Hub to load its topology.

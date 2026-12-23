@@ -358,14 +358,8 @@ validation, and it runs in the same per-endpoint heavy-probe serialization
 lane as the direct near-limit probe so two cold large prefills never overlap
 on one GPU.
 
-TARGET: The long-prefill probe has a public-edge twin of identical size and
-shape that targets the instance's public, Cloudflare-fronted origin instead of
-loopback — the address real users reach. The public base resolves to
-`https://PUBLIC_DOMAIN`, with an explicit `PREFLIGHT_PUBLIC_BASE_URL`
-override, and when neither is configured the twin is reported as skipped with
-that reason instead of failing or being silently dropped. The twin carries its
-own case id and content anchor, so loopback and public results are reported
-independently.
+TARGET: Run the through-Hub long-prefill probe once via HTTP loopback on the
+Hub listener, independent of public DNS, TLS termination and proxy settings.
 
 TARGET: Full Self-host capability requests target the selected physical
 endpoint directly using its native wire API. Hub route behavior is tested
@@ -629,13 +623,7 @@ after each committed change; it owns only connection bookkeeping and no
 preflight state. It rejects client data frames. Ping/pong detects dead
 connections.
 
-Matrix's HTTPS and HTTP AI routes must preserve WebSocket upgrade headers
-while clearing ordinary HTTP connection headers, using the maintained
-`deploy/caddy/Caddyfile.matrix.example`. The local deployment script installs
-only the exact AI host routes, validates Caddy before reload, and preserves
-other sites. Acceptance requires an actual public-edge WebSocket snapshot,
-not just HTTP 200 from the SPA fallback. Trusted-LAN retains its explicit
-authentication exception; cross-origin WebSockets are still rejected.
+External reverse proxy testing is independent of local installation and Admin preflight.
 
 TARGET: Dashboard opens the WebSocket on load and rebuilds the UI entirely from
 each snapshot. A refresh or reconnect therefore restores running, partial,

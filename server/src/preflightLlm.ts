@@ -37,8 +37,6 @@ export interface LlmPreflightCase {
   physicalEndpointName?: string;
   routeScope: PreflightRouteScope;
   kind: LlmPreflightCaseKind;
-  /** Route the through-Hub probe through the public (Cloudflare-fronted) address instead of loopback. */
-  viaPublicEdge: boolean;
   stream: boolean;
   reasoningEffort?: string;
   contextProfile: PreflightContextProfile;
@@ -105,7 +103,7 @@ const NEAR_LIMIT_ENDPOINT_PREFERENCE: ModelEndpointPath[] = [
 ];
 // Temporarily gate the expensive long-context probes. Set
 // PREFLIGHT_ENABLE_NEAR_LIMIT_PROBES=true to restore direct near-limit and
-// Hub/public-edge long-prefill coverage without changing the case runner.
+// Hub long-prefill coverage without changing the case runner.
 const nearLimitProbesEnabled = () =>
   process.env.PREFLIGHT_ENABLE_NEAR_LIMIT_PROBES === 'true';
 const nearLimitDispatcher = new Agent({
@@ -236,13 +234,11 @@ function createCase(
     contextWindowTokens?: number;
     routeScope?: PreflightRouteScope;
     prerequisiteCaseId?: string;
-    viaPublicEdge?: boolean;
   } = {},
 ): LlmPreflightCase {
   const routeScope = options.routeScope ?? target.routeScope;
   const effortSuffix = options.reasoningEffort ? `.${safeId(options.reasoningEffort)}` : '';
-  const edgeSuffix = options.viaPublicEdge ? '.public' : '';
-  const id = `provider.e2e.${targetKey({ ...target, routeScope })}.${kind}${effortSuffix}${edgeSuffix}.${options.stream ? 'stream' : 'json'}`;
+  const id = `provider.e2e.${targetKey({ ...target, routeScope })}.${kind}${effortSuffix}.${options.stream ? 'stream' : 'json'}`;
   let detail = 'Baseline';
   if (kind === 'reasoning') {
     detail = `Reasoning ${options.reasoningEffort}`;
@@ -255,9 +251,7 @@ function createCase(
         + ` / ${options.contextWindowTokens.toLocaleString('en-US')} tokens`;
     }
   } else if (kind === 'long-prefill') {
-    detail = options.viaPublicEdge
-      ? `Long prefill via public edge (${Math.round(HUB_LONG_PREFILL_CONTEXT_PERCENT * 100)}% context)`
-      : `Long prefill via Hub (${Math.round(HUB_LONG_PREFILL_CONTEXT_PERCENT * 100)}% context)`;
+    detail = `Long prefill via Hub (${Math.round(HUB_LONG_PREFILL_CONTEXT_PERCENT * 100)}% context)`;
     if (options.contextTargetTokens !== undefined && options.contextWindowTokens !== undefined) {
       detail += ` · ${options.contextTargetTokens.toLocaleString('en-US')}`
         + ` / ${options.contextWindowTokens.toLocaleString('en-US')} tokens`;
@@ -284,7 +278,6 @@ function createCase(
     contextWindowTokens: options.contextWindowTokens,
     parentId: options.prerequisiteCaseId ?? target.parentId,
     prerequisiteCaseId: options.prerequisiteCaseId,
-    viaPublicEdge: options.viaPublicEdge ?? false,
     label: `${target.model.id} · ${apiLabel(target.endpointPath)} · ${detail}`,
   };
 }
@@ -505,14 +498,6 @@ export function buildProviderPreflightCases(
           routeScope: 'unscoped' as const,
         };
         cases.push(createCase({ ...hubSelected.target, routeScope: 'unscoped' }, 'long-prefill', hubProbeOptions));
-        // Public-edge twin (same size and shape, only the origin differs):
-        // the loopback probe proves the Hub budget, this one proves the same
-        // request survives the Cloudflare-fronted address users actually hit.
-        cases.push(createCase(
-          { ...hubSelected.target, routeScope: 'unscoped' },
-          'long-prefill',
-          { ...hubProbeOptions, viaPublicEdge: true },
-        ));
       }
     }
 
@@ -549,17 +534,6 @@ function nearLimitTargetTokens(contextWindowTokens: number): number {
  */
 function anchorTokenFor(runNonce: string, caseId: string): string {
   return createHash('sha256').update(`${runNonce}:${caseId}`).digest('hex').slice(0, 8);
-}
-
-/**
- * Public edge base URL for the public-edge probe variant. Resolves to the
- * instance's PUBLIC_DOMAIN over HTTPS (the Cloudflare-fronted address real
- * users hit). When no domain is set the public-edge case is skipped.
- */
-export function defaultPublicHubBaseUrl(): string | undefined {
-  const domain = process.env.PUBLIC_DOMAIN?.trim().replace(/\/+$/, '').replace(/^https?:\/\//, '');
-  if (domain) return `https://${domain}`;
-  return undefined;
 }
 
 function promptForCase(
@@ -855,8 +829,6 @@ function preflightNode(row: LlmPreflightCase): PreflightNode {
 
 export interface RunLlmPreflightOptions {
   hubBaseUrl: string;
-  /** Public (Cloudflare-fronted) Hub origin for the public-edge probe; omit to skip those cases. */
-  hubPublicBaseUrl?: string;
   hubApiKey: string;
   selfHostEndpoints: SelfHostEndpointRecord[];
   signal?: AbortSignal;
@@ -870,12 +842,8 @@ function caseUrl(row: LlmPreflightCase, options: RunLlmPreflightOptions): { url:
     if (!endpoint) throw new Error(`Self-host endpoint '${row.physicalEndpointId}' is no longer configured`);
     return { url: `${endpoint.baseUrl.replace(/\/+$/, '')}${row.endpointPath}`, apiKey: endpoint.apiKey };
   }
-  const hubBase = (row.viaPublicEdge ? options.hubPublicBaseUrl : options.hubBaseUrl)?.replace(/\/+$/, '');
-  if (!hubBase) {
-    throw new Error(row.viaPublicEdge
-      ? 'No public base URL configured for the public-edge probe.'
-      : 'No Hub base URL configured.');
-  }
+  const hubBase = options.hubBaseUrl.replace(/\/+$/, '');
+  if (!hubBase) throw new Error('No Hub base URL configured.');
   const prefix = row.routeScope === 'scoped'
     ? `/api/${row.provider}/v1`
     : '/api/v1';
@@ -1011,10 +979,6 @@ export async function runLlmPreflightCases(
   const runCase = (row: LlmPreflightCase, index: number): Promise<void> => {
     const promise = (async (): Promise<void> => {
       options.signal?.throwIfAborted();
-      if (row.viaPublicEdge && !options.hubPublicBaseUrl) {
-        skipCase(row, index, 'Skipped: no public base URL configured for this instance.');
-        return;
-      }
       await awaitPrerequisite(row);
       if (row.prerequisiteCaseId && statusById.get(row.prerequisiteCaseId) !== 'pass') {
         skipCase(row, index, 'Skipped because the model/API baseline did not pass.');
