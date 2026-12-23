@@ -24,6 +24,7 @@ import (
 )
 
 type compatSurfaces struct {
+	engines                []engineAnnouncement
 	data, monitor, control http.Handler
 }
 
@@ -338,7 +339,7 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 	target.route = route
 	go func() {
 		err := dialHub(nodeCtx, manifest.Identity.BootstrapURL, target.StateFile,
-			hardwareSurfaces{monitor: shared.monitor, control: shared.control}, validator, route)
+			hardwareSurfaces{monitor: shared.monitor, control: shared.control, engines: shared.engines}, validator, route)
 		if errors.Is(err, errCredentialRetired) && nodeCtx.Err() == nil {
 			markRevoked()
 			return

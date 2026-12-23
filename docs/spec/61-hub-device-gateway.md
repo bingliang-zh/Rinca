@@ -173,7 +173,8 @@ against the Charmbracelet ConPTY library):
 
 - Interactive TUI workers always run on a PTY: a standard Unix pty on
   macOS/Linux, and ConPTY (`github.com/charmbracelet/x/conpty`, with
-  `golang.org/x/sys` for process handles) on Windows 10 1809+. ConPTY output
+  `golang.org/x/sys` for process handles) on Windows 10 1809+. ConPTY receives the full
+  command line, with Node as argv[0] and the worker script as argv[1]. ConPTY output
   is re-synthesized (reset sequences normalized, extra mode/title sequences
   injected), so neither Gateway nor browser may byte-match terminal output
   against a raw child stream; recovery relies on the protocol's own

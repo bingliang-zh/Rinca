@@ -155,6 +155,13 @@ export declare type GetStatusResponse = Message<"hub.hardware.control.v1.GetStat
    * @generated from field: repeated hub.hardware.control.v1.ModeCatalogEntry modes = 4;
    */
   modes: ModeCatalogEntry[];
+
+  /**
+   * When present replaces the legacy mode catalog, never supplements it.
+   *
+   * @generated from field: hub.hardware.control.v1.ServicePanel panel = 5;
+   */
+  panel?: ServicePanel | undefined;
 };
 
 /**
@@ -187,6 +194,156 @@ export declare type ModeCatalogEntry = Message<"hub.hardware.control.v1.ModeCata
 export declare const ModeCatalogEntrySchema: GenMessage<ModeCatalogEntry>;
 
 /**
+ * @generated from message hub.hardware.control.v1.MemoryBudget
+ */
+export declare type MemoryBudget = Message<"hub.hardware.control.v1.MemoryBudget"> & {
+  /**
+   * @generated from field: uint32 ram_mi_b = 1;
+   */
+  ramMiB: number;
+
+  /**
+   * @generated from field: uint32 vram_mi_b = 2;
+   */
+  vramMiB: number;
+
+  /**
+   * @generated from field: uint32 unified_mi_b = 3;
+   */
+  unifiedMiB: number;
+};
+
+/**
+ * Describes the message hub.hardware.control.v1.MemoryBudget.
+ * Use `create(MemoryBudgetSchema)` to create a new message.
+ */
+export declare const MemoryBudgetSchema: GenMessage<MemoryBudget>;
+
+/**
+ * @generated from message hub.hardware.control.v1.MemoryPool
+ */
+export declare type MemoryPool = Message<"hub.hardware.control.v1.MemoryPool"> & {
+  /**
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: optional uint32 total = 2;
+   */
+  total?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 free = 3;
+   */
+  free?: number | undefined;
+
+  /**
+   * @generated from field: uint32 headroom = 4;
+   */
+  headroom: number;
+
+  /**
+   * @generated from field: uint32 pending = 5;
+   */
+  pending: number;
+};
+
+/**
+ * Describes the message hub.hardware.control.v1.MemoryPool.
+ * Use `create(MemoryPoolSchema)` to create a new message.
+ */
+export declare const MemoryPoolSchema: GenMessage<MemoryPool>;
+
+/**
+ * @generated from message hub.hardware.control.v1.ManualService
+ */
+export declare type ManualService = Message<"hub.hardware.control.v1.ManualService"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: bool is_llm = 3;
+   */
+  isLlm: boolean;
+
+  /**
+   * @generated from field: hub.hardware.control.v1.MemoryBudget memory_budget = 4;
+   */
+  memoryBudget?: MemoryBudget | undefined;
+
+  /**
+   * @generated from field: string state = 5;
+   */
+  state: string;
+
+  /**
+   * @generated from field: string error = 6;
+   */
+  error: string;
+
+  /**
+   * @generated from field: string backend = 7;
+   */
+  backend: string;
+};
+
+/**
+ * Describes the message hub.hardware.control.v1.ManualService.
+ * Use `create(ManualServiceSchema)` to create a new message.
+ */
+export declare const ManualServiceSchema: GenMessage<ManualService>;
+
+/**
+ * @generated from message hub.hardware.control.v1.ServicePanel
+ */
+export declare type ServicePanel = Message<"hub.hardware.control.v1.ServicePanel"> & {
+  /**
+   * @generated from field: repeated hub.hardware.control.v1.MemoryPool pools = 1;
+   */
+  pools: MemoryPool[];
+
+  /**
+   * @generated from field: repeated hub.hardware.control.v1.ManualService rows = 2;
+   */
+  rows: ManualService[];
+};
+
+/**
+ * Describes the message hub.hardware.control.v1.ServicePanel.
+ * Use `create(ServicePanelSchema)` to create a new message.
+ */
+export declare const ServicePanelSchema: GenMessage<ServicePanel>;
+
+/**
+ * @generated from message hub.hardware.control.v1.ServiceAction
+ */
+export declare type ServiceAction = Message<"hub.hardware.control.v1.ServiceAction"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string action = 2;
+   */
+  action: string;
+};
+
+/**
+ * Describes the message hub.hardware.control.v1.ServiceAction.
+ * Use `create(ServiceActionSchema)` to create a new message.
+ */
+export declare const ServiceActionSchema: GenMessage<ServiceAction>;
+
+/**
  * @generated from message hub.hardware.control.v1.SetModeRequest
  */
 export declare type SetModeRequest = Message<"hub.hardware.control.v1.SetModeRequest"> & {
@@ -199,6 +356,11 @@ export declare type SetModeRequest = Message<"hub.hardware.control.v1.SetModeReq
    * @generated from field: string mode_id = 2;
    */
   modeId: string;
+
+  /**
+   * @generated from field: hub.hardware.control.v1.ServiceAction service = 3;
+   */
+  service?: ServiceAction | undefined;
 };
 
 /**

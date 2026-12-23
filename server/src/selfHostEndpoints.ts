@@ -1,6 +1,7 @@
 import * as crypto from 'node:crypto';
 import { getDb } from './db';
 import { engineLinkOrigin } from './engineInstance';
+import { engineHardwareConnection } from './engineHardwareFrames';
 
 export interface SelfHostEndpoint {
   id: string;
@@ -13,6 +14,7 @@ export interface SelfHostEndpoint {
   createdAt: number;
   updatedAt: number;
   legacy?: boolean;
+  parentEndpointId?: string;
 }
 
 export interface SelfHostEndpointRecord extends SelfHostEndpoint {
@@ -20,7 +22,7 @@ export interface SelfHostEndpointRecord extends SelfHostEndpoint {
   pairedTailnetOrigin?: string;
 }
 
-const SELECT_ENDPOINT = `SELECT p.*, d.hardware_hub_id, d.hardware_origin
+const SELECT_ENDPOINT = `SELECT p.*, d.id AS device_id, d.hardware_hub_id, d.hardware_origin
   FROM self_host_endpoints p
   LEFT JOIN engine_devices d ON p.id = 'engine:' || d.enrollment_id`;
 
@@ -43,7 +45,8 @@ function cleanBaseUrl(raw: unknown): string {
 
 function publicEndpoint(row: SelfHostEndpointRecord): SelfHostEndpoint {
   const { pairedTailnetOrigin, ...safe } = row;
-  return { ...safe, baseUrl: pairedTailnetOrigin ?? safe.baseUrl, hasApiKey: Boolean(safe.apiKey) };
+  return { ...safe, ...(row.parentEndpointId && { apiKey: undefined }),
+    baseUrl: pairedTailnetOrigin ?? safe.baseUrl, hasApiKey: Boolean(safe.apiKey) };
 }
 
 function rowToRecord(row: any): SelfHostEndpointRecord {
@@ -61,9 +64,24 @@ function rowToRecord(row: any): SelfHostEndpointRecord {
   };
 }
 
+// Child routes only exist while announced by this pairing. Their credential
+// and enabled flag are inherited, never copied into independent database rows.
+function expandEndpoint(row: any): SelfHostEndpointRecord[] {
+  const parent = rowToRecord(row);
+  const engines = row.device_id ? engineHardwareConnection(row.device_id)?.engines : undefined;
+  if (!engines) return [parent];
+  if (!engines.length) return [{ ...parent, enabled: false }];
+  return [parent, ...engines.slice(1).map(({ id, name }) => {
+    const path = `/services/${id}`;
+    return { ...parent, id: `${parent.id}:${id}`, name: `${parent.name} · ${name}`, parentEndpointId: parent.id,
+      baseUrl: parent.baseUrl + path,
+      pairedTailnetOrigin: parent.pairedTailnetOrigin ? parent.pairedTailnetOrigin + path : undefined };
+  })];
+}
+
 export function listSelfHostEndpointRecords(): SelfHostEndpointRecord[] {
   const rows = getDb().prepare(`${SELECT_ENDPOINT} ORDER BY p.created_at ASC`).all() as any[];
-  return rows.map(rowToRecord);
+  return rows.flatMap(expandEndpoint);
 }
 
 export function listSelfHostEndpoints(): SelfHostEndpoint[] {
@@ -71,9 +89,9 @@ export function listSelfHostEndpoints(): SelfHostEndpoint[] {
 }
 
 export function getSelfHostEndpointRecord(id: string): SelfHostEndpointRecord | null {
-  const row = getDb().prepare(`${SELECT_ENDPOINT} WHERE p.id = ?`).get(id);
-  if (row) return rowToRecord(row);
-  return null;
+  const parent = /^(engine:[a-f0-9-]{36}):[a-z0-9_-]+$/.exec(id)?.[1] ?? id;
+  const row = getDb().prepare(`${SELECT_ENDPOINT} WHERE p.id = ?`).get(parent);
+  return row ? expandEndpoint(row).find(endpoint => endpoint.id === id) ?? null : null;
 }
 
 export function saveSelfHostEndpoint(input: {
@@ -85,6 +103,7 @@ export function saveSelfHostEndpoint(input: {
 }): SelfHostEndpoint {
   const existing = input.id ? getSelfHostEndpointRecord(input.id) : null;
   const now = Math.max(Date.now(), (existing?.updatedAt ?? 0) + 1);
+  if (existing?.parentEndpointId) throw new Error('manage this endpoint through its engine device');
   if (input.id && !existing) throw new Error('endpoint not found');
   const name = typeof input.name === 'string' && input.name.trim()
     ? input.name.trim().slice(0, 120)
@@ -120,5 +139,6 @@ export function saveSelfHostEndpoint(input: {
 }
 
 export function deleteSelfHostEndpoint(id: string): void {
+  if (getSelfHostEndpointRecord(id)?.parentEndpointId) throw new Error('manage this endpoint through its engine device');
   getDb().prepare('DELETE FROM self_host_endpoints WHERE id = ?').run(id);
 }

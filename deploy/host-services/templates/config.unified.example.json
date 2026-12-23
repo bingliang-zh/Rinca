@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "headroom": { "unifiedMiB": 8192 },
+  "services": [{
+    "id": "primary", "name": "Local inference", "isLlm": true,
+    "endpoint": "http://127.0.0.1:8000",
+    "memoryBudget": { "unifiedMiB": 49152 },
+    "commands": {
+      "start": "~/services/primary start",
+      "stop": "~/services/primary stop",
+      "status": "~/services/primary status"
+    }
+  }]
+}

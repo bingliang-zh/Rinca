@@ -12,7 +12,7 @@ every sub-suite lives in the namespace of the one that owns it:
 | `pnpm test:e2e` | Business chain: real-boundary integration, Docker E2E, deployment scripts. |
 | `pnpm test` | The quick gate for editing: `pnpm lint` + `pnpm test:compile` + the fast workspace subset. |
 | `pnpm test:all` | Every suite above, including Docker, Go, browsers, and AI review. Reports failures after running the remaining suites. |
-| `pnpm test:ci` | Same full suite plan; GitHub Actions partitions it with `--only 'Suite;Suite'`. An empty or unknown selection fails. |
+| `pnpm test:ci` | Full suite plan. GitHub Actions partitions the Linux suites with `--only 'Suite;Suite'` and runs the native Fleet suite on each OS. An empty or unknown selection fails. |
 
 Each tier lists its parts, so a single suite can be run on its own:
 
@@ -29,7 +29,8 @@ Each tier lists its parts, so a single suite can be run on its own:
 | `pnpm test:sb:admin` | The opt-in Admin browser regression suite. |
 | `pnpm test:e2e:integration` | Server and Gateway tests that boot the real HTTP app against a temporary SQLite store or a real peer. |
 | `pnpm test:e2e:container` | The [Docker E2E suite](../e2e/README.md). |
-| `pnpm test:e2e:deploy` | Deployment script regression. |
+| `pnpm test:e2e:deploy` | Deployment scripts and the containerized Engine/Fleet device suites. |
+| `pnpm test:e2e:irl` | Fleet enroll → native service → new Pi session → `hello world` → unenroll. Requires a disposable GitHub-hosted VM and publishes JSON evidence. |
 | `pnpm --filter <package> test` | One package's unit suite, such as `@hub/server`, `@hub/gateway`, `@hub/app`, or `@hub/admin`. Its boundary tests run with `test:integration`. |
 
 ## Full-suite scheduling and timing
@@ -70,17 +71,30 @@ not just any installer failure. The deployment shard frees disk before
 building its lab images, prunes unneeded build layers afterward, and pulls
 both runtime images the isolated tailnet fixture inspects locally.
 
+The `Device enrollment gate` check requires the Linux shards (including fresh
+and interrupted Engine Daemon onboarding) and all three `Fleet native` legs.
+The native job uses GitHub-hosted Linux, macOS and Windows VMs. It starts an
+isolated Hub bound to loopback, downloads its actual Gateway release through
+the served installer and calls a local fixture model from real Pi. Each leg
+must emit JSON evidence; missing, skipped, cancelled or failed legs do not
+satisfy the gate. Windows does not need Docker Desktop for this smoke test;
+the separately scheduled auth-on Windows lab is distinct. Use the workflow's
+`native_only` dispatch input for native-only diagnosis, not merge verification.
+For local runs, select the suites for which your host has prerequisites (e.g.
+`pnpm test:ci --only 'Deployment: engine devices'`); the native harness refuses
+to install a service into a non-disposable machine's user profile.
+
 To diagnose a GitHub failure, use `gh run view RUN_ID --log-failed` and look
 for `[FAIL] <suite>` in the failing shard's `pnpm test:ci` step. For a focused
 local reproduction, run `pnpm test:ci --only '<suite>'` with that shard's
 prerequisites. For a transient runner failure, `gh run rerun RUN_ID --failed`
 reuses the same commit and avoids rebuilding successful shards. Push a new
-commit instead when verifying a code or workflow fix. The Windows job runs
-on the nightly schedule or manual dispatch, not on a normal `main` push.
+commit instead when verifying a code or workflow fix. The separate Windows
+lab runs on the nightly schedule or manual dispatch, not on a normal `main`
+push. Hosted VM results do not certify physical devices.
 For a focused run use `gh workflow run ci.yml --ref BRANCH -f windows_only=true`;
-this still runs the secret audit and the complete Windows lab.
-If `HUB_REAL_DEVICE_TARGETS` is unset, the real-device matrix reports a skip;
-a green workflow in that case does not certify physical devices.
+this runs the secret audit and the complete Windows lab. If both diagnostic
+inputs are selected, `native_only` takes precedence.
 
 ## Prerequisites for `pnpm test:all`
 

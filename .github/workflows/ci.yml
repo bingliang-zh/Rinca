@@ -10,7 +10,11 @@ on:
   workflow_dispatch:
     inputs:
       windows_only:
-        description: Run the Windows device lab and secret audit only
+        description: Run the Windows device lab and secret audit only (native_only takes precedence)
+        type: boolean
+        default: false
+      native_only:
+        description: Verify the native Fleet matrix without the Linux shards or nightly Windows lab
         type: boolean
         default: false
 
@@ -53,7 +57,7 @@ jobs:
   # ubuntu-24.04 is pinned: the lockfile's Playwright has no ubuntu-26 build.
   test-shards:
     needs: secret-audit
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.windows_only }}
+    if: ${{ !inputs.native_only && !inputs.windows_only }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -82,7 +86,7 @@ jobs:
           # engine/fleet device suites (the Windows device matrix stays
           # nightly on the device (e2e-windows) job).
           - name: deploy
-            suites: 'Deployment: scripts;Deployment: engine devices;Deployment: fleet devices;Real-device matrix'
+            suites: 'Deployment: scripts;Deployment: engine devices;Deployment: fleet devices'
             timeout: 90
     name: test (${{ matrix.shard.name }})
     timeout-minutes: ${{ matrix.shard.timeout }}
@@ -194,17 +198,108 @@ jobs:
           STORYBOOK_AI_API_KEY: ${{ matrix.shard.name == 'ai-review' && secrets.STORYBOOK_AI_API_KEY || '' }}
           STORYBOOK_AI_ENDPOINT: ${{ matrix.shard.name == 'ai-review' && secrets.STORYBOOK_AI_ENDPOINT || '' }}
         run: pnpm test:ci --only "${{ matrix.shard.suites }}"
-      # Pixel/AI failures are only diagnosable from the recorded diffs.
-      - name: Upload test artifacts
-        if: failure()
+      # The screenshot container exports its page captures and pixel diffs here.
+      - name: Upload Storybook screenshots
+        if: ${{ failure() && matrix.shard.name == 'storybook' }}
         uses: actions/upload-artifact@v4
         with:
           name: test-artifacts-${{ matrix.shard.name }}
-          path: |
-            .runtime/storybook-ui/
-            mock/workspace/__visual__/linux/__results__/
+          path: .runtime/storybook-ui/*/**/*.png
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
+
+  fleet-native-release:
+    name: Build Fleet native test release
+    needs: secret-audit
+    if: ${{ !inputs.windows_only || inputs.native_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build the complete Gateway release binary set
+        run: |
+          mkdir -p "$RUNNER_TEMP/gateway-bin"
+          for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64 windows/amd64; do
+            os=${target%/*}; arch=${target#*/}; suffix=''
+            if [[ $os == windows ]]; then suffix=.exe; fi
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags='-s -w' \
+              -o "$RUNNER_TEMP/gateway-bin/hub-fleet-gateway-$os-$arch$suffix" ./cmd/hub-fleet-gateway
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fleet-native-binaries
+          path: ${{ runner.temp }}/gateway-bin/
+          if-no-files-found: error
+          retention-days: 1
+
+  fleet-native:
+    name: Fleet native (${{ matrix.os }})
+    needs: fleet-native-release
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: bufbuild/buf-setup-action@v1.50.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      # These jobs consume the checked-in bindings. The core shard separately
+      # checks regeneration; a cold Windows Go plugin build can exceed Buf's deadline.
+      - name: Compile Hub from checked-in bindings
+        run: |
+          pnpm --filter @hub/server exec tsc
+          pnpm --filter @hub/server exec tsc -p tsconfig.protocol.json
+      - name: Run Windows connector regressions
+        if: ${{ runner.os == 'Windows' }}
+        shell: powershell
+        run: ./deploy/tests/fleet-gateway-windows-parser.test.ps1
+      - name: Install pinned Pi runtime
+        run: npm install --global @earendil-works/pi-coding-agent@1.8.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: fleet-native-binaries
+          path: ${{ runner.temp }}/gateway-bin/
+      - name: Real-device matrix
+        env:
+          HUB_NATIVE_GATEWAY_BIN_DIR: ${{ runner.temp }}/gateway-bin/
+          HUB_NATIVE_DEVICE_EVIDENCE: ${{ runner.temp }}/rinca-native-evidence.json
+        run: pnpm test:e2e:irl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fleet-native-${{ matrix.os }}
+          path: ${{ runner.temp }}/rinca-native-evidence.json
+          if-no-files-found: error
+          retention-days: 7
+
+  device-enrollment-gate:
+    name: Device enrollment gate
+    needs: [test-shards, fleet-native]
+    if: ${{ always() && !inputs.native_only && !inputs.windows_only }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require all Linux and native matrix jobs
+        env:
+          LINUX_RESULT: ${{ needs.test-shards.result }}
+          NATIVE_RESULT: ${{ needs.fleet-native.result }}
+        run: |
+          test "$LINUX_RESULT" = success && test "$NATIVE_RESULT" = success
 
   # Plan B for Windows: the Hub and Headscale run as Linux containers on the
   # runner's Docker Desktop, while the device under test IS the Windows host:
@@ -217,7 +312,7 @@ jobs:
   e2e-windows:
     name: device (e2e-windows)
     needs: secret-audit
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ !inputs.native_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: windows-2025
     timeout-minutes: 90
     concurrency:
