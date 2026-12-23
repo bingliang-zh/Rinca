@@ -95,21 +95,6 @@ run scripts with `pnpm <script>` (e.g. `pnpm dev`, `pnpm test`).
   rejected parameter shape, missing config, visual state), at the layer where
   the user encountered it. A fix without such a test does not pass review.
 
-## Main Checkout Protection
-
-Several Pi sessions may work on this repository at once. Never implement
-changes directly in the `main` checkout: the main worktree may hold another
-session's uncommitted work, and competing edits on the same tree corrupt each
-other. Instead:
-
-1. Create an isolated worktree and branch from the latest `origin/main`:
-   `git worktree add ../rinca-<topic> -b <feat|fix>/<topic> origin/main`.
-2. Implement, test, and commit entirely inside that worktree. Never touch the
-   uncommitted files in the main checkout.
-3. When done, push the branch and open a pull request against `main`. Do not
-   merge back into `main` automatically; merging is the user's decision.
-4. After the PR merges, remove the worktree and the local branch.
-
 ## Development Workflow
 
 Use spec-driven development and TDD for behavior changes in this repo:
