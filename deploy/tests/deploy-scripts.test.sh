@@ -1942,6 +1942,23 @@ test_caddy_request_body_budget() {
   [[ "$(grep -Fc 'import ai_proxy_site_common' "$config")" -eq 2 ]]
 }
 
+test_fleet_lab_bundle() {
+  local bundle="$TMP_ROOT/bundle" lab="$TMP_ROOT/device" target
+  local stage="$REPO_ROOT/deploy/tests/stage-fleet-gateway.sh"
+  mkdir "$bundle"
+  for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64.exe; do
+    echo "$target" > "$bundle/hub-fleet-gateway-$target"
+  done
+  COMPAT_LAB_GATEWAY_BIN_DIR="$bundle" bash "$stage" "$lab"
+  diff -r "$bundle" "$lab/bin"
+  [[ -x "$lab/bin/hub-fleet-gateway-linux-amd64" ]]
+  [[ -s $lab/connect.sh ]]
+  if cmp -s "$lab/connect.sh" "$REPO_ROOT/hub-fleet-gateway/connect.sh"; then return 1; fi
+  : > "$bundle/hub-fleet-gateway-windows-amd64.exe"
+  if COMPAT_LAB_GATEWAY_BIN_DIR="$bundle" bash "$stage" "$lab" 2>/dev/null; then return 1; fi
+}
+
+test_fleet_lab_bundle
 test_caddy_request_body_budget
 python3 "$REPO_ROOT/deploy/tests/caddy-websocket.test.py"
 python3 "$REPO_ROOT/deploy/tests/matrix-caddy.test.py"

@@ -106,8 +106,10 @@ jobs:
         if: ${{ matrix.shard.name == 'deploy' }}
         run: |
           df -h / /var/lib/docker
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-          df -h / /var/lib/docker
+          if (( $(df -Pk /var/lib/docker | awk 'NR==2 {print $4}') < 30 * 1024 * 1024 )); then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+            df -h / /var/lib/docker
+          fi
       - uses: actions/setup-go@v5
         if: ${{ matrix.shard.name != 'storybook' && matrix.shard.name != 'ai-review' }}
         with:
@@ -160,9 +162,20 @@ jobs:
       - name: Reclaim deploy runner disk
         if: ${{ matrix.shard.name == 'deploy' }}
         run: |
-          docker builder prune -af
-          docker image prune -f
-          df -h / /home/runner
+          df -h / /var/lib/docker
+          if (( $(df -Pk /var/lib/docker | awk 'NR==2 {print $4}') < 30 * 1024 * 1024 )); then
+            docker builder prune -af
+            docker image prune -f
+            df -h / /var/lib/docker
+          fi
+      - name: Extract Fleet Gateway binaries for both Linux device suites
+        if: ${{ matrix.shard.name == 'deploy' }}
+        run: |
+          bundle=$(mktemp -d "$RUNNER_TEMP/fleet-bin.XXXXXXXX")
+          cid=$(docker create compat-lab-hub:runtime)
+          trap 'docker rm -v "$cid" >/dev/null' EXIT
+          docker cp "$cid:/app/fleet-gateway-binaries/." "$bundle/"
+          echo "COMPAT_LAB_GATEWAY_BIN_DIR=$bundle" >> "$GITHUB_ENV"
       - name: Runner identity
         run: |
           echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -f2- | xargs)"

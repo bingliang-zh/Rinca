@@ -35,25 +35,9 @@ trap cleanup EXIT
 if [[ ! -f "$ROOT/server/dist/server.js" ]]; then echo 'Run pnpm build first.' >&2; exit 1; fi
 for image in "$hub_image" "$device_image"; do docker image inspect "$image" >/dev/null; done
 case "$(docker info --format '{{.Architecture}}')" in aarch64|arm64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; *) exit 1 ;; esac
-mkdir "$work/public" "$work/hub" "$work/hub-data" "$work/dev" "$work/gateway" "$work/gateway/bin" "$work/gateway/app"
+mkdir "$work/public" "$work/hub" "$work/hub-data" "$work/dev"
 chmod 0777 "$work/dev"
-# The published Gateway release layout (internal/fleetgateway/release.go): the
-# Node Pi worker sidecar files and the installer's Pi setup program under `app/`,
-# one Gateway program per supported platform under `bin/`, and the installers at
-# the Gateway root. The gateway digests exactly that tree into `gateway.revision`,
-# so the lab installs the real layout rather than a stub.
-for node_program in pi-images.js pi-native-worker.mjs pi-path.mjs pi-provider.js pi-reply.js pi-ui-component.js pi-ui-dialogs.js; do
-  cp "$ROOT/hub-fleet-gateway/$node_program" "$work/gateway/app/$node_program"
-done
-cp "$ROOT/hub-fleet-gateway/connect.sh" "$ROOT/hub-fleet-gateway/connect.ps1" "$work/gateway/"
-for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64; do
-  goos=${target%-*}; goarch=${target#*-}
-  case $target in windows-*) suffix=.exe ;; *) suffix= ;; esac
-  (cd "$ROOT" && CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath \
-    -o "$work/gateway/bin/hub-fleet-gateway-$target$suffix" ./cmd/hub-fleet-gateway)
-  chmod 0755 "$work/gateway/bin/hub-fleet-gateway-$target$suffix"
-done
-chmod -R a+rX "$work/gateway"
+bash "$ROOT/deploy/tests/stage-fleet-gateway.sh" "$work/gateway"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Fleet Device Auth-Off Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
