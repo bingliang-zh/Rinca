@@ -8,6 +8,11 @@ on:
     # tailnet; scheduled runs keep it off the PR critical path.
     - cron: '30 18 * * *'
   workflow_dispatch:
+    inputs:
+      windows_only:
+        description: Run the Windows device lab and secret audit only
+        type: boolean
+        default: false
 
 # Cancel superseded PR runs; keep main and scheduled runs for diagnosis.
 concurrency:
@@ -48,6 +53,7 @@ jobs:
   # ubuntu-24.04 is pinned: the lockfile's Playwright has no ubuntu-26 build.
   test-shards:
     needs: secret-audit
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.windows_only }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -251,12 +257,18 @@ jobs:
       # The runner's docker CLI carries no buildx plugin; the cross-build
       # stage needs real BuildKit (cache mounts, $BUILDPLATFORM).
       - uses: docker/setup-buildx-action@v3
-      - name: Windows fleet-device suite
+      - name: Run Windows connector regressions
+        shell: powershell
+        run: ./deploy/tests/fleet-gateway-windows-parser.test.ps1
+      - name: Build Windows lab fixtures
         shell: bash
         run: |
           docker pull headscale/headscale:0.29.7
           docker build --target runtime -t compat-lab-hub:runtime .
-          bash deploy/tests/fleet-device-windows.test.sh
+      - name: Windows fleet-device suite
+        timeout-minutes: 25
+        shell: bash
+        run: bash deploy/tests/fleet-device-windows.test.sh
       - name: Upload Windows lab failure stage
         if: failure()
         uses: actions/upload-artifact@v4

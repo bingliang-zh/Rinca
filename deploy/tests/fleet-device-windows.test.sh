@@ -8,7 +8,8 @@
 # phantom exit codes, irm|iex console probes, NTFS ACL privacy) fails here.
 set -Eeuo pipefail
 umask 077
-stage=setup
+begin_stage() { stage=$1; printf 'Windows lab: %s (+%ss)\n' "$stage" "$SECONDS"; }
+begin_stage setup
 # Report only fixed labels and numbers: command lines can contain enrollment data.
 report_failure() {
   local detail="Windows lab: $stage failed at line $1 (exit $2)"
@@ -35,6 +36,9 @@ cleanup() {
   # LAB_KEEP=1 leaves the containers, hosts entries and gateway up for a
   # post-mortem on the runner itself.
   [[ ${LAB_KEEP:-} == 1 ]] && return
+  if [[ ${ca_thumbprint:-} =~ ^[A-Fa-f0-9]{40}$ ]]; then
+    powershell -NoProfile -NonInteractive -Command "Remove-Item -LiteralPath '$ca_store\\$ca_thumbprint' -ErrorAction Stop" || echo 'Lab CA removal failed' >&2
+  fi
   powershell -NoProfile -Command "
     \$task = Get-ScheduledTask -TaskName 'HubFleetGateway-*' -ErrorAction SilentlyContinue
     if (\$task) {
@@ -57,11 +61,11 @@ mkdir -p "$work/public" "$work/dev" "$work/hub" "$work/hub-data" "$work/hs"
 chmod 0777 "$work/dev" 2>/dev/null || true
 # The ingress node runs the same linux engine daemon the device suites build;
 # cross-compile it for the container from this Windows host.
-stage=ingress-build
+begin_stage ingress-build
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
   -o "$work/public/hub-engine-daemon-linux-amd64" ./cmd/hub-engine-daemon)
 
-stage=lab-certificates
+begin_stage lab-certificates
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Fleet Windows Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
@@ -78,11 +82,14 @@ sign "$work/hub" 'DNS:compat-hub.test'
 # The host trust store carries the lab CA so curl.exe, Invoke-WebRequest and
 # the Go gateway's system-pool check all agree on the fixture certificates.
 win_ca=$(cygpath -w "$work/public/ca.pem")
-powershell -NoProfile -Command "
-  Import-Certificate -FilePath '$win_ca' -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
-  Get-ChildItem Cert:\CurrentUser\Root | Where-Object Subject -match 'Fleet Windows Lab CA' |
-    ForEach-Object { \$_.FriendlyName = 'fleet-win-lab-ca' }
-" >/dev/null
+begin_stage lab-trust
+ca_store='Cert:\CurrentUser\Root'
+# CurrentUser\Root may show a modal trust dialog even with -NonInteractive.
+if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then ca_store='Cert:\LocalMachine\Root'; fi
+ca_thumbprint=$(powershell -NoProfile -NonInteractive -Command "
+  (Import-Certificate -FilePath '$win_ca' -CertStoreLocation '$ca_store' -ErrorAction Stop).Thumbprint
+" | tr -d '\r')
+[[ $ca_thumbprint =~ ^[A-Fa-f0-9]{40}$ ]]
 
 export CURL_CA_BUNDLE="$win_ca"
 start_seconds=$SECONDS
@@ -122,7 +129,7 @@ nodes = json.load(sys.stdin)
 assert any("tag:hub" in (n.get("tags") or []) and any(str(a).startswith("100.64.") for a in (n.get("ip_addresses") or [])) for n in nodes), [(n.get("name"), n.get("tags")) for n in nodes]'
 }
 
-stage=headscale
+begin_stage headscale
 docker network create win-fleet >/dev/null
 cat > "$work/hs/config.yaml" <<'YAML'
 server_url: https://compat-headscale.test:8443
@@ -203,7 +210,7 @@ PY
 printf '127.0.0.1 compat-hub.test\n127.0.0.1 compat-headscale.test\n' | \
   powershell -NoProfile -Command "Add-Content -Path C:\Windows\System32\drivers\etc\hosts -Value \$input"
 
-stage=hub-ingress
+begin_stage hub-ingress
 # Use the Hub and Gateway binaries from the same Linux runtime image, not
 # Windows-built host files. The connector digest-checks the served release.
 docker run -d --name "$hub" --network win-fleet --network-alias compat-hub.test --user 0 \
@@ -225,7 +232,7 @@ docker exec -d -e HUB_ENGINE_INSTANCE_ID_FILE=/lab-hub/hub-id \
 retry 40 hub_node_ready 2>/dev/null || { docker logs "$hub" | tail -30; docker logs "$hs" | tail -20; exit 1; }
 retry 30 curl -fsS --max-time 5 https://compat-hub.test:4443/health >/dev/null || { docker logs "$hub" | tail -40; exit 1; }
 
-stage=fixture-enrollment
+begin_stage fixture-enrollment
 # Admin session, owner key, and the one-time enrollment — from the Windows
 # host, over the lab TLS, with nothing preinstalled in the gateway home.
 curl -sS --max-time 20 -c "$work/jar" -o "$work/login.html" https://compat-hub.test:4443/admin/login
@@ -247,7 +254,7 @@ enroll_token=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["
 # skip local Pi setup). The tty probe is satisfied by the documented
 # automation hook; everything else (downloads, digests, ACLs, the embedded
 # tailnet node, the scheduled task) runs for real.
-stage=connector
+begin_stage connector
 connect_out="$work/connect.log"; connect_in="$work/connect.stdin"
 printf '\nN\n' > "$connect_in"
 curl --fail --silent --show-error --max-time 60 \
@@ -264,7 +271,7 @@ row, = [row for row in rows if row["id"] == sys.argv[1]]
 assert row["usedAt"] and row["deviceId"], row
 assert re.fullmatch(r"tag:fleet-[a-f0-9]{16}", row["tag"]), row' "$enroll_id"
 
-stage=scheduled-task
+begin_stage scheduled-task
 task_running() {
   powershell -NoProfile -Command "
     \$task = Get-ScheduledTask -TaskName 'HubFleetGateway-*' -ErrorAction Stop
@@ -277,7 +284,7 @@ task_running() {
 }
 retry 40 task_running || { echo 'the Gateway scheduled task is not running on the host' >&2; tail -20 "$connect_out" >&2; exit 1; }
 [[ -d "$HOME/.hub-fleet-gateway/pairings" ]] || { echo 'the connector wrote no pairing state' >&2; exit 1; }
-stage=device-online
+begin_stage device-online
 device_online() {
   fleet_request /api/fleet/devices | python3 -c 'import json,sys
 devices = json.load(sys.stdin)["devices"]
@@ -302,7 +309,7 @@ device_surface_live() {
 }
 retry 20 device_surface_live || { echo 'no live device-surface session through the tailnet ingress' >&2; exit 1; }
 
-stage=uninstall
+begin_stage uninstall
 # Uninstall: the task is gone, the Hub retires the device row, and the
 # Headscale node logs out — the same lifecycle the POSIX suites assert.
 curl --fail --silent --show-error --max-time 60 \

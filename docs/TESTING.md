@@ -55,6 +55,10 @@ not a Chromium installation. The separate Windows job exercises the served
 connector against the Linux runtime image, without compiling the Hub on Windows.
 The Git Bash harness must preserve Linux paths in Docker arguments and OpenSSL
 subjects, and normalize CRLF when exchanging values with native Windows tools.
+On the disposable GitHub Windows runner, install the ephemeral lab CA in the
+machine root store to avoid the interactive user-store confirmation, and remove
+only that certificate by thumbprint on exit. Print fixed stage labels as the
+lab advances and bound the lab separately from image construction.
 On failure the job reports the stage, line and status, never the full command
 or the ephemeral lab directory (which contains private fixture material).
 Linux engine-device tests pass the engine mode explicitly because the runner
@@ -70,6 +74,8 @@ prerequisites. For a transient runner failure, `gh run rerun RUN_ID --failed`
 reuses the same commit and avoids rebuilding successful shards. Push a new
 commit instead when verifying a code or workflow fix. The Windows job runs
 on the nightly schedule or manual dispatch, not on a normal `main` push.
+For a focused run use `gh workflow run ci.yml --ref BRANCH -f windows_only=true`;
+this still runs the secret audit and the complete Windows lab.
 If `HUB_REAL_DEVICE_TARGETS` is unset, the real-device matrix reports a skip;
 a green workflow in that case does not certify physical devices.
 
