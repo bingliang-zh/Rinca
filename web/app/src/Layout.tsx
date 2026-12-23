@@ -34,9 +34,6 @@ export function Layout({ token, onLogout, trustedLan = false }: { token: string;
       children: [
         { to: '/manual/api', label: t('nav.manual.api'), glyph: 'API' },
         { to: '/manual/codex', label: t('nav.manual.codex'), glyph: 'CDX' },
-        { to: '/manual/claude-code', label: t('nav.manual.claude'), glyph: 'CC' },
-        { to: '/manual/deepseek-harness', label: t('nav.manual.dsh'), glyph: 'DSH' },
-        { to: '/manual/hermes', label: t('nav.manual.hermes'), glyph: 'H' },
         { to: '/manual/comfyui-cli', label: t('nav.manual.comfyui'), glyph: 'CUI' },
         { to: '/manual/media-api', label: t('nav.manual.mediaApi'), glyph: 'MDA' },
       ],
@@ -67,11 +64,8 @@ export function Layout({ token, onLogout, trustedLan = false }: { token: string;
     '/manual/api/chat': t('page.manual.api.title'),
     '/manual/api/responses': t('page.manual.api.title'),
     '/manual/api/images': t('page.manual.api.title'),
-    '/manual/claude-code': t('page.manual.claude.title'),
     '/manual/codex': t('page.manual.codex.title'),
     '/manual/comfyui-cli': t('page.manual.comfyui.title'),
-    '/manual/deepseek-harness': t('page.manual.dsh.title'),
-    '/manual/hermes': t('page.manual.hermes.title'),
     '/manual/media-api': t('page.manual.mediaApi.title'),
   };
   const title = TITLES[loc.pathname] ?? '';

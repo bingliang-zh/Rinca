@@ -12,9 +12,6 @@ import { PricingPage } from './PricingPage';
 import { IndexPage } from './manual/IndexPage';
 import { ApiPage } from './manual/ApiPage';
 import { CodexPage } from './manual/CodexPage';
-import { ClaudeCodePage } from './manual/ClaudeCodePage';
-import { DeepSeekHarnessPage } from './manual/DeepSeekHarnessPage';
-import { HermesPage } from './manual/HermesPage';
 import { ComfyUICliPage } from './manual/ComfyUICliPage';
 import { MediaApiPage } from './manual/MediaApiPage';
 import { ChangelogPage } from './ChangelogPage';
@@ -47,10 +44,7 @@ export function App({ token, onLogout, trustedLan = false }: { token: string; on
                 <Route path="/manual" element={<IndexPage />} />
                 <Route path="/manual/api" element={<Navigate to="/manual/api/chat" replace />} />
                 <Route path="/manual/api/:protocol" element={<ApiPage />} />
-                <Route path="/manual/claude-code" element={<ClaudeCodePage />} />
                 <Route path="/manual/codex" element={<CodexPage />} />
-                <Route path="/manual/deepseek-harness" element={<DeepSeekHarnessPage />} />
-                <Route path="/manual/hermes" element={<HermesPage />} />
                 <Route path="/manual/comfyui-cli" element={<ComfyUICliPage />} />
                 <Route path="/manual/media-api" element={<MediaApiPage />} />
                 <Route path="*" element={<Navigate to="/chat" replace />} />

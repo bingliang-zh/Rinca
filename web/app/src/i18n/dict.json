@@ -231,17 +231,9 @@
     "en": "API",
     "zh": "API"
   },
-  "nav.manual.claude": {
-    "en": "Claude Code",
-    "zh": "Claude Code"
-  },
   "nav.manual.codex": {
     "en": "Codex",
     "zh": "Codex"
-  },
-  "nav.manual.hermes": {
-    "en": "Hermes Agent",
-    "zh": "Hermes Agent"
   },
   "nav.manual.mediaApi": {
     "en": "Image & TTS APIs",
@@ -283,17 +275,9 @@
     "en": "API",
     "zh": "API"
   },
-  "page.manual.claude.title": {
-    "en": "Claude Code Setup",
-    "zh": "Claude Code 配置"
-  },
   "page.manual.codex.title": {
     "en": "Codex Setup",
     "zh": "Codex 配置"
-  },
-  "page.manual.hermes.title": {
-    "en": "Hermes Agent Setup",
-    "zh": "Hermes Agent 配置"
   },
   "page.manual.mediaApi.title": {
     "en": "Image & TTS APIs",
@@ -595,30 +579,6 @@
     "en": "Client setup",
     "zh": "客户端配置"
   },
-  "manual.client.cc.title": {
-    "en": "Claude Code (CLI)",
-    "zh": "Claude Code（CLI）"
-  },
-  "manual.client.cc.body": {
-    "en": "Install the ai-proxy-hub Claude Code settings with the setup guide.",
-    "zh": "通过配置指南安装 ai-proxy-hub 的 Claude Code settings。"
-  },
-  "manual.client.cc.link": {
-    "en": "Open the Claude Code setup guide.",
-    "zh": "打开 Claude Code 配置指南。"
-  },
-  "manual.client.codex.title": {
-    "en": "Codex CLI",
-    "zh": "Codex CLI"
-  },
-  "manual.client.codex.link": {
-    "en": "Open the Codex setup guide.",
-    "zh": "打开 Codex 配置指南。"
-  },
-  "manual.hermes.intro": {
-    "en": "Configure Hermes Agent to use ai-proxy-hub's OpenAI Responses-compatible Codex surface.",
-    "zh": "配置 Hermes Agent 使用 ai-proxy-hub 的 OpenAI Responses 兼容 Codex 入口。"
-  },
   "manual.mediaApi.intro": {
     "en": "Call image generation and speech synthesis directly from scripts with your ai-proxy-hub API key. These examples use the current site's origin, so they work on production, preview, or a local deployment.",
     "zh": "使用 ai-proxy-hub API key，即可在脚本中直接调用图像生成和语音合成。示例会使用当前站点的域名，因此适用于生产、preview 或本地部署。"
@@ -775,54 +735,6 @@
     "en": "The server must have ComfyUI configured and running with --multi-user. The native proxy scopes queue/history and inputs to the Hub key's ComfyUI identity; use the ComfyUI WebSocket endpoint for live progress. The examples poll history instead. Model-store and plugin-management actions are separate capability-gated features, not granted by the native session alone.",
     "zh": "服务器必须已配置 ComfyUI，且 ComfyUI 以 --multi-user 模式运行。原生代理会按 Hub key 对应的 ComfyUI 身份隔离队列、历史和输入；实时进度可使用 ComfyUI WebSocket 接口，本示例则通过轮询 history 查看。模型库和插件管理是单独受 capability 权限控制的功能，仅创建原生会话不会自动授予这些权限。"
   },
-  "manual.hermes.section.setup": {
-    "en": "Initial setup",
-    "zh": "初始设置"
-  },
-  "manual.hermes.setup.body": {
-    "en": "Complete Hermes' normal installation, then use its built-in default profile (~/.hermes). Configure ai-proxy-hub as a named provider, keep the key in .env via key_env, and use the Codex Responses protocol explicitly. Do not create a separate profile just to represent this machine.",
-    "zh": "先完成 Hermes 的正常安装，然后直接使用内置 default profile（~/.hermes）。把 ai-proxy-hub 配置为命名 provider，通过 key_env 从 .env 读取 key，并显式使用 Codex Responses 协议。不需要为这台机器另建一个 profile。"
-  },
-  "manual.hermes.section.env": {
-    "en": "Environment file",
-    "zh": "环境文件"
-  },
-  "manual.hermes.env.body": {
-    "en": "Update ~/.hermes/.env. Replace the placeholder with your own cpx_… API key; do not commit this file.",
-    "zh": "更新 ~/.hermes/.env。把占位符替换成自己的 cpx_… API key；不要提交这个文件。"
-  },
-  "manual.hermes.section.config": {
-    "en": "Hermes configuration",
-    "zh": "Hermes 配置"
-  },
-  "manual.hermes.config.body": {
-    "en": "Update ~/.hermes/config.yaml. Luna is the default with xhigh reasoning; the /api/v1 base URL and codex_responses mode are intentional. key_env keeps the API key out of config.yaml, while discover_models lets Hermes use the hub's model catalog.",
-    "zh": "更新 ~/.hermes/config.yaml。默认使用 Luna 和 xhigh reasoning；/api/v1 以及 codex_responses 是有意配置。key_env 让 API key 不进入 config.yaml，discover_models 则让 Hermes 使用 hub 的模型目录。"
-  },
-  "manual.hermes.section.notes": {
-    "en": "Runtime and cron notes",
-    "zh": "运行与 cron 说明"
-  },
-  "manual.hermes.notes.body": {
-    "en": "ai-proxy-hub preserves the upstream Responses stream behavior instead of injecting synthetic progress events. Hermes therefore uses a longer first-event watchdog for large-context requests. For agent cron jobs, pin both model and provider in ~/.hermes/cron/jobs.json; leave script-only jobs as no-agent. If a network policy blocks GET /models, keep an explicit provider models map as a fallback. A one-shot request can verify a model without changing the default.",
-    "zh": "ai-proxy-hub 保留上游 Responses stream 行为，不注入伪造的 progress event。因此 Hermes 对大上下文请求使用更长的首个 event watchdog。agent cron job 应在 ~/.hermes/cron/jobs.json 同时固定 model 和 provider；纯脚本 job 保持 no-agent。如果网络策略阻止 GET /models，可以在 provider 中保留显式的 models 映射作为 fallback。可以用 one-shot 请求验证模型，而不会改变默认模型。"
-  },
-  "manual.client.openai.title": {
-    "en": "OpenAI SDK / compatible clients",
-    "zh": "OpenAI SDK / 兼容客户端"
-  },
-  "manual.client.openai.body": {
-    "en": "Use the chat-completions surface. Any client that targets a custom OpenAI-compatible base URL works.",
-    "zh": "使用 chat-completions 入口。任何能指定自定义 OpenAI 兼容 base URL 的客户端都可用。"
-  },
-  "manual.client.curl.title": {
-    "en": "curl",
-    "zh": "curl"
-  },
-  "manual.client.curl.body": {
-    "en": "Quick smoke tests against each surface. Replace YOUR_KEY with your cpx_… key.",
-    "zh": "针对每个入口的快速冒烟测试。把 YOUR_KEY 换成你的 cpx_… key。"
-  },
   "manual.section.models": {
     "en": "Available models",
     "zh": "可用模型"
@@ -846,82 +758,6 @@
   "manual.copied": {
     "en": "Copied",
     "zh": "已复制"
-  },
-  "manual.claude.intro": {
-    "en": "Configure Claude Code to use ai-proxy-hub's Anthropic Messages endpoint. The verified setup uses DeepSeek V4 Flash as the default and background model, with Qwen 3.8 available as a direct multimodal option.",
-    "zh": "配置 Claude Code 使用 ai-proxy-hub 的 Anthropic Messages 入口。已验证的配置使用 DeepSeek V4 Flash 作为默认和后台模型，并提供 Qwen 3.8 作为可直接选择的多模态模型。"
-  },
-  "manual.claude.section.claudeInstall": {
-    "en": "Install Claude Code",
-    "zh": "安装 Claude Code"
-  },
-  "manual.claude.claudeInstall.body": {
-    "en": "Install Claude Code first if it is not already installed.",
-    "zh": "如果还没有安装 Claude Code，先安装 Claude Code。"
-  },
-  "manual.claude.claudeInstall.link": {
-    "en": "Open the official Claude Code setup guide.",
-    "zh": "打开官方 Claude Code 安装指南。"
-  },
-  "manual.claude.section.install": {
-    "en": "One-click install",
-    "zh": "一键安装"
-  },
-  "manual.claude.install.body": {
-    "en": "Run the command for your OS. The script asks which endpoint to use, reuses an existing key on blank Enter, discovers allowed native Messages models, and backs up existing settings. The settings example below is the current direct-model configuration for Claude Code.",
-    "zh": "运行对应系统的命令。脚本会询问连接哪个 endpoint，直接回车会复用已有 key，发现允许使用的原生 Messages 模型，并备份已有 settings。下面的 settings 示例是当前 Claude Code 使用直接模型 ID 的配置。"
-  },
-  "manual.claude.install.unix": {
-    "en": "macOS / Linux",
-    "zh": "macOS / Linux"
-  },
-  "manual.claude.install.windows": {
-    "en": "Windows PowerShell",
-    "zh": "Windows PowerShell"
-  },
-  "manual.claude.section.files": {
-    "en": "Installed files",
-    "zh": "安装文件"
-  },
-  "manual.claude.files.body": {
-    "en": "The installer writes the user-level Claude Code settings file. Existing settings are backed up before replacement.",
-    "zh": "安装脚本会写入用户级 Claude Code settings 文件。替换已有 settings 前会先备份。"
-  },
-  "manual.claude.section.settings": {
-    "en": "Settings shape",
-    "zh": "Settings 结构"
-  },
-  "manual.claude.settings.body": {
-    "en": "Claude Code appends /v1/messages itself, so the base URL must stop at /api. In this setup, opus and haiku are Claude Code aliases that both resolve to DeepSeek V4 Flash; Qwen is listed as a direct custom model for multimodal work. Keep only model IDs allowed by your API key, and never commit a real key. The key goes in ANTHROPIC_AUTH_TOKEN (Bearer), not ANTHROPIC_API_KEY: the VS Code extension's entrypoint mode ignores the x-api-key credential and reports \"Not logged in\", while the terminal CLI accepts either. API_TIMEOUT_MS=900000 raises Claude Code's 600s content-deadline wall to 15min to match the hub's 900s first-byte budget, and CLAUDE_CODE_MAX_CONTEXT_TOKENS follows the selected primary model's real window (DeepSeek V4 Flash: 1048576) — see the Context window section for the why and how to change it.",
-    "zh": "Claude Code 会自己追加 /v1/messages，所以 base URL 必须停在 /api。此配置中 opus 和 haiku 是 Claude Code 别名，都会解析到 DeepSeek V4 Flash；Qwen 作为直接可选的自定义多模态模型。只保留 API key 允许的模型 ID，绝不要提交真实 key。key 要放在 ANTHROPIC_AUTH_TOKEN（Bearer），不要放 ANTHROPIC_API_KEY：VS Code 扩展的 entrypoint 模式会忽略 x-api-key 凭据并提示 \"Not logged in\"，而终端 CLI 两种都接受。API_TIMEOUT_MS=900000 把 Claude Code 的 600s 内容截止墙抬到 15 分钟，与 hub 的 900s 首字节预算对齐；CLAUDE_CODE_MAX_CONTEXT_TOKENS 跟随所选主模型的真实窗口（DeepSeek V4 Flash 为 1048576）——为什么、如何调整见「上下文窗口」一节。"
-  },
-  "manual.claude.section.effort": {
-    "en": "Reasoning effort",
-    "zh": "推理强度"
-  },
-  "manual.claude.effort.body": {
-    "en": "Use --effort low, medium, high, xhigh, or max only when the selected model advertises it. Claude Code sends this as Anthropic Messages output_config.effort; ai-proxy-hub forwards it unchanged to the provider. DeepSeek V4 advertises max, while Qwen 3.8 advertises low, medium, and xhigh on Messages. The installer derives the settings from the authenticated /api/v1/models catalog.",
-    "zh": "只有所选模型通过能力目录声明支持时，才使用 --effort low、medium、high、xhigh 或 max。Claude Code 会把它作为 Anthropic Messages 的 output_config.effort 发送，ai-proxy-hub 会原样转发给 provider。DeepSeek V4 声明支持 max，而 Qwen 3.8 在 Messages 上声明支持 low、medium、xhigh。安装器会根据带鉴权的 /api/v1/models catalog 生成 settings。"
-  },
-  "manual.claude.section.verify": {
-    "en": "Verify",
-    "zh": "验证"
-  },
-  "manual.claude.verify.body": {
-    "en": "After installation, restart Claude Code or your shell session, then run the smoke test with the real model id and --effort medium. It should return CLAUDE_CODE_OK. The separate max effort check is for DeepSeek V4 only; use xhigh for Qwen 3.8. The second command is the context check: it prints the result event's modelUsage, and its contextWindow must show the model's real window (1048576 for DeepSeek V4 Flash) — 200000 means the override is not in effect.",
-    "zh": "安装后重启 Claude Code 或 shell session，然后使用真实模型 ID 和 --effort medium 运行 smoke test，成功时会返回 CLAUDE_CODE_OK。单独的 max effort 检查只适用于 DeepSeek V4；Qwen 3.8 请使用 xhigh。 第二条命令是 context 检查：打印 result 事件的 modelUsage，其中 contextWindow 必须是模型真实窗口（DeepSeek V4 Flash 为 1048576）——出现 200000 说明覆盖未生效。"
-  },
-  "manual.claude.section.troubleshoot": {
-    "en": "Troubleshooting",
-    "zh": "排错"
-  },
-  "manual.claude.troubleshoot.body": {
-    "en": "If Claude Code still opens the subscription picker, check the FAQ entry about custom API-key approval state. If the VS Code context pie chart jumps to \"100% context used\" after only a short conversation, the session is planning around the 200k fallback for an unrecognized model — set CLAUDE_CODE_MAX_CONTEXT_TOKENS (Context window section) in the ~/.claude/settings.json env, then start a new session.",
-    "zh": "如果 Claude Code 仍然打开订阅选择页，查看 FAQ 中关于自定义 API key 审批状态的说明。如果 VS Code 上下文饼图刚开始对话就跳到 \"100% context used\"，说明会话在按未识别模型的 200k 兜底规划——按「上下文窗口」一节把 CLAUDE_CODE_MAX_CONTEXT_TOKENS 写入 ~/.claude/settings.json 的 env，然后开新会话。"
-  },
-  "manual.claude.troubleshoot.link": {
-    "en": "Open the Claude Code FAQ.",
-    "zh": "打开 Claude Code FAQ。"
   },
   "manual.codex.intro": {
     "en": "Install the bl, bl-preview, and bl-local Codex profiles. The installer stores the API key in a local restricted token file, configures authenticated API model discovery, registers providers, and lets you choose whether to change the default model settings.",
@@ -2090,30 +1926,6 @@
   "imageHistory.closeGlyph": {
     "en": "×",
     "zh": "×"
-  },
-  "manual.claude.section.vscode": {
-    "en": "VS Code extension",
-    "zh": "VS Code 扩展"
-  },
-  "manual.claude.vscode.body": {
-    "en": "The VS Code extension spawns the same Claude Code binary with CLAUDE_CODE_ENTRYPOINT=claude-vscode and reads the same ~/.claude/settings.json, so there is no separate VS Code-side configuration to maintain. Values from that file take precedence over anything the extension injects, so a leftover claudeCode.environmentVariables block from an older version of this guide is safe to delete — keeping it only hides overrides you made in the shared file. Authentication (ANTHROPIC_AUTH_TOKEN, Bearer — entrypoint mode ignores ANTHROPIC_API_KEY) and CLAUDE_CODE_MAX_CONTEXT_TOKENS both apply to panel sessions; the pie chart reads the modelUsage produced under the same settings. Keep claudeCode.disableLoginPrompt: true (VS Code settings → search \"Claude Code\") as the official docs recommend for third-party providers, so the panel never reopens the subscription sign-in.",
-    "zh": "VS Code 扩展启动的是同一个 Claude Code 二进制（带 CLAUDE_CODE_ENTRYPOINT=claude-vscode），读的是同一份 ~/.claude/settings.json，因此不存在需要单独维护的 VS Code 侧配置。该文件里的值优先于扩展注入的任何变量——之前按旧版指南配过的 claudeCode.environmentVariables 残留块可以安全删掉，留下它只会遮住你在共享文件里做的覆盖。鉴权（ANTHROPIC_AUTH_TOKEN，Bearer——entrypoint 模式忽略 ANTHROPIC_API_KEY）和 CLAUDE_CODE_MAX_CONTEXT_TOKENS 都会作用于面板会话，饼图读取的 modelUsage 也在同一份配置下产生。按官方文档对第三方 provider 的建议保留 claudeCode.disableLoginPrompt: true（VS Code 设置里搜索 \"Claude Code\"），避免面板重新弹出订阅登录页。"
-  },
-  "manual.claude.section.contextWindow": {
-    "en": "Context window",
-    "zh": "上下文窗口"
-  },
-  "manual.claude.contextWindow.body": {
-    "en": "Claude Code only ships built-in context windows for the models it recognizes itself; every ai-proxy-hub model id falls through to a 200k fallback, so auto-compact and the VS Code pie chart (which reads the result event's modelUsage) plan around 200k even though the deployment's real window is much larger. CLAUDE_CODE_MAX_CONTEXT_TOKENS overrides the window for the session's model. The installer writes the selected primary model's window automatically (the single file covers terminal and VS Code sessions alike); the values are:",
-    "zh": "Claude Code 只为它内置认识的模型带 context window；ai-proxy-hub 的模型 ID 都会落到 200k 兜底，于是 auto-compact 与 VS Code 饼图（读取 result 事件 modelUsage）都按 200k 规划，即使部署真实窗口大得多。CLAUDE_CODE_MAX_CONTEXT_TOKENS 可覆盖会话所用模型的窗口。安装器会按你选定的主模型自动写入对应窗口（同一份文件同时覆盖终端与 VS Code 会话），取值如下："
-  },
-  "manual.claude.contextWindow.verification": {
-    "en": "Run the context check in the Verify section: modelUsage must report the window from the table above (1048576 for DeepSeek V4 Flash). A 200000 readout means the override is not in effect.",
-    "zh": "运行「验证」一节的 context 检查：modelUsage 必须报告上表中的窗口（DeepSeek V4 Flash 为 1048576）。若读数为 200000，说明覆盖未生效。"
-  },
-  "manual.claude.contextWindow.advanced": {
-    "en": "Optional: CLAUDE_CODE_AUTO_COMPACT_WINDOW lowers where auto-compact starts — it is clamped to 100000–1000000 and always min'd against the context window, so it can only shrink it; leave it unset to use the full window. Note the per-response output budget is independent: for models Claude Code does not recognize, CLAUDE_CODE_MAX_OUTPUT_TOKENS is capped at 128000.",
-    "zh": "可选：CLAUDE_CODE_AUTO_COMPACT_WINDOW 用来压低 auto-compact 触发位置——取值会被钳制在 100000–1000000，且始终与 context 窗口取 min，只能调低；想跑满整个窗口就不要设置它。注意每轮回复的输出预算是独立的：Claude Code 不认识的模型，CLAUDE_CODE_MAX_OUTPUT_TOKENS 最高只认 128000。"
   },
   "manual.codex.tab.macos": {
     "en": "macOS",
@@ -3498,50 +3310,6 @@
   "tts.breeze.unavailable.description": {
     "en": "Ask an administrator to configure the private Breeze TTS service. Research and non-commercial use only.",
     "zh": "请管理员配置私有 Breeze TTS 服务。仅限研究和非商业用途。"
-  },
-  "nav.manual.dsh": {
-    "en": "DeepSeek Harness",
-    "zh": "DeepSeek Harness"
-  },
-  "page.manual.dsh.title": {
-    "en": "DeepSeek Harness",
-    "zh": "DeepSeek Harness"
-  },
-  "manual.dsh.intro": {
-    "en": "Use DeepSeek Harness with models authorized by your ai-proxy-hub key. Each provider uses its own scoped endpoint so identical model IDs never select the wrong upstream.",
-    "zh": "使用 ai-proxy-hub 密钥授权的模型运行 DeepSeek Harness。每个上游使用独立的 provider 路径，避免同名模型被路由到错误的上游。"
-  },
-  "manual.dsh.setup.title": {
-    "en": "Start and discover models",
-    "zh": "启动并发现模型"
-  },
-  "manual.dsh.setup.body": {
-    "en": "Install DeepSeek Harness using its official instructions. Set your Hub API key in the environment, then start the web UI. Do not use your upstream DeepSeek secret as the Hub key.",
-    "zh": "按官方说明安装 DeepSeek Harness。将 Hub API key 设置为环境变量，再启动网页界面。不要将上游 DeepSeek 密钥当作 Hub 密钥。"
-  },
-  "manual.dsh.discovery": {
-    "en": "Inspect the authenticated aggregate catalog, or use a provider-scoped models URL to discover only that provider. In Settings → Models add a Custom model API using the scoped base URL and your Hub key.",
-    "zh": "查看带鉴权的聚合模型目录，或使用 provider 专属 models 地址只发现该上游。在 Settings → Models 中新增 Custom model API，填写专属 base URL 和 Hub 密钥。"
-  },
-  "manual.dsh.config.title": {
-    "en": "Optional profile configuration",
-    "zh": "可选：配置 profile"
-  },
-  "manual.dsh.config.body": {
-    "en": "For Chat Completions, merge this provider entry into your existing profile. Select only models actually listed for your key; adjust context and output limits to the catalog. The example uses the official provider.",
-    "zh": "如使用 Chat Completions，可将此 provider 条目合并到现有 profile。仅选择密钥目录中实际列出的模型，并按目录调整上下文及输出上限。示例使用官方上游。"
-  },
-  "manual.dsh.notes.title": {
-    "en": "Protocol and provider isolation",
-    "zh": "协议和上游隔离"
-  },
-  "manual.dsh.notes.body": {
-    "en": "To use self-host, add a separate provider with base URL /api/self-host/v1 and its own listed model IDs. For OpenAI Responses use the same scoped base URL; for Anthropic Messages use the scoped base without /v1 (for example /api/deepseek), since the SDK appends /v1/messages. Add a separate custom provider for each protocol. Do not reuse a model ID from another provider. Restart the Harness after changing environment variables.",
-    "zh": "使用 self-host 时，新增独立 provider，base URL 为 /api/self-host/v1，并使用该上游目录中的模型 ID。OpenAI Responses 使用同一专属 base URL；Anthropic Messages 的 base URL 不带 /v1（例如 /api/deepseek），SDK 会自动追加 /v1/messages。每个协议需新增独立 provider。不要混用其他上游的模型 ID。更改环境变量后重启 Harness。"
-  },
-  "manual.dsh.official": {
-    "en": "DeepSeek Harness provider documentation",
-    "zh": "DeepSeek Harness provider 官方文档"
   },
   "pricing.deepseek.note": {
     "en": "DeepSeek rows use the current flat official rates; the former peak/off-peak split no longer applies. Estimates exclude search/fetch charges.",
