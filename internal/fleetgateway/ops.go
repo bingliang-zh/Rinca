@@ -335,19 +335,17 @@ func (o *Ops) sessionsCreate(scope string, send SendReply) (any, *ErrorBody) {
 	if err != nil {
 		return nil, &ErrorBody{Code: CodeUnavailable, Message: "Session creation unavailable"}
 	}
-	item.mu.Lock()
+	// The worker's RPC reader can deliver a session event before the state
+	// response. Its listener needs item.mu, so never hold it across this RPC.
 	state, err := item.worker.State()
 	if err != nil || state == nil || state.SessionID == "" {
-		item.mu.Unlock()
 		o.discard(item)
 		return nil, &ErrorBody{Code: CodeUnavailable, Message: "Session creation unavailable"}
 	}
 	if _, taken := o.lookupManaged(state.SessionID); taken {
-		item.mu.Unlock()
 		o.discard(item)
 		return nil, &ErrorBody{Code: CodeUnavailable, Message: "Session creation unavailable"}
 	}
-	item.mu.Unlock()
 	// The command catalog reads the item under its own lock, so discovery runs
 	// before the bookkeeping critical section.
 	o.discoverCommands(item)
