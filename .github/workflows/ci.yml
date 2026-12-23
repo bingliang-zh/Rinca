@@ -25,8 +25,14 @@ permissions:
   contents: read
 
 jobs:
-  # No secret may ever live in this repository's history (spec 63 hygiene):
-  # the OSS scanner audits every commit of every branch, not just the diff.
+  # No secret may ever live in this repository's history (spec 63 hygiene).
+  # The scan scope depends on the trigger: a pull_request audits only the
+  # commits it introduces (origin/<base>..HEAD), so a finding can only ever
+  # turn red the PR that introduced it — an unrelated branch can never
+  # redden this gate. The nightly schedule, main pushes, and manual
+  # dispatches audit the FULL history of every ref, so anything incremental
+  # scoping could miss (an older commit merged before a rule tightened, a
+  # pinned scanner upgrade) still surfaces within a day, off the PR gate.
   # Allowlisting a finding requires hand verification that it is a fixture,
   # a placeholder or a public identifier (.gitleaks.toml).
   secret-audit:
@@ -38,10 +44,20 @@ jobs:
           fetch-depth: 0
       # Pinned OSS scanner: the image keeps the runner clean and the version
       # reproducible; local audits must use the same version.
-      - name: gitleaks full-history audit
+      - name: gitleaks secret audit
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            [[ -n "$BASE_REF" ]] || { echo 'pull_request event without base_ref' >&2; exit 1; }
+            log_opts="origin/${BASE_REF}..HEAD"
+          else
+            log_opts='--all'
+          fi
+          echo "scan scope: $log_opts"
           docker run --rm -v "$GITHUB_WORKSPACE:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
-            git /repo --redact --no-banner -f json -r /repo/gitleaks-report.json || {
+            git /repo --log-opts="$log_opts" --redact --no-banner -f json -r /repo/gitleaks-report.json || {
             echo '--- redacted findings (file, rule) ---'
             python3 -c "import json; [print(f['File'], f['RuleID']) for f in json.load(open('gitleaks-report.json'))]"
             exit 1
@@ -67,10 +83,11 @@ jobs:
           - name: storybook
             suites: 'Storybook pixel regression;Storybook browser regression;Admin browser regression'
             timeout: 45
-          # Server/Go boundary tests and the Dockerized end-to-end lab.
-          - name: e2e
-            suites: 'Real-boundary integration;Docker E2E'
-            timeout: 60
+          # Server/Go boundary tests and the Dockerized end-to-end lab
+          # moved to the nightly-only test-e2e-lab job: browser and Docker
+          # labs no longer gate pull requests; the schedule and manual
+          # dispatches run them in the same nightly run as the Windows
+          # device lab.
           # Deployment tier: script regressions plus the real-container
           # engine/fleet device suites (the Windows device matrix stays
           # nightly on the e2e-irl-windows-device job).
@@ -122,17 +139,13 @@ jobs:
       # install OS deps once, then fetch browsers per pinned version without
       # touching apt again.
       - name: Install Playwright browsers
-        if: ${{ matrix.shard.name == 'storybook' || matrix.shard.name == 'e2e' }}
+        if: ${{ matrix.shard.name == 'storybook' }}
         run: |
           sudo systemctl stop apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
           timeout 300 sh -c 'while sudo fuser /var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done'
           pnpm --filter @hub/admin exec playwright install-deps chromium
-          if [[ '${{ matrix.shard.name }}' == 'storybook' ]]; then
-            pnpm --filter agent-workspace-mock exec playwright install --only-shell chromium
-            pnpm --filter @hub/admin exec playwright install chromium
-          else
-            pnpm --filter @hub/e2e exec playwright install --only-shell chromium
-          fi
+          pnpm --filter agent-workspace-mock exec playwright install --only-shell chromium
+          pnpm --filter @hub/admin exec playwright install chromium
       # The engine/fleet device suites drive a real Hub, device and Pi
       # fixture as containers (deploy/headscale/README.md recipe). The
       # isolated tailnet suite requires both tags to exist in the Docker
@@ -186,10 +199,39 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The browser/Docker end-to-end lab left the PR shards: it runs in the
+  # single nightly run (schedule, main push, dispatch), never on a pull
+  # request. The check name test (e2e) is preserved for manual diagnosis.
+  test-e2e-lab:
+    name: test (e2e)
+    needs: secret-audit
+    if: ${{ github.event_name != 'pull_request' && !inputs.native_only && !inputs.windows_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Playwright browsers
+        run: |
+          sudo systemctl stop apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
+          timeout 300 sh -c 'while sudo fuser /var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done'
+          pnpm --filter @hub/admin exec playwright install-deps chromium
+          pnpm --filter @hub/e2e exec playwright install --only-shell chromium
+      - name: pnpm test:ci (e2e)
+        run: pnpm test:ci --only 'Real-boundary integration;Docker E2E'
+
   fleet-native-release:
     name: build (e2e-irl-fleet)
     needs: secret-audit
-    if: ${{ !inputs.windows_only || inputs.native_only }}
+    # The real-device e2e-irl matrix is nightly-only too: schedule, main
+    # push, and dispatch — never a pull_request. Same single scheduled run
+    # as the Windows device lab; there is no second nightly.
+    if: ${{ github.event_name != 'pull_request' && (!inputs.windows_only || inputs.native_only) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
