@@ -63,7 +63,6 @@ describe('trusted LAN access mode', () => {
     });
     expect(result.status).toBe(400);
     await expect(result.json()).resolves.toMatchObject({ error: { code: 'invalid_action' } });
->>>>>>> a55d1a2 (feat(engine)!: remove legacy hardware mode switching)
   });
   it('serves the unsigned-in shell Fleet installer with the requesting Hub origin', async () => {
     await startTestServer();
