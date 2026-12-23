@@ -62,7 +62,6 @@ const (
 
 type pairingManifest struct {
 	Identity enginetailnet.Identity `json:"identity"`
-	Control  bool                   `json:"control"`
 }
 
 var credentialPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{32,256}$`)
@@ -127,7 +126,7 @@ func readPairingManifest(dir string) (pairingManifest, error) {
 	return manifest, nil
 }
 
-func bindPairing(dir string, control bool, shared compatSurfaces) (http.Handler, error) {
+func bindPairing(dir string, shared compatSurfaces) (http.Handler, error) {
 	readToken := func(name string) (string, error) {
 		body, err := readPrivate(filepath.Join(dir, name), 512)
 		token := strings.TrimSpace(string(body))
@@ -142,7 +141,6 @@ func bindPairing(dir string, control bool, shared compatSurfaces) (http.Handler,
 	}
 	// The pairing listener serves the data plane only: monitor, control, and
 	// events ride the dialer with the device token (spec 63).
-	_ = control
 	return shared.bind(func() []string { return []string{data} }, nil, nil), nil
 }
 
@@ -275,7 +273,7 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 		return err
 	}
 	defer unlock()
-	handler, err := bindPairing(dir, manifest.Control, shared)
+	handler, err := bindPairing(dir, shared)
 	if err != nil {
 		return err
 	}

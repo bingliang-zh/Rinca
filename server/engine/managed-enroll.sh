@@ -139,7 +139,7 @@ fi
 
 runtime="$root/runtime-profile"
 if [[ -f $runtime ]]; then
-  { IFS= read -r profile && IFS= read -r control; } < "$runtime" || fail 'Invalid managed runtime checkpoint.'
+  { IFS= read -r profile && IFS= read -r control || true; } < "$runtime" || fail 'Invalid managed runtime checkpoint.'
   [[ -z ${HUB_ENGINE_HOST:-} || $profile == "$HUB_ENGINE_HOST" ]] || fail 'This runtime already uses a different engine family.'
   [[ -f "$root/runtime.env" && -f $unit ]] || fail 'The managed runtime checkpoint does not match the installed service.'
   saved_monitor_only=$(grep -c '^HUB_ENGINE_MONITOR_ONLY=1$' "$root/runtime.env" || true)
@@ -214,7 +214,7 @@ RestartSec=5
 WantedBy=default.target
 UNIT
   mv -f -- "$unit.incomplete" "$unit"
-  printf '%s\n%s\n' "$profile" "$control" > "$runtime.incomplete"
+  printf '%s\n' "$profile" > "$runtime.incomplete"
   mv -f -- "$runtime.incomplete" "$runtime"
 fi
 
@@ -225,7 +225,7 @@ if [[ $(loginctl show-user "$login_user" --property=Linger --value) != yes ]]; t
   fi
 fi
 export HUB_ENGINE_HUB_URL HUB_ENGINE_HUB_INSTANCE_ID HUB_ENGINE_ENROLLMENT_ID HUB_HEADSCALE_LOGIN_URL HUB_ENGINE_ENROLL_TOKEN
-export HUB_ENGINE_HOST="$profile" HUB_ENGINE_CONTROL_AVAILABLE="$control" HUB_ENGINE_PAIRINGS_DIR="$pairings"
+export HUB_ENGINE_HOST="$profile" HUB_ENGINE_PAIRINGS_DIR="$pairings"
 export HUB_ENGINE_DEVICE_NAME="${HUB_ENGINE_DEVICE_NAME:-$(hostname -s)}"
 "$binary" managed-stage
 systemctl --user daemon-reload

@@ -112,6 +112,26 @@ grep -qE '(^|[^a-z])tailscale([^a-z]|$)' "$work/installer.sh" \
 gate=$(act_as_device curl -sS -o /dev/null -w '%{http_code}' -X DELETE 'https://compat-hub.test:4443/admin/api/engine/enrollments/none')
 [[ $gate == 403 ]] || { echo "auth-off mutation without the CSRF sentinel returned $gate, want 403" >&2; exit 1; }
 
+# The engine service config drives the gear menu: the daemon hot-loads it
+# from the watched path even though it is written before the install.
+docker exec --user fixture "$device" mkdir -p /home/fixture/.config/rinca
+docker exec -i --user fixture "$device" sh -c 'cat > /home/fixture/.config/rinca/engine-services.json' <<JSON
+{
+  "version": 1,
+  "headroom": {"ramMiB": 256},
+  "services": [
+    {"id": "glm", "name": "GLM fixture", "isLlm": true, "endpoint": "http://127.0.0.1:8080",
+     "commands": {"start": "sudo /usr/bin/systemctl enable --now tensorfold-glm53.service",
+                  "stop": "sudo /usr/bin/systemctl disable --now tensorfold-glm53.service",
+                  "status": "systemctl is-active tensorfold-glm53.service"}},
+    {"id": "dsv41", "name": "DeepSeek fixture", "isLlm": true, "endpoint": "http://127.0.0.1:8081",
+     "commands": {"start": "sudo /usr/bin/systemctl enable --now tensorfold-dsv41.service",
+                  "stop": "sudo /usr/bin/systemctl disable --now tensorfold-dsv41.service",
+                  "status": "systemctl is-active tensorfold-dsv41.service"}}
+  ]
+}
+JSON
+
 # Install: the plain flow with no admission step — no join key, no node.
 printf '%s\n' "$command" \
   | docker exec -i --user fixture "$device" env XDG_RUNTIME_DIR=/run/user/1000 \
@@ -159,8 +179,38 @@ printf 'LAN data plane served inference end to end with zero tailnet\n'
 enroll_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/enrollment.json")
 retry 90 hub_request "/admin/api/engine/enrollments/$enroll_id/control-scope" \
   -X PUT -H 'Content-Type: application/json' -d '{"enabled":true}' >/dev/null
-hub_request /admin/api/hardware/control | python3 -c 'import json,sys; c=json.load(sys.stdin); assert len(c["targets"]) == 1 and c["targets"][0]["observedMode"] == "glm" and not c["targets"][0]["errorCode"], c' \
-  || { hub_request /admin/api/hardware/control | python3 -m json.tool >&2; exit 1; }
+panel_ready() {
+  hub_request /admin/api/hardware/control | python3 -c 'import json,sys; c=json.load(sys.stdin); assert len(c["targets"]) == 1 and not c["targets"][0]["errorCode"] and \
+    [r["id"] for r in c["targets"][0]["panel"]["rows"]] == ["glm", "dsv41"] and c["targets"][0]["panel"]["rows"][0]["state"] == "running", c'
+}
+if ! retry 25 panel_ready; then
+  echo 'Dialed service panel never answered' >&2
+  hub_request /admin/api/hardware/control | python3 -m json.tool >&2 || true
+  exit 1
+fi
+service() {
+  act_as_device curl -sS --max-time 15 -H 'Content-Type: application/json' \
+    -d "{\"service\":{\"id\":\"$1\",\"action\":\"$2\"}}" -w $'\n%{http_code}' \
+    "https://compat-hub.test:4443/admin/api/hardware/control/$(hub_request /admin/api/hardware/topology | python3 -c 'import json,sys; print(json.load(sys.stdin)["targets"][0]["id"])')"
+}
+rows_state() {
+  hub_request /admin/api/hardware/control | python3 -c 'import json,sys; rows={r["id"]: r["state"] for r in json.load(sys.stdin)["targets"][0]["panel"]["rows"]}; assert rows == {"glm": sys.argv[1], "dsv41": sys.argv[2]}, rows' "$1" "$2"
+}
+# The fixture engines conflict on one GPU: starting dsv41 must stop glm, and
+# the declared child route starts serving the second model.
+out=$(service dsv41 start); [[ ${out##*$'\n'} == 202 ]] || { echo "service start refused: $out" >&2; exit 1; }
+if ! retry 30 rows_state stopped running; then
+  echo 'dsv41 start never stopped glm' >&2; hub_request /admin/api/hardware/control | python3 -m json.tool >&2 || true; exit 1
+fi
+act_as_device curl -fsS --max-time 20 -H 'Content-Type: application/json' \
+  -d '{"model":"DeepSeek-V4.1-Flash-1017","messages":[{"role":"user","content":"fixture"}]}' \
+  https://compat-hub.test:4443/api/self-host/v1/services/dsv41/chat/completions \
+  | python3 -c 'import json,sys; assert json.load(sys.stdin)["choices"][0]["message"]["content"] == "fixture"'
+if infer >/dev/null 2>&1; then echo 'glm inference must stop with the glm service.' >&2; exit 1; fi
+out=$(service glm start); [[ ${out##*$'\n'} == 202 ]] || { echo "glm start refused: $out" >&2; exit 1; }
+retry 30 rows_state running stopped || { echo 'glm never came back' >&2; exit 1; }
+retry 20 infer || { echo 'glm inference never returned' >&2; exit 1; }
+printf 'Dialed service controls started and stopped fixture engines on the LAN\n'
 
 # Unenroll self-clears (spec 63): the daemon authenticates its stored token
 # against the retired row and deletes it locally instead of dialing forever.

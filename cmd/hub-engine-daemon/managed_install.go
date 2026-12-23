@@ -41,7 +41,7 @@ func managedBootstrapFromEnv() (managedBootstrap, string, string, error) {
 		return managedBootstrap{}, "", "", errors.New("invalid managed onboarding context")
 	}
 	return managedBootstrap{
-		Manifest:    pairingManifest{Identity: identity, Control: os.Getenv("HUB_ENGINE_CONTROL_AVAILABLE") == "1"},
+		Manifest:    pairingManifest{Identity: identity},
 		Fingerprint: sha256.Sum256([]byte(token)), DeviceName: name, Host: host,
 	}, filepath.Join(root, identity.HubID), token, nil
 }

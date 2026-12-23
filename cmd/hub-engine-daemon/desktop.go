@@ -195,15 +195,12 @@ func configureDesktop(root, action string) error {
 		"HUB_ENGINE_LOCAL_PORT":        strconv.Itoa(cfg.LocalPort),
 		"HARDWARE_MEMORY_ARCHITECTURE": cfg.Memory,
 		"HUB_ENGINE_PAIRINGS_DIR":      "",
-		"HUB_ENGINE_CONTROL_AVAILABLE": "0",
 	}
 	if cfg.MonitorOnly {
 		settings["HUB_ENGINE_MONITOR_ONLY"] = "1"
 		if stage {
 			log.Print("Installing monitor-only; no inference listener")
 		}
-	} else if services != "" {
-		settings["HUB_ENGINE_CONTROL_AVAILABLE"] = "1"
 	}
 	if cfg.Managed {
 		dir := filepath.Join(root, "pairings")

@@ -6,6 +6,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL = sys.argv[1]
+PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8080
 
 
 def stop(*_):
@@ -51,4 +52,4 @@ class Handler(BaseHTTPRequestHandler):
                     'choices': [{'index': 0, 'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': 'fixture'}}]})
 
 
-ThreadingHTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
+ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()

@@ -280,6 +280,26 @@ status_gate=$(act_as_device curl -sS -o /lab-work/status-gate.json -w '%{http_co
 [[ $status_gate == 403 ]] || { echo "Plain-network engine/status returned $status_gate, want 403." >&2; exit 1; }
 grep -q tailnet_required "$work/dev/status-gate.json"
 
+# The engine service config drives the gear menu: the daemon hot-loads it
+# from the watched path even though it is written before the install.
+docker exec --user fixture "$device" mkdir -p /home/fixture/.config/rinca
+docker exec -i --user fixture "$device" sh -c 'cat > /home/fixture/.config/rinca/engine-services.json' <<JSON
+{
+  "version": 1,
+  "headroom": {"ramMiB": 256},
+  "services": [
+    {"id": "glm", "name": "GLM fixture", "isLlm": true, "endpoint": "http://127.0.0.1:8080",
+     "commands": {"start": "sudo /usr/bin/systemctl enable --now tensorfold-glm53.service",
+                  "stop": "sudo /usr/bin/systemctl disable --now tensorfold-glm53.service",
+                  "status": "systemctl is-active tensorfold-glm53.service"}},
+    {"id": "dsv41", "name": "DeepSeek fixture", "isLlm": true, "endpoint": "http://127.0.0.1:8081",
+     "commands": {"start": "sudo /usr/bin/systemctl enable --now tensorfold-dsv41.service",
+                  "stop": "sudo /usr/bin/systemctl disable --now tensorfold-dsv41.service",
+                  "status": "systemctl is-active tensorfold-dsv41.service"}}
+  ]
+}
+JSON
+
 # The dialed frame plane must come up through the ingress path: the control
 # scope grant only becomes grantable once the daemon's dialer has connected
 # over the tailnet dial address and announced its surfaces.
@@ -293,10 +313,11 @@ if ! retry 90 hub_request "/admin/api/engine/enrollments/$enroll_id/control-scop
   exit 1
 fi
 hub_request /admin/api/hardware/topology > "$work/topology.json"
-control_ready() {
-  hub_request /admin/api/hardware/control | python3 -c 'import json,sys; c=json.load(sys.stdin); assert len(c["targets"]) == 1 and c["targets"][0]["observedMode"] == "glm" and not c["targets"][0]["errorCode"], c'
+panel_ready() {
+  hub_request /admin/api/hardware/control | python3 -c 'import json,sys; c=json.load(sys.stdin); assert len(c["targets"]) == 1 and not c["targets"][0]["errorCode"] and \
+    [r["id"] for r in c["targets"][0]["panel"]["rows"]] == ["glm", "dsv41"] and c["targets"][0]["panel"]["rows"][0]["state"] == "running", c'
 }
-if ! retry 25 control_ready; then
+if ! retry 25 panel_ready; then
   echo 'Dialed control probe never answered' >&2
   hub_request /admin/api/hardware/control | python3 -m json.tool >&2 || true
   docker exec "$device" journalctl --no-pager -n 40 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service >&2 || true
@@ -329,38 +350,42 @@ if probe_link 401 2>/dev/null; then echo 'probe unexpectedly accepted wrong cred
 # stop inference while the dialed monitor/control plane keeps answering —
 # the two planes only share the one node, not each other's sessions.
 docker exec "$hub" touch /lab-state/link-fault
-retry 25 hub_request /admin/api/hardware/control 2>/dev/null | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["targets"][0]["observedMode"] == "glm" and not c["targets"][0]["errorCode"]' || control_ready
+retry 25 panel_ready 2>/dev/null || panel_ready
 if infer >/dev/null 2>&1; then echo 'Inference must fail while the data-plane bridge is blind.' >&2; exit 1; fi
 docker exec "$hub" rm -f /lab-state/link-fault
 retry 25 infer
 printf 'Data-plane blinding stopped inference without touching the dialed plane\n'
 
-# A device-wide mode switch rides the dialed control plane end to end.
+# A service start rides the dialed control plane end to end.
 target_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["targets"][0]["id"])' "$work/topology.json")
-switch() {
-  local mode=$1 expected=$2 out status
+service() {
+  local id=$1 action=$2 expected=$3 out status
   out=$(act_as_device curl -sS --max-time 15 -b /lab-work/jar -H "X-CSRF-Token: $(<"$work/csrf")" -H 'Content-Type: application/json' \
-    -d "{\"mode\":\"$mode\"}" -w $'\n%{http_code}' "https://compat-hub.test:4443/admin/api/hardware/control/$target_id")
+    -d "{\"service\":{\"id\":\"$id\",\"action\":\"$action\"}}" -w $'\n%{http_code}' "https://compat-hub.test:4443/admin/api/hardware/control/$target_id")
   status=${out##*$'\n'}
-  [[ $status == "$expected" ]] || { printf 'Unexpected switch response: %s\n' "$out" >&2; return 1; }
+  [[ $status == "$expected" ]] || { printf 'Unexpected service response: %s\n' "$out" >&2; return 1; }
 }
-control_is() {
+rows_state() {
   hub_request /admin/api/hardware/control > "$work/control-last.json"
-  python3 -c 'import json,sys; item, = json.load(open(sys.argv[1]))["targets"]; assert item["observedMode"] == sys.argv[2] and item["ready"] and not item["errorCode"] and (item["operation"] or {}).get("state") != "pending", item' "$work/control-last.json" "$1"
+  python3 -c 'import json,sys; rows={r["id"]: r["state"] for r in json.load(open(sys.argv[1]))["targets"][0]["panel"]["rows"]}; assert rows == {"glm": sys.argv[1], "dsv41": sys.argv[2]}, rows' "$work/control-last.json" "$1" "$2"
 }
-switch dsv41 202
-if ! retry 25 control_is dsv41; then
-  echo 'Dialed control never observed dsv41.' >&2; cat "$work/control-last.json" >&2; exit 1
+service dsv41 start 202
+if ! retry 25 rows_state stopped running; then
+  echo 'Dialed control never started dsv41.' >&2; cat "$work/control-last.json" >&2; exit 1
 fi
-switch glm 202
-if ! retry 25 control_is glm; then
-  echo 'Dialed control never observed glm.' >&2; cat "$work/control-last.json" >&2; exit 1
+act_as_device curl -fsS --max-time 20 -b /lab-work/jar -H 'Content-Type: application/json' \
+  -d '{"model":"DeepSeek-V4.1-Flash-1017","messages":[{"role":"user","content":"fixture"}]}' \
+  https://compat-hub.test:4443/api/self-host/v1/services/dsv41/chat/completions \
+  | python3 -c 'import json,sys; assert json.load(sys.stdin)["choices"][0]["message"]["content"] == "fixture"'
+service glm start 202
+if ! retry 25 rows_state running stopped; then
+  echo 'Dialed control never restored glm.' >&2; cat "$work/control-last.json" >&2; exit 1
 fi
 
 # Steady state survives a device restart: same pairing, same node.
 joined_before=$(device_json "$pair_root/$hub_id/tailnet-joined")
 reboot_device
-retry 30 control_is glm 2>/dev/null
+retry 30 panel_ready 2>/dev/null
 node_count 1
 [[ $(device_json "$pair_root/$hub_id/tailnet-joined") == "$joined_before" ]]
 retry 8 probe_link 200
