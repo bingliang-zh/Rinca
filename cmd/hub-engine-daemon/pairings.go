@@ -18,9 +18,9 @@ import (
 	"buf.build/go/protovalidate"
 
 	"github.com/bingliangWithBots/ai-proxy-hub/internal/enginetailnet"
+	"github.com/bingliangWithBots/ai-proxy-hub/internal/privatefs"
 	"github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1/controlv1connect"
 	"github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
-	"golang.org/x/sys/unix"
 )
 
 type compatSurfaces struct {
@@ -61,7 +61,7 @@ var credentialPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{32,256}$`)
 
 func privateDir(path string) bool {
 	info, err := os.Lstat(path)
-	return err == nil && info.IsDir() && info.Mode().Perm() == 0o700
+	return err == nil && info.IsDir() && privatefs.PrivatePath(path)
 }
 
 func readPrivate(path string, max int64) ([]byte, error) {
@@ -69,7 +69,7 @@ func readPrivate(path string, max int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() > max {
+	if !info.Mode().IsRegular() || !privatefs.PrivatePath(path) || info.Size() > max {
 		return nil, errors.New("invalid permissions or size for private pairing file")
 	}
 	f, err := os.Open(path)
@@ -104,12 +104,7 @@ func writePrivate(path string, data []byte) error {
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		return err
 	}
-	directory, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer directory.Close()
-	return directory.Sync()
+	return privatefs.SyncDir(dir)
 }
 
 func readPairingManifest(dir string) (pairingManifest, error) {
@@ -253,12 +248,8 @@ func servePairingDirectory(ctx context.Context, root string, shared compatSurfac
 }
 
 func tryPairingLock(dir string) (func(), error) {
-	file, err := os.OpenFile(filepath.Join(dir, "node.lock"), os.O_CREATE|os.O_RDWR|unix.O_NOFOLLOW, 0o600)
+	file, err := lockNode(filepath.Join(dir, "node.lock"))
 	if err != nil {
-		return nil, err
-	}
-	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		file.Close()
 		return nil, err
 	}
 	opened, openedErr := file.Stat()

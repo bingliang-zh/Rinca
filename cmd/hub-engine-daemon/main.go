@@ -336,6 +336,11 @@ func (a *monitorService) GetSnapshot(ctx context.Context, req *connect.Request[m
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "desktop-run", "desktop-stage", "desktop-enroll":
+			desktopCommand(os.Args[1])
+			if os.Args[1] != "desktop-run" {
+				return
+			}
 		case "enroll":
 			runEnrollCLI()
 			return
@@ -441,6 +446,7 @@ func main() {
 		// LAN monitor-only workers dial out and do not bind a data-plane port.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		signalDesktopReady()
 		log.Printf("hub-engine-daemon host=%s running in monitor-only mode", host)
 		<-ctx.Done()
 		return
@@ -449,6 +455,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("cannot listen on %s: %v", port, err)
 	}
+	signalDesktopReady()
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	log.Printf("hub-engine-daemon host=%s listening on :%s (control+monitor+data)", host, port)
 	if err := server.Serve(listener); err != nil {
@@ -490,6 +497,10 @@ func engineSurfaces(host devicecompat.HostID, monitorOnly bool, validator protov
 		}
 		_, surfaces.control = controlv1connect.NewHardwareControlServiceHandler(&controlService{manual: manager, role: role, validator: validator})
 		return surfaces, nil
+	}
+	if host == "desktop" {
+		surfaces.data, err = desktopEngine()
+		return surfaces, err
 	}
 	compat, err := devicecompat.New(host, "127.0.0.1")
 	if err != nil {

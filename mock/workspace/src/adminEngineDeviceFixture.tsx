@@ -104,7 +104,9 @@ function mockAdmin(authenticated: boolean, manual?: HardwareControlStatus['panel
       enrollments.enrollments = [{ id, nameHint: '', deviceName: null, profile: null,
         createdAt: Date.UTC(2025, 11, 1, 12), expiresAt: Date.now() + 86_400_000, usedAt: null }];
       publish();
-      return Response.json({ id, command: `curl -fsSL "https://hub.example.test/engine/enroll.sh?token=${token}" | bash` });
+      const installer = `https://hub.example.test/engine/enroll.sh?token=${token}`;
+      return Response.json({ id, command: `curl -fsSL '${installer}' | bash`,
+        windowsCommand: `powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-RestMethod '${installer}&shell=powershell')))"` });
     }
     if (path === '/admin/api/engine/enrollments/story-enrollment' && init?.method === 'DELETE') {
       enrollments.enrollments = [];

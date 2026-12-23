@@ -7,13 +7,11 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/bingliangWithBots/ai-proxy-hub/internal/hardwarecontrol"
 	controlv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
-	"golang.org/x/sys/unix"
 )
 
 // sudo -ll with an exact command can return only a single command line,
@@ -80,7 +78,7 @@ func probeRebeccaControl() (bool, error) {
 	}
 	config := controller.StrataConfig
 	if info, err := os.Lstat(config); err != nil || !info.Mode().IsRegular() ||
-		unix.Access(config, unix.R_OK|unix.W_OK) != nil || unix.Access(filepath.Dir(config), unix.W_OK|unix.X_OK) != nil {
+		!canEditStrata(config) {
 		return false, errors.New("Strata configuration is not readable and writable by the engine daemon")
 	}
 	if _, ok := controller.Reserve(); !ok {

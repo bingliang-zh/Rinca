@@ -13,8 +13,19 @@ for the first implementation of the managed workflow and its current limits.
 
 ## Runtime and deployment
 
-One Linux Go binary per architecture (`amd64` or `arm64`), released as
-`hub-engine-daemon-linux-{amd64,arm64}`, runs in the systemd user unit
+Publish `hub-engine-daemon-{linux,darwin,windows}-{amd64,arm64}` (append `.exe`
+on Windows). `/engine/binary` accepts `os` (default `linux`) and `arch`.
+Admin returns Bash (Linux/macOS) and PowerShell (Windows) commands sharing
+one enrollment. Desktop installers verify the artifact SHA-256, keep private
+state under `~/.hub-engine-daemon-desktop`, and run at user login via a
+LaunchAgent or scheduled task. Both support auth-on pairings and auth-off LAN
+without storing the install token. Report `macOS` or `Windows` and profile
+`desktop`. Discover the loopback OpenAI-compatible engine on port 8080
+(`HUB_ENGINE_LOCAL_PORT` override); absent a model, default to monitor-only.
+An explicit `HUB_ENGINE_SERVICES_CONFIG` enables the local service catalog
+(`/bin/sh` or Windows `cmd.exe`); Linux mode switching is not probed.
+Desktop telemetry covers uptime, CPU, RAM and home volume; Apple Silicon
+reports unified memory. Linux runs in the systemd user unit
 `hub-engine-daemon.service` with state in `~/.hub-engine-daemon/` and env
 prefix `HUB_ENGINE_*`. One authenticated TCP listener (`8192`) serves
 inference and model discovery only. The former pull-based HardwareMonitor and
@@ -148,15 +159,18 @@ read covers disconnected clients and advances the expiry display. Pending and
 expired tokens can be revoked. Unenrolling removes the device record, its
 device token, and its endpoint, disconnects the live connection, logs out the
 managed Headscale node, and leaves Fleet records alone (63).
-Removing the Hub records does not uninstall the Linux
-service; stop it on the host if it is no longer used. Re-enrolling an already
-installed host uses the explicit CLI.
+Removing the Hub records does not uninstall the host service. Stop it locally
+if no longer needed. On macOS, boot out `gui/<uid>/org.rinca.hub-engine-daemon`
+and remove its plist in `~/Library/LaunchAgents`; on Windows, stop and unregister
+the current user's `Rinca-Engine-<SID>` task. Retain private state until all
+pairings are retired. A desktop LAN installation is bound to its original Hub
+and enrollment; do not reuse it for a different enrollment.
 
 ## Single-Hub implementation
 
 The managed installer no longer bootstraps or queries the system Tailscale
 package on any platform: the daemon embeds its own tailnet node per Hub
-pairing (63). The initial command needs Bash and curl. Unmanaged enrollment
+pairing (63). The initial command needs Bash and curl or Windows PowerShell 5.1. Unmanaged enrollment
 continues to use the embedded node and never touches the host's Tailscale
 client.
 
@@ -189,7 +203,14 @@ still require revoking the incomplete enrollment and issuing a new command.
 
 ### One-command enrollment
 
-The starting point is a supported Linux (`amd64` or `arm64`) host running a
+For macOS and Windows use the login services in Runtime and deployment above.
+Start the local engine before onboarding. Set `HUB_ENGINE_MONITOR_ONLY=0` to
+require a ready engine instead of falling back to monitoring, or `1` to skip
+inference. For services use absolute command paths and a config writable only
+by the operator (on Windows use a private ACL). Retry interruptions with the
+same command; both Admin commands reference the same single-use token.
+
+The Linux flow starts on an `amd64` or `arm64` host running a
 supported inference service. It does not need Tailscale, the daemon, a legacy
 agent, or a hardware target in the Hub. The operator runs one command minted
 in Hub Admin and authorizes sudo if needed. The installer installs missing

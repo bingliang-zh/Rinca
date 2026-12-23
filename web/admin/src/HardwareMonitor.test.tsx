@@ -296,7 +296,7 @@ describe('Hardware Monitor UI', () => {
       { id: 'registered-id', nameHint: '', deviceName: 'Rack Spark', profile: 'spark', usedAt: 120, createdAt: 100, expiresAt: 200, controlEnabled: true },
       { id: 'expired-id', nameHint: 'Old token', deviceName: null, profile: null, usedAt: null, createdAt: 100, expiresAt: 200 },
     ] });
-    mocks.createEngineEnrollment.mockResolvedValue({ id: 'new-id', command: 'fixture installer | bash' });
+    mocks.createEngineEnrollment.mockResolvedValue({ id: 'new-id', command: 'fixture installer | bash', windowsCommand: 'powershell.exe fixture' });
     mocks.revokeEngineEnrollment.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({ ok: true });
     render(<MemoryRouter><HardwareMonitor /></MemoryRouter>);
     const open = await screen.findByRole('button', { name: 'Engine enrollment' });
@@ -315,8 +315,9 @@ describe('Hardware Monitor UI', () => {
     expect(command.value).toBe('fixture installer | bash');
     expect(command.closest('[data-text-copy]')).toBe(copy.closest('[data-text-copy]'));
     expect(copy.closest('[data-text-copy]')).not.toBeNull();
-    expect(dialog.getByText('2 · Run this once on the device')).toBeTruthy();
-    expect(dialog.getByText('The token expires after 24 hours and works once.')).toBeTruthy();
+    expect(dialog.getByRole<HTMLTextAreaElement>('textbox', { name: 'Windows enrollment command' }).value).toBe('powershell.exe fixture');
+    expect(dialog.getByRole('button', { name: 'Copy Windows command' })).toBeTruthy();
+    expect(dialog.getByText('Both commands share one token. It expires after 24 hours and works once.')).toBeTruthy();
     expect(dialog.queryByText(/DEVICE_COMPAT_HOST|asks for a device name|Tailscale IPv4 address/)).toBeNull();
     expect(mocks.createEngineEnrollment).toHaveBeenCalledWith();
     fireEvent.click(dialog.getByRole('button', { name: 'Unenroll' }));
@@ -346,7 +347,7 @@ describe('Hardware Monitor UI', () => {
     fireEvent.click(open);
     const reopened = within(await screen.findByRole('dialog', { name: 'Engine enrollment' }));
     expect(await reopened.findByText('Pending device')).toBeTruthy();
-    expect(reopened.queryByText('2 · Run this once on the device')).toBeNull();
+    expect(reopened.queryByText('2 · Run one command on the device')).toBeNull();
     expect(reopened.queryByRole('textbox', { name: 'Enrollment command' })).toBeNull();
     expect(mocks.revokeEngineEnrollment).not.toHaveBeenCalled();
   });

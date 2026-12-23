@@ -55,7 +55,7 @@ func readServices(path string, unified bool) (servicesConfig, error) {
 		return servicesConfig{}, errors.New("expected absolute services config path")
 	}
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 || info.Size() > 1<<20 {
+	if err != nil || !info.Mode().IsRegular() || !trustedServiceConfig(path, info) || info.Size() > 1<<20 {
 		return servicesConfig{}, errors.New("services config must be a regular file not writable by group or others")
 	}
 	data, err := os.ReadFile(path)
