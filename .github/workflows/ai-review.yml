@@ -1,0 +1,29 @@
+name: Storybook AI Review
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ai-review:
+    name: test (ai-review)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Fail fast on a missing AI key
+        env:
+          STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
+        run: test -n "$STORYBOOK_AI_API_KEY" || { echo '::error::STORYBOOK_AI_API_KEY secret is not configured'; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Storybook AI review
+        env:
+          STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
+          STORYBOOK_AI_ENDPOINT: ${{ secrets.STORYBOOK_AI_ENDPOINT }}
+        run: pnpm test:ci --only 'Storybook AI review'

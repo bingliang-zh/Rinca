@@ -251,8 +251,9 @@ asserted by this pack, mirroring the experiment that validated them.
   deterministic model. Check unenrollment and publish credential-free JSON
   evidence per OS. No production credentials, external model calls or
   Docker Desktop are needed. The auth-on/tailnet labs remain separate.
-- A stable CI check must depend on every native matrix leg and fail on missing
-  evidence or a skipped, cancelled or failed leg. Do not run the native suite
+- Require the Fleet release build and a stable check per native OS directly
+  in the main branch ruleset. Every PR must run all three legs without a
+  per-OS skip; missing evidence fails that leg. Do not run the native suite
   in the Linux deploy shard or call that shard green on the basis of a native
   suite skip. The Hello World smoke is not a substitute for dedicated
   interrupt cadence and no-orphan-worker coverage on Windows.

@@ -48,26 +48,44 @@ wall time; overlapping durations should not be added together. Pixel logs
 also break down image build, container run, artifact copy, story discovery,
 interaction snapshots, page capture, and comparison or golden updates.
 
-GitHub Actions keeps each suite in exactly one Linux shard. Install Chromium
+Automatic CI partitions non-AI Linux tests across shards. Install Chromium
 only where tests launch it: Storybook browser/Admin and Docker E2E. Use one
 workspace to install system packages, so Playwright processes never contend
-for apt's locks. The AI shard needs the review endpoint and a Storybook index,
+for apt's locks. The manual AI review needs the review endpoint and a Storybook index,
 not a Chromium installation. The separate Windows job exercises the served
 connector against the Linux runtime image, without compiling the Hub on Windows.
+The Git Bash harness must preserve Linux paths in Docker arguments and OpenSSL
+subjects, and normalize CRLF when exchanging values with native Windows tools.
+On the disposable GitHub Windows runner, install the ephemeral lab CA in the
+machine root store to avoid the interactive user-store confirmation, and remove
+only that certificate by thumbprint on exit. Verify Windows resolves both lab
+names to loopback before starting the Hub. Serve a CA-signed revocation list
+on loopback so Schannel can check the fixture certificates normally.
+Print fixed stage labels as the
+lab advances and bound the lab separately from image construction.
+On failure the job reports the stage, line and status, never the full command
+or the ephemeral lab directory (which contains private fixture material).
 Linux engine-device tests pass the engine mode explicitly because the runner
 has no controlling terminal. The interrupted-install check requires SIGKILL,
 not just any installer failure. The deployment shard frees disk before
 building its lab images, prunes unneeded build layers afterward, and pulls
 both runtime images the isolated tailnet fixture inspects locally.
 
-The `Device enrollment gate` check requires the Linux shards (including fresh
-and interrupted Engine Daemon onboarding) and all three `Fleet native` legs.
+Configure `protect-main` to require `secret-audit`, `test (core)`,
+`test (storybook)`, `test (e2e)`, `test (deploy)`, `build (e2e-irl-fleet)`
+and `test (e2e-irl-{os}-fleet)` for each of `linux`, `macos` and `windows`.
+Keep `test (ai-review)` outside the required checks. It runs only via
+**Actions → Storybook AI Review → Run workflow** or
+`gh workflow run ai-review.yml --ref BRANCH`. Select a trusted branch because
+the review uses repository secrets. Failures remain visible in that run.
+Local `pnpm test:sb:ai`, `pnpm test:storybook` and `pnpm test:all` are unchanged.
 The native job uses GitHub-hosted Linux, macOS and Windows VMs. It starts an
 isolated Hub bound to loopback, downloads its actual Gateway release through
 the served installer and calls a local fixture model from real Pi. Each leg
-must emit JSON evidence; missing, skipped, cancelled or failed legs do not
-satisfy the gate. Windows does not need Docker Desktop for this smoke test;
-the separately scheduled auth-on Windows lab is distinct. Use the workflow's
+must emit JSON evidence. Require the build itself as well, since GitHub can
+conclude dependent jobs as skipped if their build fails. Windows does not
+need Docker Desktop for this smoke test; the separately scheduled auth-on
+`test (e2e-irl-windows-device)` lab is distinct. Use the workflow's
 `native_only` dispatch input for native-only diagnosis, not merge verification.
 For local runs, select the suites for which your host has prerequisites (e.g.
 `pnpm test:ci --only 'Deployment: engine devices'`); the native harness refuses
@@ -81,6 +99,9 @@ reuses the same commit and avoids rebuilding successful shards. Push a new
 commit instead when verifying a code or workflow fix. The separate Windows
 lab runs on the nightly schedule or manual dispatch, not on a normal `main`
 push. Hosted VM results do not certify physical devices.
+For a focused run use `gh workflow run ci.yml --ref BRANCH -f windows_only=true`;
+this runs the secret audit and the complete Windows lab. If both diagnostic
+inputs are selected, `native_only` takes precedence.
 
 ## Prerequisites for `pnpm test:all`
 

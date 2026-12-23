@@ -9,6 +9,10 @@ on:
     - cron: '30 18 * * *'
   workflow_dispatch:
     inputs:
+      windows_only:
+        description: Run the Windows device lab and secret audit only (native_only takes precedence)
+        type: boolean
+        default: false
       native_only:
         description: Verify the native Fleet matrix without the Linux shards or nightly Windows lab
         type: boolean
@@ -45,15 +49,12 @@ jobs:
             exit 1
           }
 
-  # The repository gate, sharded across parallel runners. Every suite in the
-  # plan still runs — `pnpm test:ci` is an alias of the complete local command —
-  # but CI partitions the same suite names through `--only` so each shard
-  # installs and caches only what it needs. Keeping the shard definitions in
-  # one matrix keeps the setup steps single-sourced.
+  # Partition the automatic Linux suites with --only. The model-based
+  # review runs exclusively through a separate manual workflow.
   # ubuntu-24.04 is pinned: the lockfile's Playwright has no ubuntu-26 build.
   test-shards:
     needs: secret-audit
-    if: ${{ !inputs.native_only }}
+    if: ${{ !inputs.native_only && !inputs.windows_only }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -68,19 +69,13 @@ jobs:
           - name: storybook
             suites: 'Storybook pixel regression;Storybook browser regression;Admin browser regression'
             timeout: 45
-          # The AI story review alone: one long queue of LLM verdicts against
-          # the self-hosted endpoint, isolated so endpoint blips never mask
-          # the deterministic shards.
-          - name: ai-review
-            suites: 'Storybook AI review'
-            timeout: 45
           # Server/Go boundary tests and the Dockerized end-to-end lab.
           - name: e2e
             suites: 'Real-boundary integration;Docker E2E'
             timeout: 60
           # Deployment tier: script regressions plus the real-container
           # engine/fleet device suites (the Windows device matrix stays
-          # nightly on the device (e2e-windows) job).
+          # nightly on the e2e-irl-windows-device job).
           - name: deploy
             suites: 'Deployment: scripts;Deployment: engine devices;Deployment: fleet devices'
             timeout: 90
@@ -101,12 +96,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Fail fast on a missing AI key
-        if: ${{ matrix.shard.name == 'ai-review' }}
-        env:
-          STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
-          STORYBOOK_AI_ENDPOINT: ${{ secrets.STORYBOOK_AI_ENDPOINT }}
-        run: test -n "$STORYBOOK_AI_API_KEY" || { echo '::error::STORYBOOK_AI_API_KEY secret is not configured'; exit 1; }
       # Leave room for the peak during the Docker builds, not just the test run.
       - name: Free disk before building the deployment lab
         if: ${{ matrix.shard.name == 'deploy' }}
@@ -117,7 +106,7 @@ jobs:
             df -h / /var/lib/docker
           fi
       - uses: actions/setup-go@v5
-        if: ${{ matrix.shard.name != 'storybook' && matrix.shard.name != 'ai-review' }}
+        if: ${{ matrix.shard.name != 'storybook' }}
         with:
           go-version-file: go.mod
       - uses: bufbuild/buf-setup-action@v1.50.0
@@ -189,10 +178,6 @@ jobs:
           echo "microcode: $(grep -m1 microcode /proc/cpuinfo | cut -f2- | xargs)"
           echo "kernel: $(uname -r)"
       - name: pnpm test:ci (${{ matrix.shard.name }})
-        env:
-          # Only the AI review needs the self-hosted inference endpoint and key.
-          STORYBOOK_AI_API_KEY: ${{ matrix.shard.name == 'ai-review' && secrets.STORYBOOK_AI_API_KEY || '' }}
-          STORYBOOK_AI_ENDPOINT: ${{ matrix.shard.name == 'ai-review' && secrets.STORYBOOK_AI_ENDPOINT || '' }}
         run: pnpm test:ci --only "${{ matrix.shard.suites }}"
       # The screenshot container exports its page captures and pixel diffs here.
       - name: Upload Storybook screenshots
@@ -206,8 +191,9 @@ jobs:
           retention-days: 7
 
   fleet-native-release:
-    name: Build Fleet native test release
+    name: build (e2e-irl-fleet)
     needs: secret-audit
+    if: ${{ !inputs.windows_only || inputs.native_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -232,14 +218,20 @@ jobs:
           retention-days: 1
 
   fleet-native:
-    name: Fleet native (${{ matrix.os }})
+    name: test (e2e-irl-${{ matrix.os }}-fleet)
     needs: fleet-native-release
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        include:
+          - os: linux
+            runner: ubuntu-24.04
+          - os: macos
+            runner: macos-latest
+          - os: windows
+            runner: windows-2025
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -283,19 +275,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  device-enrollment-gate:
-    name: Device enrollment gate
-    needs: [test-shards, fleet-native]
-    if: ${{ always() && !inputs.native_only }}
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Require all Linux and native matrix jobs
-        env:
-          LINUX_RESULT: ${{ needs.test-shards.result }}
-          NATIVE_RESULT: ${{ needs.fleet-native.result }}
-        run: |
-          test "$LINUX_RESULT" = success && test "$NATIVE_RESULT" = success
-
   # Plan B for Windows: the Hub and Headscale run as Linux containers on the
   # runner's Docker Desktop, while the device under test IS the Windows host:
   # PowerShell 5.1 runs the served connect.ps1, the Go gateway joins its own
@@ -305,7 +284,7 @@ jobs:
   # probes) fail closed. Scheduled nightly plus on demand; the device suites
   # own the tailnet and the hosts file, so they never run concurrently.
   e2e-windows:
-    name: device (e2e-windows)
+    name: test (e2e-irl-windows-device)
     needs: secret-audit
     if: ${{ !inputs.native_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: windows-2025
@@ -347,19 +326,26 @@ jobs:
       # The runner's docker CLI carries no buildx plugin; the cross-build
       # stage needs real BuildKit (cache mounts, $BUILDPLATFORM).
       - uses: docker/setup-buildx-action@v3
-      - name: Windows fleet-device suite
+      - name: Run Windows connector regressions
+        shell: powershell
+        run: ./deploy/tests/fleet-gateway-windows-parser.test.ps1
+      - name: Build Windows lab fixtures
         shell: bash
         run: |
           docker pull headscale/headscale:0.29.7
-          docker build --target runtime -t compat-lab-hub:runtime .
-          bash deploy/tests/fleet-device-windows.test.sh
-      - name: Upload connector logs
+          # Docker Desktop DNS can time out mid-download. Retry once with
+          # BuildKit's warm module cache; never retry the device assertions.
+          build_hub() { docker build --target runtime -t compat-lab-hub:runtime .; }
+          build_hub || { sleep 15; build_hub; }
+      - name: Windows fleet-device suite
+        timeout-minutes: 25
+        shell: bash
+        run: bash deploy/tests/fleet-device-windows.test.sh
+      - name: Upload Windows lab failure stage
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: e2e-windows-logs
-          path: |
-            /tmp/fleet-win.*/
-            C:/Users/runneradmin/AppData/Local/Temp/fleet-win.*/
+          path: windows-lab-status.log
           if-no-files-found: ignore
           retention-days: 7
