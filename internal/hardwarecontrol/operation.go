@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	controlv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
+	controlv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 )
 
 // Operation is the persisted record of one mode switch. It is stored before the

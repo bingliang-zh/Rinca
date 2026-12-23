@@ -243,9 +243,9 @@ safety checks, backups, and post-deployment verification in the contract.
 
 For small Preview updates, Flow A Light is available with `--light`.
 Light mode requires Preview to be an ancestor of the
-candidate and keeps Preview data and Agent workspaces. It rebuilds only the
+candidate and keeps Preview data and Agent workspaces. It replaces only the
 Hub for Hub-only changes; Pi, dependency, Compose and unknown changes retain
-the full Compose build/start and workspace readiness checks. Final pre-state,
+the full Compose start and workspace readiness checks. Final pre-state,
 health, public auth/version verification, production-version comparison and
 rollback requirements are unchanged. See
 [`deploy/SPEC.md`](deploy/SPEC.md#flow-a-light).
@@ -259,13 +259,15 @@ explicitly asks for a release or version tag:
    `feat` commits, and `patch` otherwise. Preview-preparation commits do not
    count as feature evidence. Show the evidence and exact estimated version to
    the user and wait for confirmation or a different bump/exact version before
-   any candidate commit, push, or deployment. The script implements this
-   inference and prints it in the read-only plan. Set only `app-metadata.json`'s
-   top-level `version` to
+   deployment. The script implements this inference and prints it in the
+   read-only plan. In the temporary build context only, set the top-level
+   `version` in `app-metadata.json` to
    `<confirmed-version>-preview.<UTC-YYYYMMDD>.<random-lowercase-hex>`.
 2. Do not add a formal changelog entry and do not create a Git tag.
-3. Merge the confirmed candidate via PR on protected `main`, then deploy the
-   exact merged commit with `--candidate-commit`.
+3. Deploy the existing merged commit with `--candidate-commit` and the
+   confirmed `--build-version`. No Preview-only version commit, push or PR.
+   Use the [Preview artifact pipeline](deploy/SPEC.md#preview-build-and-distribution);
+   never build on the deployment host, including during rollback.
 4. Tag the Docker image as `v<preview-version>` and make the Preview `.env`
    `IMAGE_TAG` match it.
 5. Run the same online Preview verification gate used for release candidates.

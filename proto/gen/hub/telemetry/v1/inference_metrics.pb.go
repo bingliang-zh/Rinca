@@ -316,7 +316,7 @@ const file_hub_telemetry_v1_inference_metrics_proto_rawDesc = "" +
 	"\t_capacityB\t\n" +
 	"\a_decodeB\n" +
 	"\n" +
-	"\b_prefillBRZPgithub.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/telemetry/v1;telemetryv1b\x06proto3"
+	"\b_prefillBFZDgithub.com/bingliang-zh/Rinca/proto/gen/hub/telemetry/v1;telemetryv1b\x06proto3"
 
 var (
 	file_hub_telemetry_v1_inference_metrics_proto_rawDescOnce sync.Once

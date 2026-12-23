@@ -33,14 +33,14 @@ import (
 
 	"buf.build/go/protovalidate"
 	"connectrpc.com/connect"
-	controlv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
-	controlv1connect "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1/controlv1connect"
-	monitorv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1"
-	monitorv1connect "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
+	controlv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
+	controlv1connect "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1/controlv1connect"
+	monitorv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1"
+	monitorv1connect "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/devicecompat"
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/hardwarecontrol"
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/hardwaremonitor"
+	"github.com/bingliang-zh/Rinca/internal/devicecompat"
+	"github.com/bingliang-zh/Rinca/internal/hardwarecontrol"
+	"github.com/bingliang-zh/Rinca/internal/hardwaremonitor"
 )
 
 func env(key, fallback string) string {

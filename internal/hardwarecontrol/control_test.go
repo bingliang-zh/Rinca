@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	controlv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
+	controlv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 )
 
 // host is the world a controller acts on: one Strata config, the ComfyUI

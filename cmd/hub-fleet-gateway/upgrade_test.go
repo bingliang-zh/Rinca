@@ -29,7 +29,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/fleetgateway"
+	"github.com/bingliang-zh/Rinca/internal/fleetgateway"
 )
 
 // publishedRelease is what a Hub serves under /downloads/fleet-gateway: one

@@ -10,9 +10,9 @@ import (
 
 	"buf.build/go/protovalidate"
 	connect "connectrpc.com/connect"
-	monitorv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1"
+	monitorv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/hardwaremonitor"
+	"github.com/bingliang-zh/Rinca/internal/hardwaremonitor"
 )
 
 func newTestAgent(t *testing.T) *agent {

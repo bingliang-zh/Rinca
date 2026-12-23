@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
+	"github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
 )
 
 // The pairing listener is data-plane only (spec 63): monitor and control

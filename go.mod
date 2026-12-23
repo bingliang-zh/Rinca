@@ -1,4 +1,4 @@
-module github.com/bingliangWithBots/ai-proxy-hub
+module github.com/bingliang-zh/Rinca
 
 go 1.27.4
 

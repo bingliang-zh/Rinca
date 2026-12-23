@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"buf.build/go/protovalidate"
-	pb "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
-	"github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1/controlv1connect"
+	pb "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
+	"github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1/controlv1connect"
 )
 
 func TestServiceTemplates(t *testing.T) {

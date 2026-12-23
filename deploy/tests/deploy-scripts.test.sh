@@ -465,10 +465,12 @@ test_matrix_local_deployment_script() {
   assert_file_contains "$script" "SSH_TARGET=\"\${MATRIX_SSH_TARGET:-matrix}\""
   assert_file_contains "$script" "docker-compose.matrix.yml"
   assert_file_contains "$script" "docker compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml -f docker-compose.matrix.yml"
-  assert_file_contains "$script" '"${compose[@]}" up -d'
-  assert_file_contains "$script" "--exclude='/.env'"
-  assert_file_contains "$script" "--exclude='/server/data/'"
-  assert_file_contains "$script" "--exclude='/.runtime/'"
+  assert_file_contains "$script" '"${compose[@]}" up -d --no-build --pull never'
+  assert_file_not_contains "$script" '"${compose[@]}" build'
+  assert_file_not_contains "$script" 'rsync -az --delete'
+  assert_file_contains "$script" 'docker image load'
+  assert_file_contains "$script" 'stage-preview-images.sh'
+  assert_file_contains "$script" 'bash deploy/scripts/migrate-data.sh'
   assert_file_contains "$script" "verify-matrix-edge.cjs"
   assert_file_contains "$script" "configure-matrix-caddy.py"
   assert_file_contains "$script" 'matrix_backup_archive "$PWD" "$(docker inspect -f'
@@ -1235,10 +1237,10 @@ SH
       PATH="$compose_root/bin:$PATH" COMPOSE_TEST_ARGS="$compose_args" bash 2>&1
   )" || compose_status=$?
   if [[ $compose_status -ne 23 ]]; then
-    printf 'Expected Docker build stub to stop the remote payload; got %s:\n%s\n' "$compose_status" "$compose_output" >&2
+    printf 'Expected Docker startup stub to stop the remote payload; got %s:\n%s\n' "$compose_status" "$compose_output" >&2
     exit 1
   fi
-  [[ "$(cat "$compose_args")" == 'compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml build --parallel' ]]
+  [[ "$(cat "$compose_args")" == 'compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml up -d --no-build --pull never' ]]
   local deploy_payload="$TMP_ROOT/deploy-preview-deploy-payload.sh"
   awk '
     /^cat > "\$DEPLOY_FILE" <<DEPLO$/ { in_deploy = 1; next }
@@ -1247,9 +1249,10 @@ SH
   ' "$script" > "$deploy_payload"
   assert_file_contains "$deploy_payload" 'git tag -d "\$IMAGE_TAG" >/dev/null 2>&1 || true'
   assert_file_contains "$deploy_payload" 'timed_phase git.fetch git fetch origin --prune --tags'
-  assert_file_contains "$up_payload" 'timed_phase preview.compose.build docker compose "\${CF[@]}" build --parallel'
-  assert_file_contains "$up_payload" 'build ai-proxy-hub'
-  assert_file_contains "$up_payload" 'up -d ai-proxy-hub'
+  assert_file_not_contains "$script" 'up -d --build'
+  assert_file_not_contains "$script" 'go build'
+  assert_file_not_contains "$script" 'git.push_candidate'
+  assert_file_contains "$up_payload" 'up -d --no-build --pull never --no-deps ai-proxy-hub'
   assert_file_contains "$up_payload" 'LIGHT_HUB_ONLY'
   assert_file_not_contains "$script" '--fleet-quic'
   assert_file_not_contains "$up_payload" 'docker-compose.quic.yml'
@@ -1376,7 +1379,7 @@ SH
   [[ $rc -eq 0 ]]
   grep -q 'Flow A Light' <<<"$out"
   grep -q 'change scope.*hub-only.*Pi/workspaces remain running' <<<"$out"
-  grep -q 'container actions.*build and restart ai-proxy-hub only' <<<"$out"
+  grep -q 'container actions.*replace ai-proxy-hub only' <<<"$out"
   rc=0; err_file="$root/light-data.err"
   "$script" --candidate-commit "$DP_SHA_B" --light --dry-run --repo-dir "$ws" \
     "${common[@]}" >"$root/light-data.out" 2>"$err_file" || rc=$?
@@ -1974,6 +1977,8 @@ test_hardware_control_deployment_wiring
 test_hardware_control_deployment_check
 test_hardware_monitor_agent_uninstall
 test_hardware_legacy_layout_migration
+python3 "$REPO_ROOT/deploy/tests/preview-artifacts.test.py"
+python3 "$REPO_ROOT/deploy/tests/publication-scan.test.py"
 test_deploy_preview_script
 test_pi_agent_compose_service
 test_headscale_compose_service

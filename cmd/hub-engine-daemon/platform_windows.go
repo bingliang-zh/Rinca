@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"github.com/bingliangWithBots/ai-proxy-hub/internal/privatefs"
+	"github.com/bingliang-zh/Rinca/internal/privatefs"
 	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"

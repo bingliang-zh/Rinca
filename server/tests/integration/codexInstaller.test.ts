@@ -2,7 +2,7 @@ import { execFileSync } from 'child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getCodexPowerShellInstaller, getCodexShellInstaller } from '../../src/codexInstaller';
 import { defaultCodexModel } from '../../src/codexSetup';
 
@@ -169,18 +169,20 @@ describe('Codex installer assets', () => {
     }
   });
 
-  it('sets bl-local as the default when selected', () => {
+  it.each([undefined, 'https://local-provider.example.invalid/api/v1'])('sets bl-local with runtime URL %s', url => {
     const home = makeHome();
+    vi.stubEnv('CODEX_LOCAL_BASE_URL', url);
     try {
       writeFileSync(join(home, 'config.toml'), 'model = "old"\n', 'utf8');
       const output = runShellInstallerWithInput(home, 'cpx_test_token\n3\n2\n');
       const config = readFileSync(join(home, 'config.toml'), 'utf8');
 
       expect(config).toContain('model_provider = "bl-local"');
-      expect(config).toContain('http://ai.matrix.local.com/api/v1');
+      if (url) expect(parseToml(join(home, 'config.toml')).model_providers['bl-local'].base_url).toBe(url);
       expect(output).toContain('Default config now uses: bl-local (Matrix local self-host)');
       expect(parseToml(join(home, 'bl-local.config.toml')).model_provider).toBe('bl-local');
     } finally {
+      vi.unstubAllEnvs();
       rmSync(home, { recursive: true, force: true });
     }
   });

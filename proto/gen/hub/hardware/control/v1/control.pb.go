@@ -1199,7 +1199,7 @@ const file_hub_hardware_control_v1_control_proto_rawDesc = "" +
 	"\x16OPERATION_STATE_FAILED\x10\x032\xda\x01\n" +
 	"\x16HardwareControlService\x12b\n" +
 	"\tGetStatus\x12).hub.hardware.control.v1.GetStatusRequest\x1a*.hub.hardware.control.v1.GetStatusResponse\x12\\\n" +
-	"\aSetMode\x12'.hub.hardware.control.v1.SetModeRequest\x1a(.hub.hardware.control.v1.SetModeResponseBWZUgithub.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1;controlv1b\x06proto3"
+	"\aSetMode\x12'.hub.hardware.control.v1.SetModeRequest\x1a(.hub.hardware.control.v1.SetModeResponseBKZIgithub.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1;controlv1b\x06proto3"
 
 var (
 	file_hub_hardware_control_v1_control_proto_rawDescOnce sync.Once

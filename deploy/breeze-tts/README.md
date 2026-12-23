@@ -91,7 +91,7 @@ curl --fail http://192.0.2.10:7860/v1/audio/speech \
   -F 'text=Hello from Breeze.' -F 'instruction=A warm, clear narrator.' \
   -F cfg_scale=4 -F seed=42 -o /tmp/breeze.pcm
 # Run HTTPS checks on a client that trusts the local certificate authority.
-curl --fail https://ai.matrix.local.com/api/extra
+curl --fail https://ai.matrix.example.invalid/api/extra
 # Same native fields through /api/tts/breeze; expect
 # audio/pcm and X-TTS-History-Id, then retrieve that entry and its audio.
 ```
@@ -138,7 +138,7 @@ textareas, engine switching, advanced defaults, history Resume and download.
 
 ### Accepted Matrix deployment: 2026-10-28
 
-- Matrix Hub: `https://ai.matrix.local.com/app/tts`, deployed with
+- Matrix Hub: `https://ai.matrix.example.invalid/app/tts`, deployed with
   `deploy-matrix-local.sh`; Hub and Pi agent health checks passed. Existing
   trusted-LAN access and other services were retained. No version bump or tag.
 - Rebecca: `breeze-tts.service` enabled and active on `192.0.2.10:7860`.

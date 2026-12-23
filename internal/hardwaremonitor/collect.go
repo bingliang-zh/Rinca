@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	monitorv1 "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1"
+	monitorv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1"
 )
 
 // APIVersion is the snapshot contract version the Hub accepts.

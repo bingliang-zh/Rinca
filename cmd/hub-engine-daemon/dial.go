@@ -22,8 +22,8 @@ import (
 	"time"
 
 	"buf.build/go/protovalidate"
-	controlpb "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/control/v1"
-	monitorpb "github.com/bingliangWithBots/ai-proxy-hub/proto/gen/hub/hardware/monitor/v1"
+	controlpb "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
+	monitorpb "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1"
 	"github.com/coder/websocket"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
