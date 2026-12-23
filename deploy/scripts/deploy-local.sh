@@ -88,8 +88,10 @@ stage_images() {
     bash "$scripts/stage-preview-images.sh" "$revision" "$version" "$target" "$hub" "$pi" 0 digest-only
   else
     phase "building $revision locally"
-    hub="rinca-local-hub:$revision"
-    pi="rinca-local-pi:$revision"
+    # A rebuild of the same revision can have a different image ID. Do not
+    # displace a running image before its rollback tag has been recorded.
+    hub="rinca-local-hub:$revision-$operation"
+    pi="rinca-local-pi:$revision-$operation"
     labels=(--label "org.opencontainers.image.revision=$revision" --label "org.opencontainers.image.version=$version")
     docker build "${labels[@]}" -t "$hub" --target "$target" "$tmp/source"
     docker build "${labels[@]}" -t "$pi" -f "$tmp/source/deploy/pi-agent/Dockerfile" "$tmp/source"

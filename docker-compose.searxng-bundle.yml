@@ -16,7 +16,7 @@
 #     hub's SERVICE name on the private Compose network (service DNS is
 #     stable regardless of CONTAINER_NAME).
 #
-# Provider selection: with PI_SEARCH_PROVIDER=exa in .env (plus EXA_API_KEY),
+# Provider selection: with PI_SEARCH_PROVIDER=exa in .env (optional EXA_API_KEY),
 # the bundled SearXNG is NOT started at all (its supervisor skips launch and
 # its memory is never paid) and the bridge searches via Exa instead. SearXNG
 # stays the default when PI_SEARCH_PROVIDER is unset.

@@ -3,7 +3,7 @@
  *
  * Exa is a hosted search provider, so — unlike SearXNG — every query leaves
  * the LAN and the endpoint is a fixed public API chosen by the operator
- * (`PI_EXA_BASE_URL`, default https://api.exa.ai); model/user text can never
+ * (hosted MCP or keyed REST via `PI_EXA_BASE_URL`); model/user text can never
  * select a URL. Results are normalized through the SAME public-URL and
  * snippet guards as `searxng.ts`, and returned with the same
  * title/URL/bounded-snippet shape: result pages are never fetched here.

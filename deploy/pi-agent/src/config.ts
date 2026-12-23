@@ -3,7 +3,7 @@
  * docs/spec/01-runtime-auth-storage.md §Pi variables).
  *
  * The bridge is a private per-instance sidecar and never accepts a browser or
- * public URL. When `PI_SEARXNG_BASE_URL` is absent the web-search feature is
+ * public URL. In SearXNG mode, without `PI_SEARXNG_BASE_URL` web search is
  * not configured for the instance: startup returns a disabled config
  * (`searxngBaseUrl: null`) so the process can stay up serving 503 instead of
  * crash-looping under `restart: unless-stopped` (deploy/SPEC.md Pi contract).
