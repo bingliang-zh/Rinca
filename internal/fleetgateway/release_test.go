@@ -18,6 +18,7 @@ func TestReleaseInventorySidecarFiles(t *testing.T) {
 		"pi-native-worker.mjs",
 		"pi-path.mjs",
 		"pi-reply.js",
+		"pi-transcript-sync.js",
 		"pi-ui-component.js",
 		"pi-ui-dialogs.js",
 	}
@@ -110,7 +111,7 @@ func writeLayoutSource(t *testing.T, root, content string) {
 func TestRevisionMatchesTheCrossLanguageVector(t *testing.T) {
 	root := t.TempDir()
 	writeLayoutSource(t, root, "x")
-	const want = "f1fe67532335511776cd338f3fd1c74f47a6f378d375eae4d3966e984a3d53d0"
+	const want = "aa450310d2f5a88c9ba33177614aa485dc564b97a75c7e68c34583cb0c72db46"
 	if got := Revision(root, "source"); got != want {
 		t.Fatalf("revision = %s, want the cross-language vector %s", got, want)
 	}

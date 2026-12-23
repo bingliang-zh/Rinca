@@ -71,7 +71,7 @@ interface PublishedManifest {
 // Every member of the published layout as { tar, mode }, spelled independently
 // of server/src/fleetGatewayDownload.ts and internal/fleetgateway/release.go.
 function expectedMembers(): Array<{ tar: string; mode: number }> {
-  const sidecars = ['pi-images.js', 'pi-native-worker.mjs', 'pi-path.mjs', 'pi-provider.js', 'pi-reply.js',
+  const sidecars = ['pi-images.js', 'pi-native-worker.mjs', 'pi-path.mjs', 'pi-provider.js', 'pi-reply.js', 'pi-transcript-sync.js',
     'pi-ui-component.js', 'pi-ui-dialogs.js']
     .map(name => ({ tar: `app/${name}`, mode: 0o644 }));
   const binaries = publishedBinaryNames().map(name => ({ tar: `bin/${name}`, mode: 0o755 }));
@@ -200,7 +200,7 @@ describe('Gateway program downloads', () => {
     // The installed directories the Go gateway reads, and their contents.
     const fs = await import('node:fs');
     for (const nodeProgram of ['pi-images.js', 'pi-native-worker.mjs', 'pi-path.mjs', 'pi-provider.js',
-      'pi-reply.js', 'pi-ui-component.js', 'pi-ui-dialogs.js']) {
+      'pi-reply.js', 'pi-transcript-sync.js', 'pi-ui-component.js', 'pi-ui-dialogs.js']) {
       expect(fs.readFileSync(join(target, 'app', nodeProgram), 'utf8'))
         .toBe(readFileSync(join(__dirname, '..', '..', 'hub-fleet-gateway', nodeProgram), 'utf8'));
     }
