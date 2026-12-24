@@ -1,5 +1,8 @@
-import { type ReactNode } from 'react';
-import { formatLocalDateTime24 } from '@hub/shared';
+import { useState, type ReactNode } from 'react';
+import { formatLocalDateTime24, preferredLanguage } from '@hub/shared';
+import ChevronLeft from '@mui/icons-material/ChevronLeft';
+import ChevronRight from '@mui/icons-material/ChevronRight';
+import type { ManualPanel } from './ServiceControlPanel';
 import type { HardwareCurrentTarget, InferenceRate, InferenceSlot } from '../api';
 import { PieGauge, UsageBar, temperatureBands } from '../hardwareVisuals';
 import styles from './InferenceDeviceCard.module.css';
@@ -160,7 +163,36 @@ function DomainThermometers({ target }: { target: HardwareCurrentTarget }) {
   </div>;
 }
 
-function EngineSlot({ slot, responseAvailable }: { slot: InferenceSlot; responseAvailable: boolean }) {
+function EnginePages({ slots, panel, responseAvailable }: {
+  slots: InferenceSlot[]; panel?: ManualPanel; responseAvailable: boolean;
+}) {
+  const [selected, select] = useState<string>();
+  const llms = panel?.rows.filter(row => row.isLlm);
+  const pages = slots.filter(slot => {
+    // The first LLM owns the parent route. Child routes carry the service ID.
+    const route = /^engine:[^:]+(?::([^:]+))?$/.exec(slot.endpointId);
+    if (!route || !llms) return true;
+    const row = route[1] ? llms.find(r => r.id === route[1]) : llms[0];
+    return row?.state !== 'stopped' || !!row.error;
+  });
+  const index = Math.max(0, pages.findIndex(slot => slot.endpointId === selected));
+  const slot = pages[index];
+  if (selected !== slot?.endpointId) select(slot?.endpointId);
+  const zh = preferredLanguage() === 'zh';
+  if (!slot) return <div className={styles.engineSurface}><small>{slots.length
+    ? (zh ? '没有运行中的模型' : 'No models running') : 'No inference endpoint bound'}</small></div>;
+  return <EngineSlot slot={slot} responseAvailable={responseAvailable} pager={pages.length > 1 && (
+    <nav className={styles.pager} aria-label={zh ? '切换模型' : 'Switch model'}>
+      <button type="button" disabled={!index} aria-label={zh ? '上一个模型' : 'Previous model'}
+        onClick={() => select(pages[index - 1].endpointId)}><ChevronLeft /></button>
+      <span aria-live="polite">{index + 1} <span>/ {pages.length}</span></span>
+      <button type="button" disabled={index === pages.length - 1} aria-label={zh ? '下一个模型' : 'Next model'}
+        onClick={() => select(pages[index + 1].endpointId)}><ChevronRight /></button>
+    </nav>
+  )} />;
+}
+
+function EngineSlot({ slot, responseAvailable, pager }: { slot: InferenceSlot; responseAvailable: boolean; pager: ReactNode }) {
   const state = effectiveState(slot, responseAvailable);
   const fresh = state === 'fresh';
   const running = fresh ? slot.running : null;
@@ -171,20 +203,24 @@ function EngineSlot({ slot, responseAvailable }: { slot: InferenceSlot; response
   return <section className={styles.engineSurface} aria-label={`${slot.endpointName} engine metrics`} data-state={state}>
     <header>
       <strong>{slot.backendLabel || slot.backend || 'Engine'}</strong>
-      <span className={styles['engine-state']}>{STATES[state]}</span>
+      {pager}
     </header>
-    <div><strong>{slot.endpointName}</strong><small>{slot.models.join(' · ') || 'Model unknown'}</small>
+    <div className={styles.model}>
+      <strong tabIndex={slot.models.length ? 0 : undefined} data-tooltip={slot.models.length ? slot.endpointName : undefined}>
+        {slot.models.join(' · ') || slot.endpointName}
+      </strong>
+      <span className={styles['engine-state']}>{STATES[state]}</span>
       {/* An unfresh slot carries the last read, not the current one. A context
           length is the kind of number an operator acts on, so it disappears
           rather than being shown as if it still held. */}
       {fresh && slot.contextLength !== null && <small>Context {format(slot.contextLength)} tokens</small>}</div>
     {slot.targetIds.length > 1 && <div className={styles['engine-shared']}>Shared endpoint · cluster-wide</div>}
-    <div>
+    <div className={styles.workload}>
       <strong>{counts.join(' · ')}</strong>
+      {fresh && <span className={styles['engine-work']}>{PHASES[slot.phase]}</span>}
       {fresh && slot.runningBasis === 'health-inflight' && <small>Health in-flight count · not scheduler occupancy</small>}
       {fresh && slot.runningBasis === 'occupied-slots' && <small>Reported occupied slots</small>}
     </div>
-    {fresh && <span className={styles['engine-work']}>{PHASES[slot.phase]}</span>}
     <div className={styles['engine-rates']}>
       <RateTile label="Prefill" peak={fresh ? slot.prefillPeak ?? null : null} rate={slot.prefill} active={fresh && slot.prefill !== null && rateIsLive('Prefill', slot.prefill, slot.phase, slot.sampledAt)} />
       <RateTile label="Decode" peak={fresh ? slot.decodePeak ?? null : null} rate={slot.decode} active={fresh && slot.decode !== null && rateIsLive('Decode', slot.decode, slot.phase, slot.sampledAt)} />
@@ -192,8 +228,8 @@ function EngineSlot({ slot, responseAvailable }: { slot: InferenceSlot; response
   </section>;
 }
 
-export function InferenceDeviceCard({ target, responseAvailable = true, headStatus }: {
-  target: HardwareCurrentTarget; responseAvailable?: boolean;
+export function InferenceDeviceCard({ target, responseAvailable = true, headStatus, panel }: {
+  target: HardwareCurrentTarget; responseAvailable?: boolean; panel?: ManualPanel;
   /** Optional service controls in the card header. */
   headStatus?: ReactNode;
 }) {
@@ -225,9 +261,7 @@ export function InferenceDeviceCard({ target, responseAvailable = true, headStat
       </div>
     </div>
     <div className={styles['device-inference-area']}>
-      {(target.inferenceSlots ?? []).length > 0
-        ? target.inferenceSlots.map((slot) => <EngineSlot key={slot.endpointId} slot={slot} responseAvailable={responseAvailable} />)
-        : <div className={styles.engineSurface}><small>No inference endpoint bound</small></div>}
+      <EnginePages slots={target.inferenceSlots ?? []} panel={panel} responseAvailable={responseAvailable} />
     </div>
   </article>;
 }

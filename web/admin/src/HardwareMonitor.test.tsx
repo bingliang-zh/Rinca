@@ -759,6 +759,33 @@ describe('Hardware Monitor UI', () => {
     expect(screen.getAllByLabelText(/Target series · Spark · worker ·/).length).toBeGreaterThan(0);
   });
 
+  it('pages running endpoints by ID across refresh and hides stopped LLMs', async () => {
+    vi.useFakeTimers();
+    const slots = ['first', 'qwen4', 'offline'].map((model, i) => ({
+      endpointId: `engine:abc${i ? `:${model}` : ''}`, endpointName: 'Rebecca', models: [model],
+      targetIds: ['rebecca'], backend: 'basalt', state: 'unavailable', running: null, queued: null,
+    }));
+    const rows = slots.map(({ models: [id] }) => ({ id, isLlm: true, memoryBudget: {}, state: id === 'offline' ? 'stopped' : 'running' }));
+    const refresh = () => {
+      mocks.status.mockResolvedValue({ ...fleetStatus, targets: fleetStatus.targets.map(t => ({ ...t, inferenceSlots: t.id === 'rebecca' ? [...slots] : [] })) });
+      mocks.control.mockResolvedValue({ enabled: true, targets: [{ targetId: 'rebecca', enabled: true, panel: { pools: [], rows } }] });
+    };
+    refresh();
+    render(<MemoryRouter><HardwareMonitor /></MemoryRouter>);
+    await act(async () => {});
+    const card = within(screen.getByRole('article', { name: 'Rebecca device' }));
+    fireEvent.click(card.getByRole('button', { name: 'Next model' }));
+    expect(card.getByText('qwen4')).toBeTruthy();
+    expect(card.getByRole('button', { name: 'Next model' }).hasAttribute('disabled')).toBe(true);
+    slots.reverse(); refresh();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(card.getByText('qwen4')).toBeTruthy();
+    rows[1].state = 'stopped'; refresh();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(card.getByText('first')).toBeTruthy();
+    expect(card.queryByRole('button', { name: 'Next model' })).toBeNull();
+  });
+
   it('refreshes control state on the same cycle as telemetry, and never in History', async () => {
     vi.useFakeTimers();
     render(<MemoryRouter initialEntries={['/hardware?view=realtime']}><HardwareMonitor /></MemoryRouter>);

@@ -44,6 +44,23 @@
   min-height: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--border); background: var(--panel-hi);
   min-width: 0; display: flex; flex-direction: column; gap: 10px; font-size: var(--font-data);
 }
+.engineSurface > header { min-height: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.pager {
+  display: flex; align-items: center; gap: 4px; margin: -5px -5px -5px 0;
+  font-size: var(--font-meta); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.pager span span { color: var(--muted-hi); }
+.pager button {
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
+  border: 0; background: none; color: var(--text); cursor: pointer;
+}
+.pager button svg { font-size: 20px; }
+.pager button:disabled { opacity: .3; cursor: default; }
+.pager button:enabled:hover, .pager button:focus-visible { color: var(--accent); }
+.model, .workload { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; }
+.model strong { font-size: var(--font-ui); }
+.model small, .workload small { grid-column: 1 / -1; }
+.engineSurface .engine-state::before { content: '●'; font-size: 9px; margin-right: 5px; }
 .engineSurface .engine-state { color: var(--muted-hi); font-size: var(--font-meta); white-space: nowrap; }
 .engineSurface[data-state="fresh"] .engine-state { color: var(--ok); }
 .engineSurface[data-state="stale"] .engine-state, .engineSurface[data-state="unavailable"] .engine-state { color: var(--warning); }
