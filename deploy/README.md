@@ -20,8 +20,8 @@ session is needed.
    developer emails, home paths and retired project identities). Never put
    the list in source control. No personal access token is needed.
 2. Run **Actions → Build Preview** on `main`. Use the full merged SHA, the
-   exact approved version (for local auto-selection, the `app-metadata.json` version at
-   that SHA) and `searxng-runtime` for the bundled Hub. Only a successful
+   exact approved version (for local auto-selection, the revision-derived
+   version described below) and `searxng-runtime` for the bundled Hub. Only a successful
    publication scan permits the workflow to upload anything to GHCR.
 3. For anonymous distribution the package owner must explicitly set all
    three GHCR packages (`rinca-hub`, `rinca-pi-agent`, `rinca-bundle`) to
@@ -56,7 +56,10 @@ bash deploy/scripts/deploy-local.sh --auth-mode off --service-root "$HOME/Servic
 Default directory: `$HOME/.rinca`. For `--auth-mode on`, provision managed
 [Headscale](headscale/README.md) and its five `.env` settings first. Use
 `--commit SHA` to pin a revision or `--artifact-run ID` to pin a verified
-Build Preview run. With no run, prefer a matching bundled build on amd64;
+Build Preview run and keep its published version. Otherwise the installer uses
+`<base>-preview.<YYYYMMDD>.<sha8>` (e.g. `0.19.0-preview.20261224.a538d981`),
+using the commit's own calendar date and changing only the temporary archive.
+With no run, prefer a matching bundled build on amd64;
 otherwise compile both images and installers locally. Older revisions must
 support the chosen search backend. No SSH or proxy changes. A proxy needs
 its own upstream connection to the Hub (e.g. optional `docker-compose.local.yml`).
