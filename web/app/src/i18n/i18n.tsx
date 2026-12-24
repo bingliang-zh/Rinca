@@ -8,13 +8,12 @@ import {
   createContext, useCallback, useContext, useMemo, useState,
   type ReactNode,
 } from 'react';
+import { languageStorageKey, preferredLanguage } from '@hub/shared';
 import dict from './dict.json';
 
 export type Lang = 'en' | 'zh';
 export type Dict = Record<string, { en: string; zh: string }>;
 const DICT = dict as Dict;
-
-const STORAGE_KEY = 'ai-proxy-hub.app.lang';
 
 interface LangContextValue {
   lang: Lang;
@@ -23,22 +22,12 @@ interface LangContextValue {
 }
 const Ctx = createContext<LangContextValue | null>(null);
 
-function loadLang(): Lang {
-  try {
-    const v = localStorage.getItem(STORAGE_KEY);
-    if (v === 'en' || v === 'zh') return v;
-  } catch { /* ignore */ }
-  // Use the browser hint when no preference saved.
-  if (typeof navigator !== 'undefined' && /^zh/i.test(navigator.language || '')) return 'zh';
-  return 'en';
-}
-
 export function LangProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(() => loadLang());
+  const [lang, setLangState] = useState<Lang>(preferredLanguage);
 
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
-    try { localStorage.setItem(STORAGE_KEY, l); } catch { /* ignore */ }
+    try { localStorage.setItem(languageStorageKey, l); } catch { /* ignore */ }
     document.documentElement.lang = l === 'zh' ? 'zh-CN' : 'en';
   }, []);
 
