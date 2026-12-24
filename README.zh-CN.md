@@ -108,6 +108,27 @@ preview 实例和基于不可变 release tag 的发布流程。
 - [API 参考](docs/API.md) — 端点与客户端接入。
 - [FAQ / 排障](docs/FAQ.md)。
 
+## 升级已安装的 Rinca Engine
+
+在 **Engine 所在机器**上以原安装用户运行。将 `https://hub.example` 替换为提供目标版本的可信 Hub 地址。不需要 `TOKEN`、管理员登录或重新注册。
+
+Linux / macOS：
+
+```bash
+curl -fsSL https://hub.example/enroll.sh | bash -s -- --check
+curl -fsSL https://hub.example/enroll.sh | bash -s -- --update
+```
+
+Windows（PowerShell）：
+
+```powershell
+$installer = [scriptblock]::Create((Invoke-RestMethod https://hub.example/enroll.ps1))
+& $installer --check
+& $installer --update
+```
+
+`--check` 只比较发布包摘要。`--update` 在摘要不同时安装指定 Hub 的构建，**即使它更旧**。正在运行的 Engine 会短暂重启，所有配对的 Hub 会重新��接；已停止的 Engine 保持停止。配对和 `~/.rinca/engine/engine-services.json` 都会保留。首次安装请使用管理页面生成的注册命令。详见 [Engine 升级规范](docs/spec/61-device-compat.md#operator-triggered-engine-updates)。
+
 ## 许可证
 
 Rinca 采用[源码公开的 PolyForm Noncommercial 1.0.0 + No Claude / Anthropic 附加条款](LICENSE)。

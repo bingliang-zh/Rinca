@@ -33,6 +33,8 @@ joining is shared.
 | Engine-device binary | **`hub-engine-daemon`** (renamed from `device-compat`) | Hard cut per the compatibility policy: new release artifacts, unit `hub-engine-daemon.service`, env prefix `HUB_ENGINE_*` (replacing `DEVICE_COMPAT_*`; tailnet admission keeps the surface-neutral `HUB_HEADSCALE_*`), state dir `~/.rinca/engine/`. `compat` survives only as the name of the engine-compatibility package/layer inside it (`internal/devicecompat`). |
 | Fleet-device binary | **`hub-fleet-gateway`** (renamed from `hub-gateway`) | Same hard cut: package `hub-fleet-gateway`, home `~/.hub-fleet-gateway/` (replacing `~/.hub-gateway/`, `HUB_GATEWAY_HOME` renamed accordingly), commands `hub-fleet-gateway enroll|run|upgrade`. |
 
+For an installed Engine, use the [token-free check and update modes](61-device-compat.md#operator-triggered-engine-updates) rather than issuing a new enrollment.
+
 ## Enrollment flow (both kinds)
 
 1. A browser session (Fleet UI for fleet devices, Admin UI for engine
