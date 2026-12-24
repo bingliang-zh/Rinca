@@ -128,4 +128,4 @@ if __name__ == '__main__':
             if Path(frame.filename).parent == Path(__file__).parent:
                 print(f'{Path(frame.filename).name}:{frame.lineno} {frame.name}', file=sys.stderr)
         detail = str(error) if isinstance(error, AssertionError) else type(error).__name__
-        raise SystemExit('Linux IRL failed: ' + detail)
+        raise SystemExit('Linux platform test failed: ' + detail)

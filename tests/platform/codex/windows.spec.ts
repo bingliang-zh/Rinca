@@ -4,8 +4,8 @@ import {
   CODEX_LOCAL_BASE_URL, CODEX_PREVIEW_BASE_URL, CODEX_PROD_BASE_URL,
   CODEX_LOCAL_PROFILE, CODEX_PREVIEW_PROFILE, CODEX_PROD_PROFILE,
   CODEX_TOKEN_FILE_NAME, defaultCodexModel,
-} from '../server/src/codexSetup';
-import { startCodexWindowsEnvironment, waitFor, type CodexWindowsEnvironment } from './harness/codex-windows.js';
+} from '../../../server/src/codexSetup';
+import { startCodexWindowsEnvironment, waitFor, type CodexWindowsEnvironment } from '../../../e2e/harness/codex-windows.js';
 
 // End-to-end for the Codex manual's documented Windows install: a clean
 // PowerShell container (the manual's exact `irm … | iex` route, served by the
@@ -16,7 +16,7 @@ import { startCodexWindowsEnvironment, waitFor, type CodexWindowsEnvironment } f
 // codex-bl shortcuts in the PowerShell profile. Reinstall idempotence and the
 // missing-Python guard (no files changed) are re-checked on the same client.
 
-const driverPath = fileURLToPath(new URL('./codex-windows/driver.ps1', import.meta.url));
+const driverPath = fileURLToPath(new URL('./driver.ps1', import.meta.url));
 const driverInContainer = '/opt/e2e/driver.ps1';
 let env: CodexWindowsEnvironment;
 let ownerKey = '';

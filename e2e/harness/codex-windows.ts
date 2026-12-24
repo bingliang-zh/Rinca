@@ -4,7 +4,7 @@ import './docker.ts';
 import { buildSharedImage } from './image-builds.ts';
 import { GenericContainer, Network, type StartedNetwork } from 'testcontainers';
 
-// Codex Windows-install E2E: the real hub (reusing the hermetic pi-image with
+// Codex Windows installer platform check: the real hub (reusing the hermetic pi-image with
 // a hub-only entrypoint) serves its anonymous /downloads/codex/install.ps1,
 // and a PowerShell client container performs the manual's exact documented
 // Windows install over irm|iex. Both containers share one testcontainers
@@ -37,7 +37,7 @@ export async function startCodexWindowsEnvironment(): Promise<CodexWindowsEnviro
   });
   const network: StartedNetwork = await new Network().start();
   const hub = await new GenericContainer(hubImageTag)
-    .withCommand(['bash', '/repo/e2e/codex-windows/hub-entrypoint.sh'])
+    .withCommand(['bash', '/repo/tests/platform/codex/hub-entrypoint.sh'])
     .withNetwork(network)
     .withNetworkAliases('codex-hub')
     .withExposedPorts(hubPort)

@@ -30,7 +30,7 @@ Empty cells are **not** passing tests. Existing non-Linux smoke tests remain ind
 | --- | --- | --- |
 | Deploy / PR | Actual installer scripts, files, arguments, input and output | OS commands, download and registration fixtures; exercise failures, upgrade, retry and maintenance here |
 | Device and application E2E | Real Hub, agents, network and session semantics | Container OS, deterministic models; keep recovery, isolation, routing and fault injection here |
-| IRL | Native shell, service manager, deployed programs, Hub APIs, TLS and device protocols | Only the model and managed workloads; one representative path per cell |
+| Platform | Native shell, service manager, deployed programs, Hub APIs, TLS and device protocols | Only the model and managed workloads; one representative path per cell |
 
 ## Operator contract
 
@@ -62,4 +62,4 @@ The driver executes the user-facing pipeline, not a downloaded file, reimplement
 
 ## Evidence and failure handling
 
-Record the cell, execution environment, ordered named checks, input labels (not raw input), elapsed time and final result. Only upload the sanitized JSON. Timeouts include the last unmet step. Never retry a mutating Hub operation merely because the observation is delayed. Always tear down owned fixtures and test-only networking, even on assertion failure. Keep the established E2E gates until the corresponding native contracts pass; do not duplicate their fault matrices in IRL.
+Record the cell, execution environment, ordered named checks, input labels (not raw input), elapsed time and final result. Only upload the sanitized JSON. Timeouts include the last unmet step. Never retry a mutating Hub operation merely because the observation is delayed. Always tear down owned fixtures and test-only networking, even on assertion failure. Keep the established E2E gates until the corresponding native contracts pass; do not duplicate their fault matrices in Platform.

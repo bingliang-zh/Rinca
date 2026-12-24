@@ -32,7 +32,8 @@ export async function buildSharedImage(name: 'pi-image' | 'codex-windows'): Prom
     // CLI BuildKit also handles the cache mounts on Docker Desktop, where
     // the equivalent Docker API build can hang even with a warm layer cache.
     console.log(`Building shared E2E image: ${tag}`);
-    await promisify(execFile)('docker', ['build', '-f', `e2e/${name}/Dockerfile`, '-t', tag, '.'], {
+    const context = name === 'codex-windows' ? 'tests/platform/codex' : 'e2e/pi-image';
+    await promisify(execFile)('docker', ['build', '-f', `${context}/Dockerfile`, '-t', tag, '.'], {
       cwd: repoRoot, env: { ...process.env, DOCKER_BUILDKIT: '1' }, timeout: 840_000, maxBuffer: 64 * 1024 * 1024,
     });
     writeFileSync(ready, '');

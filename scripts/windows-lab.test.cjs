@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { spawnSync } = require('node:child_process');
-const suite = readFileSync('e2e/irl/fleet-device-windows.test.sh', 'utf8');
+const suite = readFileSync('tests/platform/fleet-device-windows.test.sh', 'utf8');
 
 test('hosted lab avoids the interactive root prompt and cleans up only its CA', () => {
   assert.match(suite, /RUNNER_ENVIRONMENT:-.*github-hosted.*LocalMachine/);

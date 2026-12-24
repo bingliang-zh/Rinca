@@ -47,7 +47,7 @@ tier, no change needed.
 
 **Real-process tests stay out of the quick subset** (they spawn binaries):
 `gatewayConnection.integration` (go build), `claudeCodeInstaller`,
-`codexInstaller` (integration/), `codexPowerShellInstaller`.
+and the Codex installer checks (`pnpm test:platform codex --runtime`).
 
 ## 2. Web (`web/app`, `web/admin`) — mislabeled "integration"
 

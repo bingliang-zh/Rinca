@@ -250,12 +250,12 @@ asserted by this pack, mirroring the experiment that validated them.
   service and the enrolled device, prove inference, restart without consuming
   a second enrollment, and verify retirement. The interrupted continuation and
   trusted-LAN variants remain required.
-- [Native onboarding](../design/linux-onboarding-irl.md) owns the Linux
+- [Native onboarding](../design/linux-onboarding-platform.md) owns the Linux
   Engine and Fleet happy paths for both modes. Use four fresh, disposable
   GitHub-hosted runners. The agent and its service manager must be native;
   the Hub and optional Headscale are disposable lab containers. Never use a
   developer host or an existing Hub. The macOS and Windows Fleet smoke jobs
-  retain `test:e2e:irl` against an isolated loopback trusted-LAN Hub.
+  retain `test:platform:fleet-smoke` against an isolated loopback trusted-LAN Hub.
   Each Fleet job executes the served connector with a fresh one-time
   enrollment. It must observe the native service, the enrolled device online,
   and a new Pi session answering `hello world` through the Hub with a local
