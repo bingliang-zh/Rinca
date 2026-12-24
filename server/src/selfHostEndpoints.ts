@@ -68,15 +68,15 @@ function rowToRecord(row: any): SelfHostEndpointRecord {
 // and enabled flag are inherited, never copied into independent database rows.
 function expandEndpoint(row: any): SelfHostEndpointRecord[] {
   const parent = rowToRecord(row);
-  const engines = row.device_id ? engineHardwareConnection(row.device_id)?.engines : undefined;
-  if (!engines) return [parent];
-  if (!engines.length) return [{ ...parent, enabled: false }];
-  return [parent, ...engines.slice(1).map(({ id, name }) => {
+  if (!row.device_id) return [parent];
+  const engines = engineHardwareConnection(row.device_id)?.engines;
+  if (!engines?.length) return [{ ...parent, enabled: false }];
+  return engines.map(({ id, name }) => {
     const path = `/services/${id}`;
     return { ...parent, id: `${parent.id}:${id}`, name: `${parent.name} · ${name}`, parentEndpointId: parent.id,
       baseUrl: parent.baseUrl + path,
       pairedTailnetOrigin: parent.pairedTailnetOrigin ? parent.pairedTailnetOrigin + path : undefined };
-  })];
+  });
 }
 
 export function listSelfHostEndpointRecords(): SelfHostEndpointRecord[] {

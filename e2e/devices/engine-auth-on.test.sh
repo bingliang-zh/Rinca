@@ -285,8 +285,11 @@ python3 - "$work/topology.json" <<'PY'
 import json, sys
 card = json.load(open(sys.argv[1]))
 assert len(card['targets']) == 1 and len(card['endpoints']) == 2, card
-assert card['endpoints'][0]['targetIds'] == [card['targets'][0]['id']], card
-assert card['endpoints'][1]['id'] == card['endpoints'][0]['id'] + ':dsv41', card
+target, = card['targets']
+prefix = 'engine:' + target['hardwareDeviceId'] + ':'
+ids = {prefix + 'glm', prefix + 'dsv41'}
+assert {row['id'] for row in card['endpoints']} == ids == set(target['endpoints']), card
+assert all(row['targetIds'] == [target['id']] for row in card['endpoints']), card
 PY
 
 retry 8 probe_link 200

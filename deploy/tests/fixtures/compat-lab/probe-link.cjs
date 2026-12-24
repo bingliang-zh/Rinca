@@ -3,8 +3,8 @@ const fs = require('node:fs');
 const [id, address, inference] = fs.readFileSync(0, 'utf8').trim().split('\n');
 const base = `http://127.0.0.1:9193/__engine_link/${id}/${address}`;
 const endpoints = [
-  ['/v1/models', inference],
-  ['/metrics', inference],
+  ['/services/glm/v1/models', inference],
+  ['/services/glm/metrics', inference],
 ];
 (async () => {
   for (const [path, token, connect] of endpoints) {

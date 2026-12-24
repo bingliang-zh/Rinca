@@ -454,8 +454,8 @@ flowchart TB
   unified_enroll --> db
   unified_enroll --> endpoint_registry
   fleet_devices -- "mint and redeem fleet enrollment tokens" --> unified_enroll
-  forwarder -- "authenticated inference over tailnet" --> compat_agent
-  inference_worker -- "device-token connection: models and metrics reads" --> compat_agent
+  forwarder -- "authenticated inference over tailnet: /services/service-id" --> compat_agent
+  inference_worker -- "device-token connection: service-scoped models and metrics" --> compat_agent
   hw_poller -- "device-token connection: snapshots" --> compat_agent
   hw_control -- "device-token connection: control" --> compat_agent
   compat_agent -- "persistent outbound connection" --> fleet_transport

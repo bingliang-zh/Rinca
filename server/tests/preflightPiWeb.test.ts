@@ -179,6 +179,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   try {
+    (await import('../src/engineHardwareFrames')).closeAllEngineHardwareConnectionsForTests();
     const db = await import('../src/db');
     db.closeDbForTests();
   } catch {
@@ -213,7 +214,7 @@ async function makePairedEndpoint(): Promise<string> {
   const { engineInstanceConfig } = await import('../src/engineInstance');
   const link = engineInstanceConfig()!;
   const { getDb } = await import('../src/db');
-  const enrollmentId = 'test-paired-enrollment';
+  const enrollmentId = '0264b115-8527-4bbb-b586-21bc22676c7b';
   getDb().prepare(`INSERT INTO engine_enrollments
     (id, token_hash, name_hint, created_at, used_at, device_id)
     VALUES (?, ?, '', ?, ?, ?)`)
@@ -223,7 +224,11 @@ async function makePairedEndpoint(): Promise<string> {
     .run(enrollmentId, enrollmentId, link.hubId);
   getDb().prepare('INSERT INTO self_host_endpoints (id, name, base_url, api_key, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)')
     .run(`engine:${enrollmentId}`, 'Paired Spark', 'http://100.64.0.9:8192', 'a'.repeat(64), Date.now(), Date.now());
-  return `engine:${enrollmentId}`;
+  const { attachEngineHardware } = await import('../src/engineHardwareFrames');
+  const socket = attachEngineHardware({ deviceId: enrollmentId, ownerId: enrollmentId }, 'fixture-device-token', () => {}, () => {});
+  socket.receive(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: true,
+    engines: [{ id: 'fixture', name: 'Fixture engine' }] }));
+  return `engine:${enrollmentId}:fixture`;
 }
 
 describe('Pi web-agent preflight branch (spec 42)', () => {
