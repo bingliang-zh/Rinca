@@ -1,4 +1,5 @@
-import { useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { preferredLanguage } from '../../../web/shared/src/language';
 import { TooltipLayer } from '../../../web/shared/src/components/TooltipLayer';
 import { InferenceDeviceCard } from '../../../web/admin/src/components/InferenceDeviceCard';
@@ -30,7 +31,7 @@ function Preview({ initial = 0, single = false }) {
   const zh = preferredLanguage() === 'zh';
   const target = deviceTarget();
   const sample = target.inferenceSlots[0];
-  target.inferenceSlots = page ? [{ ...sample, endpointId: page.id, backend: 'basalt', backendLabel: 'Basalt',
+  target.inferenceSlots = page ? [{ ...sample, endpointId: page.id, endpointName: page.name.split(' · ')[1], backend: 'basalt', backendLabel: 'Basalt',
     models: [page.model], ...(page.id === 'basalt-qwen4' && {
       contextLength: 131072, phase: 'idle' as const, running: 0,
       prefill: { ...sample.prefill!, value: 31200 }, prefillPeak: 32715,
@@ -43,19 +44,24 @@ function Preview({ initial = 0, single = false }) {
     rows: engines.map(({ id, name }) => ({ id, name, backend: '', isLlm: true, memoryBudget: {},
       state: enabled.includes(id) ? 'running' : 'stopped' })),
   };
-  const count = `${index + 1}/${active.length}`;
+  // Mock only: mount the pager inside the real slot header without changing the Admin component.
+  const preview = useRef<HTMLDivElement>(null);
+  const [header, setHeader] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    setHeader(preview.current?.querySelector('section > header') ?? null);
+  }, [page?.id]);
   return <main className={hardware.root}>
     <div className={styles.frame}>
-      <div className={styles.preview} style={{ '--page': active.length > 1 ? `"${count}"` : 'none' } as CSSProperties}>
+      <div ref={preview} className={styles.preview}>
         <InferenceDeviceCard target={target} headStatus={<ServiceControls panel={panel} onToggle={async (id, action) => {
           setEnabled(ids => action === 'start' ? [...ids, id] : ids.filter(key => key !== id));
           if (action === 'stop' && selected === id) select(active.find(e => e.id !== id)?.id ?? '');
         }} />} />
-        {active.length > 1 && <nav className={styles.arrows} aria-label={zh ? '切换模型' : 'Switch model'}>
+        {header && active.length > 1 && createPortal(<nav className={styles.arrows} aria-label={zh ? '切换模型' : 'Switch model'}>
           <button type="button" disabled={!index} aria-label={zh ? '上一个模型' : 'Previous model'} onClick={() => select(active[index - 1].id)}><Chevron left /></button>
-          <span aria-live="polite">{count} · {page.model}</span>
+          <span aria-live="polite">{index + 1} <span>/ {active.length}</span></span>
           <button type="button" disabled={index === active.length - 1} aria-label={zh ? '下一个模型' : 'Next model'} onClick={() => select(active[index + 1].id)}><Chevron /></button>
-        </nav>}
+        </nav>, header)}
       </div>
     </div>
     <TooltipLayer />
