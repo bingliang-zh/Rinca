@@ -17,7 +17,7 @@ import { historyRouter } from './historyRoutes';
 import { workspaceRouter } from './workspaceRoutes';
 import { fleetDeviceRouter, fleetPublicDeviceRouter, fleetDeviceAuth } from './fleetDevices';
 import { fleetConfirmEnrollmentHandler, fleetEnrollHandler, fleetEnrollTailnetKeyHandler, fleetEnrollmentsRouter } from './fleetEnrollments';
-import { engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineServicesDocsHandler, engineBinaryHandler, engineTailnetKeyHandler } from './engineEnroll';
+import { engineContextHandler, engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineServicesDocsHandler, engineBinaryHandler, engineTailnetKeyHandler } from './engineEnroll';
 import { startTailnetNodeRetirementWorker } from './engineHeadscale';
 import { closeFleetWebSockets, registerFleetWebSocketUpgrade } from './fleetWebsocket';
 import { assertNetworkModeConfig, deviceNetworkGate, hubDeviceIngressServer, hubNetworkMode } from './networkMode';
@@ -208,7 +208,8 @@ const adminSessionMiddleware = session({
 app.use(adminSessionMiddleware);
 
 app.post(paths.engineEnroll, engineEnrollHandler);
-app.get(paths.engineEnrollSh, engineEnrollScriptHandler);
+app.get([paths.engineEnrollSh, paths.engineEnrollPs], engineEnrollScriptHandler);
+app.post(paths.engineContext, engineContextHandler);
 app.get(paths.engineServicesDocs, engineServicesDocsHandler);
 app.get(paths.engineBinary, engineBinaryHandler);
 // Post-redeem device polls obey the mode binding (spec 63): only the

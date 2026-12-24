@@ -17,7 +17,7 @@ Publish `hub-engine-daemon-{linux,darwin,windows}-{amd64,arm64}` (append `.exe`
 on Windows). `/engine/binary` accepts `os` (default `linux`) and `arch`.
 Admin returns Bash (Linux/macOS) and PowerShell (Windows) commands sharing
 one enrollment. Desktop installers verify the artifact SHA-256, keep private
-state under `~/.hub-engine-daemon-desktop`, and run at user login via a
+state under `~/.rinca/engine`, and run at user login via a
 LaunchAgent or scheduled task. Both support auth-on pairings and auth-off LAN
 without storing the install token. Report `macOS` or `Windows`. Linux, Windows
 and macOS start inference-capable but idle unless explicitly monitor-only.
@@ -35,7 +35,7 @@ An explicit `HUB_ENGINE_SERVICES_CONFIG` enables the local service catalog
 (`/bin/sh` or Windows `cmd.exe`); Linux mode switching is not probed.
 Desktop telemetry covers uptime, CPU, RAM and home volume; Apple Silicon
 reports unified memory. Linux runs in the systemd user unit
-`hub-engine-daemon.service` with state in `~/.hub-engine-daemon/` and env
+`hub-engine-daemon.service` with state in `~/.rinca/engine/` and env
 prefix `HUB_ENGINE_*`. One authenticated TCP listener (`8192`) serves
 inference and model discovery only. The former pull-based HardwareMonitor and
 HardwareControl Connect services are retired as inbound surfaces: monitor
@@ -124,8 +124,10 @@ dials the Hub immediately to open its persistent connection — at the Hub's
 published tailnet dial address on an auth-on Hub, at the configured URL on an
 auth-off Hub (63). Tailnet
 admission is verified at completion as below.
-Existing installations are not overwritten by the one-line installer; they are
-replaced (63 hard cut).
+Re-running the command repairs an abandoned installation, resumes a pending
+redeem with its original proof, or attaches an independent upstream. Preserve
+valid pairings and user configuration. A transport failure never authorizes
+replacement. If ownership is ambiguous stop and show actionable instructions.
 
 For an auth-on Hub, the installer exchanges the enrollment token once at
 `POST /engine/tailnet-key` for a single-use, non-ephemeral, tagged key
@@ -153,8 +155,9 @@ Removing the Hub records does not uninstall the host service. Stop it locally
 if no longer needed. On macOS, boot out `gui/<uid>/org.rinca.hub-engine-daemon`
 and remove its plist in `~/Library/LaunchAgents`; on Windows, stop and unregister
 the current user's `Rinca-Engine-<SID>` task. Retain private state until all
-pairings are retired. A desktop LAN installation is bound to its original Hub
-and enrollment; do not reuse it for a different enrollment.
+pairings are retired. LAN origins use independent slots in the shared registry.
+On first installation the stopped legacy runtime's private files remain as
+inactive rollback copies; they are not read on subsequent starts.
 
 ## Single-Hub implementation
 
@@ -254,7 +257,25 @@ controller.
 
 ### One daemon, independent Hub pairings
 
-One daemon runtime can pair with multiple Hubs, each backed by its own
+One device runtime shares telemetry, service state and command arbitration.
+All platforms use a single private `~/.rinca/engine/`, one `runtime.json`,
+one `engine-services.json` and one service. `pairings/` contains one directory
+per managed Hub ID or LAN origin (`lan-` plus its origin digest). No LAN keys
+belong to a managed node. Preserve old installations during migration; never
+silently overwrite conflicting local credentials or service configuration. An origin identifies a destination, not proof
+of identity: only an explicit operator enrollment creates a slot. The installer
+verifies existing registrations; only authoritative retirement allows re-pairing.
+A new attempt gets separate proof, credential, and state. A live runtime must
+acknowledge a local bind before submission. LAN devices share a listener on
+port 8192 per private IP; only live LAN keys on that interface are accepted.
+Managed-only and explicitly restricted installations open no LAN port.
+Recognized legacy units must be quiescent before moving private state. Keep
+rollback files separate from the active runtime and fail closed on ambiguity.
+A revoked upstream cannot affect other registrations. `hubs` reports local
+state without printing credentials. `lan-enroll <origin>` takes a fresh
+one-time token on stdin (not argv); prefer the Hub-generated command.
+
+One daemon runtime can pair with multiple managed Hubs, each backed by its own
 Headscale. Each pairing has its own Tailnet connection, node identity, device
 token, and persistent connection. Isolate transport and routing even when two
 Tailnets assign the

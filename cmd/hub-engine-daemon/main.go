@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -174,11 +175,19 @@ func (a *monitorService) GetSnapshot(ctx context.Context, req *connect.Request[m
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "desktop-run", "desktop-stage", "desktop-enroll":
-			desktopCommand(os.Args[1])
-			if os.Args[1] != "desktop-run" {
+		case "runtime-run", "runtime-check", "runtime-stage", "runtime-enroll":
+			runtimeCommand(os.Args[1])
+			if os.Args[1] != "runtime-run" {
 				return
 			}
+		case "lan-enroll", "hubs", "doctor":
+			if err := lanCommand(os.Args[1:]); err != nil {
+				log.Fatal(err)
+			}
+			return
+		case "--help", "help", "-h":
+			fmt.Println("Run the command from Admin → Engine Enrollment to install or repair.\n  hubs | doctor  list local registrations\n  lan-enroll https://hub.example  read a one-time LAN enrollment token from stdin")
+			return
 		case "enroll":
 			runEnrollCLI()
 			return
@@ -216,16 +225,45 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	exe, err := os.Executable()
+	if err != nil {
+		log.Fatal(err)
+	}
+	root := filepath.Dir(exe)
+	primary := ""
+	if pairingsDir == "" && !monitorOnly && port == "8192" {
+		primary = os.Getenv("HUB_ENGINE_BIND")
+	}
+	lan := newLANRuntime(root, primary, monitorOnly)
 	if pairingsDir != "" {
-		// The shared runtime never binds a host TCP listener in managed mode.
-		// Every pairing has its own authenticated userspace listener.
+		// No LAN socket exists unless the operator explicitly attaches a LAN Hub.
+		go lan.watch(context.Background(), surfaces, validator)
 		log.Fatal(servePairingDirectory(context.Background(), pairingsDir, surfaces, validator))
 	}
-
-	dataTokens := multiTokenFileReader(os.Getenv("HUB_ENGINE_TOKEN_FILE"))
+	if privateDir(root) && os.Getenv("HUB_ENGINE_HUB_URL") != "" {
+		managed := filepath.Join(root, "pairings")
+		if err := os.MkdirAll(managed, 0700); err != nil || !privateDir(managed) {
+			log.Fatal("invalid managed pairing root")
+		}
+		go func() { log.Fatal(servePairingDirectory(context.Background(), managed, surfaces, validator)) }()
+	}
+	original := multiTokenFileReader(os.Getenv("HUB_ENGINE_TOKEN_FILE"))
+	dataTokens := func() []string {
+		keys := lan.tokens(primary)
+		if os.Getenv("HUB_ENGINE_HUB_URL") != "" {
+			if _, err := os.Stat(enrollmentStatePath("hub-engine-daemon")); err != nil {
+				return keys
+			}
+		}
+		return append(original(), keys...)
+	}
 	// The listener is data-plane only: monitor and control tokens retired with
 	// the inbound control surface (spec 63); those surfaces ride the dialer.
-	mux := surfaces.bind(dataTokens, nil, nil)
+	mux := http.NewServeMux()
+	// The first install probes readiness before it owns a registration. Its
+	// bootstrap key must not authorize inference after that Hub is retired.
+	mux.Handle("GET /ready", dataPlaneGuard(original, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
+	mux.Handle("/", surfaces.bind(dataTokens, nil, nil))
 
 	// The Hub-dialer (spec 63): monitor, control, and events ride the
 	// device-initiated connection; the inbound listener stays data-plane only.
@@ -258,7 +296,7 @@ func main() {
 			if enrolled, authoritative := verifyEnrollmentStatus(target); !enrolled && authoritative {
 				if _, statErr := os.Stat(target.StateFile); statErr == nil {
 					_ = os.Remove(target.StateFile)
-					log.Printf("enrollment with %s was revoked at the Hub — run: hub-engine-daemon enroll", hubURL)
+					log.Printf("enrollment with %s was revoked — rerun the command from Admin → Engine Enrollment", hubURL)
 				}
 				return
 			}
@@ -266,7 +304,7 @@ func main() {
 			if err != nil {
 				log.Printf("enrollment check with %s failed: %v", hubURL, err)
 			} else if !enrolled {
-				log.Printf("not enrolled with %s — run: hub-engine-daemon enroll", hubURL)
+				log.Printf("not enrolled with %s — rerun the command from Admin → Engine Enrollment", hubURL)
 			} else {
 				log.Printf("enrollment with %s verified", hubURL)
 			}
@@ -277,7 +315,7 @@ func main() {
 		// LAN monitor-only workers dial out and do not bind a data-plane port.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		signalDesktopReady()
+		go lan.watch(ctx, surfaces, validator)
 		log.Print("hub-engine-daemon running in monitor-only mode")
 		<-ctx.Done()
 		return
@@ -286,7 +324,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("cannot listen on %s: %v", port, err)
 	}
-	signalDesktopReady()
+	go lan.watch(context.Background(), surfaces, validator)
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	log.Printf("hub-engine-daemon listening on :%s (data)", port)
 	if err := server.Serve(listener); err != nil {

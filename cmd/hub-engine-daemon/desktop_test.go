@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,100 +10,69 @@ import (
 	"testing"
 )
 
-func TestDesktopLANCheckpoint(t *testing.T) {
+func TestSharedRuntime(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HUB_ENGINE_HUB_URL", "http://192.168.1.4")
-	for _, key := range strings.Fields(`HUB_ENGINE_HOST HUB_ENGINE_PORT HUB_ENGINE_DEVICE_NAME HUB_ENGINE_SERVICES_CONFIG
-		HUB_ENGINE_LOCAL_PORT HARDWARE_MEMORY_ARCHITECTURE HUB_ENGINE_PAIRINGS_DIR
-		HUB_ENGINE_BIND HUB_ENGINE_ENROLL_STATE_FILE HUB_ENGINE_ENROLL_PROOF_FILE HUB_ENGINE_TOKEN_FILE`) {
+	for _, key := range strings.Fields(`HUB_ENGINE_MONITOR_ONLY HUB_ENGINE_SERVICES_CONFIG HUB_ENGINE_DEVICE_NAME HUB_ENGINE_PAIRINGS_DIR HARDWARE_MEMORY_ARCHITECTURE`) {
 		t.Setenv(key, "")
 	}
-	t.Setenv("HUB_ENGINE_HUB_INSTANCE_ID", "")
-	t.Setenv("HUB_ENGINE_ENROLL_TOKEN", strings.Repeat("x", 43))
-	t.Setenv("HUB_ENGINE_MONITOR_ONLY", "1")
-	if err := configureDesktop(root, "desktop-stage"); err != nil {
-		t.Fatal(err)
-	}
-	proof := readFirstLine(filepath.Join(root, "continuation-token"))
-	if len(proof) != 43 {
-		t.Fatal("missing continuation")
-	}
-	b, err := readPrivate(filepath.Join(root, "runtime.json"), 4096)
-	if err != nil || strings.Contains(string(b), os.Getenv("HUB_ENGINE_ENROLL_TOKEN")) {
-		t.Fatal("unsafe checkpoint")
-	}
-	if err := configureDesktop(root, "desktop-stage"); err != nil || proof != readFirstLine(filepath.Join(root, "continuation-token")) {
-		t.Fatal("retry changed proof", err)
-	}
-	t.Setenv("HUB_ENGINE_ENROLL_TOKEN", strings.Repeat("y", 43))
-	if err := configureDesktop(root, "desktop-stage"); err == nil {
-		t.Fatal("different command replaced pending enrollment")
-	}
-}
-
-func TestDesktopServicesAfterEnrollment(t *testing.T) {
-	root := t.TempDir()
-	if err := os.Chmod(root, 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HUB_ENGINE_MONITOR_ONLY", "0")
-	for _, key := range strings.Fields(`HUB_ENGINE_HOST HUB_ENGINE_PORT HUB_ENGINE_DEVICE_NAME HUB_ENGINE_SERVICES_CONFIG
-		HUB_ENGINE_LOCAL_PORT HARDWARE_MEMORY_ARCHITECTURE HUB_ENGINE_PAIRINGS_DIR
-		HUB_ENGINE_HUB_URL HUB_ENGINE_BIND HUB_ENGINE_PUBLIC_URL HUB_ENGINE_ENROLL_STATE_FILE
-		HUB_ENGINE_ENROLL_PROOF_FILE HUB_ENGINE_TOKEN_FILE`) {
-		t.Setenv(key, "")
-	}
-	if hint := desktopServicesHint(root, "https://hub.example/"); !strings.Contains(hint, "https://hub.example/engine/services/SKILL.md") || !strings.Contains(hint, desktopServicesPath(root)) {
-		t.Fatalf("missing desktop guidance: %q", hint)
-	}
-	if err := writePrivate(filepath.Join(root, "runtime.json"), []byte(`{"Name":"test","Memory":"host-only","LocalPort":8080}`)); err != nil {
-		t.Fatal(err)
-	}
-	path := desktopServicesPath(root)
-	if err := configureDesktop(root, "desktop-run"); err != nil || servicesWatchPath() != path {
-		t.Fatalf("desktop did not subscribe to the missing config path: %v", err)
-	}
-	if err := writePrivate(path, []byte(`{}`)); err != nil {
-		t.Fatal(err)
-	}
-	if err := configureDesktop(root, "desktop-run"); err != nil || os.Getenv("HUB_ENGINE_SERVICES_CONFIG") != path || desktopServicesHint(root, "https://hub.example") != "" {
-		t.Fatalf("desktop did not keep watching the same path after the file appeared: %v", err)
-	}
-}
-
-func TestDesktopIdleInferenceHost(t *testing.T) {
-	t.Setenv("HUB_ENGINE_MONITOR_ONLY", "")
-	t.Setenv("HUB_ENGINE_SERVICES_CONFIG", "")
-	t.Setenv("HUB_ENGINE_LAN_ADDRESS", "192.168.1.5")
-	t.Setenv("HUB_ENGINE_LOCAL_PORT", "invalid-legacy-value")
 	t.Setenv("HARDWARE_MEMORY_ARCHITECTURE", "unified")
-	cfg, err := newDesktopConfig(t.TempDir(), false)
-	if err != nil || cfg.MonitorOnly || cfg.Bind == "" || cfg.Memory != "unified" {
-		t.Fatalf("no models should not downgrade an inference device: %v", err)
+	token := strings.Repeat("x", 22)
+	t.Setenv("TOKEN", token)
+	t.Setenv("HUB_ENGINE_LOCAL_PORT", "invalid-obsolete-setting")
+	t.Setenv("HUB_ENGINE_HUB_URL", "https://one.example")
+	if err := configureRuntime(root, true); err != nil {
+		t.Fatal(err)
+	}
+	original, err := readPrivate(filepath.Join(root, "runtime.json"), 4096)
+	if err != nil || strings.Contains(string(original), token) || strings.Contains(string(original), "one.example") {
+		t.Fatal("runtime leaked enrollment context", err)
+	}
+	t.Setenv("HUB_ENGINE_HUB_URL", "https://two.example")
+	if err := configureRuntime(root, true); err != nil {
+		t.Fatal(err)
+	}
+	current, _ := readPrivate(filepath.Join(root, "runtime.json"), 4096)
+	if string(original) != string(current) || os.Getenv("HUB_ENGINE_PAIRINGS_DIR") != filepath.Join(root, "pairings") {
+		t.Fatal("second Hub changed device settings")
+	}
+	if os.Getenv("HUB_ENGINE_MONITOR_ONLY") != "0" || servicesWatchPath() != filepath.Join(root, "engine-services.json") {
+		t.Fatal("wrong configuration for idle device")
+	}
+	if err := writePrivate(servicesWatchPath(), []byte(`{"version":1,"deviceName":"Studio"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := configureRuntime(root, false); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestDesktopLocalEngine(t *testing.T) {
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/models" {
-			_, _ = w.Write([]byte(`{"data":[{"id":"demo"}]}`))
+func TestRegistrationContext(t *testing.T) {
+	token := strings.Repeat("x", 22)
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.RequestURI() != "/engine/enroll/context" || r.Header.Get("Authorization") != "Bearer "+token {
+			t.Error("unexpected registration request")
 		}
+		json.NewEncoder(w).Encode(map[string]string{"enrollmentId": "acf948b8-595e-42bb-b18e-0be35646ec45"})
 	}))
-	defer s.Close()
-	t.Setenv("HUB_ENGINE_LOCAL_PORT", strings.TrimPrefix(s.URL, "http://127.0.0.1:"))
-	t.Setenv("HUB_ENGINE_SERVICES_CONFIG", "")
-	t.Setenv("HUB_ENGINE_MONITOR_ONLY", "")
+	defer hub.Close()
+	if _, err := registrationContext(hub.URL, token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registrationContext(hub.URL, strings.Repeat("x", 43)); err == nil {
+		t.Fatal("accepted a device credential as a bootstrap token")
+	}
+}
+
+func TestLANAddress(t *testing.T) {
 	t.Setenv("HUB_ENGINE_LAN_ADDRESS", "192.168.1.5")
-	root := t.TempDir()
-	cfg, err := newDesktopConfig(root, false)
-	if err != nil || cfg.MonitorOnly || cfg.Bind != "192.168.1.5" {
-		t.Fatalf("engine not selected: %+v %v", cfg, err)
+	if addr, err := desktopLANAddress(""); err != nil || addr != "192.168.1.5" {
+		t.Fatal(addr, err)
 	}
 	t.Setenv("HUB_ENGINE_LAN_ADDRESS", "0.0.0.0")
-	if _, err := newDesktopConfig(root, false); err == nil {
+	if _, err := desktopLANAddress(""); err == nil {
 		t.Fatal("accepted wildcard LAN bind")
 	}
 }

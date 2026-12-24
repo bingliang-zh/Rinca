@@ -6,7 +6,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import express from 'express';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { closeDbForTests, getDb } from '../src/db';
-import { engineBinaryHandler, engineEnrollmentEvents, engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineServicesDocsHandler, engineTailnetKeyHandler, createEngineEnrollment, listEngineEnrollments, revokeEngineEnrollment } from '../src/engineEnroll';
+import { engineContextHandler, engineBinaryHandler, engineEnrollmentEvents, engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineServicesDocsHandler, engineTailnetKeyHandler, createEngineEnrollment, listEngineEnrollments, revokeEngineEnrollment } from '../src/engineEnroll';
 import { authenticateFleetDevice } from '../src/fleetDevices';
 import { engineInstanceConfig, hubInstanceIdentity } from '../src/engineInstance';
 import * as engineHeadscale from '../src/engineHeadscale';
@@ -48,7 +48,8 @@ async function withEnroll(run: (enroll: (token: string, baseUrl?: string, profil
   const app = express();
   app.use(express.json());
   app.post('/engine/enroll', engineEnrollHandler);
-  app.get('/engine/enroll.sh', engineEnrollScriptHandler);
+  app.get(['/enroll.sh', '/enroll.ps1'], engineEnrollScriptHandler);
+  app.post('/engine/enroll/context', engineContextHandler);
   app.get('/engine/services/:file', engineServicesDocsHandler);
   app.get('/engine/binary', engineBinaryHandler);
   app.get('/engine/status', engineEnrollmentStatusHandler);
@@ -100,7 +101,7 @@ it('serves the services skill and schema without an enrollment token, but no oth
     expect(skill.status).toBe(200);
     expect(skill.headers.get('content-type')).toContain('text/plain');
     const instructions = await skill.text();
-    expect(instructions).toContain('$HOME/.config/rinca/engine-services.json');
+    expect(instructions).toContain('$HOME/.rinca/engine/engine-services.json');
     expect(instructions).toContain('folder to search for engines and other services? [y/N]');
     const schema = await fetch(`${base}/config.schema.json`);
     expect(schema.status).toBe(200);
@@ -120,13 +121,10 @@ it('keeps same-host Hub registrations independent without creating a Fleet devic
       expect(response.status).toBe(200);
       return (await response.json()).device_token as string;
     }));
-    expect((await enroll(one.token)).status).toBe(200);
-    // The auth-on redeem seals the device token to the continuation holder:
-    // a same-proof call after consumption is the replay privilege, not a
-    // fresh enrollment, and a stranger's proof gets the authoritative 401
-    // (spec 63).
-    expect(((await (await enroll(one.token)).json()) as { device_token: string }).device_token)
-      .toBe(credentials[0]);
+    expect(one.token).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect((await enroll(one.token)).status).toBe(401);
+    expect(getDb().prepare('SELECT token_hash FROM engine_enrollments WHERE id = ?').get(one.id))
+      .toEqual({ token_hash: `used:${one.id}` });
     expect((await enroll(one.token, undefined, 'rebecca', 'z'.repeat(43))).status).toBe(401);
     expect(getDb().prepare('SELECT id FROM fleet_devices').all()).toEqual([]);
     expect(authenticateFleetDevice(credentials[0])).toBeNull();
@@ -200,41 +198,41 @@ it('pushes enrollment snapshots on connect and revoke without revealing secrets'
   });
 });
 
-it('keeps installer and binary retries available after a recoverable managed finalize', async () => {
+it('keeps downloads public but consumes enrollment authorization permanently', async () => {
   mkdirSync(join(dir, 'hub-engine-daemon'));
   writeFileSync(join(dir, 'hub-engine-daemon', 'hub-engine-daemon-linux-arm64'), 'binary fixture');
   await withEnroll(async (enroll, origin) => {
     const { id, token } = createEngineEnrollment('device');
-    const script = `${origin}/engine/enroll.sh?token=${token}`;
-    const binary = `${origin}/engine/binary?arch=arm64&token=${token}`;
+    const script = `${origin}/enroll.sh`;
+    const binary = `${origin}/engine/binary?arch=arm64`;
+    const context = () => fetch(`${origin}/engine/enroll/context`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+    expect(await (await context()).json()).toMatchObject({ enrollmentId: id });
     const downloaded = await fetch(script);
     expect(downloaded.status).toBe(200);
     expect(downloaded.headers.get('cache-control')).toBe('no-store');
     expect(await downloaded.text()).toContain(`HUB_ENGINE_HUB_URL='${origin}'`);
     expect(await (await fetch(binary)).text()).toBe('binary fixture');
     expect((await enroll(token)).status).toBe(200);
-    // The installer can be rerun after a lost finalize reply. Its persisted
-    // continuation proof still verifies the already-joined Tailnet node.
+    expect((await context()).status).toBe(401);
     const resumed = await fetch(`${origin}/engine/tailnet-key`, {
       method: 'POST', headers: {
         Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
         'X-Engine-Continuation': 'c'.repeat(43),
       }, body: JSON.stringify({ hubInstanceId: hubInstanceIdentity(), localNode: 'persisted' }),
     });
-    expect(resumed.status).toBe(200);
-    expect(await resumed.json()).toMatchObject({ state: 'joined', addresses: ['100.64.0.9'] });
+    expect(resumed.status).toBe(401);
     const stranger = await fetch(`${origin}/engine/tailnet-key`, {
       method: 'POST', headers: {
         Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
         'X-Engine-Continuation': 'z'.repeat(43),
       }, body: JSON.stringify({ hubInstanceId: hubInstanceIdentity(), localNode: 'persisted' }),
     });
-    expect(stranger.status).toBe(403);
+    expect(stranger.status).toBe(401);
     expect((await fetch(script)).status).toBe(200);
     expect((await fetch(binary)).status).toBe(200);
     await revokeEngineEnrollment(id);
-    expect((await fetch(script)).status).toBe(403);
-    expect((await fetch(binary)).status).toBe(403);
+    expect((await fetch(script)).status).toBe(200);
+    expect((await fetch(binary)).status).toBe(200);
   });
 });
 
@@ -246,7 +244,7 @@ it('serves the compressed daemon artifact and supports resumable byte ranges', a
   writeFileSync(`${binaryPath}.gz`, gzipSync(artifact));
   await withEnroll(async (_enroll, origin) => {
     const { token } = createEngineEnrollment('device');
-    const url = `${origin}/engine/binary?arch=amd64&token=${token}`;
+    const url = `${origin}/engine/binary?arch=amd64`;
     const head = await fetch(url, { method: 'HEAD' });
     expect(head.status).toBe(200);
     const response = await fetch(url);
@@ -277,10 +275,7 @@ it('rolls back registration and restores the token if endpoint insertion fails',
     expect(listEngineEnrollments()[0].usedAt).toBeNull();
     db.exec('DROP TRIGGER fail_endpoint');
     const simultaneous = await Promise.all([enroll(token), enroll(token)]);
-    // One redeem commits; the other either loses the consumed-token race
-    // outright or replays the sealed device token to the same continuation
-    // holder — both answers are spec 63, exactly one device row is not.
-    expect(simultaneous.map(({ status }) => status).sort()).toEqual([200, 200]);
+    expect(simultaneous.map(({ status }) => status).sort()).toEqual([200, 401]);
     expect(db.prepare('SELECT id FROM fleet_devices').all()).toEqual([]);
     expect(listEngineEnrollments()[0].usedAt).not.toBeNull();
   });
@@ -289,7 +284,7 @@ it('rolls back registration and restores the token if endpoint insertion fails',
 it('uses the same ownerless enrollment in authenticated mode without allowing non-tailnet endpoints', async () => {
   await withEnroll(async (enroll, origin) => {
     const { token } = createEngineEnrollment('device');
-    expect((await fetch(`${origin}/engine/enroll.sh?token=${token}`)).status).toBe(200);
+    expect((await fetch(`${origin}/enroll.sh`)).status).toBe(200);
     expect((await enroll(token, 'http://127.0.0.1:8192')).status).toBe(400);
     expect((await enroll(token)).status).toBe(200);
     expect(getDb().prepare('SELECT id FROM api_keys').all()).toEqual([]);
@@ -355,10 +350,11 @@ it('issues one private Headscale key per admission, binds enrollment to its node
       // Spec 63 mode binding: every auth-on installer is the pairing
       // installer — embedded node, continuation protocol, with or without a
       // local Hub bridge.
-      const script = await (await fetch(`${origin}/engine/enroll.sh?token=${token}`)).text();
-      expect(script).toContain("HUB_HEADSCALE_LOGIN_URL='https://headscale.example.test'");
-      expect(script).toContain(`HUB_ENGINE_HUB_INSTANCE_ID='${hubId}'`);
+      const ctx = await fetch(`${origin}/engine/enroll/context`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+      expect(await ctx.json()).toEqual({ loginUrl: 'https://headscale.example.test', hubInstanceId: hubId, enrollmentId: id });
+      const script = await (await fetch(`${origin}/enroll.sh`)).text();
       expect(script).not.toContain(management);
+      expect(script).not.toContain(token);
       const proof = 'p'.repeat(43);
       const mint = (credential: string, continuation = proof, localNode = 'unregistered') => fetch(`${origin}/engine/tailnet-key`, {
         method: 'POST',
@@ -390,7 +386,8 @@ it('issues one private Headscale key per admission, binds enrollment to its node
       expect(issued.dial_url).toBe('http://100.64.9.9');
       // Auth-on redeems seal the token to the continuation holder: a lost
       // reply replays the same device token and dial address (spec 63).
-      const replay = await redeem({}, proof);
+      expect((await redeem({}, proof)).status).toBe(401);
+      const replay = await redeem({ token: undefined, recoveryId: id }, proof);
       expect(replay.status).toBe(200);
       await expect(replay.json()).resolves.toEqual(issued);
       const deviceToken = issued.device_token;
@@ -498,15 +495,21 @@ it('replays a committed LAN enrollment only to the installer holding its origina
     expect((await submit(token)).status).toBe(400);
     const initial = await submit(proof);
     expect(initial.status).toBe(200);
-    expect((await fetch(`${origin}/engine/enroll.sh?token=${token}`)).status).toBe(200);
+    expect((await fetch(`${origin}/enroll.sh`)).status).toBe(200);
     expect((await submit('')).status).toBe(401);
     expect((await submit('z'.repeat(43))).status).toBe(401);
-    const retry = await submit(proof);
+    expect((await submit(proof)).status).toBe(401);
+    const recover = (key: string) => fetch(`${origin}/engine/enroll`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'X-Engine-Continuation': key },
+      body: JSON.stringify({ recoveryId: id }),
+    });
+    expect((await recover('x'.repeat(43))).status).toBe(401);
+    const retry = await recover(proof);
     expect(retry.status).toBe(200);
     expect(await retry.json()).toEqual(await initial.json());
     expect(getDb().prepare('SELECT count(*) AS n FROM engine_devices').get()).toEqual({ n: 1 });
     await revokeEngineEnrollment(id);
-    expect((await submit(proof)).status).toBe(401);
+    expect((await recover(proof)).status).toBe(401);
   });
 });
 
@@ -516,10 +519,10 @@ it.each([['darwin', 'macOS'], ['windows', 'Windows']])('serves and enrolls %s wi
   mkdirSync(join(dir, 'hub-engine-daemon'), { recursive: true });
   writeFileSync(join(dir, 'hub-engine-daemon', `hub-engine-daemon-${os}-arm64${os === 'windows' ? '.exe' : ''}`), os);
   await withEnroll(async (_, origin) => {
-    const binary = `${origin}/engine/binary?token=${token}&arch=arm64&os=`;
+    const binary = `${origin}/engine/binary?arch=arm64&os=`;
     expect((await fetch(binary + 'unknown')).status).toBe(400);
     expect(await (await fetch(binary + os)).text()).toBe(os);
-    const script = await (await fetch(`${origin}/engine/enroll.sh?token=${token}${os === 'windows' ? '&shell=powershell' : ''}`)).text();
+    const script = await (await fetch(`${origin}/enroll.${os === 'windows' ? 'ps1' : 'sh'}`)).text();
     expect(script).not.toMatch(/Read-Host|Device (usage:|profile \(|name \[)|HUB_ENGINE_(HOST|STATIC_PROFILE)/i);
     expect(script).toContain(`os=${os}`);
     expect(script).toContain(os === 'windows' ? 'Register-ScheduledTask' : 'launchctl');

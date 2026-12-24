@@ -92,7 +92,7 @@ nodes = json.load(sys.stdin)
 assert len([n for n in nodes if "tag:engine" in (n.get("tags") or [])]) == int(sys.argv[1]), [n.get("tags") for n in nodes]' "$1"
 }
 probe_link() {
-  local expected=${1:-} id peer root=/home/fixture/.hub-engine-daemon-managed/pairings
+  local expected=${1:-} id peer root=/home/fixture/.rinca/engine/pairings
   id=$(<"$work/hub/hub-id")
   peer=$id
   { printf '%s\n' "$id"; device_json "$root/$id/tailnet-address"; device_json "$root/$peer/data-token"; } \
@@ -110,7 +110,7 @@ run_install() {
 reboot_device() {
   docker restart --time=20 "$device" >/dev/null
   retry 30 act_as_device systemctl --user show-environment >/dev/null
-  retry 30 act_as_device systemctl --user is-active --quiet hub-engine-daemon-managed.service
+  retry 30 act_as_device systemctl --user is-active --quiet hub-engine-daemon.service
 }
 
 # Mode boundaries assert themselves (spec 63): an authenticated Hub without
@@ -248,7 +248,7 @@ if [[ $scenario == resume ]]; then
     run_install BASH_ENV=/lab-fixtures/installer-fault.sh "COMPAT_LAB_CUT=$boundary" \
       2>"$work/install-cut.log" || status=$?
     if [[ $status != 137 ]]; then
-      sed -E 's/(token=)[[:alnum:]_-]+/\1[redacted]/g' "$work/install-cut.log" >&2
+      sed -E 's/((token|TOKEN)=)[[:alnum:]_-]+/\1[redacted]/g' "$work/install-cut.log" >&2
       echo "Expected SIGKILL at $boundary (exit 137); got exit $status." >&2; exit 1
     fi
     node_count 0
@@ -257,14 +257,14 @@ fi
 printf 'Engine auth-on onboarding scenario: %s\n' "$scenario"
 
 if ! run_install; then
-  docker exec "$device" journalctl --no-pager -n 30 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service
+  docker exec "$device" journalctl --no-pager -n 30 _SYSTEMD_USER_UNIT=hub-engine-daemon.service
   headscale nodes list -o json | python3 -c 'import json,sys; print([(n.get("name"), n.get("tags"), n.get("ip_addresses")) for n in json.load(sys.stdin)])'
   docker logs "$hub" 2>&1 | tail -30
   docker logs "$hs" 2>&1 | grep -Ei 'invalid|unknown|denied|unauthorized|expired|closed|failed' | sed -E 's/(hskey-[A-Za-z0-9_-]+|nodekey:[a-z0-9]+|mkey:[a-z0-9]+)/[redacted]/g' | tail -12 || true
   exit 1
 fi
 node_count 1
-pair_root=/home/fixture/.hub-engine-daemon-managed/pairings
+pair_root=/home/fixture/.rinca/engine/pairings
 hub_id=$(<"$work/hub/hub-id")
 
 
@@ -290,7 +290,7 @@ enroll_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"
 # trusted-LAN bypass, so the request rides a real API key.
 hub_request /admin/api/keys -H 'Content-Type: application/json' -d '{"name":"lab-suite"}' > "$work/key.json"
 api_key=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["key"])' "$work/key.json")
-configure_idle_engine hub-engine-daemon-managed.service
+configure_idle_engine hub-engine-daemon.service
 hub_request /admin/api/hardware/topology > "$work/topology.json"
 python3 - "$work/topology.json" <<'PY'
 import json, sys
@@ -332,7 +332,7 @@ hub_request "/admin/api/engine/enrollments/$enroll_id" -X DELETE >/dev/null
 retry 60 node_count 0 || { echo 'Engine node survived retirement.' >&2; exit 1; }
 if ! retry 25 act_as_device test -f "$pair_root/$hub_id/retirement-complete"; then
   echo 'Retirement receipt never landed.' >&2
-  docker exec "$device" journalctl --no-pager -q -n 20 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service >&2 || true
+  docker exec "$device" journalctl --no-pager -q -n 20 _SYSTEMD_USER_UNIT=hub-engine-daemon.service >&2 || true
   docker logs "$hub" 2>&1 | tail -15 >&2 || true
   exit 1
 fi

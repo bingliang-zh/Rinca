@@ -880,9 +880,8 @@ router.post(paths.admin.engine.enrollments, adminAuth, csrfProtection, (req: Req
   const origin = engineHubOrigin(req);
   if (!origin) { res.status(400).json({ error: 'invalid_origin' }); return; }
   const { id, token } = createEngineEnrollment(hint);
-  const installer = `${origin}${paths.engineEnrollSh}?token=${token}`;
-  const command = `curl -fsSL '${installer}' | bash`;
-  const windowsCommand = `powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-RestMethod '${installer}&shell=powershell')))"`;
+  const command = `curl -fsSL ${origin}${paths.engineEnrollSh} | TOKEN=${token} bash`;
+  const windowsCommand = `$env:TOKEN='${token}'; irm ${origin}${paths.engineEnrollPs} | iex`;
   res.setHeader('Cache-Control', 'no-store');
   res.json({ id, command, windowsCommand });
 });

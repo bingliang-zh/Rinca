@@ -176,14 +176,18 @@ const https = new URL(process.argv[2]);
 (async()=>{
   const {id,token}=createEngineEnrollment('deploy-readiness');
   try {
-    const get=(p,method='GET')=>fetch(`http://127.0.0.1:4000/engine/${p}`,{
-      method, headers:{Host:https.host,'X-Forwarded-Proto':'https'},redirect:'error',signal:AbortSignal.timeout(6000)});
-    const result=await get(`enroll.sh?token=${token}`);
+    const get=(p,method='GET',headers={})=>fetch(`http://127.0.0.1:4000/${p}`,{
+      method, headers:{Host:https.host,'X-Forwarded-Proto':'https',...headers},redirect:'error',signal:AbortSignal.timeout(6000)});
+    const result=await get('enroll.sh');
     assert.equal(result.status,200);
     const script=await result.text();
-    assert(script.includes('HUB_ENGINE_HUB_INSTANCE_ID=') && script.includes('managed-stage'));
+    assert(!script.includes(token) && script.includes('runtime-stage'));
+    const context=await get('engine/enroll/context','POST',{Authorization:`Bearer ${token}`});
+    assert.equal(context.status,200);
+    const registration=await context.json();
+    assert(registration.hubInstanceId && registration.enrollmentId === id);
     for (const os of ['linux','darwin','windows']) for (const arch of ['amd64','arm64']) {
-      const r=await get(`binary?os=${os}&arch=${arch}&token=${token}`,'HEAD');
+      const r=await get(`engine/binary?os=${os}&arch=${arch}`,'HEAD');
       assert.equal(r.status,200);
       const path=`/app/server/data/hub-engine-daemon/hub-engine-daemon-${os}-${arch}${os==='windows'?'.exe':''}`;
       const artifact=fs.existsSync(path+'.gz') ? path+'.gz' : path;

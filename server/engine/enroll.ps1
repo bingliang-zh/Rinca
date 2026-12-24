@@ -1,9 +1,27 @@
 $ErrorActionPreference = 'Stop'
+$installToken = $env:TOKEN
+$env:TOKEN = $null
+if ($installToken -cnotmatch '^[A-Za-z0-9_-]{22}$') { throw 'Copy a fresh command from Admin > Engine Enrollment.' }
+function Invoke-Registration([string]$Step) {
+    $previousHub = $env:HUB_ENGINE_HUB_URL
+    try {
+        $env:HUB_ENGINE_HUB_URL = $hubOrigin
+        $env:TOKEN = $installToken
+        & $binary $Step
+        if ($LASTEXITCODE) { throw "Engine registration failed ($Step)." }
+    } finally {
+        $env:TOKEN = $null
+        $env:HUB_ENGINE_HUB_URL = $previousHub
+    }
+}
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 $arch = $arch.ToLowerInvariant()
 if ($arch -notin 'amd64','arm64') { throw 'Expected Windows x64 or ARM64.' }
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-$root = Join-Path $HOME '.hub-engine-daemon-desktop'
+$parent = Join-Path $HOME '.rinca'
+$null = [IO.Directory]::CreateDirectory($parent)
+if ((Get-Item -Force -LiteralPath $parent).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected .rinca link.' }
+$root = Join-Path $parent 'engine'
 if (!(Test-Path -LiteralPath $root)) {
     $acl = [Security.AccessControl.DirectorySecurity]::new()
     $acl.SetOwner($identity.User)
@@ -11,7 +29,9 @@ if (!(Test-Path -LiteralPath $root)) {
     foreach ($sid in @($identity.User, [Security.Principal.SecurityIdentifier]::new('S-1-5-18'))) {
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
     }
-    [IO.Directory]::CreateDirectory($root, $acl) | Out-Null
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($root), $acl)
+    } else { [IO.Directory]::CreateDirectory($root, $acl) | Out-Null }
 }
 $acl = Get-Acl -LiteralPath $root
 $rules = $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
@@ -24,7 +44,7 @@ $download = Join-Path $root ([IO.Path]::GetRandomFileName())
 $tmp = "$download.exe"
 $client = [Net.WebClient]::new()
 try {
-    $client.DownloadFile("$env:HUB_ENGINE_HUB_URL/engine/binary?os=windows&arch=$arch&token=$env:HUB_ENGINE_ENROLL_TOKEN", $download)
+    $client.DownloadFile("$hubOrigin/engine/binary?os=windows&arch=$arch", $download)
     $digest = $client.ResponseHeaders['X-Engine-Artifact-SHA256']
     if ($digest -notmatch '^[a-f0-9]{64}$' -or (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $digest) { throw 'Invalid daemon digest.' }
     $binary = Join-Path $root "hub-engine-daemon-$digest.exe"
@@ -43,10 +63,9 @@ try {
     $client.Dispose()
     Remove-Item -Force -LiteralPath $download,$tmp -ErrorAction SilentlyContinue
 }
-& $binary desktop-stage
-if ($LASTEXITCODE) { throw 'Could not stage engine enrollment.' }
+Invoke-Registration runtime-check
 $name = "Rinca-Engine-$($identity.User.Value)"
-$action = New-ScheduledTaskAction -Execute $binary -Argument 'desktop-run' -WorkingDirectory $root
+$action = New-ScheduledTaskAction -Execute $binary -Argument 'runtime-run' -WorkingDirectory $root
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
 $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
@@ -59,8 +78,12 @@ if ($previous -and $previous.State -eq 'Running') {
         Start-Sleep -Milliseconds 250
     }
 }
+try { Invoke-Registration runtime-stage } catch {
+    if ($previous -and $previous.State -eq 'Running') { Start-ScheduledTask -TaskName $name }
+    throw
+}
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName $name
-& $binary desktop-enroll
-if ($LASTEXITCODE) { throw 'Could not finish enrollment. Retry the same command.' }
+Invoke-Registration runtime-enroll
+$installToken = $null
 Write-Host 'Enrollment successful. Hardware monitoring is enabled.'

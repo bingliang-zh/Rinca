@@ -30,7 +30,7 @@ joining is shared.
 | Removal | **unenroll** | Replaces `unregister`, `revoke`, and `unenroll` as appropriate; token revocation without device removal stays available as an admin action on the device row. |
 | Device rows | `fleet_devices` and `engine_devices` (+ per-surface `fleet_enrollments` / `engine_enrollments`), structurally parallel tables (decided). No `class` column; the table identity is the distinction |
 | Per-key quotas | `HUB_MAX_DEVICES_PER_KEY` and `HUB_MAX_PENDING_ENROLLMENTS_PER_KEY` (surface-neutral prefix; engine devices are Hub-global and exempt, the quota guards fleet keys) |
-| Engine-device binary | **`hub-engine-daemon`** (renamed from `device-compat`) | Hard cut per the compatibility policy: new release artifacts, unit `hub-engine-daemon.service`, env prefix `HUB_ENGINE_*` (replacing `DEVICE_COMPAT_*`; tailnet admission keeps the surface-neutral `HUB_HEADSCALE_*`), state dir `~/.hub-engine-daemon/`. `compat` survives only as the name of the engine-compatibility package/layer inside it (`internal/devicecompat`). |
+| Engine-device binary | **`hub-engine-daemon`** (renamed from `device-compat`) | Hard cut per the compatibility policy: new release artifacts, unit `hub-engine-daemon.service`, env prefix `HUB_ENGINE_*` (replacing `DEVICE_COMPAT_*`; tailnet admission keeps the surface-neutral `HUB_HEADSCALE_*`), state dir `~/.rinca/engine/`. `compat` survives only as the name of the engine-compatibility package/layer inside it (`internal/devicecompat`). |
 | Fleet-device binary | **`hub-fleet-gateway`** (renamed from `hub-gateway`) | Same hard cut: package `hub-fleet-gateway`, home `~/.hub-fleet-gateway/` (replacing `~/.hub-gateway/`, `HUB_GATEWAY_HOME` renamed accordingly), commands `hub-fleet-gateway enroll|run|upgrade`. |
 
 ## Enrollment flow (both kinds)
@@ -42,8 +42,12 @@ joining is shared.
    `owner_key_id` comes from the authenticated session, never from a device
    request body.
 2. The UI renders one install/enroll command embedding Hub URL + token
-   (`curl … | bash` style for both kinds). The token is a password-class
-   secret for its 24 h lifetime.
+   (engine: `curl -fsSL <origin>/enroll.sh | TOKEN=<secret> bash` or
+   `$env:TOKEN='<secret>'; irm <origin>/enroll.ps1 | iex`). Engine enrollment
+   tokens are 16 random bytes (22 base64url characters), valid once for up to
+   24 h. Never put them in a download URL or persist them in agent settings.
+   Only device registration and admission may present the token. Treat shell
+   history and copied commands as sensitive until redemption or revocation.
 3. On the device, the agent redeems the enrollment token once:
    - tailnet admission (auth-on Hubs only): the Hub mints a single-use
      PreAuthKey carrying the DB-recorded tag; the agent's embedded per-Hub
@@ -609,13 +613,14 @@ sequenceDiagram
     end
 ```
 
-Installer-script and binary requests are read-only. A transport timeout during
-those checks does not consume or invalidate the enrollment. If finalize committed
-but its reply was lost, the same command can be fetched again during the enrollment
-TTL; the device's persisted continuation proof recovers the sealed device token.
-Managed installs also revalidate their already-joined Tailnet node. Trusted-LAN
-installs retain their prepared service and local enrollment inputs until replay can
-complete. Revoked, expired, or non-recoverable enrollments remain rejected.
+Installer scripts and the six published binaries are public and contain no
+registration secrets. `POST /engine/enroll/context` authenticates the enrollment
+Bearer token and returns the enrollment UUID and mode-specific admission context.
+Successful registration atomically replaces the stored enrollment hash with an
+unmatchable tombstone. Even the original installer cannot reuse that token.
+A lost finalize response can be recovered during the original TTL only with
+`recoveryId` and the independent private continuation proof, without a token.
+Revoked, expired, or non-recoverable enrollments remain rejected.
 
 When a managed installer is run, it compares the Hub's architecture-specific
 artifact digest with the locally installed release. A changed artifact is

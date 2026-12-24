@@ -34,7 +34,7 @@ configure_idle_engine() {
   before=$(act_as_device systemctl --user show "$unit" -p MainPID --value)
   [[ $before =~ ^[1-9][0-9]*$ ]]
   hub_request /admin/api/hardware/control | python3 -c 'import json,sys; assert not json.load(sys.stdin)["targets"]'
-  act_as_device sh -ec 'umask 077; mkdir -p "$HOME/.config/rinca"; cd "$HOME/.config/rinca";
+  act_as_device sh -ec 'umask 077; cd "$HOME/.rinca/engine";
     cp /lab-fixtures/engine-services.json .new; mv .new engine-services.json'
   retry 30 service_state stopped stopped || { echo 'No idle service panel after config write' >&2; return 1; }
   [[ $(act_as_device systemctl --user show "$unit" -p MainPID --value) == "$before" ]]
