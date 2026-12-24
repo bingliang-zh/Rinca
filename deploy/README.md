@@ -46,14 +46,20 @@ is installed. Published builds skip these tools entirely.
 
 ```bash
 # First install, only on an access-controlled LAN: disables authentication!
-bash deploy/scripts/deploy-local.sh --auth-mode off
+bash deploy/scripts/deploy.sh --auth-mode off
 # Upgrade the same instance to latest origin/main
-bash deploy/scripts/deploy-local.sh
-# Alternative host layout: repeat both path options on upgrades
-bash deploy/scripts/deploy-local.sh --auth-mode off --service-root "$HOME/Services" --service-dir-name rinca-local
+bash deploy/scripts/deploy.sh
+# Matrix: plan an in-place upgrade of the existing named instance
+bash deploy/scripts/deploy.sh --name rinca-local --instance-dir "$HOME/Services/rinca-local" --plan
 ```
 
-Default directory: `$HOME/.rinca`. For `--auth-mode on`, provision managed
+`--name` defaults to `rinca` and controls the Compose project and container
+names. The default directory is `$HOME/.rinca`, or `$HOME/Services/<name>` for
+named instances; `--instance-dir` lets you choose independently. Legacy
+`deploy-local.sh` commands retain their defaults. `--plan` does not access
+Docker or modify the instance; it is not a health or ownership check.
+Public Preview and production releases still use their gated release scripts.
+For `--auth-mode on`, provision managed
 [Headscale](headscale/README.md) and its five `.env` settings first. Use
 `--commit SHA` to pin a revision or `--artifact-run ID` to pin a verified
 Build Preview run and keep its published version. Otherwise the installer uses
