@@ -1,5 +1,7 @@
 # Testing
 
+[测试分类速查：PR CI、合并阻塞与 Nightly](test-matrix.md)
+
 All commands run from the repository root. There are several entry points, and
 every sub-suite lives in the namespace of the one that owns it:
 
@@ -7,12 +9,14 @@ every sub-suite lives in the namespace of the one that owns it:
 | --- | --- |
 | `pnpm lint` | Static checks: i18n, browser-local time, design rules, route paths and the v1 allowlist, route formatting. |
 | `pnpm test:compile` | Contracts and compilation: typecheck (TypeScript, Buf, Go vet/build) and generated-code freshness. |
-| `pnpm test:unit` | Unit suites: all workspace packages, root tooling, Go, the device-compat installer, and engine compatibility. |
-| `pnpm test:storybook` | Visual and browser layer: pixel regression, AI story review, Fleet and Admin browser regressions. |
-| `pnpm test:deploy` | Deployment script regressions and the Hub network-mode startup gate. |
-| `pnpm test:e2e` | Server integration, Docker scenarios and device E2E. |
+| `pnpm test:static` | Lint and compile checks together. |
+| `pnpm test:unit` | Workspace packages, root tooling, Go and engine compatibility. |
+| `pnpm test:storybook` | Pixel regression, Fleet and Admin browser regressions. Run AI separately. |
+| `pnpm test:deploy` | Deployment scripts, installer regressions and the Hub network-mode gate. |
+| `pnpm test:e2e` | Application Docker scenarios and device E2E. |
+| `pnpm test:platform --list` | Show platform targets and options. |
 | `pnpm test` | The quick gate for editing: `pnpm lint` + `pnpm test:compile` + the fast workspace subset. |
-| `pnpm test:all` | Every suite above, including Docker, Go, browsers, and AI review. Reports failures after running the remaining suites. |
+| `pnpm test:all` | Full local runner plan including AI and the guarded Fleet smoke test. Native OS matrices are orchestrated separately by Actions. |
 | `pnpm test:ci` | Full suite plan. GitHub Actions partitions the Linux suites with `--only 'Suite;Suite'` and runs the native Fleet suite on each OS. An empty or unknown selection fails. |
 
 Each tier lists its parts, so a single suite can be run on its own:
@@ -23,45 +27,45 @@ Each tier lists its parts, so a single suite can be run on its own:
 | `pnpm test:unit:workspace` | Serial unit tests of every workspace package except Docker E2E and generated proto. |
 | `pnpm test:unit:scripts` | Root tooling: development startup, route paths, translations, browser-local time, the Docker entrypoint, and this runner. |
 | `pnpm test:unit:go` | The sole full Go test pass, including Gateway and hardware agents. Isolated Headscale fixtures still run in device E2E. |
-| `pnpm test:unit:engine-daemon` | Installer shell and storage regression. |
+| `pnpm test:deploy:engine` | Installer shell and storage regression. |
 | `pnpm test:unit:engine-compat` | Engine switcher, telemetry, and tool compatibility. |
 | `pnpm test:sb:ui` / `pnpm test:sb:ai` | Containerized pixel regression / AI story review. |
 | `pnpm test:sb:browser` | Fleet browser regressions. They start an isolated Storybook unless `STORYBOOK_URL` is supplied. |
 | `pnpm test:sb:admin` | The opt-in Admin browser regression suite. |
 | `pnpm test:deploy:scripts`, `:network` | Deployment helpers and Hub startup rejection cases, respectively. |
-| `pnpm test:e2e:integration` | Server integration tests against real HTTP, SQLite or peers. |
+| `pnpm test:integration` | Server integration tests against real HTTP, SQLite or peers. |
 | `pnpm test:e2e:container` | The [Docker E2E suite](../e2e/README.md). |
 | `pnpm test:e2e:devices` | Linux Engine and Fleet scenarios in `e2e/devices/`. Run `:engine` or `:fleet` separately. |
 | `pnpm test:e2e:deploy` | Compatibility umbrella: `test:deploy` plus `test:e2e:devices`. The former subcommands remain aliases. |
-| `pnpm test:e2e:irl` | `e2e/irl/` native Fleet enrollment → service → Pi session → `hello world` → unenroll. Requires a disposable GitHub-hosted VM and publishes JSON evidence. |
-| `pnpm test:e2e:irl:windows` | Auth-on Windows device lab with a native Scheduled Task and a containerized Hub. Disposable Windows runner only. |
+| `pnpm test:platform codex` | Windows installer contract in a PowerShell 7 container, not a native Windows test. |
+| `pnpm test:platform:fleet-smoke` | Native Fleet enrollment → service → Pi session → `hello world` → unenroll. Requires a disposable GitHub-hosted VM and publishes JSON evidence. |
+| `pnpm test:platform:fleet-windows` | Auth-on Windows device lab with a native Scheduled Task and a containerized Hub. Disposable Windows runner only. |
 | `pnpm --filter <package> test` | One package's unit suite, such as `@hub/server`, `@hub/gateway`, `@hub/app`, or `@hub/admin`. Its boundary tests run with `test:integration`. |
 
 ## Native Linux onboarding
 
-See [the matrix and terminal contracts](design/linux-onboarding-irl.md).
+See [the matrix and terminal contracts](design/linux-onboarding-platform.md).
 The Linux jobs use a disposable GitHub VM for the device and a private Docker
 network for the real Hub and optional Headscale. Run all four with
-`gh workflow run ci.yml --ref BRANCH -f linux_irl_only=true`. Each job
-uploads only `rinca-native-evidence.json`. Fleet auth-off keeps the existing
-`test (e2e-irl-linux-fleet)` check. Windows/macOS do not claim this coverage.
+`gh workflow run ci.yml --ref BRANCH -f platform_linux_only=true`. Each job
+uploads only `rinca-native-evidence.json`. Windows/macOS do not claim this coverage.
 
 For a local **container rehearsal**, build `compat-lab-hub:runtime` and
 `compat-lab-fleet-device:ubuntu24` as in [the lab recipe](../deploy/headscale/README.md).
 Use a disposable Docker daemon with private cgroups and the Headscale 0.29.7
-image. From the repo root run `bash e2e/irl/linux/run.sh engine off` or
-replace `engine` with `fleet` and/or `off` with `on`. A unique, non-existing
-`IRL_EVIDENCE` path can be supplied per run. The runner never installs the
+image. Run `pnpm test:platform engine --os linux --auth off` or replace
+`engine` with `fleet` and/or `off` with `on`. Omitting `--auth` runs both.
+The CLI creates a unique temporary `PLATFORM_EVIDENCE` path per run. The runner never installs the
 agent on the developer host. The separate `deploy/tests/linux-onboarding.sh`
 checks deterministic installer branches with mocked OS and release boundaries.
 
 ## Full-suite scheduling and timing
 
 ```text
-PR + nightly   core     → full Go pass and installer unit tests
+PR + nightly   static / unit / integration / storybook
                deploy   → scripts + network assertions + Engine/Fleet device E2E
-Nightly only   e2e      → server integration + Docker browser/CLI scenarios
-               e2e-irl  → native OS and Windows device jobs
+Nightly only   app E2E + Codex platform → one Vitest run, one shared Hub image
+               platform → native OS and Windows device jobs
 ```
 
 The device groups share a single Linux daemon binary per invocation, never
@@ -110,20 +114,12 @@ runs on `main` export layers. A cold build needs no previous cache. The
 Windows PowerShell parser runs in the native matrix, or in the Windows
 device job for `windows_only` dispatches without that matrix.
 
-Configure `protect-main` to require `secret-audit`, `test (core)`,
-`test (storybook)` and `test (deploy)` for pull requests. The standalone browser and
-Docker scenario job and native suites are nightly-only and must NOT be required PR
-checks (a skipped required check blocks merges): `test (e2e)`,
-`build (e2e-irl-fleet)`, `test (e2e-irl-{os}-fleet)`, Linux Engine on/off,
-Linux Fleet on, and `test (e2e-irl-windows-device)` run only in the scheduled
-nightly run and on manual dispatch — the one `ci.yml` schedule
-is the only nightly; these jobs are gated per-job by `if:`, never by a
-second `schedule:` entry. Keep their failures triaged from the nightly:
-a red nightly means the last merged change broke a lab that no PR caught.
+Configure `protect-main` to require **only `merge-gate`**, once it appears
+on a PR. It requires successful results from `secret-audit` and the complete
+`test-shards` matrix. Never require individual shard or nightly job names.
 The `secret-audit` gate scans incrementally on pull requests
 (`origin/<base>..HEAD`): a finding only ever reddens the PR that introduced
-it, never an unrelated branch. The nightly schedule, `main` pushes, and
-manual dispatches run the full-history audit (`--all`) instead, which is
+it, never an unrelated branch. The nightly schedule and manual dispatches run the full-history audit (`--all`) instead, which is
 what catches pre-existing history and findings introduced by a scanner
 upgrade; when bumping the pinned gitleaks image, run that full audit on a
 branch first and clear or hand-allowlist the new findings before merging
@@ -132,12 +128,12 @@ Keep `test (ai-review)` outside the required checks. It runs only via
 **Actions → Storybook AI Review → Run workflow** or
 `gh workflow run ai-review.yml --ref BRANCH`. Select a trusted branch because
 the review uses repository secrets. Failures remain visible in that run.
-Local `pnpm test:sb:ai`, `pnpm test:storybook` and `pnpm test:all` are unchanged.
+Locally, `pnpm test:sb:ai` and the full `pnpm test:all` plan include AI.
 The existing macOS and Windows Fleet smoke jobs start a loopback Hub and
 use the real connector and Pi with a local fixture model. Linux uses the
 four native cells above. Each leg must emit JSON evidence. Windows does not
 need Docker Desktop for this smoke test; the separately scheduled auth-on
-`test (e2e-irl-windows-device)` lab is distinct. Use the workflow's
+`test (platform-fleet-windows-on)` lab is distinct. Use the workflow's
 `native_only` dispatch input for native-only diagnosis, not merge verification.
 For local runs, select the suites for which your host has prerequisites (e.g.
 `pnpm test:ci --only 'Device E2E: engine'`); the native harness refuses
@@ -176,7 +172,7 @@ lint (`lint:docker`) and live deployment verification remain separate gates.
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm test:storybook` | Pixel regression, AI review, then the Fleet and Admin browser regressions. |
+| `pnpm test:storybook` | Pixel regression, then the Fleet and Admin browser regressions. |
 | `pnpm test:sb:ui` | Compare declared element and viewport snapshots in one Vitest run inside Docker, without AI calls. |
 | `pnpm test:sb:ai` | Review story source, titles, and categories with the configured review model, without UI tests. |
 

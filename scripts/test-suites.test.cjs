@@ -39,11 +39,11 @@ test('all covers every tier once and reports failures from both queues', async (
   });
   assert.equal(result, 1);
   const commands = calls.map(args => args[0]).sort();
-  assert.deepEqual(commands, plans.all.map(suite => suite.args[0]).sort());
+  assert.ok(calls.some(args => args.includes('vitest.containers.config.ts')));
   assert.deepEqual(commands, ['lint', 'test:compile', 'test:unit:workspace', 'test:unit:scripts', 'test:unit:go',
-    'test:unit:engine-daemon', 'test:unit:engine-compat', 'test:sb:ui', 'test:sb:ai', 'test:sb:browser', 'test:sb:admin',
-    'test:e2e:integration', 'test:e2e:container', 'test:deploy:scripts', 'test:deploy:network',
-    'test:e2e:devices:engine', 'test:e2e:devices:fleet', 'test:e2e:irl'].sort());
+    'test:deploy:engine', 'test:unit:engine-compat', 'test:sb:ui', 'test:sb:ai', 'test:sb:browser', 'test:sb:admin',
+    'test:integration', 'test:e2e:container', 'test:deploy:scripts', 'test:deploy:network',
+    'test:e2e:devices:engine', 'test:e2e:devices:fleet', 'test:platform:fleet-smoke'].sort());
   assert.match(logs.join('\n'), /Failed:.*Lint.*Storybook AI review/);
   assert.match(logs.join('\n'), /Total wall time: [\d.]+s/);
 });
@@ -104,7 +104,8 @@ test('deploy and device groups own disjoint cases; both auth-on paths remain man
   }
   assert.equal(scripts['test:e2e:deploy'], 'pnpm run test:deploy && pnpm run test:e2e:devices');
   assert.match(scripts['test:deploy'], /test:deploy:network/);
-  assert.equal(scripts['test:e2e:integration'], 'pnpm --filter @hub/server test:integration');
+  assert.equal(scripts['test:integration'], 'pnpm --filter @hub/server test:integration');
+  assert.doesNotMatch(scripts['test:e2e'], /platform|integration/);
   assert.deepEqual(plans.all.filter(s => scripts[s.args[0]]?.includes('go test ./cmd/')).map(s => s.name), ['Unit: Go']);
   assert.ok(!fs.readdirSync(path.join(__dirname, '../deploy/tests')).some(f => f.endsWith('-lab.sh')));
 });
@@ -126,33 +127,39 @@ test('one private build directory per device batch, cleaned even after a failure
 test('CI and the manual-only AI review cover the full plan exactly once', () => {
   const suites = [...workflow.matchAll(/^\s+suites: '([^']+)'$/gm)].flatMap(([, names]) => names.split(';'));
   const e2e = job('test-e2e-lab');
-  assert.match(e2e, /name: test \(e2e\)/);
+  assert.match(e2e, /name: test \(e2e \+ platform-codex\)/);
   assert.match(e2e, /if: \$\{\{ github.event_name != 'pull_request'/);
   assert.match(e2e, /pnpm --filter @hub\/e2e exec playwright install --only-shell chromium/);
-  suites.push(...e2e.match(/run: pnpm test:ci --only '(Real-boundary integration;Docker E2E)'/)[1].split(';'));
+  assert.ok(suites.includes('Server integration') && !suites.includes('Platform: Codex'));
+  suites.push(...e2e.match(/pnpm test:ci --only '(Docker E2E;Platform: Codex)'/)[1].split(';'));
+  assert.deepEqual(plans.all.find(s => s.name === 'Platform: Codex')?.args, ['test:platform', 'codex']);
   assert.doesNotMatch(workflow, /ai-review|Storybook AI review|STORYBOOK_AI_/);
   const ai = read('.github/workflows/ai-review.yml');
   assert.match(ai, /^on:\s*\n  workflow_dispatch:\s*\n\S/m);
   assert.match(ai, /name: test \(ai-review\)/);
   assert.match(ai, /run: pnpm test:ci --only 'Storybook AI review'/);
   assert.doesNotMatch(ai, /continue-on-error/);
-  const native = plans.all.find(suite => suite.name === 'Real-device matrix');
-  assert.deepEqual([native.command, ...native.args], ['pnpm', 'test:e2e:irl']);
-  assert.match(workflow, /- name: Real-device matrix\n(?:[^\n]*\n)*?        run: pnpm test:e2e:irl\n/);
+  const native = plans.all.find(suite => suite.name === 'Platform: Fleet smoke');
+  assert.deepEqual([native.command, ...native.args], ['pnpm', 'test:platform:fleet-smoke']);
+  assert.match(workflow, /run: pnpm test:platform:fleet-smoke/);
   assert.deepEqual([...suites, 'Storybook AI review', native.name].sort(), plans.all.map(s => s.name).sort());
 });
 
-test('Fleet checks expose stable per-platform names and run the Windows parser once', () => {
+test('merge-gate requires both PR dependencies to succeed even when a job was skipped', () => {
+  const gate = job('merge-gate');
+  assert.match(gate, /needs: \[secret-audit, test-shards\]/);
+  assert.match(gate, /always\(\) && github.event_name == 'pull_request'/);
+  assert.match(gate, /\$AUDIT == success && \$SHARDS == success/);
+});
+
+test('platform checks cover Linux and run the Windows parser once', () => {
   const native = job('fleet-native');
-  assert.match(native, /name: test \(e2e-irl-\$\{\{ matrix.os \}\}-fleet\)/);
+  assert.match(native, /name: test \(platform-fleet-\$\{\{ matrix.os \}\}-off\)/);
   assert.deepEqual([...native.matchAll(/- os: (\w+)\n\s+runner: ([\w.-]+)/g)].map(m => m.slice(1)),
     [['macos', 'macos-latest'], ['windows', 'windows-2025']]);
-  const linux = workflow.split('\n  linux-onboarding:\n')[1]?.split('\n  # Plan B')[0];
-  assert.match(linux, /name: test \(e2e-irl-linux-\$\{\{ matrix.check \}\}\)/);
+  const linux = job('linux-onboarding');
   assert.match(linux, /runs-on: ubuntu-24.04/);
-  assert.deepEqual([...linux.matchAll(/surface: (\w+), mode: '(\w+)', check: ([\w-]+)/g)].map(m => m.slice(1)), [
-    ['engine', 'off', 'engine-off'], ['engine', 'on', 'engine-on'], ['fleet', 'off', 'fleet'], ['fleet', 'on', 'fleet-on'],
-  ]);
+  assert.match(linux, /surface: \[engine, fleet\]\s+mode: \['off', 'on'\]/);
   assert.match(linux, /run\.sh "\$SURFACE" "\$AUTH_MODE" native/);
   assert.match(linux, /if-no-files-found: error/);
   assert.match(native, /if-no-files-found: error/);
@@ -160,8 +167,8 @@ test('Fleet checks expose stable per-platform names and run the Windows parser o
   assert.doesNotMatch(native, /pnpm --filter @hub\/server build/);
   assert.match(native, /runner.os == 'Windows'[^\n]*\n +shell: powershell\n +run: .*windows-parser/);
   assert.match(job('e2e-windows'), /inputs.windows_only[^\n]*\n +shell: powershell\n +run: .*windows-parser/);
-  assert.match(workflow, /name: build \(e2e-irl-fleet\)/);
-  assert.match(workflow, /name: test \(e2e-irl-windows-device\)/);
+  assert.match(workflow, /name: build \(platform\)/);
+  assert.match(workflow, /name: test \(platform-fleet-windows-on\)/);
   assert.doesNotMatch(workflow, /device-enrollment-gate:/);
 });
 

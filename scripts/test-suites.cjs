@@ -10,6 +10,9 @@ const lint = pnpm('Lint', 'lint');
 const compile = pnpm('Compile and contracts', 'test:compile');
 const aiReview = pnpm('Storybook AI review', 'test:sb:ai');
 const fleetBrowser = pnpm('Storybook browser regression', 'test:sb:browser');
+const dockerE2E = pnpm('Docker E2E', 'test:e2e:container');
+const codex = pnpm('Platform: Codex', 'test:platform', 'codex');
+const containers = pnpm('Docker E2E + Platform: Codex', 'test:e2e:container', '--config', 'vitest.containers.config.ts');
 
 const plans = {
   quick: [
@@ -23,28 +26,39 @@ const plans = {
     pnpm('Unit: workspace', 'test:unit:workspace'),
     pnpm('Unit: root scripts', 'test:unit:scripts'),
     pnpm('Unit: Go', 'test:unit:go'),
-    pnpm('Unit: engine-daemon installer', 'test:unit:engine-daemon'),
+    pnpm('Deployment: engine installer', 'test:deploy:engine'),
     pnpm('Unit: engine-compat', 'test:unit:engine-compat'),
     pnpm('Storybook pixel regression', 'test:sb:ui'),
     aiReview,
     fleetBrowser,
     pnpm('Admin browser regression', 'test:sb:admin'),
-    pnpm('Real-boundary integration', 'test:e2e:integration'),
-    pnpm('Docker E2E', 'test:e2e:container'),
+    pnpm('Server integration', 'test:integration'),
+    dockerE2E,
+    codex,
     pnpm('Deployment: scripts', 'test:deploy:scripts'),
     pnpm('Deployment: network mode', 'test:deploy:network'),
     pnpm('Device E2E: engine', 'test:e2e:devices:engine'),
     pnpm('Device E2E: fleet', 'test:e2e:devices:fleet'),
-    pnpm('Real-device matrix', 'test:e2e:irl'),
+    pnpm('Platform: Fleet smoke', 'test:platform:fleet-smoke'),
   ],
 };
 
 // Existing --only invocations are public entry points, not extra suites.
 const aliases = new Map([
+  ['Unit: engine-daemon installer', 'Deployment: engine installer'],
+  ['Real-boundary integration', 'Server integration'],
+  ['Real-device matrix', 'Platform: Fleet smoke'],
   ['Deployment: engine devices', 'Device E2E: engine'],
   ['Deployment: fleet devices', 'Device E2E: fleet'],
 ]);
 const isDeviceGroup = args => args[0].startsWith('test:e2e:devices:');
+
+// Keep both categories selectable while sharing a single Vitest run and Hub
+// image when both are requested. Use the same order in failure summaries.
+function batches(suites) {
+  if (!suites.includes(dockerE2E) || !suites.includes(codex)) return suites;
+  return suites.filter(s => s !== codex).map(s => s === dockerE2E ? containers : s);
+}
 
 const elapsed = start => `${((performance.now() - start) / 1000).toFixed(1)}s`;
 
@@ -108,7 +122,7 @@ async function runSuites(mode, { execute = executeSuite, log = console.log, cont
   async function runQueue(suites, label) {
     const dir = suites.some(s => isDeviceGroup(s.args))
       ? mkdtempSync(join(tmpdir(), 'rinca-engine-test-')) : undefined;
-    try { await runSerial(suites, label, dir); }
+    try { await runSerial(batches(suites), label, dir); }
     finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
   }
   async function runSerial(suites, label, dir) {
@@ -157,7 +171,7 @@ async function runSuites(mode, { execute = executeSuite, log = console.log, cont
     return signal.reason === 'SIGINT' ? 130 : 143;
   }
   if (failures.size) {
-    const ordered = plans[mode].map(suite => suite.name).filter(name => failures.has(name));
+    const ordered = batches(selected).map(s => s.name).filter(name => failures.has(name));
     log(`\n[test:${mode}] Failed: ${ordered.join('; ')}`);
   } else log(`\n[test:${mode}] All suites passed.`);
   return failures.size ? 1 : 0;

@@ -6,7 +6,7 @@ umask 077
 surface=${1:?engine or fleet}; mode=${2:?on or off}; kind=${3:-container}
 case "$surface:$mode" in engine:on|engine:off|fleet:on|fleet:off) ;; *) exit 2 ;; esac
 case $kind in
-  native) [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == Linux && $(uname -s) == Linux && $EUID != 0 && -n ${RUNNER_TEMP:-} ]] || { echo 'Native IRL requires a disposable GitHub-hosted Linux runner.' >&2; exit 2; } ;;
+  native) [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == Linux && $(uname -s) == Linux && $EUID != 0 && -n ${RUNNER_TEMP:-} ]] || { echo 'Native platform testing requires a disposable GitHub-hosted Linux runner.' >&2; exit 2; } ;;
   container) ;;
   *) exit 2 ;;
 esac
@@ -16,7 +16,7 @@ fixtures="$repo/deploy/tests/fixtures/compat-lab"
 work=$(mktemp -d "$HOME/.rinca-irl.XXXXXXXX")
 lab="irl-${work##*.}"; hub=$lab-hub; hs=$lab-hs; device=$lab-device
 image=${COMPAT_LAB_HUB_IMAGE:-compat-lab-hub:runtime}
-evidence=${IRL_EVIDENCE:-$PWD/irl-$surface-$mode-$kind.json}
+evidence=${PLATFORM_EVIDENCE:-$PWD/platform-$surface-$mode-$kind.json}
 [[ ! -e $evidence ]] || { rmdir "$work"; echo 'Expected a new evidence path' >&2; exit 2; }
 cleanup() {
   if [[ $kind == native && -f $work/hosts ]]; then
@@ -40,8 +40,8 @@ chmod 755 "$work/public"
 cp "$repo/web/app/src/fleet/connectCommand.ts" "$work/public/"
 cp "$fixtures/engine.py" "$work/public/"
 bin=hub-engine-daemon-linux-$arch
-if [[ -n ${IRL_RELEASE_DIR:-} ]]; then
-  cp "$IRL_RELEASE_DIR/$bin" "$work/public/$bin"
+if [[ -n ${PLATFORM_RELEASE_DIR:-} ]]; then
+  cp "$PLATFORM_RELEASE_DIR/$bin" "$work/public/$bin"
 else
   (cd "$repo" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$work/public/$bin" ./cmd/hub-engine-daemon)
 fi
