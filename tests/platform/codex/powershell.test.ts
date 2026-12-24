@@ -3,14 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
-import { getCodexPowerShellInstaller } from '../src/codexInstaller';
+import { getCodexPowerShellInstaller } from '../../../server/src/codexInstaller';
 
 const powerShell = process.env.PWSH_BIN || 'pwsh';
 const probe = spawnSync(powerShell, ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.ToString()'], { encoding: 'utf8' });
-if (process.env.PWSH_BIN && (probe.error || probe.status !== 0)) {
-  throw new Error(`Cannot execute PWSH_BIN: ${probe.error?.message || probe.stderr}`);
+if (probe.error || probe.status !== 0) {
+  throw new Error(`PowerShell 7 is required (set PWSH_BIN): ${probe.error?.message || probe.stderr}`);
 }
-const runtimeAvailable = !probe.error && probe.status === 0;
 
 function parseToml(path: string): any {
   return JSON.parse(execFileSync('python3', ['-c',
@@ -59,10 +58,10 @@ Invoke-Expression ([IO.File]::ReadAllText($InstallerPath))
   });
 }
 
-describe.skipIf(!runtimeAvailable)('PowerShell installer runtime (requires pwsh or PWSH_BIN)', () => {
-  // A 60s budget like the siblings below: a runner's pwsh cold start alone
-  // can eat the vitest default of 5s.
-  it.each(['absent', 'empty'])('installs shortcuts into an %s shell profile', { timeout: 60_000 }, (state) => {
+// Cold starts can exceed Vitest's five seconds. Some cases launch pwsh twice;
+// keep the 30s per-process timeout and apply the same budget to every case.
+describe('PowerShell installer runtime', { timeout: 60_000 }, () => {
+  it.each(['absent', 'empty'])('installs shortcuts into an %s shell profile', (state) => {
     const home = mkdtempSync(join(tmpdir(), 'hub-pwsh-'));
     try {
       const profile = join(home, 'shell', 'profile.ps1');
@@ -78,7 +77,7 @@ describe.skipIf(!runtimeAvailable)('PowerShell installer runtime (requires pwsh 
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
 
-  it('preserves a literal bracketed profile path and deduplicates shortcuts on reinstall', { timeout: 60_000 }, () => {
+  it('preserves a literal bracketed profile path and deduplicates shortcuts on reinstall', () => {
     const root = mkdtempSync(join(tmpdir(), 'hub-pwsh-'));
     const home = join(root, "O'Brien 中文 [literal]");
     try {
@@ -102,7 +101,7 @@ describe.skipIf(!runtimeAvailable)('PowerShell installer runtime (requires pwsh 
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
-  it('stops before changing any file when Python is missing from PATH', { timeout: 60_000 }, () => {
+  it('stops before changing any file when Python is missing from PATH', () => {
     const home = mkdtempSync(join(tmpdir(), 'hub-pwsh-'));
     try {
       writeFileSync(join(home, 'config.toml'), 'model = "keep"\n');

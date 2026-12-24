@@ -12,7 +12,8 @@
 | Deploy | `pnpm test:deploy`：部署、备份恢复、安装器 Mock、网络模式 | 是 | 是 | 是 |
 | E2E · 设备 | `pnpm test:e2e:devices`：Engine / Fleet 容器链路 | 是 | 是 | 是 |
 | E2E · 应用 | `pnpm test:e2e:container`：会话、聊天、图片、TUI | 否 | 否 | 是 |
-| Platform · Codex | `pnpm test:platform codex`：Windows 安装脚本，Linux 容器内运行 PowerShell 7 | 否 | 否 | 是 |
+| Platform · Codex 脚本 | `pnpm test:platform codex --runtime`：本机 Shell 和 PowerShell 安装器回归 | 是 | 是 | 是 |
+| Platform · Codex 容器 | `pnpm test:platform codex`：Windows 安装脚本，Linux 容器内运行 PowerShell 7 | 否 | 否 | 是 |
 | Platform · Engine | Linux 原生 VM，Auth-Off / Auth-On | 否 | 否 | 是 |
 | Platform · Fleet | Linux 原生 VM 双模式、macOS 和 Windows 冒烟、Windows Auth-On | 否 | 否 | 是 |
 | Storybook AI | `pnpm test:sb:ai`：手动 AI 审查 | 否 | 否 | 否 |

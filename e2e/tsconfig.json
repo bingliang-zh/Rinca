@@ -11,5 +11,5 @@
     "types": ["node"],
     "paths": { "vitest": ["./node_modules/vitest"] }
   },
-  "include": ["harness/**/*.ts", "*.spec.ts", "vitest*.ts", "../tests/platform/codex/*.spec.ts"]
+  "include": ["harness/**/*.ts", "*.spec.ts", "vitest*.ts", "../tests/platform/codex/*.ts"]
 }

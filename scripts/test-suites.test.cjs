@@ -42,7 +42,7 @@ test('all covers every tier once and reports failures from both queues', async (
   assert.ok(calls.some(args => args.includes('vitest.containers.config.ts')));
   assert.deepEqual(commands, ['lint', 'test:compile', 'test:unit:workspace', 'test:unit:scripts', 'test:unit:go',
     'test:deploy:engine', 'test:unit:engine-compat', 'test:sb:ui', 'test:sb:ai', 'test:sb:browser', 'test:sb:admin',
-    'test:integration', 'test:e2e:container', 'test:deploy:scripts', 'test:deploy:network',
+    'test:integration', 'test:platform', 'test:e2e:container', 'test:deploy:scripts', 'test:deploy:network',
     'test:e2e:devices:engine', 'test:e2e:devices:fleet', 'test:platform:fleet-smoke'].sort());
   assert.match(logs.join('\n'), /Failed:.*Lint.*Storybook AI review/);
   assert.match(logs.join('\n'), /Total wall time: [\d.]+s/);
@@ -130,7 +130,8 @@ test('CI and the manual-only AI review cover the full plan exactly once', () => 
   assert.match(e2e, /name: test \(e2e \+ platform-codex\)/);
   assert.match(e2e, /if: \$\{\{ github.event_name != 'pull_request'/);
   assert.match(e2e, /pnpm --filter @hub\/e2e exec playwright install --only-shell chromium/);
-  assert.ok(suites.includes('Server integration') && !suites.includes('Platform: Codex'));
+  assert.ok(suites.includes('Server integration') && suites.includes('Platform: Codex runtime'));
+  assert.ok(!suites.includes('Platform: Codex'));
   suites.push(...e2e.match(/pnpm test:ci --only '(Docker E2E;Platform: Codex)'/)[1].split(';'));
   assert.deepEqual(plans.all.find(s => s.name === 'Platform: Codex')?.args, ['test:platform', 'codex']);
   assert.doesNotMatch(workflow, /ai-review|Storybook AI review|STORYBOOK_AI_/);

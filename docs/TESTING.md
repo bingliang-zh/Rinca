@@ -37,6 +37,7 @@ Each tier lists its parts, so a single suite can be run on its own:
 | `pnpm test:e2e:container` | The [Docker E2E suite](../e2e/README.md). |
 | `pnpm test:e2e:devices` | Linux Engine and Fleet scenarios in `e2e/devices/`. Run `:engine` or `:fleet` separately. |
 | `pnpm test:e2e:deploy` | Compatibility umbrella: `test:deploy` plus `test:e2e:devices`. The former subcommands remain aliases. |
+| `pnpm test:platform codex --runtime` | Required installer checks: `/bin/sh`, `pwsh` (or `PWSH_BIN`), and Python 3.11+ with temporary profiles. |
 | `pnpm test:platform codex` | Windows installer contract in a PowerShell 7 container, not a native Windows test. |
 | `pnpm test:platform:fleet-smoke` | Native Fleet enrollment → service → Pi session → `hello world` → unenroll. Requires a disposable GitHub-hosted VM and publishes JSON evidence. |
 | `pnpm test:platform:fleet-windows` | Auth-on Windows device lab with a native Scheduled Task and a containerized Hub. Disposable Windows runner only. |
@@ -62,7 +63,7 @@ checks deterministic installer branches with mocked OS and release boundaries.
 ## Full-suite scheduling and timing
 
 ```text
-PR + nightly   static / unit / integration / storybook
+PR + nightly   static / unit / integration / storybook / Codex runtime
                deploy   → scripts + network assertions + Engine/Fleet device E2E
 Nightly only   app E2E + Codex platform → one Vitest run, one shared Hub image
                platform → native OS and Windows device jobs

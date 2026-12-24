@@ -87,6 +87,9 @@ jobs:
           - name: integration
             suites: 'Server integration'
             timeout: 45
+          - name: platform-codex-runtime
+            suites: 'Platform: Codex runtime'
+            timeout: 10
           # Everything that renders the Storybook in a browser: pixel
           # goldens in the pinned Linux container, host-side Fleet/admin runs.
           - name: storybook
@@ -122,7 +125,7 @@ jobs:
             df -h / /var/lib/docker
           fi
       - uses: actions/setup-go@v5
-        if: ${{ matrix.shard.name != 'storybook' }}
+        if: ${{ matrix.shard.name != 'storybook' && matrix.shard.name != 'platform-codex-runtime' }}
         with:
           go-version-file: go.mod
       - uses: bufbuild/buf-setup-action@v1.50.0

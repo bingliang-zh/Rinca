@@ -33,6 +33,7 @@ const plans = {
     fleetBrowser,
     pnpm('Admin browser regression', 'test:sb:admin'),
     pnpm('Server integration', 'test:integration'),
+    pnpm('Platform: Codex runtime', 'test:platform', 'codex', '--runtime'),
     dockerE2E,
     codex,
     pnpm('Deployment: scripts', 'test:deploy:scripts'),
