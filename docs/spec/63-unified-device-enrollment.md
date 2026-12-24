@@ -252,14 +252,18 @@ asserted by this pack, mirroring the experiment that validated them.
   service and the enrolled device, prove inference, restart without consuming
   a second enrollment, and verify retirement. The interrupted continuation and
   trusted-LAN variants remain required.
-- The Fleet native smoke matrix uses disposable GitHub-hosted Linux, macOS and
-  Windows VMs. Each runs `test:e2e:irl` against an isolated, loopback-only
-  trusted-LAN Hub and executes the served connector with a fresh one-time
+- [Native onboarding](../design/linux-onboarding-irl.md) owns the Linux
+  Engine and Fleet happy paths for both modes. Use four fresh, disposable
+  GitHub-hosted runners. The agent and its service manager must be native;
+  the Hub and optional Headscale are disposable lab containers. Never use a
+  developer host or an existing Hub. The macOS and Windows Fleet smoke jobs
+  retain `test:e2e:irl` against an isolated loopback trusted-LAN Hub.
+  Each Fleet job executes the served connector with a fresh one-time
   enrollment. It must observe the native service, the enrolled device online,
   and a new Pi session answering `hello world` through the Hub with a local
   deterministic model. Check unenrollment and publish credential-free JSON
   evidence per OS. No production credentials, external model calls or
-  Docker Desktop are needed. The auth-on/tailnet labs remain separate.
+  Docker Desktop are needed. The existing network fault labs remain separate.
 - Require the Fleet release build and a stable check per native OS directly
   in the main branch ruleset. Every PR must run all three legs without a
   per-OS skip; missing evidence fails that leg. Do not run the native suite

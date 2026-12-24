@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Modal, Button, TextCopy } from '@hub/shared';
 import { useT } from '../../i18n/i18n';
 import { postJSON } from '../api';
+import { connectCommand } from '../connectCommand';
 import styles from '../styles/devices.module.css';
 
 // The dialog mints a one-time enrollment token (spec 63) and embeds it in the
@@ -22,11 +23,10 @@ export default function ConnectDialog({ close, origin = window.location.origin, 
       .catch(() => { if (live) setToken(''); });
     return () => { live = false; };
   }, [mode]);
-  const connector = (script: string) => `${origin}/${script}${mode === 'enroll' && token ? `?token=${encodeURIComponent(token)}` : ''}`;
   const command = mode === 'upgrade'
     ? windows ? `& "$HOME\\.hub-fleet-gateway\\bin\\hub-fleet-gateway-windows-amd64.exe" upgrade --origin '${origin}'`
       : `hub-fleet-gateway upgrade --origin '${origin}'`
-    : windows ? `irm '${connector('connect.ps1')}' | iex` : `curl -fsSL '${connector('connect.sh')}' | bash`;
+    : connectCommand(origin, token, windows);
   return <Modal open onClose={close} title={t(mode === 'upgrade' ? 'fleet.upgrade_gateway' : 'fleet.enroll_a_device')}>
     <div className={styles.connectPlatforms} role="group" aria-label={t('fleet.device_operating_system')}>
       {[['unix', 'macOS / Linux'], ['windows', 'Windows']].map(([value, label]) =>

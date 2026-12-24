@@ -33,6 +33,24 @@ Each tier lists its parts, so a single suite can be run on its own:
 | `pnpm test:e2e:irl` | Fleet enroll → native service → new Pi session → `hello world` → unenroll. Requires a disposable GitHub-hosted VM and publishes JSON evidence. |
 | `pnpm --filter <package> test` | One package's unit suite, such as `@hub/server`, `@hub/gateway`, `@hub/app`, or `@hub/admin`. Its boundary tests run with `test:integration`. |
 
+## Native Linux onboarding
+
+See [the matrix and terminal contracts](design/linux-onboarding-irl.md).
+The Linux jobs use a disposable GitHub VM for the device and a private Docker
+network for the real Hub and optional Headscale. Run all four with
+`gh workflow run ci.yml --ref BRANCH -f linux_irl_only=true`. Each job
+uploads only `rinca-native-evidence.json`. Fleet auth-off keeps the existing
+`test (e2e-irl-linux-fleet)` check. Windows/macOS do not claim this coverage.
+
+For a local **container rehearsal**, build `compat-lab-hub:runtime` and
+`compat-lab-fleet-device:ubuntu24` as in [the lab recipe](../deploy/headscale/README.md).
+Use a disposable Docker daemon with private cgroups and the Headscale 0.29.7
+image. From the repo root run `bash e2e/irl/linux/run.sh engine off` or
+replace `engine` with `fleet` and/or `off` with `on`. A unique, non-existing
+`IRL_EVIDENCE` path can be supplied per run. The runner never installs the
+agent on the developer host. The separate `deploy/tests/linux-onboarding.sh`
+checks deterministic installer branches with mocked OS and release boundaries.
+
 ## Full-suite scheduling and timing
 
 `pnpm test:all` starts the Storybook AI review alongside the main test queue.
