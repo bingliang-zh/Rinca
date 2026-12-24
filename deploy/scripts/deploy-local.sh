@@ -6,12 +6,16 @@ fail() { echo "[local] $*" >&2; exit 1; }
 phase() { printf '[local] %s +%ss %s\n' "$(date -u +%FT%TZ)" "$SECONDS" "$*"; }
 usage() {
   cat <<'HELP'
-deploy-local.sh [--auth-mode on|off] [--commit SHA] [--artifact-run ID]
-                [--service-root DIR] [--service-dir-name NAME]
+deploy.sh [--name NAME] [--instance-dir DIR] [--auth-mode on|off]
+          [--commit SHA] [--artifact-run ID] [--plan]
+Default name: rinca (deploy.sh) or rinca-local (legacy deploy-local.sh).
+The name sets the Compose project and container names. --plan is read-only.
+Legacy directory options: --service-root DIR and --service-dir-name NAME.
 Run on the Docker host. First install requires an explicit auth mode:
   off   trusted private LAN only; no login, no Headscale
   on    requires managed Headscale settings in the instance .env
-Default: $HOME/.rinca, latest origin/main. Version: BASE-preview.YYYYMMDD.SHA8
+Default directory: $HOME/.rinca; $HOME/Services/NAME for other named instances.
+Default source: latest origin/main. Version: BASE-preview.YYYYMMDD.SHA8
 from the selected commit, unless --artifact-run pins a published version.
 Reuse a matching verified Actions build or compile if none exists. Local builds
 require a local Docker socket, not host Go or Buildx. An explicit run must verify.
@@ -59,21 +63,33 @@ local_backup_archive() {
      -C /source . > "$3")
 }
 
+resume_previous() {
+  if [[ -n ${restart_old[0]:-} ]]; then
+    docker start "${restart_old[@]}" >/dev/null
+    restart_old=()
+  fi
+}
+
 backup_instance() {
-  local backup="$(dirname "$PWD")/rinca-local-backups/$operation" name image
+  local backup="$(dirname "$PWD")/$project-backups/$operation" name image reader
   mkdir -p "$backup"
-  for name in rinca-local rinca-local-pi-agent; do
+  for name in "$project" "$project-pi-agent"; do
     image=$(docker inspect -f '{{.Image}}' "$name")
     docker image tag "$image" "$name-rollback:$operation"
     printf '%s %s\n' "$name" "$image" >> "$backup/images.txt"
   done
-  restart_old=1
-  docker stop --time 30 rinca-local >/dev/null
-  local_backup_archive "$PWD" "$image" "$backup/service.tar.gz"
-  docker start rinca-local >/dev/null
-  restart_old=0
+  reader=$image
+  # Freeze database writers. The external Headscale case has no owned container.
+  for name in "$project" "$project-headscale"; do
+    if [[ $(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null || :) == true ]]; then
+      restart_old=("$name" ${restart_old[@]+"${restart_old[@]}"})
+      docker stop --time 30 "$name" >/dev/null
+    fi
+  done
+  local_backup_archive "$PWD" "$reader" "$backup/service.tar.gz"
   tar -tzf "$backup/service.tar.gz" > "$backup/members.txt"
   grep -Fxq './.env' "$backup/members.txt"
+  resume_previous
   phase "verified backup: $backup"
 }
 
@@ -87,8 +103,8 @@ build_local_images() {
     --mount "type=bind,src=$tmp/source,dst=/src,readonly" -w /src "$cli" buildx)
   "${builder[@]}" inspect --bootstrap </dev/null || fail 'Check local Docker socket access, BuildKit support and Docker Hub connectivity'
   # Keep rollback images addressable even on a rebuild of the same revision.
-  hub="rinca-local-hub:$revision-$operation"
-  pi="rinca-local-pi:$revision-$operation"
+  hub="$project-hub:$revision-$operation"
+  pi="$project-pi:$revision-$operation"
   labels=(--label "org.opencontainers.image.revision=$revision" --label "org.opencontainers.image.version=$version")
   "${builder[@]}" build --load "${labels[@]}" -t "$hub" --target "$target" . </dev/null
   "${builder[@]}" build --load "${labels[@]}" -t "$pi" -f deploy/pi-agent/Dockerfile . </dev/null
@@ -135,7 +151,7 @@ write_override() {
 services:
   ai-proxy-hub:
     image: $hub
-    container_name: rinca-local
+    container_name: $project
     environment:
       PI_SEARCH_PROVIDER: "\${PI_SEARCH_PROVIDER:-exa}"
     env_file:
@@ -145,21 +161,24 @@ YAML
   cat >> "$1" <<YAML
   pi-agent:
     image: $pi
-    container_name: rinca-local-pi-agent
+    container_name: $project-pi-agent
     environment:
       PI_SEARCH_PROVIDER: "\${PI_SEARCH_PROVIDER:-exa}"
       PI_SEARXNG_BASE_URL: "\${PI_SEARXNG_BASE_URL:-$search_url}"
     env_file:
       - .runtime/secrets.env
 YAML
+  if [[ $auth == on ]]; then
+    printf '  headscale:\n    container_name: %s-headscale\n' "$project" >> "$1"
+  fi
 }
 
 verify_local() {
   local name state port entry i
-  for entry in "rinca-local=$hub" "rinca-local-pi-agent=$pi"; do
+  for entry in "$project=$hub" "$project-pi-agent=$pi"; do
     [[ $(docker inspect -f '{{.Image}}' "${entry%%=*}") == "$(docker image inspect -f '{{.Id}}' "${entry#*=}")" ]] || fail 'unexpected running image'
   done
-  for name in rinca-local rinca-local-pi-agent; do
+  for name in "$project" "$project-pi-agent"; do
     for ((i=0; i<30; i++)); do
       state=$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' "$name")
       case $state in 'running healthy') break;; *unhealthy*|exited*|dead*) break;; esac
@@ -167,7 +186,7 @@ verify_local() {
     done
     [[ $state == 'running healthy' ]] || fail "$name: $state"
   done
-  port=$(docker port rinca-local 4000/tcp | head -1)
+  port=$(docker port "$project" 4000/tcp | head -1)
   curl --noproxy '*' -fsS --max-time 20 "http://127.0.0.1:${port##*:}/health" |
     python3 -c 'import json,sys; h=json.load(sys.stdin); sys.exit(0 if h.get("ok") is True and h.get("version")==sys.argv[1] else "unexpected Hub health/version")' "$version"
 }
@@ -175,23 +194,42 @@ verify_local() {
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return 0; fi
 scripts=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$scripts/../.." && pwd)
-root=$HOME dir=.rinca auth='' commit='' run=''
+root=$HOME dir=.rinca auth='' commit='' run='' project=rinca-local
+instance='' legacy_dir=0 named=0 plan=0
 while (($#)); do
   case $1 in
     --auth-mode) auth=${2:?expected on or off} ;;
     --commit) commit=${2:?expected commit SHA} ;;
     --artifact-run) run=${2-} ;;
-    --service-root) root=${2:?expected directory} ;;
-    --service-dir-name) dir=${2:?expected name} ;;
+    --name) project=${2:?expected instance name}; named=1 ;;
+    --instance-dir) instance=${2:?expected directory} ;;
+    --service-root) root=${2:?expected directory}; legacy_dir=1 ;;
+    --service-dir-name) dir=${2:?expected name}; legacy_dir=1 ;;
+    --plan) plan=1; shift; continue ;;
     -h|--help) usage; exit 0 ;;
     *) fail "unknown option: $1" ;;
   esac
   shift 2
 done
+[[ $project =~ ^[a-z0-9][a-z0-9_-]{0,47}$ ]] || fail 'expected a lowercase Compose project name (up to 48 characters)'
 [[ $dir != */* && $dir != . && $dir != .. ]] || fail 'expected a single directory name'
-instance=$root/$dir
+if [[ -n $instance ]]; then
+  ((!legacy_dir)) || fail '--instance-dir conflicts with the legacy directory flags'
+  [[ $instance == /* ]] || fail '--instance-dir must be an absolute path'
+elif ((named && !legacy_dir)) && [[ $project != rinca ]]; then
+  instance=$HOME/Services/$project
+else
+  instance=$root/$dir
+fi
+[[ ! -L $instance/.env && ! -L $instance/.runtime && ! -L $instance/.runtime/deploy-project && ! -L $instance/server/data ]] ||
+  fail 'instance configuration and data paths must not be symlinks'
 upgrade=0
 if [[ -f $instance/.runtime/local-build.json ]]; then upgrade=1; fi
+if [[ -f $instance/.runtime/deploy-project ]]; then
+  [[ $(<"$instance/.runtime/deploy-project") == "$project" ]] || fail 'directory belongs to a different Compose project; renaming requires explicit adoption'
+elif ((upgrade)) && [[ $project != rinca-local ]]; then
+  fail 'legacy installation uses project rinca-local; use --name rinca-local'
+fi
 if [[ $upgrade == 0 && -z $auth ]]; then fail 'first install requires --auth-mode on|off'; fi
 if [[ -f $instance/.env ]]; then
   previous=$(grep '^TRUSTED_LAN_MODE=' "$instance/.env" || true)
@@ -212,30 +250,51 @@ if [[ $auth == on ]]; then
 elif [[ -f $instance/.env ]] && grep -Eq '^HUB_HEADSCALE_(LOGIN_URL|API_URL|USER_ID|TOKEN_FILE|TAG)=.+' "$instance/.env"; then
   fail 'auth-off cannot use managed Headscale'
 fi
+if ((!upgrade)) && [[ -d $instance/server/data && -n $(ls -A "$instance/server/data") ]]; then
+  fail 'refusing to initialize over existing data'
+fi
+if ((plan)); then
+  current=uninitialized
+  if [[ -f $instance/server/data/DATA_VERSION ]]; then IFS= read -r current < "$instance/server/data/DATA_VERSION" || :; fi
+  printf 'Project: %s\nDirectory: %s\nAuth: %s\nData version: %s\n' "$project" "$instance" "$auth" "$current"
+  printf 'Containers: %s %s-pi-agent\n' "$project" "$project"
+  if [[ $auth == on ]]; then printf 'Managed Headscale container (if configured in this project): %s-headscale\n' "$project"; fi
+  printf 'Revision request: %s\nArtifact run: %s\n' "${commit:-origin/main}" "${run:-auto}"
+  if ((upgrade)); then printf 'Backup directory: %s/%s-backups\n' "$(dirname "$instance")" "$project"; fi
+  echo 'Read-only plan; image, port and Docker ownership checks run before deployment.'
+  exit 0
+fi
 umask 077
 mkdir -p "$instance"
 cd "$instance"
-instance=$PWD
+instance=$(pwd -P)
 [[ $(docker info --format '{{.OSType}}') == linux ]] || fail 'Linux containers required'
-for name in rinca-local rinca-local-pi-agent; do
-  if owner=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}:{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$name" 2>/dev/null); then
-    [[ $owner == "rinca-local:$instance" ]] || fail "$name belongs to another installation"
-  elif ((upgrade)); then fail "cannot back up missing $name"; fi
+for filter in "com.docker.compose.project=$project" "com.docker.compose.project.working_dir=$instance"; do
+  owners=$(docker ps -a --filter "label=$filter" --format '{{.Label "com.docker.compose.project"}}:{{.Label "com.docker.compose.project.working_dir"}}')
+  while IFS= read -r owner; do
+    [[ -z $owner || $owner == "$project:$instance" ]] || fail 'Compose project or directory is owned by another installation'
+  done <<< "$owners"
 done
-if ((!upgrade)) && [[ -d server/data && -n $(ls -A server/data) ]]; then
-  fail 'refusing to initialize over existing data'
-fi
+old_headscale=$(docker ps -a --filter "label=com.docker.compose.project=$project" \
+  --filter 'label=com.docker.compose.service=headscale' --format '{{.Names}}')
+[[ -z $old_headscale || $old_headscale == "$project-headscale" ]] || fail 'existing Headscale container name requires explicit adoption'
+for name in "$project" "$project-pi-agent" "$project-headscale"; do
+  if owner=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}:{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$name" 2>/dev/null); then
+    [[ $owner == "$project:$instance" ]] || fail "$name belongs to another installation"
+  elif ((upgrade)) && [[ $name != "$project-headscale" ]]; then fail "cannot back up missing $name"; fi
+done
 operation="local-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 tmp=$(mktemp -d)
-restart_old=0
-trap 'if ((restart_old)); then docker start rinca-local >/dev/null; fi; rm -rf -- "$tmp"' EXIT
+restart_old=()
+trap 'resume_previous; rm -rf -- "$tmp"' EXIT
 phase 'resolving source and staging images'
 stage_images
 if ((upgrade)); then backup_instance; fi
 init_local_env "$auth"
+printf '%s\n' "$project" > .runtime/deploy-project
 mkdir -p server/data
 cp "$tmp/source/docker-compose.yml" .
-compose=(docker compose --project-name rinca-local --env-file .env -f docker-compose.yml)
+compose=(docker compose --project-name "$project" --env-file .env -f docker-compose.yml)
 search_url=''
 if [[ $target == searxng-runtime ]]; then
   cp "$tmp/source/docker-compose.searxng-bundle.yml" .
@@ -246,12 +305,16 @@ if [[ -f docker-compose.local.yml ]]; then compose+=(-f docker-compose.local.yml
 override=.runtime/local-images.yml
 write_override "$override.next"
 "${compose[@]}" -f "$override.next" config --quiet
+if [[ $auth == off ]]; then
+  services=$("${compose[@]}" -f "$override.next" config --services)
+  if grep -qx headscale <<< "$services"; then fail 'auth-off cannot start the Headscale profile'; fi
+fi
 mv "$override.next" "$override"
 if ((!upgrade)); then
   cp "$tmp/source/deploy/migrations/data/VERSION" server/data/DATA_VERSION
 elif ! cmp -s server/data/DATA_VERSION "$tmp/source/deploy/migrations/data/VERSION"; then
   phase 'migrating data'
-  docker stop --time 30 rinca-local >/dev/null
+  docker stop --time 30 "$project" >/dev/null
   bash "$tmp/source/deploy/scripts/migrate-data.sh" --data-dir "$PWD/server/data"
 fi
 mkdir -p server/data/hub-engine-daemon
@@ -261,7 +324,7 @@ for file in "$tmp"/hub-engine-daemon-*; do
   install -m "$mode" "$file" "$dest.next"
   mv "$dest.next" "$dest"
 done
-phase 'starting rinca-local'
+phase "starting $project"
 "${compose[@]}" -f "$override" up -d --no-build --pull never
 # Remember what was started even if a container fails its readiness gate;
 # retries must back up the new data rather than reinitialize the instance.

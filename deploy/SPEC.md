@@ -137,8 +137,18 @@ switch.
 
 ### Private local installation
 
-Run `deploy/scripts/deploy-local.sh` on the Docker host. The `rinca-local`
-project defaults to `$HOME/.rinca`. First install needs explicit `--auth-mode`
+Run `deploy/scripts/deploy.sh` on the Docker host. `--name` defaults to
+`rinca` and sets the Compose project and Hub container; the Pi and managed
+Headscale containers use `-pi-agent` and `-headscale` suffixes. Compose
+service DNS names are unchanged. `--instance-dir` overrides `$HOME/.rinca`
+(or `$HOME/Services/<name>` for a named instance) independently of the project.
+The compatibility entry point `deploy-local.sh` keeps its old `rinca-local`
+project and directory defaults. `--plan` reports the selected instance,
+authentication, data version, backup and artifact request without contacting
+Docker or writing state. A different name is not a rename or adoption: a
+colliding project or existing unmarked data must stop the operation. The
+public Preview and production release gates stay in their existing entry points.
+First install needs explicit `--auth-mode`
 (`off` only on an access-controlled LAN, `on` requires managed Headscale).
 Preserve the decision on upgrade. Generate independent Pi and (only for on)
 admin secrets once in private `.runtime` files, never in user `.env`. Default
