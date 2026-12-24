@@ -18,8 +18,8 @@
  * `input_tokens`/`output_tokens` aliases.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
@@ -815,9 +815,11 @@ describe('PiAgentSessionRuntime (real AgentSession + pi-web-access)', () => {
     }
   });
 
-  it('removes its request-scoped scratch directory after the turn', async () => {
-    const scratchBase = join(tmpdir(), 'pi-agent');
-    rmSync(scratchBase, { recursive: true, force: true });
+  it('removes its request-scoped scratch directory after the turn', async ({ onTestFinished }) => {
+    // Never delete or count another worker's live scratch directories.
+    const root = mkdtempSync(join(tmpdir(), 'pi-agent-cleanup-'));
+    onTestFinished(() => { vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
+    vi.stubEnv(process.platform === 'win32' ? 'TEMP' : 'TMPDIR', root);
     const { vllm, searxng } = await startTurn({ query: 'cleanup probe', finalText: 'clean.' });
     try {
       const runtime = await createPiRuntimeAdapter();
@@ -830,13 +832,9 @@ describe('PiAgentSessionRuntime (real AgentSession + pi-web-access)', () => {
         signal: new AbortController().signal,
       });
       expect(result.status).toBe('ok');
-      // Only the request-scoped child must be cleaned up; the shared parent
-      // /tmp/pi-agent may persist by design.
-      const leftovers = existsSync(scratchBase) ? readdirSync(scratchBase) : [];
-      expect(leftovers).toHaveLength(0);
+      expect(readdirSync(join(root, 'pi-agent'))).toHaveLength(0);
     } finally {
       await closeTurn({ vllm, searxng });
-      rmSync(scratchBase, { recursive: true, force: true });
     }
   });
 });
