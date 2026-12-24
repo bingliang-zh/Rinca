@@ -1,0 +1,34 @@
+.frame { max-width: 560px; padding: 24px; box-sizing: border-box; }
+.preview { position: relative; }
+.preview section > header > span::before {
+  content: var(--page);
+  color: var(--muted-hi);
+  margin-right: 10px;
+  font-variant-numeric: tabular-nums;
+}
+/* Align with the existing 248px engine slot, without changing the card layout. */
+.arrows {
+  position: absolute;
+  inset: auto 1px 139px;
+  transform: translateY(50%);
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.arrows span { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+.arrows button {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 44px;
+  padding: 0;
+  background: none;
+  color: var(--muted-hi);
+  border: 0;
+  cursor: pointer;
+}
+.arrows button svg { font-size: 19px; background: var(--panel); border-radius: 50%; }
+.arrows button:disabled { opacity: .32; cursor: default; }
+.arrows button:enabled:hover, .arrows button:focus-visible { color: var(--accent); }
+@media (max-width: 480px) { .frame { padding: 12px; } }
