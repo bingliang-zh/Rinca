@@ -196,7 +196,7 @@ dump_engine_units() {
 }
 
 service() {
-  act_as_device curl -sS --max-time 15 -H 'Content-Type: application/json' \
+  act_as_device curl -sS --max-time 15 -H 'Content-Type: application/json' -H 'X-CSRF-Token: trusted-lan' \
     -d "{\"service\":{\"id\":\"$1\",\"action\":\"$2\"}}" -w $'\n%{http_code}' \
     "https://compat-hub.test:4443/admin/api/hardware/control/$(hub_request /admin/api/hardware/topology | python3 -c 'import json,sys; print(json.load(sys.stdin)["targets"][0]["id"])')"
 }
