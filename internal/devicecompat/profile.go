@@ -85,95 +85,96 @@ func (p *CompatProfile) servedEndpoints() []EndpointPath {
 	return served
 }
 
-// hostProfiles is the static per-host profile set. One binary serves every
-// host; the deployment picks the set with the host id.
-var hostProfiles = map[string]map[string]*CompatProfile{
-	"rebecca": {
-		"strata": {
-			ID:    "strata",
-			Title: "Strata (engine compatibility layer)",
-			Mode:  ModeStrata,
-			Endpoints: map[EndpointPath][]string{
-				EndpointResponses:       {offTier, "low", "medium", "xhigh"},
-				EndpointChatCompletions: {offTier, "low", "medium", "xhigh"},
-				EndpointMessages:        {offTier, "low", "medium", "xhigh"},
-			},
-			RequestHeaders: map[EndpointPath]map[string]string{
-				EndpointMessages: {"anthropic-version": "2023-06-01"},
-			},
-			UpstreamPort:       8080,
-			ContextLengths:     map[string]int{"qwen3.8-flash-next": 262144},
-			ImageInputModelIDs: map[string]bool{"qwen3.8-flash-next": true},
-			ModelIDRewrites:    map[string]string{"qwen3.8-flash-next-nvfp4-gptq": "qwen3.8-flash-next"},
+// Backend dialects are independent of the machine running a configured service.
+var backendProfiles = map[string]*CompatProfile{
+	"strata": {
+		ID:    "strata",
+		Title: "Strata (engine compatibility layer)",
+		Mode:  ModeStrata,
+		Endpoints: map[EndpointPath][]string{
+			EndpointResponses:       {offTier, "low", "medium", "xhigh"},
+			EndpointChatCompletions: {offTier, "low", "medium", "xhigh"},
+			EndpointMessages:        {offTier, "low", "medium", "xhigh"},
 		},
-		"tensorfold-qwen38": {
-			ID:    "tensorfold-qwen38",
-			Title: "TensorFold Qwen3.8-Flash-Next (engine compatibility layer)",
-			Mode:  ModeTensorFold,
-			Endpoints: map[EndpointPath][]string{
-				EndpointResponses:       {offTier, "low", "medium", "xhigh"},
-				EndpointChatCompletions: {offTier, "low", "medium", "xhigh"},
-				EndpointMessages:        {offTier, "low", "medium", "xhigh"},
-			},
-			UpstreamPort:       8889,
-			ContextLengths:     map[string]int{"qwen3.8-flash-next": 262144},
-			ImageInputModelIDs: map[string]bool{"qwen3.8-flash-next": true},
-			ModelIDRewrites:    map[string]string{"Qwen3.8-Flash-Next": "qwen3.8-flash-next"},
+		RequestHeaders: map[EndpointPath]map[string]string{
+			EndpointMessages: {"anthropic-version": "2023-06-01"},
 		},
-		"basalt": {
-			ID:    "basalt",
-			Title: "Basalt (engine compatibility layer)",
-			Mode:  ModeStrata,
-			Endpoints: map[EndpointPath][]string{
-				EndpointResponses:       {offTier, "low", "medium", "xhigh"},
-				EndpointChatCompletions: {offTier, "low", "medium", "xhigh"},
-				EndpointMessages:        {offTier, "low", "medium", "xhigh"},
-			},
-			RequestHeaders: map[EndpointPath]map[string]string{
-				EndpointMessages: {"anthropic-version": "2023-06-01"},
-			},
-			UpstreamPort:       8080,
-			ContextLengths:     map[string]int{"qwen3.8-flash-next": 262144},
-			ImageInputModelIDs: map[string]bool{"qwen3.8-flash-next": true},
-			ModelIDRewrites:    map[string]string{"Qwen3.8-Flash-Next NVIDIA-NVFP4": "qwen3.8-flash-next"},
+		UpstreamPort:       8080,
+		ContextLengths:     map[string]int{"qwen3.8-flash-next": 262144},
+		ImageInputModelIDs: map[string]bool{"qwen3.8-flash-next": true},
+		ModelIDRewrites:    map[string]string{"qwen3.8-flash-next-nvfp4-gptq": "qwen3.8-flash-next"},
+	},
+	"tensorfold-qwen38": {
+		ID:    "tensorfold-qwen38",
+		Title: "TensorFold Qwen3.8-Flash-Next (engine compatibility layer)",
+		Mode:  ModeTensorFold,
+		Endpoints: map[EndpointPath][]string{
+			EndpointResponses:       {offTier, "low", "medium", "xhigh"},
+			EndpointChatCompletions: {offTier, "low", "medium", "xhigh"},
+			EndpointMessages:        {offTier, "low", "medium", "xhigh"},
+		},
+		UpstreamPort:       8889,
+		ContextLengths:     map[string]int{"qwen3.8-flash-next": 262144},
+		ImageInputModelIDs: map[string]bool{"qwen3.8-flash-next": true},
+		ModelIDRewrites:    map[string]string{"Qwen3.8-Flash-Next": "qwen3.8-flash-next"},
+	},
+	"basalt": {
+		ID:    "basalt",
+		Title: "Basalt (engine compatibility layer)",
+		Mode:  ModeStrata,
+		Endpoints: map[EndpointPath][]string{
+			EndpointResponses:       {offTier, "low", "medium", "xhigh"},
+			EndpointChatCompletions: {offTier, "low", "medium", "xhigh"},
+			EndpointMessages:        {offTier, "low", "medium", "xhigh"},
+		},
+		RequestHeaders: map[EndpointPath]map[string]string{
+			EndpointMessages: {"anthropic-version": "2023-06-01"},
+		},
+		UpstreamPort:       8080,
+		ContextLengths:     map[string]int{"qwen3.8-flash-next": 262144},
+		ImageInputModelIDs: map[string]bool{"qwen3.8-flash-next": true},
+		ModelIDRewrites:    map[string]string{"Qwen3.8-Flash-Next NVIDIA-NVFP4": "qwen3.8-flash-next"},
+	},
+	"tensorfold-dsv41": {
+		ID:    "tensorfold-dsv41",
+		Title: "TensorFold DSv4.1f (engine compatibility layer)",
+		Mode:  ModeTensorFold,
+		Endpoints: map[EndpointPath][]string{
+			EndpointResponses:       {offTier, "minimal", "low", "medium", "high", "xhigh", "max"},
+			EndpointChatCompletions: {offTier, "minimal", "low", "medium", "high", "xhigh", "max"},
+			EndpointMessages:        {},
+		},
+		UpstreamPort: 8080,
+		ContextLengths: map[string]int{
+			"DeepSeek-V4.1-Flash-1017": 262144,
+			"DeepSeek-V4.1-Flash-1214": 1048576,
+		},
+		ImageInputModelIDs: map[string]bool{
+			"DeepSeek-V4.1-Flash-1017": true,
+			"DeepSeek-V4.1-Flash-1214": true,
 		},
 	},
-	"spark": {
-		"tensorfold-dsv41": {
-			ID:    "tensorfold-dsv41",
-			Title: "TensorFold DSv4.1f (engine compatibility layer)",
-			Mode:  ModeTensorFold,
-			Endpoints: map[EndpointPath][]string{
-				EndpointResponses:       {offTier, "minimal", "low", "medium", "high", "xhigh", "max"},
-				EndpointChatCompletions: {offTier, "minimal", "low", "medium", "high", "xhigh", "max"},
-				EndpointMessages:        {},
-			},
-			UpstreamPort:       8080,
-			ContextLengths: map[string]int{
-				"DeepSeek-V4.1-Flash-1017": 262144,
-				"DeepSeek-V4.1-Flash-1214": 1048576,
-			},
-			ImageInputModelIDs: map[string]bool{
-				"DeepSeek-V4.1-Flash-1017": true,
-				"DeepSeek-V4.1-Flash-1214": true,
-			},
+	"tensorfold-glm": {
+		ID:    "tensorfold-glm",
+		Title: "TensorFold GLM-5.3 (engine compatibility layer)",
+		Mode:  ModeTensorFold,
+		Endpoints: map[EndpointPath][]string{
+			EndpointResponses:       {offTier, "low", "high", "max"},
+			EndpointChatCompletions: {offTier, "low", "high", "max"},
 		},
-		"tensorfold-glm": {
-			ID:    "tensorfold-glm",
-			Title: "TensorFold GLM-5.3 (engine compatibility layer)",
-			Mode:  ModeTensorFold,
-			Endpoints: map[EndpointPath][]string{
-				EndpointResponses:       {offTier, "low", "high", "max"},
-				EndpointChatCompletions: {offTier, "low", "high", "max"},
-			},
-			UpstreamPort:       8080,
-			ContextLengths:     map[string]int{"GLM-5.3-Flash-EXL3": 1048576},
-			ImageInputModelIDs: map[string]bool{"GLM-5.3-Flash-EXL3": true},
-		},
+		UpstreamPort:       8080,
+		ContextLengths:     map[string]int{"GLM-5.3-Flash-EXL3": 1048576},
+		ImageInputModelIDs: map[string]bool{"GLM-5.3-Flash-EXL3": true},
 	},
 }
 
-// HostID is the deployment's host identity. The zero value is rebecca.
+// Legacy fixed-profile consumers only. Service discovery never consults this table.
+var hostProfiles = map[string]map[string]*CompatProfile{
+	"rebecca": {"strata": backendProfiles["strata"], "basalt": backendProfiles["basalt"], "tensorfold-qwen38": backendProfiles["tensorfold-qwen38"]},
+	"spark":   {"tensorfold-glm": backendProfiles["tensorfold-glm"], "tensorfold-dsv41": backendProfiles["tensorfold-dsv41"]},
+}
+
+// HostID identifies a legacy deployment.
 type HostID string
 
 const HostRebecca HostID = "rebecca"

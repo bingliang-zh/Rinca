@@ -26,6 +26,7 @@ type serviceRuntime struct {
 	validator protovalidate.Validator
 
 	mu             sync.RWMutex
+	deviceName     string
 	manager        *serviceManager
 	control        http.Handler
 	engines        []engineAnnouncement
@@ -54,7 +55,17 @@ func (s *serviceRuntime) reload(ctx context.Context) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.manager == nil && !present || s.manager != nil && present && reflect.DeepEqual(s.manager.cfg, cfg) {
+	name := ""
+	if present && cfg.DeviceName != nil {
+		name = *cfg.DeviceName
+	}
+	cfg.DeviceName = nil // Renaming never restarts service probes.
+	if name != s.deviceName {
+		s.deviceName = name
+		s.notifyLocked()
+	}
+	configured := present && len(cfg.Services) > 0
+	if s.manager == nil && !configured || s.manager != nil && configured && reflect.DeepEqual(s.manager.cfg, cfg) {
 		return
 	}
 	// ServeControl holds a read lock through admission. Once we have the
@@ -67,7 +78,7 @@ func (s *serviceRuntime) reload(ctx context.Context) {
 		s.stopProbes = nil
 	}
 	s.manager, s.control, s.engines = nil, nil, nil
-	if present {
+	if configured {
 		m := newServices(cfg, s.measure)
 		m.catalogChanged = s.catalogChanged
 		s.manager = m

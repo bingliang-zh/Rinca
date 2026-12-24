@@ -77,9 +77,10 @@ func TestDesktopIdleInferenceHost(t *testing.T) {
 	t.Setenv("HUB_ENGINE_MONITOR_ONLY", "")
 	t.Setenv("HUB_ENGINE_SERVICES_CONFIG", "")
 	t.Setenv("HUB_ENGINE_LAN_ADDRESS", "192.168.1.5")
-	t.Setenv("HUB_ENGINE_LOCAL_PORT", "1")
+	t.Setenv("HUB_ENGINE_LOCAL_PORT", "invalid-legacy-value")
+	t.Setenv("HARDWARE_MEMORY_ARCHITECTURE", "unified")
 	cfg, err := newDesktopConfig(t.TempDir(), false)
-	if err != nil || cfg.MonitorOnly || cfg.Bind == "" {
+	if err != nil || cfg.MonitorOnly || cfg.Bind == "" || cfg.Memory != "unified" {
 		t.Fatalf("no models should not downgrade an inference device: %v", err)
 	}
 }

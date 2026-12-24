@@ -100,7 +100,8 @@ An explicit `HUB_ENGINE_SERVICES_CONFIG` takes precedence ([schema and examples]
 Enrollment never chooses or writes service definitions. On successful
 interactive or non-interactive inference enrollment without either config,
 the final line shows the path and the token-free, static Engine Services Skill
-on the enrolling Hub. The Skill inventories the host read-only, proposes service
+on the enrolling Hub. The optional `deviceName` and directory search rules
+are defined in [the engine spec](61-device-compat.md). The Skill inventories the host read-only, proposes service
 entries and writes validated JSON only after operator confirmation. It does not
 run start/stop commands or restart the daemon. The running daemon polls the
 one configured path (including when initially absent). It validates each changed

@@ -104,7 +104,7 @@ run_install() {
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["command"])' "$work/enrollment.json" \
     | docker exec -i --user fixture "$device" env XDG_RUNTIME_DIR=/run/user/1000 \
       CURL_CA_BUNDLE=/lab-public/ca.pem SSL_CERT_FILE=/lab-public/ca.pem \
-      HUB_ENGINE_HOST=spark HUB_ENGINE_MONITOR_ONLY=0 "$@" \
+      HARDWARE_MEMORY_ARCHITECTURE=unified "$@" \
       bash -o pipefail -s
 }
 reboot_device() {

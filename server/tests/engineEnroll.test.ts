@@ -99,10 +99,13 @@ it('serves the services skill and schema without an enrollment token, but no oth
     const skill = await fetch(`${base}/SKILL.md`);
     expect(skill.status).toBe(200);
     expect(skill.headers.get('content-type')).toContain('text/plain');
-    expect(await skill.text()).toContain('$HOME/.config/rinca/engine-services.json');
+    const instructions = await skill.text();
+    expect(instructions).toContain('$HOME/.config/rinca/engine-services.json');
+    expect(instructions).toContain('folder to search for engines and other services? [y/N]');
     const schema = await fetch(`${base}/config.schema.json`);
     expect(schema.status).toBe(200);
-    expect(await schema.json()).toMatchObject({ type: 'object', required: ['version', 'services'] });
+    expect(await schema.json()).toMatchObject({ type: 'object', required: ['version'],
+      properties: { deviceName: { type: 'string' }, services: { type: 'array' } } });
     expect((await fetch(`${base}/..%2Fenroll.sh`)).status).toBe(404);
   });
 });
@@ -364,7 +367,7 @@ it('issues one private Headscale key per admission, binds enrollment to its node
       });
       const redeem = (body: Record<string, unknown>, continuation?: string) => fetch(`${origin}/engine/enroll`, {
         method: 'POST', headers: { 'content-type': 'application/json', ...(continuation ? { 'X-Engine-Continuation': continuation } : {}) },
-        body: JSON.stringify({ token, hostname: 'Fresh Spark', platform: 'Linux', profile: 'spark',
+        body: JSON.stringify({ token, hostname: 'Fresh Spark', platform: 'Linux',
           dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) }, hubInstanceId: hubId, ...body }),
       });
       // A redeem before any admission: the joined node is unverifiable.
@@ -517,11 +520,12 @@ it.each([['darwin', 'macOS'], ['windows', 'Windows']])('serves and enrolls %s wi
     expect((await fetch(binary + 'unknown')).status).toBe(400);
     expect(await (await fetch(binary + os)).text()).toBe(os);
     const script = await (await fetch(`${origin}/engine/enroll.sh?token=${token}${os === 'windows' ? '&shell=powershell' : ''}`)).text();
+    expect(script).not.toMatch(/Read-Host|Device (usage:|profile \(|name \[)|HUB_ENGINE_(HOST|STATIC_PROFILE)/i);
     expect(script).toContain(`os=${os}`);
     expect(script).toContain(os === 'windows' ? 'Register-ScheduledTask' : 'launchctl');
     const response = await fetch(`${origin}/engine/enroll`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token, hostname: 'desktop', platform, profile: 'desktop', monitorOnly: true }),
+      body: JSON.stringify({ token, hostname: 'desktop', platform, monitorOnly: true }),
     });
     expect(response.status).toBe(200);
     expect(getDb().prepare('SELECT platform FROM engine_devices WHERE enrollment_id=?').get(id)).toEqual({ platform });

@@ -1,10 +1,6 @@
-/**
- * Spec 63 slice 4: the Hub serves engine monitor/control over the
- * device-initiated connection. Frame bodies are the existing hub.hardware
- * proto JSON messages; the Hub never dials into the engine device.
- */
+// Spec 63: hardware frames over a device-initiated connection.
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { createServer, type Server } from 'http';
+import type { Server } from 'http';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -16,7 +12,6 @@ beforeEach(async () => {
   vi.resetModules(); dir = mkdtempSync(join(tmpdir(), 'engine-frames-'));
   process.env.AI_PROXY_HUB_DATA_DIR = dir;
   writeFileSync(join(dir, 'credentials.json'), JSON.stringify({ adminUsername: 'admin', adminPasswordHash: hashPassword('pw'), sessionEpoch: 1 }));
-  await import('../src/db');
   server = (await import('../src/server')).createRuntimeServer();
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -32,7 +27,7 @@ async function enrollEngineDevice(hostname: string, monitorOnly = false): Promis
   const enrollment = createEngineEnrollment(hostname);
   const response = await fetch(`${base}/engine/enroll`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token: enrollment.token, hostname, platform: 'Linux', profile: 'spark',
+    body: JSON.stringify({ token: enrollment.token, hostname, platform: 'Linux',
       ...(monitorOnly ? { monitorOnly } : { dataPlane: { baseUrl: 'http://100.64.0.9:8192', token: 'a'.repeat(64) } }) }),
   });
   expect(response.status).toBe(200);
@@ -40,25 +35,19 @@ async function enrollEngineDevice(hostname: string, monitorOnly = false): Promis
   return { id: enrollment.id, token };
 }
 
-function statusResult() {
-  return {
-    role: 'CONTROLLER_ROLE_SPARK_HEAD',
-    observed: { mode: 'HARDWARE_MODE_MINER_GLM', modeId: 'glm', classification: 'MODE_CLASSIFICATION_SINGLE_PROFILE', ready: true, services: { 'tensorfold-glm': 'SERVICE_STATE_ACTIVE', 'tensorfold-dsv41': 'SERVICE_STATE_INACTIVE' } },
-    modes: [{ id: 'glm', label: 'GLM 5.3' }, { id: 'dsv41', label: 'DSV 4.1' }],
-  };
-}
+const statusResult = () => ({
+  role: 'CONTROLLER_ROLE_SERVICES', observed: { classification: 'MODE_CLASSIFICATION_UNKNOWN', services: { model: 'SERVICE_STATE_ACTIVE' } },
+});
 
 function snapshotResult() {
   return { snapshot: {
-    version: 1, sampledAt: Date.now(),
-    host: { bootId: 'boot-frame' },
-    cpu: { logicalCores: 8 },
+    version: 1, sampledAt: Date.now(), host: { bootId: 'boot-frame' }, cpu: { logicalCores: 8 },
     memory: { architecture: 'MEMORY_ARCHITECTURE_HOST_ONLY', usedBytes: 1000, totalBytes: 2000 },
   } };
 }
 
 /** A daemon-shaped socket: announces capabilities and answers hardware frames. */
-async function connectDaemon(token: string, handlers: Record<string, () => unknown> = {})
+async function connectDaemon(token: string, handlers: Record<string, () => unknown> = {}, control = true)
   : Promise<{ socket: WebSocket; ops: string[] }> {
   const socket = new WebSocket(base.replace('http', 'ws') + '/api/fleet/device/connect', { headers: { authorization: `Bearer ${token}` } });
   await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
@@ -67,19 +56,11 @@ async function connectDaemon(token: string, handlers: Record<string, () => unkno
     const frame = JSON.parse(raw.toString());
     if (frame.type !== 'request' || !String(frame.op).startsWith('hardware.')) return;
     ops.push(frame.op);
-    const handler = handlers[frame.op] ?? (() => { throw new Error('surface_unavailable'); });
-    try {
-      const result = handler() as { __frameError?: { code: string; message?: string } } | undefined;
-      if (result && '__frameError' in result) {
-        socket.send(JSON.stringify({ v: 1, type: 'response', id: frame.id, ok: false, error: result.__frameError }));
-        return;
-      }
-      socket.send(JSON.stringify({ v: 1, type: 'response', id: frame.id, ok: true, result }));
-    } catch (error) {
-      socket.send(JSON.stringify({ v: 1, type: 'response', id: frame.id, ok: false, error: { code: String((error as Error).message) } }));
-    }
+    const result = handlers[frame.op]?.() as { __frameError?: unknown } | undefined;
+    const error = result ? result.__frameError : { code: 'surface_unavailable' };
+    socket.send(JSON.stringify({ v: 1, type: 'response', id: frame.id, ok: !error, ...(error ? { error } : { result }) }));
   });
-  socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: true }));
+  socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control }));
   return { socket, ops };
 }
 
@@ -97,11 +78,11 @@ it('shares one enrollment across independent model routes and accepts only decla
   });
   try {
     socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: true,
-      engines: [{ id: 'primary', name: 'Primary' }, { id: 'second', name: 'Second' }] }));
+      deviceName: 'Studio', engines: [{ id: 'primary', name: 'Primary' }, { id: 'second', name: 'Second' }] }));
     await settled();
     const endpoints = await import('../src/selfHostEndpoints');
     const rows = endpoints.listSelfHostEndpointRecords();
-    expect(rows.map(r => r.id)).toEqual([`engine:${id}`, `engine:${id}:second`]);
+    expect(rows).toMatchObject([{ id: `engine:${id}`, name: 'Studio' }, { id: `engine:${id}:second` }]);
     expect(endpoints.getSelfHostEndpointRecord(rows[1].id)?.baseUrl).toBe(`${rows[0].baseUrl}/services/second`);
     const control = await import('../src/hardwareControl');
     const target = (await control.getHardwareControlStatus()).targets[0];
@@ -118,33 +99,21 @@ it('shares one enrollment across independent model routes and accepts only decla
       engines: [{ id: 'primary', name: 'Primary' }, { id: 'third', name: 'Third' }] }));
     await expect.poll(() => endpoints.listSelfHostEndpointRecords().map(r => r.id))
       .toEqual([`engine:${id}`, `engine:${id}:third`]);
-    socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: false }));
-    await expect.poll(() => endpoints.listSelfHostEndpointRecords().map(r => r.id)).toEqual([`engine:${id}`]);
+    socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: false, engines: [], deviceName: 'multi' }));
+    await expect.poll(() => endpoints.listSelfHostEndpointRecords()).toMatchObject([{ id: `engine:${id}`, enabled: false, name: 'multi' }]);
     await expect.poll(async () => (await control.getHardwareControlStatus()).targets).toEqual([]);
   } finally { socket.close(); await settled(); }
 });
 
-it('requests snapshots over the device connection and validates the contract', async () => {
-  const { id, token } = await enrollEngineDevice('spark-snap');
-  const { socket, ops } = await connectDaemon(token, { 'hardware.get_snapshot': snapshotResult });
-  const { engineHardwareConnection, engineHardwareMonitorReady } = await import('../src/engineHardwareFrames');
-  await settled();
-  expect(engineHardwareMonitorReady(id)).toBe(true);
-  const snapshot = await engineHardwareConnection(id)!.getSnapshot() as any;
-  expect(ops).toEqual(['hardware.get_snapshot']);
-  expect(snapshot.host.bootId).toBe('boot-frame');
-  socket.close();
-  await settled();
-  expect(engineHardwareMonitorReady(id)).toBe(false);
-});
-
 it('auto-grants mode control when an enrolled device announces control and keeps Admin revocation across reconnects', async () => {
   const { id, token } = await enrollEngineDevice('spark-auto-control');
-  const { socket } = await connectDaemon(token);
   const { listEngineEnrollments, setEngineControlScope } = await import('../src/engineEnroll');
+  const idle = await connectDaemon(token, {}, false);
   await settled();
-  expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBe(true);
-
+  expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBeUndefined();
+  idle.socket.close();
+  const { socket } = await connectDaemon(token);
+  await expect.poll(() => listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBe(true);
   expect(setEngineControlScope(id, false)).toBe(true);
   expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBeUndefined();
   socket.close();
@@ -189,28 +158,15 @@ it('shows monitor-only workers on the panel without control, even with a stale g
   }
 });
 
-it('does not auto-grant mode control when an enrolled device announces no control surface', async () => {
-  const { id, token } = await enrollEngineDevice('spark-no-control');
-  const socket = new WebSocket(base.replace('http', 'ws') + '/api/fleet/device/connect', { headers: { authorization: `Bearer ${token}` } });
-  await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
-  socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: false }));
-  const { listEngineEnrollments } = await import('../src/engineEnroll');
-  await settled();
-  expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBeUndefined();
-  socket.close();
-});
-
 it('removes the connection when the hub revokes the device token', async () => {
   const { id, token } = await enrollEngineDevice('spark-revoked');
   await connectDaemon(token, { 'hardware.get_snapshot': snapshotResult });
   const { engineHardwareConnection } = await import('../src/engineHardwareFrames');
-  await settled();
-  expect(engineHardwareConnection(id)).not.toBeNull();
+  await expect.poll(() => engineHardwareConnection(id)).not.toBeNull();
   const revoke = await fetch(`${base}/api/fleet/device/revoke`, {
     method: 'POST', headers: { authorization: `Bearer ${token}` } });
   expect(revoke.status).toBe(204);
-  await settled();
-  expect(engineHardwareConnection(id)).toBeNull();
+  await expect.poll(() => engineHardwareConnection(id)).toBeNull();
 });
 
 it('rejects contract-invalid snapshot results and cleans up on disconnect', async () => {
@@ -255,9 +211,8 @@ it('a replaced daemon connection keeps the newer registration when the old one c
   const { engineHardwareConnection, engineHardwareMonitorReady } = await import('../src/engineHardwareFrames');
   await settled();
   expect(engineHardwareMonitorReady(id)).toBe(true);
-  // The daemon reconnects while the Hub still holds the stale socket. attach
-  // replaces the registration; closing the stale socket afterwards must not
-  // evict the newer connection.
+  await expect(engineHardwareConnection(id)!.getSnapshot()).resolves.toMatchObject({ host: { bootId: 'boot-frame' } });
+  expect(first.ops).toEqual(['hardware.get_snapshot']);
   const second = await connectDaemon(token, { 'hardware.get_snapshot': snapshotResult });
   await settled();
   first.socket.terminate();
@@ -267,28 +222,23 @@ it('a replaced daemon connection keeps the newer registration when the old one c
   const snapshot = await engineHardwareConnection(id)!.getSnapshot() as any;
   expect(snapshot.host.bootId).toBe('boot-frame');
   second.socket.close();
-  await settled();
-  expect(engineHardwareConnection(id)).toBeNull();
+  await expect.poll(() => engineHardwareConnection(id)).toBeNull();
+  expect(engineHardwareMonitorReady(id)).toBe(false);
 });
 
 it('a device operation refusal keeps its HTTP semantics through the frame plane', async () => {
   const { id, token } = await enrollEngineDevice('spark-pending');
-  // The Go control surface answers a refused service action as an aborted Connect
-  // error whose message is the business code; the frame must carry both so
-  // startServiceOperation can answer 409 operation_pending, the same
-  // answer the retired dial-in path produced.
+  // A Connect refusal must retain its business code and HTTP status.
   const { socket } = await connectDaemon(token, {
     'hardware.set_service': () => ({ __frameError: { code: 'aborted', message: 'operation_pending' } }),
     'hardware.get_status': () => ({ ...statusResult(), panel: { pools: [], rows: [{ id: 'model', name: 'Model', state: 'running' }] } }),
   });
-  const { engineHardwareMonitorReady, engineHardwareConnection } = await import('../src/engineHardwareFrames');
-  await settled();
-  expect(engineHardwareMonitorReady(id)).toBe(true);
+  const { engineHardwareMonitorReady } = await import('../src/engineHardwareFrames');
+  await expect.poll(() => engineHardwareMonitorReady(id)).toBe(true);
   const { setEngineControlScope } = await import('../src/engineEnroll');
   expect(setEngineControlScope(id, true)).toBe(true);
   const { startServiceOperation } = await import('../src/hardwareControl');
-  const error = await startServiceOperation(`engine-${id}`, { id: 'model', action: 'stop' })
-    .then(() => null, (cause: any) => cause);
+  await expect(startServiceOperation(`engine-${id}`, { id: 'model', action: 'stop' }))
+    .rejects.toMatchObject({ name: 'HardwareControlError', statusCode: 409, message: 'operation_pending' });
   socket.close();
-  expect(error).toMatchObject({ name: 'HardwareControlError', statusCode: 409, message: 'operation_pending' });
 });

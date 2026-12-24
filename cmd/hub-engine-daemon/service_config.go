@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/bingliang-zh/Rinca/internal/privatefs"
@@ -19,9 +20,10 @@ import (
 )
 
 type servicesConfig struct {
-	Version  int            `json:"version"`
-	Headroom budget         `json:"headroom"`
-	Services []localService `json:"services"`
+	Version    int            `json:"version"`
+	DeviceName *string        `json:"deviceName"`
+	Headroom   budget         `json:"headroom"`
+	Services   []localService `json:"services"`
 }
 type budget map[string]uint32
 type localService struct {
@@ -97,8 +99,14 @@ func parseServices(data []byte, unified bool) (servicesConfig, error) {
 	// Exact field names, unique keys and no nulls: a malformed budget must
 	// not silently turn into an ungated start. Do not log command strings.
 	if json.Unmarshal(data, &cfg, json.RejectUnknownMembers(true)) != nil ||
-		cfg.Version != 1 || len(cfg.Services) < 1 || len(cfg.Services) > 64 || !cfg.Headroom.valid(unified) {
+		cfg.Version != 1 || (len(cfg.Services) == 0 && cfg.DeviceName == nil) || len(cfg.Services) > 64 || !cfg.Headroom.valid(unified) {
 		return cfg, errors.New("invalid services config or memory architecture")
+	}
+	if cfg.DeviceName != nil {
+		name := *cfg.DeviceName
+		if name == "" || name != strings.TrimSpace(name) || utf8.RuneCountInString(name) > 120 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+			return cfg, errors.New("invalid deviceName")
+		}
 	}
 	decoder := jsontext.NewDecoder(bytes.NewReader(data))
 	for decoder.PeekKind() != 0 {
