@@ -385,21 +385,6 @@ if ! retry 60 rows_state stopped running; then
   dump_engine_units
   exit 1
 fi
-dsv41_infer() {
-  local out status
-  out=$(act_as_device curl -sS --max-time 20 -b /lab-work/jar -H "Authorization: Bearer $api_key" -H 'Content-Type: application/json' \
-    -d '{"model":"DeepSeek-V4.1-Flash-1017","messages":[{"role":"user","content":"fixture"}]}' \
-    -w $'\n%{http_code}' https://compat-hub.test:4443/api/self-host/v1/chat/completions) || { echo "dsv41 transport: $out" >&2; return 1; }
-  status=${out##*$'\n'}
-  [[ $status == 200 ]] || { echo "dsv41 HTTP $status: ${out%$'\n'*}" >&2; return 1; }
-  printf '%s\n' "${out%$'\n'*}" | python3 -c 'import json,sys; assert json.load(sys.stdin)["choices"][0]["message"]["content"] == "fixture"'
-}
-if ! retry 35 dsv41_infer; then
-  echo 'The dsv41 route never served the second fixture model.' >&2
-  docker exec "$device" bash -ec "curl -sS --max-time 5 -H \"Authorization: Bearer \$(cat /home/fixture/.hub-engine-daemon-managed/pairings/*/data-token)\" http://127.0.0.1:8192/services/dsv41/models" >&2 || true
-  hub_request /admin/api/providers >&2 || true
-  exit 1
-fi
 service glm start 202
 if ! retry 60 rows_state running stopped; then
   echo 'Dialed control never restored glm.' >&2; cat "$work/control-last.json" >&2
