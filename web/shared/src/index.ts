@@ -12,6 +12,7 @@ export { TextCopy } from './components/TextCopy';
 export type { TextCopyProps } from './components/TextCopy';
 export { notifyCatalogChanged, watchCatalogChanges } from './catalogChanges';
 export { formatLocalDateTime24 } from './time';
+export { languageStorageKey, preferredLanguage } from './language';
 export type { ButtonProps, ButtonSize, ButtonVariant } from './components/Button';
 export { Modal } from './components/Modal';
 export { SecretInput } from './components/SecretInput';
