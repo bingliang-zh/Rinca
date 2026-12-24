@@ -24,21 +24,32 @@ import (
 )
 
 type compatSurfaces struct {
-	engines                []engineAnnouncement
 	data, monitor, control http.Handler
+	live                   *serviceRuntime
 }
 
-// Workers share the handlers (and thus the controller), not their credentials.
+func (s compatSurfaces) hardware() hardwareSurfaces {
+	return hardwareSurfaces{monitor: s.monitor, control: s.control, live: s.live}
+}
+
+// Workers share the handlers (and thus the service runtime), not credentials.
 func (s compatSurfaces) bind(data func() []string, monitor, control func() string) http.Handler {
 	mux := http.NewServeMux()
 	if s.monitor != nil && monitor != nil {
 		mux.Handle(monitorv1connect.HardwareMonitorServiceGetSnapshotProcedure, bearerGuard(monitor, s.monitor))
 	}
-	if s.control != nil && control != nil {
-		mux.Handle(controlv1connect.HardwareControlServiceGetStatusProcedure, bearerGuard(control, s.control))
-		mux.Handle(controlv1connect.HardwareControlServiceSetModeProcedure, bearerGuard(control, s.control))
+	controlHandler := s.control
+	if s.live != nil {
+		controlHandler = http.HandlerFunc(s.live.serveControl)
+	}
+	if controlHandler != nil && control != nil {
+		mux.Handle(controlv1connect.HardwareControlServiceGetStatusProcedure, bearerGuard(control, controlHandler))
+		mux.Handle(controlv1connect.HardwareControlServiceSetModeProcedure, bearerGuard(control, controlHandler))
 	}
 	if s.data != nil {
+		mux.Handle("GET /ready", dataPlaneGuard(data, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		})))
 		mux.Handle("/", dataPlaneGuard(data, s.data))
 	}
 	return mux
@@ -54,7 +65,6 @@ const (
 
 type pairingManifest struct {
 	Identity enginetailnet.Identity `json:"identity"`
-	Control  bool                   `json:"control"`
 }
 
 var credentialPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{32,256}$`)
@@ -119,7 +129,7 @@ func readPairingManifest(dir string) (pairingManifest, error) {
 	return manifest, nil
 }
 
-func bindPairing(dir string, control bool, shared compatSurfaces) (http.Handler, error) {
+func bindPairing(dir string, shared compatSurfaces) (http.Handler, error) {
 	readToken := func(name string) (string, error) {
 		body, err := readPrivate(filepath.Join(dir, name), 512)
 		token := strings.TrimSpace(string(body))
@@ -134,7 +144,6 @@ func bindPairing(dir string, control bool, shared compatSurfaces) (http.Handler,
 	}
 	// The pairing listener serves the data plane only: monitor, control, and
 	// events ride the dialer with the device token (spec 63).
-	_ = control
 	return shared.bind(func() []string { return []string{data} }, nil, nil), nil
 }
 
@@ -267,7 +276,7 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 		return err
 	}
 	defer unlock()
-	handler, err := bindPairing(dir, manifest.Control, shared)
+	handler, err := bindPairing(dir, shared)
 	if err != nil {
 		return err
 	}
@@ -330,7 +339,7 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 	target.route = route
 	go func() {
 		err := dialHub(nodeCtx, manifest.Identity.BootstrapURL, target.StateFile,
-			hardwareSurfaces{monitor: shared.monitor, control: shared.control, engines: shared.engines}, validator, route)
+			shared.hardware(), validator, route)
 		if errors.Is(err, errCredentialRetired) && nodeCtx.Err() == nil {
 			markRevoked()
 			return

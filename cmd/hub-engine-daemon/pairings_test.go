@@ -32,7 +32,7 @@ func TestPairingListenerIsDataPlaneOnlyWithPerPairingCredentials(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "data-token"), []byte(data+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		handler, err := bindPairing(dir, true, shared)
+		handler, err := bindPairing(dir, shared)
 		if err != nil {
 			t.Fatal(err)
 		}

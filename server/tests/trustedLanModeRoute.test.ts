@@ -54,6 +54,16 @@ describe('trusted LAN access mode', () => {
     await expect(response.json()).resolves.toMatchObject({ deepseek: { configured: true }, gemini: { configured: true } });
     expect(existsSync(join(dataDir, 'credentials.json'))).toBe(false);
   });
+  it('rejects hardware mode requests, even when accompanied by a service action', async () => {
+    process.env.TRUSTED_LAN_MODE = '1';
+    await startTestServer();
+    const result = await realFetch(`${baseUrl}/admin/api/hardware/control/rebecca`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': 'trusted-lan' },
+      body: JSON.stringify({ mode: 'basalt', service: { id: 'basalt', action: 'start' } }),
+    });
+    expect(result.status).toBe(400);
+    await expect(result.json()).resolves.toMatchObject({ error: { code: 'invalid_action' } });
+  });
   it('serves the unsigned-in shell Fleet installer with the requesting Hub origin', async () => {
     await startTestServer();
     const response = await realFetch(`${baseUrl}/connect.sh`);

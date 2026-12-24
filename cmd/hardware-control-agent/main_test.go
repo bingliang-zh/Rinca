@@ -19,7 +19,6 @@ type stub struct {
 	observed *controlv1.ObservedState
 	record   *hardwarecontrol.Operation
 	err      error
-	setErr   error
 	accepted hardwarecontrol.Mode
 }
 
@@ -28,22 +27,6 @@ func (s *stub) Observed(context.Context) (*controlv1.ObservedState, error) {
 }
 
 func (s *stub) LoadOperation() *hardwarecontrol.Operation { return s.record }
-
-func (s *stub) SetMode(_ context.Context, mode hardwarecontrol.Mode) (*hardwarecontrol.Operation, bool, error) {
-	s.accepted = mode
-	if mode == "" {
-		return nil, false, hardwarecontrol.Error{Code: hardwarecontrol.CodeModeInvalid}
-	}
-	if s.setErr != nil {
-		return nil, false, s.setErr
-	}
-	if string(mode) == s.observed.GetModeId() {
-		return &hardwarecontrol.Operation{Mode: string(mode), State: "complete",
-			Phase: "already-active", StartedAt: 7}, true, nil
-	}
-	return &hardwarecontrol.Operation{ID: "op-1", Mode: string(mode), State: "pending",
-		Phase: "queued", StartedAt: 7}, false, nil
-}
 
 // newTestAgent wires the HTTP layer around a stub host, as the command does on a
 // real host.
@@ -110,44 +93,11 @@ func TestConnectServesStatus(t *testing.T) {
 	}
 }
 
-// A busy host must answer 409 with the code the Hub surfaces, an unusable
-// profile 400, and an already-active profile a normal 200 response.
-func TestSetModeConnectResponses(t *testing.T) {
-	cases := []struct {
-		name     string
-		body     string
-		before   func(*stub)
-		wantCode int
-		wantBody string
-	}{
-		{"accepted", `{"mode":"HARDWARE_MODE_STRATA_EXCLUSIVE"}`, nil, http.StatusOK, `"OPERATION_STATE_PENDING"`},
-		{"already active", `{"modeId":"basalt-comfyui"}`, nil, http.StatusOK, `"already-active"`},
-		{"conflicting dual fields", `{"mode":"HARDWARE_MODE_STRATA_EXCLUSIVE","modeId":"basalt-comfyui"}`, nil, http.StatusBadRequest, `invalid_argument`},
-		{"unknown profile", `{"mode":"strata-turbo"}`, nil, http.StatusBadRequest, "invalid_argument"},
-		{"unspecified mode", `{}`, nil, http.StatusBadRequest, "mode_invalid"},
-		{"a switch is running", `{"mode":"HARDWARE_MODE_STRATA_EXCLUSIVE"}`,
-			func(s *stub) { s.setErr = hardwarecontrol.Error{Code: hardwarecontrol.CodeOperationPending} },
-			http.StatusConflict, "operation_pending"},
-		{"host unreadable", `{"mode":"HARDWARE_MODE_STRATA_EXCLUSIVE"}`,
-			func(s *stub) { s.setErr = hardwarecontrol.Error{Code: hardwarecontrol.CodeDockerMissing} },
-			http.StatusServiceUnavailable, "docker_unavailable"},
-	}
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			host := coexistHost()
-			if testCase.before != nil {
-				testCase.before(host)
-			}
-			instance := newTestAgent(t, host, controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA)
-			recorder := instance.do(http.MethodPost,
-				"/hub.hardware.control.v1.HardwareControlService/SetMode", testCase.body, true)
-			if recorder.Code != testCase.wantCode {
-				t.Errorf("status = %d body %s, want %d", recorder.Code, recorder.Body, testCase.wantCode)
-			}
-			if !strings.Contains(recorder.Body.String(), testCase.wantBody) {
-				t.Errorf("body = %s, want it to contain %s", recorder.Body, testCase.wantBody)
-			}
-		})
+func TestStandaloneAgentIsReadOnly(t *testing.T) {
+	instance := newTestAgent(t, coexistHost(), controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA)
+	result := instance.do(http.MethodPost, "/hub.hardware.control.v1.HardwareControlService/SetMode", `{"modeId":"basalt"}`, true)
+	if result.Code != http.StatusNotFound {
+		t.Fatalf("standalone agent exposed a mode-change endpoint: %d", result.Code)
 	}
 }
 

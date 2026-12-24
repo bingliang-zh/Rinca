@@ -741,9 +741,6 @@ export const api = {
   setHardwareService: (targetId: string, id: string, action: 'start' | 'stop') => send<{ operation: { state: string } }>(
     'POST', `/admin/api/hardware/control/${encodeURIComponent(targetId)}`, { service: { id, action } },
   ),
-  setHardwareMode: (targetId: string, mode: string) => send<{ operation: { id?: string; state: string; mode?: string } }>(
-    'POST', `/admin/api/hardware/control/${encodeURIComponent(targetId)}`, { mode },
-  ),
   createEngineEnrollment: () => send<{ id: string; command: string; windowsCommand: string }>(
     'POST', '/admin/api/engine/enrollments',
   ),

@@ -35,11 +35,11 @@ import (
 // tests inject a contract violation without a host to control.
 type controller interface {
 	Observed(ctx context.Context) (*controlv1.ObservedState, error)
-	SetMode(ctx context.Context, mode hardwarecontrol.Mode) (*hardwarecontrol.Operation, bool, error)
 	LoadOperation() *hardwarecontrol.Operation
 }
 
 type agent struct {
+	controlv1connect.UnimplementedHardwareControlServiceHandler
 	controller controller
 	role       controlv1.ControllerRole
 	validator  protovalidate.Validator
@@ -56,11 +56,6 @@ func (a *agent) statusMessage(ctx context.Context) (*controlv1.GetStatusResponse
 	}
 	record := a.controller.LoadOperation()
 	response := &controlv1.GetStatusResponse{Role: a.role, Observed: observed}
-	if cataloger, ok := a.controller.(interface {
-		ModeCatalog() []*controlv1.ModeCatalogEntry
-	}); ok {
-		response.Modes = cataloger.ModeCatalog()
-	}
 	if record != nil {
 		response.Operation = record.Message()
 	}
@@ -80,35 +75,6 @@ func (a *agent) GetStatus(ctx context.Context, _ *connect.Request[controlv1.GetS
 		return nil, connect.NewError(connect.CodeUnavailable, err)
 	}
 	return connect.NewResponse(status), nil
-}
-
-// SetMode implements the contract service.
-func (a *agent) SetMode(ctx context.Context, req *connect.Request[controlv1.SetModeRequest]) (*connect.Response[controlv1.SetModeResponse], error) {
-	mode := hardwarecontrol.RequestedMode(req.Msg)
-	record, alreadyActive, err := a.controller.SetMode(ctx, mode)
-	if err != nil {
-		switch hardwarecontrol.CodeOf(err) {
-		case hardwarecontrol.CodeOperationPending:
-			return nil, connect.NewError(connect.CodeAborted, err)
-		case hardwarecontrol.CodeModeInvalid:
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
-		default:
-			return nil, connect.NewError(connect.CodeUnavailable, err)
-		}
-	}
-	message := record.Message()
-	if alreadyActive {
-		message = &controlv1.Operation{
-			Mode:   hardwarecontrol.LegacyMode(mode),
-			ModeId: string(mode),
-			State:  controlv1.OperationState_OPERATION_STATE_COMPLETE,
-			Phase:  "already-active",
-		}
-	}
-	if err := a.validator.Validate(&controlv1.SetModeResponse{Operation: message}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("operation violates the contract: %w", err))
-	}
-	return connect.NewResponse(&controlv1.SetModeResponse{Operation: message}), nil
 }
 
 // tokenReader reads the token per request so a rotated token applies without a
@@ -158,7 +124,6 @@ func (a *agent) routes() http.Handler {
 	mux := http.NewServeMux()
 	_, handler := controlv1connect.NewHardwareControlServiceHandler(a)
 	mux.Handle(controlv1connect.HardwareControlServiceGetStatusProcedure, a.guard(handler))
-	mux.Handle(controlv1connect.HardwareControlServiceSetModeProcedure, a.guard(handler))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeError(w, http.StatusNotFound, "not_found") })
 	return mux
 }
@@ -268,8 +233,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("contract validator unavailable: %v", err)
 	}
-	// A record still pending means the previous process died mid-switch.
-	controller.Recover()
 
 	token, err := tokenReader()
 	if err != nil {
@@ -286,7 +249,6 @@ func main() {
 	}
 	server := &http.Server{Handler: instance.routes(), ReadHeaderTimeout: 5 * time.Second}
 	log.Printf("hardware-control-agent listening on %s role=%s", listener.Addr(), os.Getenv("HARDWARE_CONTROL_ROLE"))
-	go controller.ReconcileBreezeOnStartup(context.Background())
 	if err := server.Serve(listener); err != nil {
 		log.Fatal(err)
 	}

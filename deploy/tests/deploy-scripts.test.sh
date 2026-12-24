@@ -847,7 +847,7 @@ test_hardware_control_deployment_check() {
   # The pre-deploy call asks the image that is still running, so a missing
   # module must skip rather than block a release that only adds the check.
   assert_file_contains "$verifier" "predates the hardware runtime reader"
-  assert_file_contains "$verifier" "--allow-missing-control"
+  assert_file_contains "$verifier" "No optional engine service control is configured"
 
   # Every deployment path runs it: production before anything is stopped and
   # again after the switch, preview after the Hub is healthy.
@@ -864,8 +864,7 @@ test_hardware_control_deployment_check() {
   assert_file_contains "$prod" '$SCRIPT_DIR/verify-hardware-control.cjs'
   assert_file_contains "$preview" "deploy/scripts/verify-hardware-control.cjs"
 
-  # The runtime directory is instance-owned, so absence is a configuration
-  # question with an explicit opt-out, documented by the config owner.
+  # The instance-owned runtime and optional service controls are documented.
   assert_file_contains "$readme" "deploy/scripts/verify-hardware-control.cjs"
   assert_file_contains "$readme" "--allow-missing-control"
 }
@@ -1017,7 +1016,9 @@ test_hardware_control_deployment_wiring() {
   local config="$REPO_ROOT/deploy/hardware-control/config.example.json"
   local agent="$REPO_ROOT/cmd/hardware-control-agent/main.go"
   assert_file_contains "$compose" './.runtime/hardware-control:/run/hardware-control:ro'
-  assert_file_contains "$agent" 'mux.Handle(controlv1connect.HardwareControlServiceSetModeProcedure'
+  # Standalone agents are read-only. Enrolled daemons own service mutations.
+  assert_file_contains "$agent" 'mux.Handle(controlv1connect.HardwareControlServiceGetStatusProcedure'
+  assert_file_not_contains "$agent" 'mux.Handle(controlv1connect.HardwareControlServiceSetModeProcedure'
   assert_file_contains "$REPO_ROOT/deploy/hardware-control-agent/spark-systemctl.sudoers" \
     'systemctl enable --now tensorfold-dsv41.service'
   # A switch carries enablement with itself, so the rule must cover retiring

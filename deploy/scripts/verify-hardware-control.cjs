@@ -3,8 +3,7 @@
 //
 // The Hardware Control Panel has two independently optional sections in one
 // runtime file, and that file is instance-owned rather than deployed. A release
-// can therefore roll out with mode control silently absent on one instance
-// while telemetry still looks healthy. This check runs the same reader and the
+// can have telemetry without any service controls. This check runs the same reader and the
 // same status path the Admin UI uses, so it reports what the panel will show.
 //
 // The pre-deploy call runs against the image that is still running, which can
@@ -14,8 +13,6 @@
 function optional(id) {
   try { return require(id); } catch { return null; }
 }
-
-const allowMissingControl = process.argv.includes('--allow-missing-control');
 
 (async () => {
   const control = optional('/app/server/dist/hardwareControl.js');
@@ -29,17 +26,8 @@ const allowMissingControl = process.argv.includes('--allow-missing-control');
     return;
   }
   const status = await control.getHardwareControlStatus();
-  if (!status.enabled) {
-    if (allowMissingControl) {
-      console.log('Hardware mode control is not configured; accepted by explicit request.');
-      return;
-    }
-    console.error(
-      'Hardware mode control is not configured while telemetry is. Add the control section and'
-      + ' its tokens to the instance runtime directory (deploy/hardware-control/README.md),'
-      + ' or deploy with --allow-missing-control.',
-    );
-    process.exitCode = 1;
+  if (!status.enabled || status.targets.length === 0) {
+    console.log('No optional engine service control is configured.');
     return;
   }
   const broken = status.targets.filter((target) => target.errorCode !== null);
@@ -47,12 +35,12 @@ const allowMissingControl = process.argv.includes('--allow-missing-control');
     console.log(`control target ${target.targetId}: ${target.errorCode ?? 'reachable'}`);
   }
   if (broken.length > 0) {
-    console.error(`Hardware mode control is configured but ${broken.length} target(s) are unreachable.`);
+    console.error(`Hardware control is configured but ${broken.length} target(s) are unreachable.`);
     process.exitCode = 1;
     return;
   }
-  console.log(`Verified hardware mode control for ${status.targets.length} target(s).`);
+  console.log(`Verified hardware control status for ${status.targets.length} target(s).`);
 })().catch(() => {
-  console.error('Hardware mode control verification failed; private details omitted.');
+  console.error('Hardware control verification failed; private details omitted.');
   process.exitCode = 1;
 });

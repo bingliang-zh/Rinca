@@ -331,9 +331,11 @@ HTTP redirects from an enrolled engine, including its model discovery and probes
 - Direct client access to a device is opt-in per deployment via tailnet ACL
   (on an auth-off Hub, LAN binding and local firewall); the default keeps
   `:8192` reachable only from the Hub.
-- A device that runs no inference service (or cannot serve a routable
-  data-plane address on whichever network the mode dictates) enrolls as
-  monitor-only: `monitorOnly` omits the data plane entirely — no base URL,
+- Engine enrollment requires a reachable authenticated daemon listener, not
+  a live model or service configuration. An idle engine stays inference-capable;
+  the LAN installer checks the guarded daemon readiness endpoint before redeem.
+  A device explicitly enrolled as a monitor-only worker uses `monitorOnly`,
+  omitting the data plane entirely — no base URL,
   no provider API key, no self-host endpoint — while still dialing and reporting
   telemetry. No reverse HTTP tunnel is built.
 - Rationale for not tunneling inference over the device connection: SSE would

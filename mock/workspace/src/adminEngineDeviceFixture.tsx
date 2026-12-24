@@ -9,12 +9,8 @@ import type { EngineEnrollmentsSnapshot, HardwareControlStatus, HardwareCurrentT
 
 export const completeMockEnrollment = () => window.dispatchEvent(new Event('storybook:engine-enrolled'));
 
-export function deviceControl(mode: string): HardwareControlStatus {
-  return { targetId: 'rebecca', label: 'Rebecca', enabled: true, observedMode: mode, ready: true,
-    modes: [{ id: 'basalt-comfyui', label: 'Hybrid', compactLabel: 'Hybrid' },
-      { id: 'basalt', label: 'Basalt', compactLabel: 'Basalt' },
-      { id: 'tensorfold', label: 'TensorFold', compactLabel: 'TensorFold' },
-      { id: 'strata', label: 'Strata', compactLabel: 'Strata' }],
+export function deviceControl(): HardwareControlStatus {
+  return { targetId: 'rebecca', label: 'Rebecca', enabled: true, ready: true,
     services: { strata: 'ready', comfyui: 'inactive' }, operation: null, errorCode: null };
 }
 
@@ -82,7 +78,7 @@ function mockAdmin(authenticated: boolean, manual?: HardwareControlStatus['panel
     if (path === '/health') return Response.json({ accessMode: authenticated ? 'authenticated' : 'trusted-lan' });
     if (path === '/admin/api/csrf') return Response.json({ csrfToken: 'story-csrf' });
     if (path === '/admin/api/hardware/topology') return Response.json(topology);
-    if (path === '/admin/api/hardware/control') return Response.json({ enabled: true, targets: [{ ...deviceControl('strata'), panel }] });
+    if (path === '/admin/api/hardware/control') return Response.json({ enabled: true, targets: [{ ...deviceControl(), panel }] });
     if (panel && path === '/admin/api/hardware/control/rebecca' && init?.method === 'POST') {
       const { service } = JSON.parse(String(init.body));
       const row = panel.rows.find(r => r.id === service.id)!;

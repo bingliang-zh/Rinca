@@ -137,18 +137,10 @@ else
   printf 'Using the hub-engine-daemon already installed for this release.\n'
 fi
 
-can_root() {
-  local policy
-  policy=$(LC_ALL=C sudo -n -k -ll "$@" 2>/dev/null) || return 1
-  awk '/^Sudoers entry:/ { rules++ }
-    /^[[:space:]]+RunAsUsers: (root|ALL)$/ { root++ }
-    /^[[:space:]]+Options: !authenticate$/ { nopass++ }
-    END { exit !(rules == 1 && root == 1 && nopass == 1) }' <<<"$policy"
-}
-
 runtime="$root/runtime-profile"
 if [[ -f $runtime ]]; then
-  { IFS= read -r profile && IFS= read -r control; } < "$runtime" || fail 'Invalid managed runtime checkpoint.'
+  IFS= read -r profile < "$runtime" || fail 'Invalid managed runtime checkpoint.'
+  [[ $profile == rebecca || $profile == spark ]] || fail 'Invalid managed runtime profile.'
   [[ -z ${HUB_ENGINE_HOST:-} || $profile == "$HUB_ENGINE_HOST" ]] || fail 'This runtime already uses a different engine family.'
   [[ -f "$root/runtime.env" && -f $unit ]] || fail 'The managed runtime checkpoint does not match the installed service.'
   saved_monitor_only=$(grep -c '^HUB_ENGINE_MONITOR_ONLY=1$' "$root/runtime.env" || true)
@@ -186,52 +178,21 @@ else
     } 3<>/dev/tty || fail 'Choose the hardware profile on a terminal, or set HUB_ENGINE_HOST for non-interactive setup.'
   fi
   case "$profile" in
-    rebecca) role=rebecca; memory=host-only ;;
-    spark) role=spark-head; memory=unified ;;
+    rebecca) memory=host-only ;;
+    spark) memory=unified ;;
     *) fail 'Choose rebecca or spark.' ;;
   esac
   static=${HUB_ENGINE_STATIC_PROFILE:-}
-  control=0
-  breeze=0
-  strata=${HUB_ENGINE_STRATA_CONFIG:-$HOME/Services/strata/strata-nvfp4-coexist.json}
   if [[ ${HUB_ENGINE_MONITOR_ONLY:-0} == 1 ]]; then
     [[ -z $static ]] || fail 'Monitor-only cannot have an inference profile.'
-  elif [[ -z $static && $profile == spark ]]; then
-    control=1
-    for service in tensorfold-glm53.service tensorfold-dsv41.service; do
-      if [[ $(systemctl show --property=LoadState --value "$service") != loaded ]] \
-        || ! can_root /usr/bin/systemctl enable --now "$service" \
-        || ! can_root /usr/bin/systemctl enable "$service" \
-        || ! can_root /usr/bin/systemctl disable --now "$service"; then control=0; break; fi
-    done
-  elif [[ -z $static && $profile == rebecca ]]; then
-    if breeze=$(HARDWARE_CONTROL_ROLE=rebecca HARDWARE_CONTROL_STATE_FILE="$root/state/operation.json" \
-      HARDWARE_CONTROL_STRATA_CONFIG="$strata" "$binary" probe-rebecca-control); then
-      control=1
-    else
-      breeze=0
-      printf 'Continuing without mode control; the probe above explains what is missing.\n' >&2
-    fi
-  fi
-  if [[ ${HUB_ENGINE_MONITOR_ONLY:-0} != 1 && $control == 0 && -z $static ]]; then
-    static=$(HUB_ENGINE_HOST="$profile" "$binary" discover) \
-      || fail 'No usable inference engine found. For a worker, retry the same command and choose Monitor only.'
   fi
   export HUB_ENGINE_MONITOR_ONLY="${HUB_ENGINE_MONITOR_ONLY:-0}"
   [[ -z $static || $static =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fail 'Invalid fixed inference profile.'
-  [[ $strata != *$'\n'* && $strata != *$'\r'* && $strata != *'"'* && $strata != *'\'* ]] || fail 'Invalid Strata config path.'
   mkdir -p "$unit_dir" "$root/state"
   cat > "$root/runtime.env.incomplete" <<ENV
 HUB_ENGINE_HOST=$profile
 HUB_ENGINE_MONITOR_ONLY=$HUB_ENGINE_MONITOR_ONLY
 HUB_ENGINE_STATIC_PROFILE=$static
-HUB_ENGINE_SKIP_BREEZE_RECONCILE=1
-HARDWARE_CONTROL_ROLE=$role
-HARDWARE_CONTROL_STATE_FILE="$root/state/operation.json"
-HARDWARE_CONTROL_STRATA_CONFIG="$strata"
-HARDWARE_CONTROL_BASALT_CONFIG="${HUB_ENGINE_BASALT_CONFIG:-$HOME/Services/basalt/basalt_config.json}"
-HARDWARE_CONTROL_MODES_FILE="${HUB_ENGINE_MODES_FILE:-$root/modes.json}"
-HARDWARE_CONTROL_MANAGE_BREEZE_TTS=$breeze
 HARDWARE_MEMORY_ARCHITECTURE=$memory
 ENV
   mv -f -- "$root/runtime.env.incomplete" "$root/runtime.env"
@@ -253,7 +214,7 @@ RestartSec=5
 WantedBy=default.target
 UNIT
   mv -f -- "$unit.incomplete" "$unit"
-  printf '%s\n%s\n' "$profile" "$control" > "$runtime.incomplete"
+  printf '%s\n' "$profile" > "$runtime.incomplete"
   mv -f -- "$runtime.incomplete" "$runtime"
 fi
 
@@ -264,7 +225,7 @@ if [[ $(loginctl show-user "$login_user" --property=Linger --value) != yes ]]; t
   fi
 fi
 export HUB_ENGINE_HUB_URL HUB_ENGINE_HUB_INSTANCE_ID HUB_ENGINE_ENROLLMENT_ID HUB_HEADSCALE_LOGIN_URL HUB_ENGINE_ENROLL_TOKEN
-export HUB_ENGINE_HOST="$profile" HUB_ENGINE_CONTROL_AVAILABLE="$control" HUB_ENGINE_PAIRINGS_DIR="$pairings"
+export HUB_ENGINE_HOST="$profile" HUB_ENGINE_PAIRINGS_DIR="$pairings"
 export HUB_ENGINE_DEVICE_NAME="${HUB_ENGINE_DEVICE_NAME:-$(hostname -s)}"
 "$binary" managed-stage
 systemctl --user daemon-reload
@@ -275,3 +236,7 @@ if [[ -f $restart_pending ]]; then
   rm -f -- "$restart_pending"
 fi
 "$binary" managed-enroll
+services_config="$HOME/.config/rinca/engine-services.json"
+if [[ $HUB_ENGINE_MONITOR_ONLY != 1 && ! -e $services_config && ! -L $services_config ]]; then
+  printf 'Service menu not configured: give your LLM assistant %s/engine/services/SKILL.md on this host to create %s.\n' "${HUB_ENGINE_HUB_URL%/}" "$services_config"
+fi

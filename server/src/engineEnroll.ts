@@ -516,6 +516,15 @@ export function engineEnrollmentStatusHandler(req: Request, res: Response) {
   res.sendStatus(registered ? 204 : 401);
 }
 
+export function engineServicesDocsHandler(req: Request, res: Response) {
+  // Public static instructions only. Never read or serve a host's actual config.
+  const file = req.params.file;
+  if (file !== 'SKILL.md' && file !== 'config.schema.json') { res.sendStatus(404); return; }
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.type(file === 'SKILL.md' ? 'text/plain' : 'application/json');
+  res.sendFile(path.join(path.dirname(scriptPath), 'services', file));
+}
+
 export function engineEnrollScriptHandler(req: Request, res: Response) {
   const token = typeof req.query.token === 'string' ? req.query.token : '';
   const pending = installerEnrollment(token);

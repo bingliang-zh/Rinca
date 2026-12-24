@@ -3,7 +3,6 @@ import { fromJson } from '@bufbuild/protobuf';
 import {
   GetStatusResponseSchema,
   SetModeResponseSchema,
-  type HardwareMode,
 } from '@hub/proto/gen/hub/hardware/control/v1/control_pb';
 import { GetSnapshotResponseSchema, SnapshotSchema } from '@hub/proto/gen/hub/hardware/monitor/v1/snapshot_pb';
 import { validateHardwareContract, HardwareContractError } from './hardwareWire';
@@ -11,6 +10,8 @@ import { onApiKeyChange } from './auth';
 import { getDb } from './db';
 import { authenticateDeviceConnection } from './fleetDevices';
 import { fleetConnections, type FleetConnection } from './fleetConnections';
+import { engineEndpointId } from './engineEndpointId';
+import { clearSelfHostEndpointCatalog } from './providerCatalog';
 
 /**
  * Engine devices answer Hub requests on the device-initiated connection
@@ -39,7 +40,7 @@ interface PendingCall {
   timer: NodeJS.Timeout;
 }
 
-type ControlInput = { mode?: HardwareMode; modeId?: string; service?: { id: string; action: string } };
+type ControlInput = { service: { id: string; action: string } };
 
 // Only identifiers and display names cross the device boundary, never origins.
 function readEngines(raw: unknown): { id: string; name: string }[] | undefined {
@@ -61,7 +62,7 @@ export interface EngineHardwareConnection {
   controlCapable: boolean;
   getSnapshot(timeoutMs?: number): Promise<unknown>;
   getStatus(timeoutMs?: number): Promise<unknown>;
-  setMode(request: ControlInput, timeoutMs?: number): Promise<unknown>;
+  setService(request: ControlInput, timeoutMs?: number): Promise<unknown>;
 }
 
 const connections = new Map<string, EngineHardwareConnection & { close(): void }>();
@@ -142,11 +143,8 @@ export function attachEngineHardware(
     validateHardwareContract(GetStatusResponseSchema, message);
     return message;
   };
-  connection.setMode = async (input, timeoutMs = REQUEST_TIMEOUT_MS) => {
-    const params = input.service ? { service: input.service } : input.modeId !== undefined
-      ? { modeId: input.modeId }
-      : { mode: Number(input.mode) };
-    const result = await request('hardware.set_mode', params, timeoutMs);
+  connection.setService = async (input, timeoutMs = REQUEST_TIMEOUT_MS) => {
+    const result = await request('hardware.set_service', { service: input.service }, timeoutMs);
     const response = fromJson(SetModeResponseSchema, (result ?? {}) as never);
     validateHardwareContract(SetModeResponseSchema, response);
     return response;
@@ -191,9 +189,17 @@ export function attachEngineHardware(
           // plane and cannot opt into control by announcing an older capability.
           connection.controlCapable = frame.control && !!db.prepare(`SELECT 1 FROM engine_devices
             WHERE id = ? AND hardware_origin IS NOT NULL`).get(deviceId);
+          const previousEngines = connection.engines;
           connection.engines = connection.controlCapable ? readEngines(frame.engines) : undefined;
+          if (previousEngines || connection.engines) {
+            const parent = engineEndpointId(deviceId);
+            clearSelfHostEndpointCatalog(parent);
+            // The same declared ID can now route to a different local port.
+            const children = [...(previousEngines?.slice(1) ?? []), ...(connection.engines?.slice(1) ?? [])];
+            for (const id of new Set(children.map(child => child.id))) clearSelfHostEndpointCatalog(`${parent}:${id}`);
+          }
           if (connection.controlCapable) {
-            // Enrollment grants mode control automatically once the authenticated
+            // Enrollment grants service control automatically once the authenticated
             // device announces a usable control surface. A deliberate Admin
             // revocation is sticky across reconnects until explicitly re-granted.
             db.prepare(`UPDATE engine_devices SET control_enabled = 1

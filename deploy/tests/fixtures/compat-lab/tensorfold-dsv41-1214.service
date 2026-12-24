@@ -4,7 +4,7 @@ Conflicts=tensorfold-glm53.service tensorfold-dsv41.service
 
 [Service]
 User=fixture
-ExecStart=/usr/bin/python3 /opt/compat-lab/engine.py DeepSeek-V4.1-Flash-1214
+ExecStart=/usr/bin/python3 /opt/compat-lab/engine.py DeepSeek-V4.1-Flash-1214 8082
 TimeoutStopSec=15s
 
 [Install]

@@ -2,15 +2,13 @@
 import json
 import signal
 import sys
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL = sys.argv[1]
+PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8080
 
 
 def stop(*_):
-    # Keep a real systemd transition pending while the other Hub requests one.
-    time.sleep(5)
     raise SystemExit
 
 
@@ -33,7 +31,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/v1/models':
             self.reply({'object': 'list', 'data': [{'id': MODEL, 'object': 'model'}]})
         elif self.path == '/health':
-            self.reply({'status': 'ok', 'backend': 'cuda', 'streams': {'prefilling': 0, 'decoding': 0}})
+            self.reply({'status': 'ok', 'service': 'tensorfold', 'backend': 'cuda', 'streams': {'prefilling': 0, 'decoding': 0}})
         elif self.path == '/metrics':
             self.send_response(200)
             self.send_header('Content-Type', 'text/plain')
@@ -51,4 +49,4 @@ class Handler(BaseHTTPRequestHandler):
                     'choices': [{'index': 0, 'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': 'fixture'}}]})
 
 
-ThreadingHTTPServer(('127.0.0.1', 8080), Handler).serve_forever()
+ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
