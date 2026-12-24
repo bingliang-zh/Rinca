@@ -9,7 +9,8 @@ every sub-suite lives in the namespace of the one that owns it:
 | `pnpm test:compile` | Contracts and compilation: typecheck (TypeScript, Buf, Go vet/build) and generated-code freshness. |
 | `pnpm test:unit` | Unit suites: all workspace packages, root tooling, Go, the device-compat installer, and engine compatibility. |
 | `pnpm test:storybook` | Visual and browser layer: pixel regression, AI story review, Fleet and Admin browser regressions. |
-| `pnpm test:e2e` | Business chain: real-boundary integration, Docker E2E, deployment scripts. |
+| `pnpm test:deploy` | Deployment script regressions and the Hub network-mode startup gate. |
+| `pnpm test:e2e` | Server integration, Docker scenarios and device E2E. |
 | `pnpm test` | The quick gate for editing: `pnpm lint` + `pnpm test:compile` + the fast workspace subset. |
 | `pnpm test:all` | Every suite above, including Docker, Go, browsers, and AI review. Reports failures after running the remaining suites. |
 | `pnpm test:ci` | Full suite plan. GitHub Actions partitions the Linux suites with `--only 'Suite;Suite'` and runs the native Fleet suite on each OS. An empty or unknown selection fails. |
@@ -21,19 +22,35 @@ Each tier lists its parts, so a single suite can be run on its own:
 | `pnpm test:compile:types`, `:proto`, `:generated`, `:go` | Typecheck, Buf lint/format, generated-code freshness, Go vet and build. |
 | `pnpm test:unit:workspace` | Serial unit tests of every workspace package except Docker E2E and generated proto. |
 | `pnpm test:unit:scripts` | Root tooling: development startup, route paths, translations, browser-local time, the Docker entrypoint, and this runner. |
-| `pnpm test:unit:go` | The Go suites: device compatibility, hardware control, and hardware monitoring. |
-| `pnpm test:unit:device-compat` | Installer shell and storage regression. |
+| `pnpm test:unit:go` | The sole full Go test pass, including Gateway and hardware agents. Isolated Headscale fixtures still run in device E2E. |
+| `pnpm test:unit:engine-daemon` | Installer shell and storage regression. |
 | `pnpm test:unit:engine-compat` | Engine switcher, telemetry, and tool compatibility. |
 | `pnpm test:sb:ui` / `pnpm test:sb:ai` | Containerized pixel regression / AI story review. |
 | `pnpm test:sb:browser` | Fleet browser regressions. They start an isolated Storybook unless `STORYBOOK_URL` is supplied. |
 | `pnpm test:sb:admin` | The opt-in Admin browser regression suite. |
-| `pnpm test:e2e:integration` | Server and Gateway tests that boot the real HTTP app against a temporary SQLite store or a real peer. |
+| `pnpm test:deploy:scripts`, `:network` | Deployment helpers and Hub startup rejection cases, respectively. |
+| `pnpm test:e2e:integration` | Server integration tests against real HTTP, SQLite or peers. |
 | `pnpm test:e2e:container` | The [Docker E2E suite](../e2e/README.md). |
-| `pnpm test:e2e:deploy` | Deployment scripts and the containerized Engine/Fleet device suites. |
-| `pnpm test:e2e:irl` | Fleet enroll → native service → new Pi session → `hello world` → unenroll. Requires a disposable GitHub-hosted VM and publishes JSON evidence. |
+| `pnpm test:e2e:devices` | Linux Engine and Fleet scenarios in `e2e/devices/`. Run `:engine` or `:fleet` separately. |
+| `pnpm test:e2e:deploy` | Compatibility umbrella: `test:deploy` plus `test:e2e:devices`. The former subcommands remain aliases. |
+| `pnpm test:e2e:irl` | `e2e/irl/` native Fleet enrollment → service → Pi session → `hello world` → unenroll. Requires a disposable GitHub-hosted VM and publishes JSON evidence. |
+| `pnpm test:e2e:irl:windows` | Auth-on Windows device lab with a native Scheduled Task and a containerized Hub. Disposable Windows runner only. |
 | `pnpm --filter <package> test` | One package's unit suite, such as `@hub/server`, `@hub/gateway`, `@hub/app`, or `@hub/admin`. Its boundary tests run with `test:integration`. |
 
 ## Full-suite scheduling and timing
+
+```text
+PR + nightly   core     → full Go pass and installer unit tests
+               deploy   → scripts + network assertions + Engine/Fleet device E2E
+Nightly only   e2e      → server integration + Docker browser/CLI scenarios
+               e2e-irl  → native OS and Windows device jobs
+```
+
+The device groups share a single Linux daemon binary per invocation, never
+across checkouts. A standalone script builds its own if needed. The two
+Engine auth-on runs cover different failure boundaries: fresh owns the full
+service and reboot lifecycle, resume proves interrupted setup, a single
+working registration and retirement. Neither shares a running device.
 
 `pnpm test:all` starts the Storybook AI review alongside the main test queue.
 The main queue still runs one suite at a time, so pixel regression and Docker
@@ -68,15 +85,16 @@ Print fixed stage labels as the
 lab advances and bound the lab separately from image construction.
 On failure the job reports the stage, line and status, never the full command
 or the ephemeral lab directory (which contains private fixture material).
-Linux engine-device tests pass the engine mode explicitly because the runner
-has no controlling terminal. The interrupted-install check requires SIGKILL,
-not just any installer failure. The deployment shard frees disk before
-building its lab images, prunes unneeded build layers afterward, and pulls
-both runtime images the isolated tailnet fixture inspects locally.
+The interrupted-install check requires SIGKILL, not just any installer failure.
+The deploy shard extracts `server/dist` and Fleet binaries from its tested
+Hub runtime. It imports separate Hub, Engine and Fleet BuildKit caches; only
+runs on `main` export layers. A cold build needs no previous cache. The
+Windows PowerShell parser runs in the native matrix, or in the Windows
+device job for `windows_only` dispatches without that matrix.
 
 Configure `protect-main` to require `secret-audit`, `test (core)`,
-`test (storybook)` and `test (deploy)` for pull requests. The browser and
-Docker end-to-end suites are nightly-only and must NOT be required PR
+`test (storybook)` and `test (deploy)` for pull requests. The standalone browser and
+Docker scenario job and native suites are nightly-only and must NOT be required PR
 checks (a skipped required check blocks merges): `test (e2e)`,
 `build (e2e-irl-fleet)`, `test (e2e-irl-{os}-fleet)` and
 `test (e2e-irl-windows-device)` run only in the single scheduled nightly
@@ -106,7 +124,7 @@ need Docker Desktop for this smoke test; the separately scheduled auth-on
 `test (e2e-irl-windows-device)` lab is distinct. Use the workflow's
 `native_only` dispatch input for native-only diagnosis, not merge verification.
 For local runs, select the suites for which your host has prerequisites (e.g.
-`pnpm test:ci --only 'Deployment: engine devices'`); the native harness refuses
+`pnpm test:ci --only 'Device E2E: engine'`); the native harness refuses
 to install a service into a non-disposable machine's user profile.
 
 To diagnose a GitHub failure, use `gh run view RUN_ID --log-failed` and look

@@ -86,7 +86,7 @@ sidecar files.
 - **Windows verification**: `GOOS=windows` compiles (conpty + x/sys); the
   ConPTY launch and termination ladder run in the scripted os-matrix pack on
   Windows 11 (spec 63 "Real-world behavior is scripted"), not in CI here.
-- **Fleet-device lab suites** (`deploy/tests/fleet-device-auth-on.test.sh`,
+- **Fleet-device lab suites** (`e2e/devices/fleet-device-auth-on.test.sh`,
   `-auth-off.test.sh`): the device fixture needs Node + a Pi installation to
   run the real sidecar; until then the suite may prove the data plane
   (enroll → tsnet join → WS connect → frame round trip → sessions.changed)
@@ -103,7 +103,7 @@ sidecar files.
   service running) to live somewhere. Today it is unit-covered in
   `cmd/hub-fleet-gateway/upgrade_test.go` (manifest digest verify, atomic
   `app/` swap, node_modules retention, abort-on-tamper) and install-covered
-  by `deploy/tests/fleet-device-auth-{on,off}.test.sh`, but no container
+  by `e2e/devices/fleet-device-auth-{on,off}.test.sh`, but no container
   drives a live old->new->rollback of the running service. The deleted
   `e2e/fleet-gateway-upgrade` scenario drove the retired Node pipeline and
   cannot be repointed; rebuild it against the Go layout as the next suite.

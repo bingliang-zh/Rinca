@@ -10,7 +10,6 @@ import { chromium, type Browser } from 'playwright';
 // Pi, gateway runtime and hub server, built /app SPA bundle); only the
 // entrypoint differs. The browser stays on the host: the hub serves the real
 // built SPA, so no browser bits belong in the image.
-const imageTag = 'hub-pi-image-e2e:e2e';
 const hubPort = 4000;
 
 export interface SessionTitleEnvironment {
@@ -25,7 +24,7 @@ export interface SessionTitleEnvironment {
 }
 
 export async function startSessionTitleEnvironment(): Promise<SessionTitleEnvironment> {
-  await buildSharedImage(imageTag, 'e2e/pi-image/Dockerfile');
+  const imageTag = await buildSharedImage('pi-image');
   // The .dockerignore excludes public/ and node_modules, so the built SPA
   // arrives as a container copy instead of a COPY layer: the image hash stays
   // independent of frontend builds. The entrypoint fails fast when the bundle

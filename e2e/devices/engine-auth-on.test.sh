@@ -41,8 +41,7 @@ start_seconds=$SECONDS
 # runner so the EXIT trap can unlink it on a native Linux bind mount.
 mkdir -p "$work/public" "$work/dev" "$work/hub-data/hub-engine-daemon"
 chmod 0777 "$work/dev"
-(cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$work/public/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
-chmod 0755 "$work/public/hub-engine-daemon-linux-$arch"
+bash "$ROOT/e2e/devices/stage-engine.sh" "$arch" "$work/public"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Engine Auth-On Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
@@ -112,16 +111,6 @@ reboot_device() {
   retry 30 act_as_device systemctl --user show-environment >/dev/null
   retry 30 act_as_device systemctl --user is-active --quiet hub-engine-daemon.service
 }
-
-# Mode boundaries assert themselves (spec 63): an authenticated Hub without
-# HUB_HEADSCALE_* is a startup configuration error, and TRUSTED_LAN_MODE=1
-# with leftover Headscale settings is one too. These containers must refuse
-# to boot long before any tailnet exists.
-source "$fixtures/assert-invalid-network-mode.sh"
-assert_invalid_network_mode "$hub_image" \
-  -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443 -e HUB_HEADSCALE_API_URL=https://compat-headscale.test:8443
-assert_invalid_network_mode "$hub_image" \
-  -e TRUSTED_LAN_MODE=1 -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443
 
 cat > "$work/hs/config.yaml" <<'YAML'
 server_url: https://compat-headscale.test:8443
@@ -303,25 +292,23 @@ PY
 retry 8 probe_link 200
 if probe_link 401 2>/dev/null; then echo 'probe unexpectedly accepted wrong credentials' >&2; exit 1; fi
 
-# Plane independence: blinding the data-plane bridge (injected fault) must
-# stop inference while the dialed monitor/control plane keeps answering —
-# the two planes only share the one node, not each other's sessions.
-docker exec "$hub" touch /lab-state/link-fault
-retry 25 service_state running stopped
-if infer >/dev/null 2>&1; then echo 'Inference must fail while the data-plane bridge is blind.' >&2; exit 1; fi
-docker exec "$hub" rm -f /lab-state/link-fault
-retry 25 infer
-printf 'Data-plane blinding stopped inference without touching the dialed plane\n'
-
-exercise_service_routes
-
-# Steady state survives a device restart: same pairing, same node.
-joined_before=$(device_json "$pair_root/$hub_id/tailnet-joined")
-reboot_device
-retry 30 service_state running stopped || { echo "Service panel not ready after reboot" >&2; exit 1; }
-node_count 1
-[[ $(device_json "$pair_root/$hub_id/tailnet-joined") == "$joined_before" ]]
-retry 8 probe_link 200
+# Resume has already proved one working enrollment, both planes and inference.
+# Exercise destructive link faults, secondary routes and reboot once, on fresh.
+if [[ $scenario == fresh ]]; then
+  docker exec "$hub" touch /lab-state/link-fault
+  retry 25 service_state running stopped
+  if infer >/dev/null 2>&1; then echo 'Inference must fail while the data-plane bridge is blind.' >&2; exit 1; fi
+  docker exec "$hub" rm -f /lab-state/link-fault
+  retry 25 infer
+  printf 'Data-plane blinding stopped inference without touching the dialed plane\n'
+  exercise_service_routes
+  joined_before=$(device_json "$pair_root/$hub_id/tailnet-joined")
+  reboot_device
+  retry 30 service_state running stopped || { echo "Service panel not ready after reboot" >&2; exit 1; }
+  node_count 1
+  [[ $(device_json "$pair_root/$hub_id/tailnet-joined") == "$joined_before" ]]
+  retry 8 probe_link 200
+fi
 
 # Unenroll retires node and token: the tailnet node is gone, the device
 # writes its retirement receipt, and the bridge token stops answering.

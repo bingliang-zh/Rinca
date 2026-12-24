@@ -8,8 +8,8 @@ export default defineConfig({
     testTimeout: 900_000,
     hookTimeout: 900_000,
     maxConcurrency: 1,
-    // Scenario files boot one container each and share image builds through
-    // a cross-process tag lock (harness/image-builds.ts), so files overlap.
+    // Workers share only immutable build results, never running containers.
+    globalSetup: ['./harness/global-setup.ts'],
     fileParallelism: true,
     // Each file pairs a hub container with a host Chromium, and every
     // container lands in the same (often small, e.g. 4-CPU colima) docker

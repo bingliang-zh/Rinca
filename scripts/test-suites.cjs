@@ -1,5 +1,8 @@
 'use strict';
 const { spawn } = require('node:child_process');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
 
 const pnpm = (name, ...args) => ({ name, command: 'pnpm', args });
 const workspace = (...args) => [...args, '-r', '--workspace-concurrency=1', 'test'];
@@ -28,21 +31,30 @@ const plans = {
     pnpm('Admin browser regression', 'test:sb:admin'),
     pnpm('Real-boundary integration', 'test:e2e:integration'),
     pnpm('Docker E2E', 'test:e2e:container'),
-    pnpm('Deployment: scripts', 'test:e2e:deploy:scripts'),
-    pnpm('Deployment: engine devices', 'test:e2e:deploy:engine-device'),
-    pnpm('Deployment: fleet devices', 'test:e2e:deploy:fleet-device'),
+    pnpm('Deployment: scripts', 'test:deploy:scripts'),
+    pnpm('Deployment: network mode', 'test:deploy:network'),
+    pnpm('Device E2E: engine', 'test:e2e:devices:engine'),
+    pnpm('Device E2E: fleet', 'test:e2e:devices:fleet'),
     pnpm('Real-device matrix', 'test:e2e:irl'),
   ],
 };
 
+// Existing --only invocations are public entry points, not extra suites.
+const aliases = new Map([
+  ['Deployment: engine devices', 'Device E2E: engine'],
+  ['Deployment: fleet devices', 'Device E2E: fleet'],
+]);
+const isDeviceGroup = args => args[0].startsWith('test:e2e:devices:');
+
 const elapsed = start => `${((performance.now() - start) / 1000).toFixed(1)}s`;
 
-function executeSuite(command, args, { signal }) {
+function executeSuite(command, args, { signal, engineDir }) {
   return new Promise(resolve => {
     // pnpm launches a shell and potentially more processes. Signal the whole
     // suite on POSIX, not just pnpm; otherwise servers can survive Ctrl-C.
     const detached = process.platform !== 'win32';
-    const child = spawn(command, args, { detached, stdio: ['ignore', 'inherit', 'inherit'] });
+    const env = engineDir ? { ...process.env, COMPAT_LAB_ENGINE_DIR: engineDir } : process.env;
+    const child = spawn(command, args, { detached, env, stdio: ['ignore', 'inherit', 'inherit'] });
     let error;
     const interrupt = () => {
       if (!child.pid) return;
@@ -74,7 +86,9 @@ async function runSuites(mode, { execute = executeSuite, log = console.log, cont
       log('--only is only valid for the all plan');
       return 2;
     }
-    const wanted = String(only).split(/[;,]/).map(name => name.trim()).filter(Boolean);
+    const wanted = String(only).split(/[;,]/)
+      .map(name => name.trim()).filter(Boolean)
+      .map(name => aliases.get(name) ?? name);
     if (!wanted.length) {
       log('--only requires at least one suite name');
       return 2;
@@ -90,13 +104,21 @@ async function runSuites(mode, { execute = executeSuite, log = console.log, cont
   const started = performance.now();
   const { signal } = controller;
   const failures = new Set();
+  // The device suites run serially. Scope their binary to this queue, not the checkout.
   async function runQueue(suites, label) {
+    const dir = suites.some(s => isDeviceGroup(s.args))
+      ? mkdtempSync(join(tmpdir(), 'rinca-engine-test-')) : undefined;
+    try { await runSerial(suites, label, dir); }
+    finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
+  }
+  async function runSerial(suites, label, dir) {
     const queueStarted = performance.now();
     for (const { name, command, args } of suites) {
       if (signal.aborted) break;
       log(`\n[test:${mode}] ${name}`);
       const start = performance.now();
-      const result = await execute(command, args, { signal });
+      const engineDir = isDeviceGroup(args) ? dir : undefined;
+      const result = await execute(command, args, { signal, engineDir });
       if (result.signal === 'SIGINT' || result.status === 130) controller.abort('SIGINT');
       if (result.signal === 'SIGTERM' || result.status === 143) controller.abort('SIGTERM');
       if (signal.aborted) {

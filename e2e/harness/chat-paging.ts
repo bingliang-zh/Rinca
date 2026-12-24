@@ -11,7 +11,6 @@ import { chromium, type Browser } from 'playwright';
 // starts — the device side is their mocks); only the entrypoint and mock
 // script differ. The browser stays on the host: the hub serves the real
 // built SPA, so no browser bits belong in the image.
-const imageTag = 'hub-pi-image-e2e:e2e';
 const hubPort = 4000;
 
 export interface ChatPagingEnvironment {
@@ -27,7 +26,7 @@ export interface ChatPagingEnvironment {
 
 export async function startChatPagingEnvironment(scenario = 'chat-paging'): Promise<ChatPagingEnvironment> {
   if (!/^e2e\/[a-z0-9-]+\/entrypoint\.sh$/.test(`e2e/${scenario}/entrypoint.sh`)) throw Error(`Unknown scenario: ${scenario}`);
-  await buildSharedImage(imageTag, 'e2e/pi-image/Dockerfile');
+  const imageTag = await buildSharedImage('pi-image');
   // The .dockerignore excludes public/ and node_modules, so the built SPA
   // arrives as a container copy instead of a COPY layer: the image hash stays
   // independent of frontend builds. The entrypoint fails fast when the bundle

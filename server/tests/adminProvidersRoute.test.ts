@@ -598,7 +598,7 @@ describe('admin session boundary', () => {
     expect(denied.status).toBe(403);
   });
 
-  it('allows authenticated administrators to mint ownerless Compat installation tokens', async () => {
+  it('allows authenticated administrators to mint one Engine token outside both download URLs', async () => {
     await startApp();
     const url = `${baseUrl}/admin/api/engine/enrollments`;
     const post = (headers: Record<string, string>) => realFetch(url, { method: 'POST', redirect: 'manual', headers });
@@ -609,10 +609,16 @@ describe('admin session boundary', () => {
     const result = await post({ cookie, 'x-csrf-token': csrfToken });
     expect(result.status).toBe(200);
     expect(result.headers.get('cache-control')).toBe('no-store');
-    const { command } = await result.json();
-    const installer = command.match(/^curl -fsSL '([^'\n]+)' \| bash$/)?.[1];
-    expect(installer).toBeTruthy();
-    expect((await realFetch(installer)).status).toBe(200);
+    const { command, windowsCommand } = await result.json();
+    const token = command.match(/ TOKEN=([A-Za-z0-9_-]{22}) bash$/)?.[1];
+    expect(token).toBeDefined();
+    expect(command).toBe(`curl -fsSL ${baseUrl}/enroll.sh | TOKEN=${token} bash`);
+    expect(windowsCommand).toBe(`$env:TOKEN='${token}'; irm ${baseUrl}/enroll.ps1 | iex`);
+    for (const path of ['/enroll.sh', '/enroll.ps1']) {
+      const script = await realFetch(baseUrl + path);
+      expect(script.status).toBe(200);
+      expect(await script.text()).not.toContain(token);
+    }
   });
 
   it('requires an admin session before CSRF on /admin/logout', async () => {

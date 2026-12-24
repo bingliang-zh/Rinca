@@ -83,7 +83,7 @@ jobs:
           - name: storybook
             suites: 'Storybook pixel regression;Storybook browser regression;Admin browser regression'
             timeout: 45
-          # Server/Go boundary tests and the Dockerized end-to-end lab
+          # Server boundary tests and the Dockerized end-to-end lab
           # moved to the nightly-only test-e2e-lab job: browser and Docker
           # labs no longer gate pull requests; the schedule and manual
           # dispatches run them in the same nightly run as the Windows
@@ -92,7 +92,7 @@ jobs:
           # engine/fleet device suites (the Windows device matrix stays
           # nightly on the e2e-irl-windows-device job).
           - name: deploy
-            suites: 'Deployment: scripts;Deployment: engine devices;Deployment: fleet devices'
+            suites: 'Deployment: scripts;Deployment: network mode;Device E2E: engine;Device E2E: fleet'
             timeout: 90
     name: test (${{ matrix.shard.name }})
     timeout-minutes: ${{ matrix.shard.timeout }}
@@ -123,16 +123,14 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: bufbuild/buf-setup-action@v1.50.0
-        if: ${{ matrix.shard.name == 'core' || matrix.shard.name == 'deploy' }}
+        if: ${{ matrix.shard.name == 'core' }}
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
-      # Core validates the whole build; the Linux deployment lab mounts server/dist.
+      # Core validates the whole build. Device labs use dist from the tested image.
       # E2E builds its own web bundle and Storybook/Admin serve sources via Vite.
       - run: pnpm build
         if: ${{ matrix.shard.name == 'core' }}
-      - run: pnpm --filter @hub/server build
-        if: ${{ matrix.shard.name == 'deploy' }}
       # Chromium for the host-side Playwright layers. The runner's background
       # apt timers keep grabbing the dpkg locks the moment they are released,
       # so stop the timers first, wait for the in-flight apt to finish,
@@ -155,14 +153,40 @@ jobs:
         run: |
           docker pull headscale/headscale:0.29.7
           docker pull node:22-bookworm
-      - name: Build compat-lab images
+      # Load the results into Docker for the isolated labs. Only trusted main
+      # runs populate the cache; a missing cache always permits a cold build.
+      - uses: docker/setup-buildx-action@v3
         if: ${{ matrix.shard.name == 'deploy' }}
-        run: |
-          docker build --target runtime -t compat-lab-hub:runtime .
-          docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.device \
-            -t compat-lab-device:ubuntu24 deploy/tests/fixtures/compat-lab
-          docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.fleet-device \
-            -t compat-lab-fleet-device:ubuntu24 deploy/tests/fixtures/compat-lab
+      - name: Build compat-lab Hub
+        if: ${{ matrix.shard.name == 'deploy' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          tags: compat-lab-hub:runtime
+          load: true
+          cache-from: type=gha,scope=compat-lab-hub
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=compat-lab-hub,mode=max,ignore-error=true' || '' }}
+      - name: Build Engine fixture
+        if: ${{ matrix.shard.name == 'deploy' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/tests/fixtures/compat-lab
+          file: deploy/tests/fixtures/compat-lab/Dockerfile.device
+          tags: compat-lab-device:ubuntu24
+          load: true
+          cache-from: type=gha,scope=compat-lab-device
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=compat-lab-device,mode=max,ignore-error=true' || '' }}
+      - name: Build Fleet fixture
+        if: ${{ matrix.shard.name == 'deploy' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/tests/fixtures/compat-lab
+          file: deploy/tests/fixtures/compat-lab/Dockerfile.fleet-device
+          tags: compat-lab-fleet-device:ubuntu24
+          load: true
+          cache-from: type=gha,scope=compat-lab-fleet-device
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=compat-lab-fleet-device,mode=max,ignore-error=true' || '' }}
       - name: Reclaim deploy runner disk
         if: ${{ matrix.shard.name == 'deploy' }}
         run: |
@@ -172,12 +196,15 @@ jobs:
             docker image prune -f
             df -h / /var/lib/docker
           fi
-      - name: Extract Fleet Gateway binaries for both Linux device suites
+      - name: Extract the compiled server and Fleet Gateway from the tested runtime
         if: ${{ matrix.shard.name == 'deploy' }}
         run: |
           bundle=$(mktemp -d "$RUNNER_TEMP/fleet-bin.XXXXXXXX")
           cid=$(docker create compat-lab-hub:runtime)
           trap 'docker rm -v "$cid" >/dev/null' EXIT
+          mkdir -p server/dist
+          docker cp "$cid:/app/server/dist/." server/dist/
+          test -s server/dist/server.js
           docker cp "$cid:/app/fleet-gateway-binaries/." "$bundle/"
           echo "COMPAT_LAB_GATEWAY_BIN_DIR=$bundle" >> "$GITHUB_ENV"
       - name: Runner identity
@@ -364,7 +391,9 @@ jobs:
       # The runner's docker CLI carries no buildx plugin; the cross-build
       # stage needs real BuildKit (cache mounts, $BUILDPLATFORM).
       - uses: docker/setup-buildx-action@v3
+      # Full runs already check Windows PowerShell 5.1 in the native matrix.
       - name: Run Windows connector regressions
+        if: ${{ inputs.windows_only }}
         shell: powershell
         run: ./deploy/tests/fleet-gateway-windows-parser.test.ps1
       - name: Build Windows lab fixtures
@@ -378,7 +407,7 @@ jobs:
       - name: Windows fleet-device suite
         timeout-minutes: 25
         shell: bash
-        run: bash deploy/tests/fleet-device-windows.test.sh
+        run: bash e2e/irl/fleet-device-windows.test.sh
       - name: Upload Windows lab failure stage
         if: failure()
         uses: actions/upload-artifact@v4

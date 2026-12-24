@@ -10,8 +10,6 @@ import { GenericContainer, Network, type StartedNetwork } from 'testcontainers';
 // Windows install over irm|iex. Both containers share one testcontainers
 // network so the client talks to the hub over the real HTTP route with the
 // hub's own hostname as origin.
-const hubImageTag = 'hub-pi-image-e2e:e2e';
-const clientImageTag = 'hub-codex-windows-e2e:e2e';
 const hubPort = 4000;
 
 export interface CodexWindowsEnvironment {
@@ -31,12 +29,12 @@ export interface CodexWindowsEnvironment {
 }
 
 export async function startCodexWindowsEnvironment(): Promise<CodexWindowsEnvironment> {
-  // The hub and client tags are independent images; the tag-keyed map inside
-  // buildSharedImage already serializes and dedupes builds per tag.
-  await Promise.all([
-    buildSharedImage(hubImageTag, 'e2e/pi-image/Dockerfile'),
-    buildSharedImage(clientImageTag, 'e2e/codex-windows/Dockerfile'),
-  ]);
+  // Don't let teardown race a still-running sibling build if one fails.
+  const images = await Promise.allSettled([buildSharedImage('pi-image'), buildSharedImage('codex-windows')]);
+  const [hubImageTag, clientImageTag] = images.map(result => {
+    if (result.status === 'rejected') throw result.reason;
+    return result.value;
+  });
   const network: StartedNetwork = await new Network().start();
   const hub = await new GenericContainer(hubImageTag)
     .withCommand(['bash', '/repo/e2e/codex-windows/hub-entrypoint.sh'])
