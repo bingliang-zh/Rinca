@@ -39,9 +39,9 @@ jobs:
           STORY_FILTER: ${{ inputs.filter }}
         run: |
           if [[ -n "$STORY_FILTER" ]]; then
-            pnpm test:sb:ui --update-vis "$STORY_FILTER"
+            pnpm test:sb:ui --update-goldens "$STORY_FILTER"
           else
-            pnpm test:sb:ui --update-vis
+            pnpm test:sb:ui --update-goldens
           fi
       - name: Commit updated baselines
         run: |

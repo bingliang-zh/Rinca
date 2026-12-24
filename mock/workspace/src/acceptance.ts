@@ -23,13 +23,13 @@ export async function runnerViewport(width: number, height: number): Promise<voi
   if (underRunner) await (await browser()).page.viewport(width, height);
 }
 
-// Responsive stories can opt into the same viewport for both screenshot
-// suites. Ordinary previews and stories that only resize native tests keep
-// their existing viewport.
-export async function screenshotViewport(width: number, height: number): Promise<void> {
-  if (underRunner) await runnerViewport(width, height);
-  else await (window as Window & { __hubScreenshotViewport?: (width: number, height: number) => Promise<void> })
-    .__hubScreenshotViewport?.(width, height);
+export const screenshotViewport = runnerViewport;
+
+// Use a viewport only when placement relative to the shell is part of the test.
+export async function capturePage(name: string, width = 1280, height = 800) {
+  if (!underRunner) return;
+  const { visPage } = await import('./visScreenshot');
+  await visPage(name, width, height);
 }
 
 /* The story queries are written against the shipped markup, so a missing node

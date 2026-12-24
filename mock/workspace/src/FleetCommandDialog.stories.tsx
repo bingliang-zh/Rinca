@@ -1,7 +1,7 @@
 import { userEvent, within } from 'storybook/test';
 import ConnectDialog from '../../../web/app/src/fleet/views/ConnectDialog';
 import { LangProvider } from '../../../web/app/src/i18n/i18n';
-import { captureInRunner, screenshotViewport } from './acceptance';
+import { captureInRunner, capturePage, screenshotViewport } from './acceptance';
 
 export default { title: 'App/Fleet/Command dialog' };
 
@@ -27,6 +27,7 @@ export const Enroll = {
     await within(document.body).findByRole('dialog');
     await within(document.body).findByDisplayValue(/token=/);
     await captureInRunner('[data-modal]', 'fleet-enroll-command');
+    await capturePage('viewport');
   },
 };
 
@@ -39,5 +40,6 @@ export const UpgradeNarrow = {
     await captureInRunner('[data-modal]', 'fleet-upgrade-command-narrow');
     await userEvent.click(await within(document.body).findByRole('button', { name: 'Windows' }));
     await captureInRunner('[data-modal]', 'fleet-upgrade-windows-command-narrow');
+    await capturePage('viewport', 380, 700);
   },
 };

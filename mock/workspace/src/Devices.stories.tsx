@@ -3,7 +3,7 @@ import { expect as storyExpect, userEvent, waitFor, within } from 'storybook/tes
 import WorkspacePreview from './WorkspacePreview.tsx';
 import { LangProvider } from '../../../web/app/src/i18n/i18n';
 import ConnectDialog from '../../../web/app/src/fleet/views/ConnectDialog.tsx';
-import { captureInRunner, runnerViewport } from './acceptance';
+import { captureInRunner, capturePage, runnerViewport } from './acceptance';
 
 type Args = ComponentProps<typeof WorkspacePreview>;
 
@@ -119,6 +119,7 @@ export const EnrollDeviceModal = {
     await captureInRunner(dialog, 'devices-connect-modal-default');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Windows' }));
     await captureInRunner(dialog, 'devices-connect-modal-windows');
+    await capturePage('viewport');
   },
   parameters: { controls: { disable: true } },
 };

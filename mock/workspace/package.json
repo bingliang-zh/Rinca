@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test src/tree.test.js src/views/kanbanLayout.test.js src/storybookFixtures.test.js src/storybookAgentApi.test.js scripts/storybook-review-helpers.test.mjs scripts/llm-call-manager.test.mjs scripts/storybook-model.test.mjs scripts/storybook-ui-validation.test.mjs",
+    "test": "node --test src/tree.test.js src/views/kanbanLayout.test.js src/storybookFixtures.test.js src/storybookAgentApi.test.js scripts/storybook-review-helpers.test.mjs scripts/llm-call-manager.test.mjs scripts/storybook-model.test.mjs scripts/storybook-ui-validation.test.mjs scripts/capture-viewport.test.mjs",
     "storybook": "storybook dev -p 6006 --host 127.0.0.1 --no-open --ci",
     "build-storybook": "storybook build",
     "typecheck": "tsc -p tsconfig.json",

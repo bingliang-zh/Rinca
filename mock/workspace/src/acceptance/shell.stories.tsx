@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import WorkspacePreview from '../WorkspacePreview.tsx';
 import { expect, waitFor, within } from 'storybook/test';
-import { browser, captureInRunner, frame, one, openView, runnerViewport, settle, withAppearance } from '../acceptance';
+import { browser, captureInRunner, capturePage, frame, one, openView, runnerViewport, settle, withAppearance } from '../acceptance';
 
 /* The workspace inside the product: the Hub shell's own border language, the
    app's two appearances, both languages, and the compact layout that replaces
@@ -22,6 +22,7 @@ export const HubShellSharesOneBorderLanguage = {
     await waitFor(() => expect(document.querySelector('[data-device-id]')).toBeTruthy());
     await settle();
     await captureInRunner('[data-layout]', 'shell-hub');
+    await capturePage('viewport');
   },
 };
 
@@ -75,6 +76,7 @@ export const CompactLayoutUsesFooterWithoutFrame = {
     await waitFor(() => expect(document.querySelector('[data-session-open]')).toBeTruthy());
     await settle();
     await captureInRunner('[data-layout]', 'shell-compact-footer');
+    await capturePage('viewport');
   },
 };
 

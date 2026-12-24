@@ -15,21 +15,16 @@ case "${1:-}" in
     shift
     command=(node scripts/storybook-ai-test.mjs --native-only --update-goldens)
     export_dirs=(__baselines__)
-    if [[ ${1:-} == --create-missing-vis ]]; then
+    if [[ $# == 1 && $1 != -* ]]; then
+      command=(pnpm exec vitest run --project storybook --update "$1")
       shift
-      command=(env VITE_VIS_CREATE=1 "${command[@]}")
     fi ;;
-  --vis|--create-missing-vis|--update-vis)
-    mode=$1; shift
+  --vis)
+    shift
     command=(pnpm exec vitest run --project storybook)
     export_dirs=()
-    case "$mode" in
-      --update-vis) command+=(--update); export_dirs=(__baselines__) ;;
-      --create-missing-vis) command=(env VITE_VIS_CREATE=1 "${command[@]}"); export_dirs=(__baselines__) ;;
-    esac
-    command+=("$@")
-    set -- ;;
-  *) echo 'Usage: test:sb:ui [--update-goldens [--create-missing-vis] | {--vis|--create-missing-vis|--update-vis} [story filter]]' >&2; exit 2 ;;
+    if [[ $# == 1 && $1 != -* ]]; then command+=("$1"); shift; fi ;;
+  *) echo 'Usage: test:sb:ui [--update-goldens [story filter] | --vis [story filter]]' >&2; exit 2 ;;
 esac
 [[ $# == 0 ]] || { echo 'Unexpected arguments to test:sb:ui' >&2; exit 2; }
 
