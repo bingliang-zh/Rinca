@@ -63,3 +63,4 @@ Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Princi
 Start-ScheduledTask -TaskName $name
 & $binary desktop-enroll
 if ($LASTEXITCODE) { throw 'Could not finish enrollment. Retry the same command.' }
+Write-Host 'Enrollment successful. Hardware monitoring is enabled.'

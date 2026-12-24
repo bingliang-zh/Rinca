@@ -19,9 +19,12 @@ Admin returns Bash (Linux/macOS) and PowerShell (Windows) commands sharing
 one enrollment. Desktop installers verify the artifact SHA-256, keep private
 state under `~/.hub-engine-daemon-desktop`, and run at user login via a
 LaunchAgent or scheduled task. Both support auth-on pairings and auth-off LAN
-without storing the install token. Report `macOS` or `Windows` and profile
-`desktop`. Discover the loopback OpenAI-compatible engine on port 8080
-(`HUB_ENGINE_LOCAL_PORT` override); absent a model, default to monitor-only.
+without storing the install token. Report `macOS` or `Windows`. Linux, Windows
+and macOS start inference-capable but idle unless explicitly monitor-only.
+Never infer a backend from a port, hostname or device family. Only configured
+LLM services provide routes. Before inventory the service Skill asks whether
+to search a specific directory (default No); only an explicit Yes and a
+confirmed path permit a scoped read-only search.
 Agent binaries must not embed an operator's home directory. Resolve default
 enrollment and hardware-control paths relative to the runtime user's home,
 retaining the existing relative service paths. Explicit environment paths take
@@ -42,8 +45,7 @@ the single device token (63). Each Hub pairing gets one such connection and
 one device token; the listener's bearer credential is the provider API key of
 the pairing's self-host endpoint, a distinct trust domain.
 
-Engine traffic stays on loopback (Strata and Basalt on 8080, Rebecca
-TensorFold on 8889, Spark TensorFold on 8080). Engine-device enrollment does
+Engine traffic stays on configured loopback origins. Engine-device enrollment does
 not register a Fleet device and does not install a fleet gateway.
 
 On an auth-on Hub, the served installer requires an address from the default
@@ -79,27 +81,8 @@ the current connection. They inherit the parent address, scope and credential,
 with a `/services/<service>` path. Stopping a worker does not reassign IDs.
 The existing model selector and duplicate-model rules still apply.
 
-Without a manual configuration, the agent's `GetStatus.modes` is the selectable catalog; the agent validates
-`SetMode`. Rebecca offers `strata`, `strata-comfyui`, `tensorfold`, and
-`basalt`; Spark offers `glm` and `dsv41`. The profile table supplies model
-facts, dialects and telemetry. Verified transitions update the profile in
-process; a failed switch rolls back. The process reconciles the profile from
-observed state on startup and retries while no profile is active. The first
-active profile starts the background inference sampler. A profile change
-retargets sampling and clears the old sample and rates; an in-flight sample
-from the old profile must not populate `/metrics` for the new profile.
-Unknown rate or running bases in the shared metrics response are JSON `null`,
-not empty strings. The active engine profile supplies the inference backend's
-stable wire ID and optional human-readable `backend_label`; the Hub forwards
-that label to the card instead of maintaining an engine-name table. Basalt
-reports `backend: "basalt"` and `backend_label: "Basalt"`.
-
-The v1 `mode` enum fields keep their original field numbers and meanings.
-New agents publish both `mode` (for original modes) and the additive
-`mode_id`; they accept either request form. New Hubs use `mode_id` with a
-catalog-capable agent and the original enum with a legacy agent. A legacy
-Hub cannot select modes that did not exist at its release. An agent from the
-unreleased string-only branch must be upgraded along with its Hub.
+Without configured services, the daemon publishes no controls and returns
+503 for authenticated inference while keeping the readiness route available.
 
 ## Enrollment lifecycle
 
@@ -120,19 +103,20 @@ asks a human to install or log into Tailscale. Hubs that
 do not manage Headscale must run auth-off (trusted-LAN); an authenticated
 Hub without a managed Headscale is a configuration error (63).
 
-On the device,
-the installer asks the operator to select `rebecca` or `spark` independently of
-the hostname, unless `HUB_ENGINE_HOST` is already set. Non-interactive
-installs require that variable; an unsupported profile fails locally without
-consuming the token. The installer also prompts for the display name; Enter
-accepts the short hostname. Without a terminal, the installer uses the short
-hostname unless `HUB_ENGINE_DEVICE_NAME` is provided. The enrolled name
+No installer asks for a hardware family. Memory architecture is independent:
+`HARDWARE_MEMORY_ARCHITECTURE` may override automatic detection (`unified`
+on Apple Silicon and known unified Linux hardware, otherwise `host-only`).
+All installers are noninteractive. Monitoring starts by default. The display
+name defaults to the hostname; optional `deviceName` in `engine-services.json`
+overrides it on each live connection (1–120 characters, no control characters).
+A name-only file needs `version: 1` but no service entries. Removing the override
+restores the original name. This changes only the device and its endpoint label. The enrolled name
 is admin-only display metadata (63): shown in Admin and used for the self-host
 endpoint record, never exposed in user-facing model catalogs. The
 installer checks the host configuration and verifies the local service before
 enrolling.
-The device sends its configured profile in `POST /engine/enroll`; the
-Hub records the reported ID for display only, not for configuring the device.
+New devices omit `profile` in `POST /engine/enroll`; the Hub accepts legacy
+IDs for display only.
 The Hub mints the single device token and returns it once for the daemon's
 credentials file; the pairing's provider API key is generated by the daemon
 and declared once at enroll (63). The daemon
@@ -180,22 +164,8 @@ pairing (63). The initial command needs Bash and curl or Windows PowerShell 5.1.
 continues to use the embedded node and never touches the host's Tailscale
 client.
 
-Managed registration verifies models and inference telemetry locally, and
-probes whether mode control is operable, before committing the registration
-and creating a pairing-owned card. Control is not published merely because enrollment succeeded or sudo exists.
-After enrollment, the Hub automatically grants mode control when the authenticated
-device announces a usable control surface; Admin can revoke that grant per device
-(63). The local probe only decides whether automatic granting can ever succeed. The Spark profile
-publishes mode controls only if both supported units and non-interactive
-permissions for their configured operations are available. Rebecca also
-checks its user units, writable and valid Strata reserve configuration,
-ComfyUI container access and unattended Breeze permissions when that unit
-is installed. These checks don't start or stop an inference service. When the
-necessary checks fail, the daemon uses the discovered fixed inference profile
-without mounting the control service.
-When local model discovery is ambiguous, rerun with `HUB_ENGINE_STATIC_PROFILE`
-set to the intended known inference profile. Existing manual targets are not
-migrated. A verified pairing can override the live card as described below.
+Managed registration needs no running model. The Hub grants control when
+an authenticated device announces configured services; Admin can revoke it (63).
 
 After local readiness, a failed Hub check retains the prepared service and
 managed node. The same enrollment command can resume on the original Hub and
@@ -247,15 +217,14 @@ config, and do not guess replacements by hostname, profile, or display name.
 With no unambiguous match, create a pairing-owned card. No Fleet or device-side
 Admin login is involved.
 
-Enrollment finalize runs no inbound Hub probe: the daemon proves its engine
-profile and telemetry locally (the installer's readiness loop), and from the
+Enrollment finalize runs no inbound Hub probe: the daemon verifies local
+listener readiness without a model, and from the
 first dial onward the Hub re-validates fresh, contract-conformant snapshots on
 the device-initiated connection — a device that cannot deliver them simply
 reads as offline. The installer reports completion when the Hub accepts the
 enrollment and returns the device token. The flow never triggers a mode
-switch. First-time interactive setup asks whether to run an inference engine
-or enroll a monitor-only worker, using the same Hub-issued command in either
-case. An explicitly selected monitor-only worker has no inference endpoint
+switch. No usage prompt is shown. An explicitly restricted worker
+(`HUB_ENGINE_MONITOR_ONLY=1` or a saved worker checkpoint) has no inference endpoint
 and no data plane on any network: it declares no base URL and no
 provider API key, so it neither needs a tailnet-capable network nor serves a
 LAN listener — the mode binding never forces a data plane on it. Its
@@ -270,13 +239,8 @@ node, without affecting the engine or unrelated registrations.
 
 ### Enable control on an existing pairing
 
-Admin flips the control capability bit on the device row (63) and the Hub
-sends an enable-control instruction over the daemon's existing connection.
-The daemon checks the installed engine and permissions without starting or
-stopping any engine. It may restart the daemon itself
-when graduating a fixed engine profile to an observed, controllable profile.
-No package for an inference engine is installed and no sudo policy is changed.
-A missing dependency is reported without changing the pairing.
+Add services to the watched configuration (24). The daemon announces them
+without a restart or re-enrollment. No package or sudo policy is changed.
 
 Before publishing control, the Hub requires the Admin grant, then verifies
 read-only control status over the pairing's authenticated connection. It

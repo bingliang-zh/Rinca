@@ -43,10 +43,11 @@ type engineAnnouncement struct {
 }
 
 type hardwareSurfaces struct {
-	engines []engineAnnouncement
-	monitor http.Handler // nil on a host whose collector is unavailable
-	control http.Handler // nil without the control role
-	live    *serviceRuntime
+	deviceName string
+	engines    []engineAnnouncement
+	monitor    http.Handler // nil on a host whose collector is unavailable
+	control    http.Handler // nil without the control role
+	live       *serviceRuntime
 }
 
 func (s hardwareSurfaces) current() (hardwareSurfaces, <-chan struct{}) {
@@ -56,7 +57,19 @@ func (s hardwareSurfaces) current() (hardwareSurfaces, <-chan struct{}) {
 	live := s.live
 	live.mu.RLock()
 	defer live.mu.RUnlock()
+	s.deviceName = live.deviceName
+	if s.deviceName == "" {
+		hostname, _ := os.Hostname()
+		if enginePlatform() == "Linux" {
+			hostname, _, _ = strings.Cut(hostname, ".")
+		}
+		s.deviceName = env("HUB_ENGINE_DEVICE_NAME", hostname)
+	}
 	s.engines = live.engines
+	if s.engines == nil {
+		// An explicit empty catalog distinguishes idle devices from legacy agents.
+		s.engines = []engineAnnouncement{}
+	}
 	s.control = nil
 	if live.control != nil {
 		s.control = http.HandlerFunc(live.serveControl)
@@ -67,7 +80,7 @@ func (s hardwareSurfaces) current() (hardwareSurfaces, <-chan struct{}) {
 func (s hardwareSurfaces) announce(ctx context.Context, conn *websocket.Conn) (<-chan struct{}, error) {
 	current, changed := s.current()
 	return changed, sendFrame(ctx, conn, map[string]any{
-		"v": 1, "type": "event", "op": "engine.capabilities",
+		"v": 1, "type": "event", "op": "engine.capabilities", "deviceName": current.deviceName,
 		"monitor": current.monitor != nil, "control": current.control != nil, "engines": current.engines,
 	})
 }
@@ -379,7 +392,7 @@ func connectURL(hubURL string) (string, error) {
 // fleetGatewayRevision publishes a stable device revision on the shared event
 // plane, derived from immutable local identity, never from per-session data.
 func fleetGatewayRevision() string {
-	seed := os.Getenv("HUB_ENGINE_HOST") + "\x00" + os.Getenv("HUB_ENGINE_STATIC_PROFILE") + "\x00" + os.Getenv("HUB_ENGINE_PAIRINGS_DIR")
+	seed := "engine-services-v1\x00" + os.Getenv("HUB_ENGINE_PAIRINGS_DIR")
 	digest := sha256.Sum256([]byte(seed))
 	return fmt.Sprintf("%x", digest)
 }

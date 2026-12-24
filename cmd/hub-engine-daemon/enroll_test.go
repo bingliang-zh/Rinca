@@ -21,7 +21,7 @@ func TestEnrollStoresTheHubGeneratedDeviceToken(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&submitted); err != nil {
 				t.Errorf("unreadable enrollment body: %v", err)
 			}
-			if submitted.DataPlane.Token != dataToken || submitted.Hostname != "actual-host" || submitted.Profile != "spark" {
+			if submitted.DataPlane.Token != dataToken || submitted.Hostname != "actual-host" {
 				t.Errorf("unexpected registration: %+v", submitted)
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -39,7 +39,7 @@ func TestEnrollStoresTheHubGeneratedDeviceToken(t *testing.T) {
 	}))
 	defer hub.Close()
 	dir := t.TempDir()
-	target := enrollTarget{HubURL: hub.URL, StateFile: filepath.Join(dir, "state.json"), Hostname: "actual-host", Platform: "Linux", Profile: "spark"}
+	target := enrollTarget{HubURL: hub.URL, StateFile: filepath.Join(dir, "state.json"), Hostname: "actual-host", Platform: "Linux"}
 	target.DataPlane = &enrollDataPlane{Token: dataToken}
 	accepted, err := Enroll(target)
 	if err != nil || accepted != deviceToken {
@@ -67,7 +67,7 @@ func TestEnrollRejectsMissingOrOversizedDeviceToken(t *testing.T) {
 		_, _ = w.Write([]byte(`{"device_token":"too-short"}`))
 	}))
 	defer hub.Close()
-	target := enrollTarget{HubURL: hub.URL, StateFile: filepath.Join(t.TempDir(), "state.json"), Profile: "spark"}
+	target := enrollTarget{HubURL: hub.URL, StateFile: filepath.Join(t.TempDir(), "state.json")}
 	if _, err := Enroll(target); err == nil {
 		t.Fatal("an invalid device token must not be accepted")
 	}
@@ -97,7 +97,7 @@ func TestEnrollRetriesReadinessBeforeConsumingTheToken(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"device_token": deviceToken})
 	}))
 	defer hub.Close()
-	target := enrollTarget{HubURL: hub.URL, StateFile: filepath.Join(t.TempDir(), "state.json"), Profile: "spark"}
+	target := enrollTarget{HubURL: hub.URL, StateFile: filepath.Join(t.TempDir(), "state.json")}
 	if accepted, err := Enroll(target); err != nil || accepted != deviceToken {
 		t.Fatalf("Enroll = %q, %v", accepted, err)
 	}
@@ -108,16 +108,12 @@ func TestEnrollRetriesReadinessBeforeConsumingTheToken(t *testing.T) {
 	}
 }
 
-func TestEnrollmentRequiresAProfileBeforeConsumingTheToken(t *testing.T) {
+func TestEnrollmentRequiresStateDirectoryBeforeConsumingTheToken(t *testing.T) {
 	hub := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
-		t.Error("enrollment must not POST before resolving a local profile")
+		t.Error("enrollment must not POST without a writable state directory")
 	}))
 	defer hub.Close()
 	target := enrollTarget{HubURL: hub.URL, StateFile: filepath.Join(t.TempDir(), "missing", "state.json"), Hostname: "actual-host", Platform: "Linux"}
-	if _, err := Enroll(target); err == nil || !strings.Contains(err.Error(), "HUB_ENGINE_HOST") {
-		t.Fatalf("enrollment must require a local profile: %v", err)
-	}
-	target.Profile = "spark"
 	if _, err := Enroll(target); err == nil {
 		t.Fatal("enrollment must not consume a token without a writable state dir")
 	}
@@ -194,7 +190,7 @@ func TestEnrollPersistsThePublishedDialAddressAndUsesItForDeviceTraffic(t *testi
 	}))
 	defer dial.Close()
 	dir := t.TempDir()
-	target := enrollTarget{HubURL: bootstrap.URL, StateFile: filepath.Join(dir, "state.json"), Profile: "spark",
+	target := enrollTarget{HubURL: bootstrap.URL, StateFile: filepath.Join(dir, "state.json"),
 		DataPlane: &enrollDataPlane{BaseURL: "http://100.64.0.9:8192", Token: "inference-credential"}}
 	if _, err := Enroll(target); err != nil {
 		t.Fatalf("Enroll: %v", err)
@@ -255,7 +251,7 @@ func TestMonitorOnlyEnrollmentOmitsTheDataPlaneEntirely(t *testing.T) {
 	}))
 	defer hub.Close()
 	target := enrollTarget{HubURL: hub.URL, StateFile: filepath.Join(t.TempDir(), "state.json"),
-		Profile: "spark", MonitorOnly: true}
+		MonitorOnly: true}
 	if _, err := Enroll(target); err != nil {
 		t.Fatalf("Enroll: %v", err)
 	}

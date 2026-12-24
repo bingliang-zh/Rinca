@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -15,11 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
-
-	"github.com/bingliang-zh/Rinca/internal/devicecompat"
 )
 
 func enginePlatform() string {
@@ -37,7 +33,6 @@ func enginePlatform() string {
 type desktopConfig struct {
 	Managed                bool
 	Name, Services, Memory string
-	LocalPort              int
 	MonitorOnly            bool
 	// Plain LAN installations have a single Hub and a replayable checkpoint.
 	Hub, Bind   string
@@ -78,7 +73,7 @@ func desktopServicesHint(root, origin string) string {
 	if os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1" || os.Getenv("HUB_ENGINE_SERVICES_CONFIG") != "" {
 		return ""
 	}
-	return fmt.Sprintf("Service menu not configured: give your LLM assistant %s/engine/services/SKILL.md on this host to create %s.", strings.TrimRight(origin, "/"), desktopServicesPath(root))
+	return fmt.Sprintf("Service menu not configured: give your LLM assistant %s/engine/services/SKILL.md on this host to create %s. Set deviceName there for an optional display name.", strings.TrimRight(origin, "/"), desktopServicesPath(root))
 }
 
 func newDesktopConfig(root string, managed bool) (desktopConfig, error) {
@@ -88,15 +83,11 @@ func newDesktopConfig(root string, managed bool) (desktopConfig, error) {
 	}
 	cfg := desktopConfig{
 		Managed: managed, Name: env("HUB_ENGINE_DEVICE_NAME", hostname),
-		Memory: "host-only", Services: os.Getenv("HUB_ENGINE_SERVICES_CONFIG"),
+		Memory: memoryArchitecture(), Services: os.Getenv("HUB_ENGINE_SERVICES_CONFIG"),
 		MonitorOnly: os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1",
 	}
-	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
-		cfg.Memory = "unified"
-	}
-	cfg.LocalPort, err = strconv.Atoi(env("HUB_ENGINE_LOCAL_PORT", "8080"))
-	if err != nil || cfg.LocalPort < 1 || cfg.LocalPort > 65535 || cfg.LocalPort == 8192 {
-		return cfg, errors.New("invalid HUB_ENGINE_LOCAL_PORT")
+	if cfg.Memory != "host-only" && cfg.Memory != "unified" {
+		return cfg, errors.New("invalid HARDWARE_MEMORY_ARCHITECTURE")
 	}
 	if !cfg.MonitorOnly {
 		services, err := cfg.servicesPath(root)
@@ -183,11 +174,10 @@ func configureDesktop(root, action string) error {
 		}
 	}
 	settings := map[string]string{
-		"HUB_ENGINE_HOST": "desktop", "HUB_ENGINE_PORT": "8192",
+		"HUB_ENGINE_PORT":              "8192",
 		"HUB_ENGINE_DEVICE_NAME":       cfg.Name,
 		"HUB_ENGINE_MONITOR_ONLY":      "0",
 		"HUB_ENGINE_SERVICES_CONFIG":   services,
-		"HUB_ENGINE_LOCAL_PORT":        strconv.Itoa(cfg.LocalPort),
 		"HARDWARE_MEMORY_ARCHITECTURE": cfg.Memory,
 		"HUB_ENGINE_PAIRINGS_DIR":      "",
 	}
@@ -285,21 +275,4 @@ func signalDesktopReady() {
 	if err := writePrivate(filepath.Join(root, "lan-ready"), []byte("ready")); err != nil {
 		log.Fatal(err)
 	}
-}
-
-func desktopEngine(active func() bool) (*devicecompat.Engine, error) {
-	port, err := strconv.Atoi(os.Getenv("HUB_ENGINE_LOCAL_PORT"))
-	if err != nil || port < 1 || port > 65535 || port == 8192 {
-		return nil, errors.New("invalid desktop engine port")
-	}
-	engine := devicecompat.NewEngine(port)
-	go func() {
-		for {
-			if active() {
-				engine.Discover(context.Background())
-			}
-			time.Sleep(5 * time.Second)
-		}
-	}()
-	return engine, nil
 }

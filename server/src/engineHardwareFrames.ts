@@ -185,12 +185,31 @@ export function attachEngineHardware(
         if (typeof frame.monitor === 'boolean' && typeof frame.control === 'boolean') {
           connection.monitorCapable = frame.monitor;
           const db = getDb();
+          // Only the authenticated device can update its display labels. Older
+          // agents omit deviceName; never infer identity from a supplied name.
+          const name = frame.deviceName;
+          if (typeof name === 'string' && name && name === name.trim() && name.length <= 240
+            && [...name].length <= 120 && !/\p{Cc}/u.test(name)) {
+            db.exec('SAVEPOINT engine_label');
+            try {
+              const renamed = db.prepare(`UPDATE engine_devices SET name = ? WHERE id = ?
+                AND token_hash IS NOT NULL AND name <> ?`).run(name, deviceId, name);
+              if (renamed.changes) db.prepare('UPDATE self_host_endpoints SET name = ?, updated_at = ? WHERE id = ?')
+                .run(name, Date.now(), engineEndpointId(deviceId));
+            } catch (error) {
+              db.exec('ROLLBACK TO engine_label');
+              throw error;
+            } finally {
+              db.exec('RELEASE engine_label');
+            }
+          }
           // Enrollment is authoritative: monitor-only devices have no data
           // plane and cannot opt into control by announcing an older capability.
           connection.controlCapable = frame.control && !!db.prepare(`SELECT 1 FROM engine_devices
             WHERE id = ? AND hardware_origin IS NOT NULL`).get(deviceId);
           const previousEngines = connection.engines;
-          connection.engines = connection.controlCapable ? readEngines(frame.engines) : undefined;
+          const idle = Array.isArray(frame.engines) && frame.engines.length === 0;
+          connection.engines = connection.controlCapable || idle ? readEngines(frame.engines) : undefined;
           if (previousEngines || connection.engines) {
             const parent = engineEndpointId(deviceId);
             clearSelfHostEndpointCatalog(parent);

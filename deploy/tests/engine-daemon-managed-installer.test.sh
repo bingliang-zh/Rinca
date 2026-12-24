@@ -55,7 +55,7 @@ if [[ $1 == discover ]]; then
   echo called >> "$HOME/discovery.log"
   exit 1
 fi
-[[ $HUB_ENGINE_HOST == spark && $HUB_ENGINE_DEVICE_NAME == managed-spark ]]
+[[ $HUB_ENGINE_DEVICE_NAME == managed-spark ]]
 [[ $HUB_ENGINE_MONITOR_ONLY == "${EXPECTED_MONITOR_ONLY:-0}" ]]
 pairing="$HUB_ENGINE_PAIRINGS_DIR/$HUB_ENGINE_HUB_INSTANCE_ID"
 case "$1" in
@@ -81,7 +81,7 @@ case "$1" in
 esac
 SH
 chmod +x "$FAKE_AGENT"
-export HUB_ENGINE_HOST=spark HUB_ENGINE_STATIC_PROFILE=tensorfold-glm
+export HARDWARE_MEMORY_ARCHITECTURE=unified
 export HUB_ENGINE_HUB_URL=https://hub.example.test HUB_HEADSCALE_LOGIN_URL=https://headscale.example.test
 export HUB_ENGINE_HUB_INSTANCE_ID=acf948b8-595e-42bb-b18e-0be35646ec45
 export HUB_ENGINE_ENROLLMENT_ID=0899c63e-eded-4016-9b04-48e3752d72bb
@@ -93,7 +93,8 @@ for phase in binary host-config grant service-start join readiness; do
   [[ -f "$HOME/dropped" ]]
   bash "$ROOT/server/engine/managed-enroll.sh"
   root="$HOME/.hub-engine-daemon-managed"
-  [[ -f "$root/pairings/$HUB_ENGINE_HUB_INSTANCE_ID/enrolled" ]]
+  [[ -f "$root/pairings/$HUB_ENGINE_HUB_INSTANCE_ID/enrolled" && ! -e "$HOME/discovery.log" ]]
+  grep -qx 'HARDWARE_MEMORY_ARCHITECTURE=unified' "$root/runtime.env"
   [[ $(wc -l < "$HOME/admissions") == 1 && $(wc -l < "$HOME/joins") == 1 ]]
   [[ -f "$HOME/.config/systemd/user/hub-engine-daemon-managed.service" ]]
   ! grep -q tailscale "$HOME/systemctl.log"
@@ -130,18 +131,17 @@ cmp -s "$FAKE_AGENT" "$root/hub-engine-daemon"
 [[ $(grep -c '^--user restart hub-engine-daemon-managed.service$' "$HOME/systemctl.log") == 1 ]]
 [[ ! -e "$root/daemon-restart-pending" ]]
 
-# Run exactly as curl | bash does: the script is on stdin, while selections
-# arrive on its controlling terminal. This host has no loopback engine.
+# Explicit worker restrictions persist without questions on the terminal.
 export HOME="$TMP/interactive-worker"
 mkdir "$HOME"
-log=$(printf '%s\n' 2 spark | HUB_ENGINE_HOST= HUB_ENGINE_STATIC_PROFILE= HUB_ENGINE_MONITOR_ONLY= EXPECTED_MONITOR_ONLY=1 \
+log=$(printf 'unexpected\n' | HUB_ENGINE_MONITOR_ONLY=1 EXPECTED_MONITOR_ONLY=1 \
   python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
   bash -c 'bash -s < "$1"' _ "$ROOT/server/engine/managed-enroll.sh")
-[[ "$log" == *'Monitor only (worker)'*'Device profile (rebecca or spark):'* ]]
+[[ "$log" != *'Device usage'* && "$log" != *'Device profile'* ]]
 root="$HOME/.hub-engine-daemon-managed"
 grep -qx 'HUB_ENGINE_MONITOR_ONLY=1' "$root/runtime.env"
 [[ ! -e "$HOME/discovery.log" && -f "$root/pairings/$HUB_ENGINE_HUB_INSTANCE_ID/enrolled" ]]
-HUB_ENGINE_HOST= HUB_ENGINE_STATIC_PROFILE= HUB_ENGINE_MONITOR_ONLY= EXPECTED_MONITOR_ONLY=1 \
+HUB_ENGINE_MONITOR_ONLY= EXPECTED_MONITOR_ONLY=1 \
   python3 -c 'import os, sys; os.setsid(); os.execvp("bash", ["bash", sys.argv[1]])' "$ROOT/server/engine/managed-enroll.sh"
 [[ $(wc -l < "$HOME/downloads") == 1 && ! -e "$HOME/discovery.log" ]]
 

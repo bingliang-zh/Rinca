@@ -1,17 +1,5 @@
-// Command hub-engine-daemon is the single device agent: one binary, one unit,
-// three modules.
-//
-//   - compat   :8192  data plane — hub inference and detection traffic,
-//     translated per engine by internal/devicecompat; per-hub bearer tokens
-//   - control  :8192  control plane — the Connect surface
-//     /hub.hardware.control.v1.HardwareControlService; its own token
-//   - monitor  :8192  read-only telemetry —
-//     /hub.hardware.monitor.v1.HardwareMonitorService; its own token
-//
-// The route namespaces and token secrets keep the three surfaces apart even
-// though they share one listener. The control module owns mode transitions and
-// writes the compat module's active profile in process after every verified
-// switch and at startup reconciliation; compat itself persists nothing.
+// Command hub-engine-daemon reports hardware and configured services over the
+// device dialer. Only explicitly configured engines serve inference on :8192.
 package main
 
 import (
@@ -35,7 +23,6 @@ import (
 	monitorv1 "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1"
 	monitorv1connect "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1/monitorv1connect"
 
-	"github.com/bingliang-zh/Rinca/internal/devicecompat"
 	"github.com/bingliang-zh/Rinca/internal/hardwaremonitor"
 )
 
@@ -195,9 +182,6 @@ func main() {
 		case "enroll":
 			runEnrollCLI()
 			return
-		case "discover":
-			runDiscoverCLI()
-			return
 		case "hub-link":
 			runHubLinkCLI()
 			return
@@ -216,9 +200,10 @@ func main() {
 			}
 			fmt.Println("Service configuration is valid; no commands were run.")
 			return
+		default:
+			log.Fatal("unknown hub-engine-daemon command")
 		}
 	}
-	host := devicecompat.HostID(env("HUB_ENGINE_HOST", "rebecca"))
 	port := env("HUB_ENGINE_PORT", "8192")
 
 	validator, err := protovalidate.New()
@@ -227,7 +212,7 @@ func main() {
 	}
 	pairingsDir := os.Getenv("HUB_ENGINE_PAIRINGS_DIR")
 	monitorOnly := os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1"
-	surfaces, err := engineSurfaces(host, monitorOnly, validator)
+	surfaces, err := engineSurfaces(monitorOnly, validator)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -293,7 +278,7 @@ func main() {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		signalDesktopReady()
-		log.Printf("hub-engine-daemon host=%s running in monitor-only mode", host)
+		log.Print("hub-engine-daemon running in monitor-only mode")
 		<-ctx.Done()
 		return
 	}
@@ -303,13 +288,13 @@ func main() {
 	}
 	signalDesktopReady()
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	log.Printf("hub-engine-daemon host=%s listening on :%s (control+monitor+data)", host, port)
+	log.Printf("hub-engine-daemon listening on :%s (data)", port)
 	if err := server.Serve(listener); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func engineSurfaces(host devicecompat.HostID, monitorOnly bool, validator protovalidate.Validator) (compatSurfaces, error) {
+func engineSurfaces(monitorOnly bool, validator protovalidate.Validator) (compatSurfaces, error) {
 	monitorConfig, err := environmentConfig()
 	if err != nil {
 		return compatSurfaces{}, err
@@ -323,66 +308,19 @@ func engineSurfaces(host devicecompat.HostID, monitorOnly bool, validator protov
 		return surfaces, nil
 	}
 	path := servicesWatchPath()
-	if path == "" {
-		surfaces.data, err = readOnlyEngine(host, func() bool { return true })
-		return surfaces, err
-	}
 	unified := monitorConfig.MemoryArchitecture == monitorv1.MemoryArchitecture_MEMORY_ARCHITECTURE_UNIFIED
-	role := controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA
-	if host == devicecompat.HostSpark {
-		role = controlv1.ControllerRole_CONTROLLER_ROLE_SPARK_HEAD
+	live := newServiceRuntime(path, unified, memoryReader(hardwaremonitor.NewCollector(monitorConfig), unified), nil, controlv1.ControllerRole_CONTROLLER_ROLE_SERVICES, validator)
+	if path != "" {
+		ctx := context.Background()
+		live.reload(ctx)
+		go live.watch(ctx)
 	}
-	live := newServiceRuntime(path, unified, memoryReader(hardwaremonitor.NewCollector(monitorConfig), unified), nil, role, validator)
-	ctx := context.Background()
-	live.reload(ctx)
-	live.fallback, err = readOnlyEngine(host, func() bool {
-		live.mu.RLock()
-		defer live.mu.RUnlock()
-		return live.manager == nil
-	})
-	if live.manager == nil && err != nil {
-		return compatSurfaces{}, err
-	}
-	go live.watch(ctx)
 	surfaces.data, surfaces.live = live, live
 	return surfaces, nil
 }
 
-func readOnlyEngine(host devicecompat.HostID, active func() bool) (http.Handler, error) {
-	if host == "desktop" {
-		engine, err := desktopEngine(active)
-		if err != nil {
-			return nil, err
-		}
-		return engine, nil
-	}
-	compat, err := devicecompat.New(host, "127.0.0.1")
-	if err != nil {
-		return nil, err
-	}
-	if fixed := os.Getenv("HUB_ENGINE_STATIC_PROFILE"); fixed != "" {
-		if err := compat.SetProfile(fixed); err != nil {
-			return nil, err
-		}
-		return compat.Handler(), nil
-	}
-	// Keep inference reachable when one existing backend can be identified.
-	// Never start, stop, or reconfigure a service in this read-only path.
-	go func() {
-		for compat.Profile() == nil {
-			if active() {
-				if matches, err := runningProfiles(host); err == nil && len(matches) == 1 && compat.SetProfile(matches[0]) == nil {
-					return
-				}
-			}
-			time.Sleep(5 * time.Second)
-		}
-	}()
-	return compat.Handler(), nil
-}
-
 func environmentConfig() (hardwaremonitor.Config, error) {
-	architecture := strings.ToLower(strings.TrimSpace(env("HARDWARE_MEMORY_ARCHITECTURE", "host-only")))
+	architecture := memoryArchitecture()
 	switch architecture {
 	case "host-only":
 		return hardwaremonitor.Config{

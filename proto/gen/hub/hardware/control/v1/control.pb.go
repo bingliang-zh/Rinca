@@ -37,6 +37,8 @@ const (
 	ControllerRole_CONTROLLER_ROLE_REBECCA ControllerRole = 1
 	// Spark head: TensorFold inference units behind sudo systemctl.
 	ControllerRole_CONTROLLER_ROLE_SPARK_HEAD ControllerRole = 2
+	// Device-independent, explicitly configured local services.
+	ControllerRole_CONTROLLER_ROLE_SERVICES ControllerRole = 3
 )
 
 // Enum value maps for ControllerRole.
@@ -45,11 +47,13 @@ var (
 		0: "CONTROLLER_ROLE_UNSPECIFIED",
 		1: "CONTROLLER_ROLE_REBECCA",
 		2: "CONTROLLER_ROLE_SPARK_HEAD",
+		3: "CONTROLLER_ROLE_SERVICES",
 	}
 	ControllerRole_value = map[string]int32{
 		"CONTROLLER_ROLE_UNSPECIFIED": 0,
 		"CONTROLLER_ROLE_REBECCA":     1,
 		"CONTROLLER_ROLE_SPARK_HEAD":  2,
+		"CONTROLLER_ROLE_SERVICES":    3,
 	}
 )
 
@@ -1170,11 +1174,12 @@ const file_hub_hardware_control_v1_control_proto_rawDesc = "" +
 	"\amode_id\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x18@R\x06modeId\x12@\n" +
 	"\aservice\x18\x03 \x01(\v2&.hub.hardware.control.v1.ServiceActionR\aservice\"[\n" +
 	"\x0fSetModeResponse\x12H\n" +
-	"\toperation\x18\x01 \x01(\v2\".hub.hardware.control.v1.OperationB\x06\xbaH\x03\xc8\x01\x01R\toperation*n\n" +
+	"\toperation\x18\x01 \x01(\v2\".hub.hardware.control.v1.OperationB\x06\xbaH\x03\xc8\x01\x01R\toperation*\x8c\x01\n" +
 	"\x0eControllerRole\x12\x1f\n" +
 	"\x1bCONTROLLER_ROLE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17CONTROLLER_ROLE_REBECCA\x10\x01\x12\x1e\n" +
-	"\x1aCONTROLLER_ROLE_SPARK_HEAD\x10\x02*\xd7\x01\n" +
+	"\x1aCONTROLLER_ROLE_SPARK_HEAD\x10\x02\x12\x1c\n" +
+	"\x18CONTROLLER_ROLE_SERVICES\x10\x03*\xd7\x01\n" +
 	"\fHardwareMode\x12\x1d\n" +
 	"\x19HARDWARE_MODE_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eHARDWARE_MODE_STRATA_EXCLUSIVE\x10\x01\x12 \n" +

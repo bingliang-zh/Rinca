@@ -7,7 +7,7 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 : "${HUB_ENGINE_ENROLLMENT_ID:?Missing enrollment identity}"
 : "${HUB_HEADSCALE_LOGIN_URL:?Missing Headscale origin}"
 : "${HUB_ENGINE_ENROLL_TOKEN:?Missing installation token}"
-# Preflight probes run before any download, prompt or filesystem change and
+# Preflight probes run before any download or filesystem change and
 # report every unmet prerequisite at once, each with the original error and a
 # concrete fix.
 probe_failures=''
@@ -52,9 +52,8 @@ if [[ ${HUB_ENGINE_ASSUME_SYSTEMD:-} != 1 ]]; then
     probe_add 'systemd is not running on this machine: the daemon needs a systemd system or user manager (original error: no /run/systemd/system directory and no user manager socket) — on WSL2 enable systemd in /etc/wsl.conf ([boot] systemd=true), or run the daemon on a host with systemd'
   fi
 fi
-if [[ ! -f $HOME/.hub-engine-daemon-managed/runtime-profile && ( -z ${HUB_ENGINE_HOST:-} || ( -z ${HUB_ENGINE_MONITOR_ONLY:-} && -z ${HUB_ENGINE_STATIC_PROFILE:-} ) ) ]]; then
-  { : </dev/tty; } 2>/dev/null || probe_add 'interactive terminal: setup questions are asked on the controlling terminal; run this command from a terminal, or set HUB_ENGINE_HOST plus HUB_ENGINE_MONITOR_ONLY=1 (worker) or 0 (engine) for a non-interactive retry.'
-fi
+memory=${HARDWARE_MEMORY_ARCHITECTURE:-}
+[[ -z $memory || $memory == host-only || $memory == unified ]] || probe_add 'Invalid HARDWARE_MEMORY_ARCHITECTURE.'
 probe_report
 [[ $HUB_ENGINE_HUB_INSTANCE_ID =~ ^[a-f0-9-]{36}$ && $HUB_ENGINE_ENROLLMENT_ID =~ ^[a-f0-9-]{36}$ ]] || fail 'Invalid managed pairing identity.'
 binary_url="$HUB_ENGINE_HUB_URL/engine/binary?arch=$arch&token=$HUB_ENGINE_ENROLL_TOKEN"
@@ -139,60 +138,19 @@ fi
 
 runtime="$root/runtime-profile"
 if [[ -f $runtime ]]; then
-  IFS= read -r profile < "$runtime" || fail 'Invalid managed runtime checkpoint.'
-  [[ $profile == rebecca || $profile == spark ]] || fail 'Invalid managed runtime profile.'
-  [[ -z ${HUB_ENGINE_HOST:-} || $profile == "$HUB_ENGINE_HOST" ]] || fail 'This runtime already uses a different engine family.'
+  # Existing installations used the marker contents for a hardware family.
+  [[ -s $runtime ]] || fail 'Invalid managed runtime checkpoint.'
   [[ -f "$root/runtime.env" && -f $unit ]] || fail 'The managed runtime checkpoint does not match the installed service.'
   saved_monitor_only=$(grep -c '^HUB_ENGINE_MONITOR_ONLY=1$' "$root/runtime.env" || true)
   [[ $saved_monitor_only == 0 || $saved_monitor_only == 1 ]] || fail 'Invalid monitor-only checkpoint.'
   [[ -z ${HUB_ENGINE_MONITOR_ONLY:-} || ${HUB_ENGINE_MONITOR_ONLY} == "$saved_monitor_only" ]] || fail 'This runtime already uses a different device capability.'
   export HUB_ENGINE_MONITOR_ONLY="$saved_monitor_only"
 else
-  # The installer comes through curl | bash; read choices from the terminal.
-  if [[ -z ${HUB_ENGINE_MONITOR_ONLY:-} && -z ${HUB_ENGINE_STATIC_PROFILE:-} ]]; then
-    if { true; } 3<>/dev/tty 2>/dev/null; then
-      {
-        printf 'Device usage: [1] Inference engine + monitoring  [2] Monitor only (worker) [1]: ' >&3
-        IFS= read -r -u 3 usage || fail 'Setup cancelled; enrollment was not submitted.'
-      } 3<>/dev/tty
-      case "$usage" in
-        ''|1) HUB_ENGINE_MONITOR_ONLY=0 ;;
-        2) HUB_ENGINE_MONITOR_ONLY=1 ;;
-        *) fail 'Choose 1 or 2 and retry the same enrollment command.' ;;
-      esac
-    fi
-  fi
-  [[ ${HUB_ENGINE_MONITOR_ONLY:-0} == 0 || ${HUB_ENGINE_MONITOR_ONLY:-0} == 1 ]] || fail 'Invalid monitor-only selection.'
-  profile=${HUB_ENGINE_HOST:-}
-  if [[ -z $profile && ${HUB_ENGINE_MONITOR_ONLY:-0} != 1 ]]; then
-    # Full engine setup can infer the profile from the loopback listeners.
-    rebecca=$(HUB_ENGINE_HOST=rebecca "$binary" discover 2>/dev/null || true)
-    spark=$(HUB_ENGINE_HOST=spark "$binary" discover 2>/dev/null || true)
-    if [[ -n $rebecca && -z $spark ]]; then profile=rebecca
-    elif [[ -n $spark && -z $rebecca ]]; then profile=spark; fi
-  fi
-  if [[ -z $profile ]]; then
-    {
-      printf 'Device profile (rebecca or spark): ' >&3
-      IFS= read -r -u 3 profile
-    } 3<>/dev/tty || fail 'Choose the hardware profile on a terminal, or set HUB_ENGINE_HOST for non-interactive setup.'
-  fi
-  case "$profile" in
-    rebecca) memory=host-only ;;
-    spark) memory=unified ;;
-    *) fail 'Choose rebecca or spark.' ;;
-  esac
-  static=${HUB_ENGINE_STATIC_PROFILE:-}
-  if [[ ${HUB_ENGINE_MONITOR_ONLY:-0} == 1 ]]; then
-    [[ -z $static ]] || fail 'Monitor-only cannot have an inference profile.'
-  fi
   export HUB_ENGINE_MONITOR_ONLY="${HUB_ENGINE_MONITOR_ONLY:-0}"
-  [[ -z $static || $static =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fail 'Invalid fixed inference profile.'
+  [[ $HUB_ENGINE_MONITOR_ONLY == 0 || $HUB_ENGINE_MONITOR_ONLY == 1 ]] || fail 'Invalid monitor-only selection.'
   mkdir -p "$unit_dir" "$root/state"
   cat > "$root/runtime.env.incomplete" <<ENV
-HUB_ENGINE_HOST=$profile
 HUB_ENGINE_MONITOR_ONLY=$HUB_ENGINE_MONITOR_ONLY
-HUB_ENGINE_STATIC_PROFILE=$static
 HARDWARE_MEMORY_ARCHITECTURE=$memory
 ENV
   mv -f -- "$root/runtime.env.incomplete" "$root/runtime.env"
@@ -214,7 +172,7 @@ RestartSec=5
 WantedBy=default.target
 UNIT
   mv -f -- "$unit.incomplete" "$unit"
-  printf '%s\n' "$profile" > "$runtime.incomplete"
+  printf '%s\n' ready > "$runtime.incomplete"
   mv -f -- "$runtime.incomplete" "$runtime"
 fi
 
@@ -225,7 +183,7 @@ if [[ $(loginctl show-user "$login_user" --property=Linger --value) != yes ]]; t
   fi
 fi
 export HUB_ENGINE_HUB_URL HUB_ENGINE_HUB_INSTANCE_ID HUB_ENGINE_ENROLLMENT_ID HUB_HEADSCALE_LOGIN_URL HUB_ENGINE_ENROLL_TOKEN
-export HUB_ENGINE_HOST="$profile" HUB_ENGINE_PAIRINGS_DIR="$pairings"
+export HUB_ENGINE_PAIRINGS_DIR="$pairings"
 export HUB_ENGINE_DEVICE_NAME="${HUB_ENGINE_DEVICE_NAME:-$(hostname -s)}"
 "$binary" managed-stage
 systemctl --user daemon-reload
@@ -238,5 +196,6 @@ fi
 "$binary" managed-enroll
 services_config="$HOME/.config/rinca/engine-services.json"
 if [[ $HUB_ENGINE_MONITOR_ONLY != 1 && ! -e $services_config && ! -L $services_config ]]; then
+  printf 'Optional display name: set deviceName in %s.\n' "$services_config"
   printf 'Service menu not configured: give your LLM assistant %s/engine/services/SKILL.md on this host to create %s.\n' "${HUB_ENGINE_HUB_URL%/}" "$services_config"
 fi

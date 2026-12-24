@@ -18,6 +18,8 @@ enum ControllerRole {
   CONTROLLER_ROLE_REBECCA = 1;
   // Spark head: TensorFold inference units behind sudo systemctl.
   CONTROLLER_ROLE_SPARK_HEAD = 2;
+  // Device-independent, explicitly configured local services.
+  CONTROLLER_ROLE_SERVICES = 3;
 }
 
 // Legacy v1 wire values. New selectable modes only use mode_id.

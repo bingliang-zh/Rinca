@@ -162,7 +162,7 @@ func TestIndependentRoutesAndPanelWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, handler := controlv1connect.NewHardwareControlServiceHandler(&controlService{manual: m, role: pb.ControllerRole_CONTROLLER_ROLE_REBECCA, validator: validator})
+	_, handler := controlv1connect.NewHardwareControlServiceHandler(&controlService{manual: m, role: pb.ControllerRole_CONTROLLER_ROLE_SERVICES, validator: validator})
 	legacy := answerHardwareRequest(t.Context(), hardwareSurfaces{control: handler}, validator, "test", "hardware.set_service", json.RawMessage(`{"modeId":"basalt"}`))
 	if legacy["ok"] != false {
 		t.Fatalf("expected legacy mode to be rejected: %v", legacy)

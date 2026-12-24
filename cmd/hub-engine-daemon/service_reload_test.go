@@ -42,14 +42,25 @@ func TestServiceConfigReloadKeepsLastGoodStateAndWaitsForOperations(t *testing.T
 	}
 	poll()
 	initial, changed := dial.current()
-	if initial.control != nil {
-		t.Fatal("missing file exposed service control")
+	if initial.control != nil || initial.engines == nil || len(initial.engines) != 0 {
+		t.Fatal("missing file must announce an empty catalog and no controls")
+	}
+	write(`{"version":1,"deviceName":"Studio"}`)
+	poll()
+	initial, changed = dial.current()
+	if initial.deviceName != "Studio" || initial.control != nil {
+		t.Fatal("name-only config must update the device without enabling control")
 	}
 	req := httptest.NewRequest(http.MethodGet, "/models", nil)
 	w := httptest.NewRecorder()
 	live.ServeHTTP(w, req)
 	if w.Body.String() != "fallback" {
 		t.Fatal("missing file broke the existing inference handler")
+	}
+	write(`{"version":1,"deviceName":"bad\nname"}`)
+	poll()
+	if current, _ := dial.current(); current.deviceName != "Studio" {
+		t.Fatal("invalid name replaced the current display name")
 	}
 	write(`{broken`)
 	poll()
@@ -78,7 +89,7 @@ func TestServiceConfigReloadKeepsLastGoodStateAndWaitsForOperations(t *testing.T
 	default:
 		t.Fatal("first valid config did not notify live sessions")
 	}
-	if first.control == nil || len(first.engines) != 1 || first.engines[0].Name != "first" {
+	if first.deviceName == "Studio" || first.control == nil || len(first.engines) != 1 || first.engines[0].Name != "first" {
 		t.Fatalf("no control or engines after first write: %+v", first.engines)
 	}
 	manager := live.manager

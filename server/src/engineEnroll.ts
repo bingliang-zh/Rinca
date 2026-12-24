@@ -356,8 +356,8 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   const name = typeof req.body?.hostname === 'string' ? req.body.hostname.trim().slice(0, 120) : '';
   if (!name || !['Linux', 'macOS', 'Windows'].includes(req.body.platform)) { res.status(400).json({ error: 'invalid_device' }); return; }
   const profile = req.body.profile;
-  // The Hub validates the shape, not membership in the device's profile catalog.
-  if (typeof profile !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(profile)) {
+  // Legacy daemons may still report a display-only hardware family.
+  if (profile !== undefined && (typeof profile !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(profile))) {
     res.status(400).json({ error: 'invalid_profile' }); return;
   }
   const monitorOnly = req.body?.monitorOnly === true;
@@ -495,7 +495,7 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     db.prepare(`INSERT INTO engine_devices
       (id, enrollment_id, name, platform, device_profile, token_hash, hardware_origin, hardware_hub_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(enrollment.id, enrollment.id, name, req.body.platform, profile, hash(deviceToken), baseUrl, link?.hubId ?? null);
+      .run(enrollment.id, enrollment.id, name, req.body.platform, profile ?? null, hash(deviceToken), baseUrl, link?.hubId ?? null);
     if (!monitorOnly) db.prepare(`INSERT INTO self_host_endpoints (id, name, base_url, api_key, enabled, created_at, updated_at)
       VALUES (?, ?, ?, ?, 1, ?, ?)`).run(engineEndpointId(enrollment.id), name, baseUrl, dataToken, now, now);
     return enrollment.id;

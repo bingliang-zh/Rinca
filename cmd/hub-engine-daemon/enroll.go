@@ -2,7 +2,6 @@
 //
 // The operator flow is one line on the device:
 //
-//	HUB_ENGINE_HOST=rebecca \
 //	HUB_ENGINE_HUB_URL=https://ai.matrix.example.invalid \
 //	HUB_ENGINE_ENROLL_TOKEN=<admin-generated token> \
 //	HUB_ENGINE_PUBLIC_URL=http://<device>:8192 \
@@ -27,7 +26,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bingliang-zh/Rinca/internal/devicecompat"
 	"github.com/bingliang-zh/Rinca/internal/privatefs"
 )
 
@@ -50,8 +48,7 @@ type enrollTarget struct {
 	Token     string `json:"token"`
 	Hostname  string `json:"hostname"`
 	Platform  string `json:"platform"`
-	Profile   string `json:"profile"`
-	// MonitorOnly marks a device with no detectable engine: on any network it
+	// MonitorOnly marks an explicitly restricted worker: on any network it
 	// omits the data plane entirely — no base URL, no provider API key, no
 	// self-host endpoint — while still dialing and reporting telemetry
 	// (spec 63).
@@ -108,9 +105,6 @@ func loadEnrollState(path string) (enrollState, error) {
 // device token. Installers that persist a continuation proof can replay a
 // committed enrollment if the response was lost.
 func Enroll(target enrollTarget) (string, error) {
-	if _, err := devicecompat.ResolveHost(devicecompat.HostID(target.Profile)); err != nil && target.Profile != "desktop" {
-		return "", fmt.Errorf("set HUB_ENGINE_HOST to a supported local profile: %w", err)
-	}
 	payload, err := json.Marshal(target)
 	if err != nil {
 		return "", err
@@ -289,7 +283,6 @@ func runEnrollCLI() {
 		ContinuationProof: readFirstLine(os.Getenv("HUB_ENGINE_ENROLL_PROOF_FILE")),
 		Hostname:          env("HUB_ENGINE_DEVICE_NAME", hostname),
 		Platform:          enginePlatform(),
-		Profile:           strings.TrimSpace(os.Getenv("HUB_ENGINE_HOST")),
 		// No detectable engine: enroll as monitor-only and omit the data
 		// plane entirely (spec 63).
 		MonitorOnly: os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1",

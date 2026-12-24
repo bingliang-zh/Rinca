@@ -411,6 +411,13 @@ export enum ControllerRole {
    * @generated from enum value: CONTROLLER_ROLE_SPARK_HEAD = 2;
    */
   SPARK_HEAD = 2,
+
+  /**
+   * Device-independent, explicitly configured local services.
+   *
+   * @generated from enum value: CONTROLLER_ROLE_SERVICES = 3;
+   */
+  SERVICES = 3,
 }
 
 /**
