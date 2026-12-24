@@ -82,8 +82,13 @@ it('shares one enrollment across independent model routes and accepts only decla
     await settled();
     const endpoints = await import('../src/selfHostEndpoints');
     const rows = endpoints.listSelfHostEndpointRecords();
-    expect(rows).toMatchObject([{ id: `engine:${id}`, name: 'Studio' }, { id: `engine:${id}:second` }]);
-    expect(endpoints.getSelfHostEndpointRecord(rows[1].id)?.baseUrl).toBe(`${rows[0].baseUrl}/services/second`);
+    expect(rows).toMatchObject([
+      { id: `engine:${id}:primary`, name: 'Studio · Primary', parentEndpointId: `engine:${id}` },
+      { id: `engine:${id}:second`, parentEndpointId: `engine:${id}` },
+    ]);
+    expect(endpoints.getSelfHostEndpointRecord(`engine:${id}`)).toBeNull();
+    expect(rows[0].baseUrl).toMatch(/\/services\/primary$/);
+    expect(rows[1].baseUrl).toMatch(/\/services\/second$/);
     const control = await import('../src/hardwareControl');
     const target = (await control.getHardwareControlStatus()).targets[0];
     expect(target.panel?.rows[0].memoryBudget.unifiedMiB).toBe(2048);
@@ -94,11 +99,13 @@ it('shares one enrollment across independent model routes and accepts only decla
     running = true;
     await expect(control.startServiceOperation(target.targetId, { id: 'second', action: 'start' })).resolves.toMatchObject({ state: 'complete' });
     expect(ops.filter(op => op === 'hardware.set_service')).toHaveLength(2);
-    // Reload on the same connection: remove the old child and publish a new one.
+    // Reorder on reload and replace a service without changing the first service's route.
     socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: true,
-      engines: [{ id: 'primary', name: 'Primary' }, { id: 'third', name: 'Third' }] }));
+      engines: [{ id: 'third', name: 'Third' }, { id: 'primary', name: 'Primary' }] }));
     await expect.poll(() => endpoints.listSelfHostEndpointRecords().map(r => r.id))
-      .toEqual([`engine:${id}`, `engine:${id}:third`]);
+      .toEqual([`engine:${id}:third`, `engine:${id}:primary`]);
+    expect(endpoints.getSelfHostEndpointRecord(rows[0].id)?.baseUrl).toBe(rows[0].baseUrl);
+    expect(endpoints.getSelfHostEndpointRecord(rows[1].id)).toBeNull();
     socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: false, engines: [], deviceName: 'multi' }));
     await expect.poll(() => endpoints.listSelfHostEndpointRecords()).toMatchObject([{ id: `engine:${id}`, enabled: false, name: 'multi' }]);
     await expect.poll(async () => (await control.getHardwareControlStatus()).targets).toEqual([]);

@@ -212,9 +212,8 @@ export function attachEngineHardware(
           connection.engines = connection.controlCapable || idle ? readEngines(frame.engines) : undefined;
           if (previousEngines || connection.engines) {
             const parent = engineEndpointId(deviceId);
-            clearSelfHostEndpointCatalog(parent);
             // The same declared ID can now route to a different local port.
-            const children = [...(previousEngines?.slice(1) ?? []), ...(connection.engines?.slice(1) ?? [])];
+            const children = [...(previousEngines ?? []), ...(connection.engines ?? [])];
             for (const id of new Set(children.map(child => child.id))) clearSelfHostEndpointCatalog(`${parent}:${id}`);
           }
           if (connection.controlCapable) {

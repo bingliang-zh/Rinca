@@ -139,10 +139,7 @@ state under the lock before acknowledging the request. v1 targets one dedicated 
 do not pool unrelated GPUs. Ungated services omit the budget.
 
 One registration owns several independent LLM routes. Only `isLlm: true`
-participates, regardless of endpoint presence. The first declared LLM retains
-the registered endpoint ID and root path for compatibility; keep it first.
-Additional endpoints use stable service IDs under the same authenticated origin,
-not new device registrations. No failover by position when an engine stops.
+participates. Every route uses its explicit service ID; see [61](61-device-compat.md#manual-services-and-inference-routing).
 Each gets its own model catalog, metrics window and unchanged stacked inference
 card. Health service/backend precede known model owners; otherwise show Unknown.
 Never fabricate missing rates, capacities or context. Hot reload invalidates the

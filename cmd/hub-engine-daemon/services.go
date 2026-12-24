@@ -19,7 +19,6 @@ import (
 type serviceManager struct {
 	cfg            servicesConfig
 	engines        map[string]*devicecompat.Engine
-	primary        string
 	measure        func() []*pb.MemoryPool
 	mu             sync.Mutex
 	rows           []*pb.ManualService
@@ -35,9 +34,6 @@ func newServices(cfg servicesConfig, measure func() []*pb.MemoryPool) *serviceMa
 	for _, s := range cfg.Services {
 		m.rows = append(m.rows, &pb.ManualService{Id: s.ID, Name: s.Name, State: "unknown", IsLlm: s.IsLLM, MemoryBudget: s.MemoryBudget.message()})
 		if s.IsLLM {
-			if m.primary == "" {
-				m.primary = s.ID
-			}
 			m.engines[s.ID] = devicecompat.NewEngine(s.port)
 		}
 	}
@@ -47,23 +43,16 @@ func newServices(cfg servicesConfig, measure func() []*pb.MemoryPool) *serviceMa
 // This is always behind the per-pairing data-plane guard. No local URL,
 // command or arbitrary path is supplied over the control connection.
 func (m *serviceManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	id := m.primary
-	if path, ok := strings.CutPrefix(r.URL.Path, "/services/"); ok {
-		var rest string
-		id, rest, ok = strings.Cut(path, "/")
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		r = r.Clone(r.Context())
-		r.URL.Path = "/" + rest
-		r.URL.RawPath = ""
-	}
+	path, scoped := strings.CutPrefix(r.URL.Path, "/services/")
+	id, rest, hasPath := strings.Cut(path, "/")
 	engine := m.engines[id]
-	if engine == nil {
+	if !scoped || !hasPath || engine == nil {
 		http.NotFound(w, r)
 		return
 	}
+	r = r.Clone(r.Context())
+	r.URL.Path = "/" + rest
+	r.URL.RawPath = ""
 	engine.ServeHTTP(w, r)
 }
 

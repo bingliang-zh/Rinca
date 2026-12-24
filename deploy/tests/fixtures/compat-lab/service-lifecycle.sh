@@ -37,6 +37,10 @@ configure_idle_engine() {
   act_as_device sh -ec 'umask 077; cd "$HOME/.rinca/engine";
     cp /lab-fixtures/engine-services.json .new; mv .new engine-services.json'
   retry 30 service_state stopped stopped || { echo 'No idle service panel after config write' >&2; return 1; }
+  hub_request /admin/api/providers/self-host/endpoints | python3 -c '
+import json, sys, urllib.parse
+paths = [urllib.parse.urlsplit(row["baseUrl"]).path for row in json.load(sys.stdin)]
+assert sorted(paths) == ["/services/dsv41", "/services/glm"], paths'
   [[ $(act_as_device systemctl --user show "$unit" -p MainPID --value) == "$before" ]]
   target_id=$(hub_request /admin/api/hardware/control | python3 -c 'import json,sys; print(json.load(sys.stdin)["targets"][0]["targetId"])')
   service_action glm start
@@ -58,5 +62,5 @@ exercise_service_routes() {
   service_action glm start
   retry 20 service_state running stopped
   retry 20 infer || { echo 'GLM did not recover' >&2; return 1; }
-  echo 'Hot-loaded services, stopped and restarted primary, and routed second model'
+  echo 'Hot-loaded services and verified independent service routes and model lifecycle'
 }
