@@ -31,8 +31,14 @@ const shared: ManualPanel = {
   ],
 };
 
-function Preview({ unified = false, open = false }: { unified?: boolean; open?: boolean }) {
-  const [panel, setPanel] = useState(unified ? shared : dedicated);
+const warming: ManualPanel = { ...dedicated, rows: [
+  { ...dedicated.rows[0], backend: '', error: 'model_not_ready' },
+  { ...dedicated.rows[3], error: 'command_failed' },
+] };
+
+function Preview({ initial = dedicated, open = false }: { initial?: ManualPanel; open?: boolean }) {
+  const unified = initial === shared;
+  const [panel, setPanel] = useState(initial);
   const target = previewTarget(unified ? probes.tensorfold : probes.basalt, unified, Date.now());
   const change = (id: string, state: ManualPanel['rows'][number]['state']) => setPanel(prev => ({ ...prev,
     rows: prev.rows.map(row => row.id === id ? { ...row, state } : row),
@@ -54,8 +60,12 @@ export const OpenPanel = {
   tags: ['test'], render: () => <Preview open />,
   play: () => captureInRunner('[role="dialog"]', 'dedicated-budget'),
 };
+export const ModelLoading = {
+  tags: ['test'], render: () => <Preview initial={warming} open />,
+  play: () => captureInRunner('[role="dialog"]', 'model-loading'),
+};
 export const UnifiedMemory = {
-  tags: ['test'], render: () => <Preview unified open />,
+  tags: ['test'], render: () => <Preview initial={shared} open />,
   play: () => captureInRunner('[role="dialog"]', 'unified-budget'),
 };
 export const HardwarePage = { tags: ['!test'], render: () => <MockAdminEngineDevice manual={dedicated} /> };

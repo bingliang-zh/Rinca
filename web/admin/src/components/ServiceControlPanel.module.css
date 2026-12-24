@@ -9,12 +9,20 @@
 .icon:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 .gear[data-attention] { color: var(--warning); }
 
-.paper:global(.MuiPopover-paper) { border-radius: 0; background: var(--panel); max-width: calc(100vw - 24px); }
+.paper:global(.MuiPopover-paper) {
+  border-radius: 0;
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  max-width: calc(100vw - 24px);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .paper:global(.MuiPopover-paper) { background: var(--panel); }
+}
 .panel {
   box-sizing: border-box; font-size: var(--font-meta);
   width: min(430px, calc(100vw - 24px));
   border: 1px solid var(--border);
-  background: var(--panel);
   color: var(--text);
   font-family: var(--mono);
   box-shadow: 0 8px 28px rgba(0 0 0 / .45);

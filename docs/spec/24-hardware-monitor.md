@@ -90,6 +90,11 @@ The Admin route remains `/admin/hardware`, with Realtime and History views.
 Cards and list rows show the service-settings gear only for targets reporting a
 service panel. The browser refreshes service state with Realtime telemetry and
 after each service action; it does not run a separate polling clock.
+The service popover uses a translucent, blurred surface with opaque text.
+For a running LLM reporting `model_not_ready`, keep the switch on and allow
+Stop. Show a neutral loading status and a localized please-wait message
+(English/Chinese), not a red alert. Clear it on readiness; actual command
+and request failures remain alerts.
 
 ### Opt-in manual services (config v1)
 
