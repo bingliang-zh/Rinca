@@ -129,10 +129,14 @@ Consequences of the binding:
   rejects device-surface requests that arrive over the plain network with
   403 `tailnet_required`. Bootstrap endpoints stay plain-reachable in both
   modes.
-- The Hub resolves its own tailnet dial address from its `tag:hub` node
-  through its Headscale (an optional `HUB_TAILNET_DIAL_URL` overrides); an
-  auth-on Hub that cannot determine it is misconfigured and must say so at
-  enrollment rather than hand out an unusable enrollment. The device surface
+- The Hub resolves its own tailnet dial address through Headscale. The node
+  must match both the configured Hub tag and `compat-<Hub instance ID>`, the
+  name of the embedded ingress node. A previously installed Hub may still
+  share the tag; never fall back to it, even if it is the only tagged node.
+  An optional `HUB_TAILNET_DIAL_URL` overrides discovery. If an auth-on Hub
+  cannot identify a unique address, enrollment and continuation replay must
+  report `hub_dial_address_unavailable` rather than hand out an unusable
+  response. The device surface
   is served at that address over plain HTTP (WebSocket for `connect`): the
   WireGuard tailnet already provides transport encryption and peer
   authentication, so no TLS certificate is terminated inside the tailnet
