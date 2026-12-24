@@ -1,4 +1,7 @@
+import json
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -8,6 +11,31 @@ import local_source as source
 
 
 class LocalSourceTest(unittest.TestCase):
+    @patch.object(source, 'find_build', return_value='')
+    def test_local_version_uses_pinned_commit_not_checkout_or_stale_metadata(self, lookup):
+        with tempfile.TemporaryDirectory() as tmp:
+            previous = Path.cwd()
+            try:
+                os.chdir(tmp)
+                source.git('init', '-q')
+                source.git('remote', 'add', 'origin', 'https://github.com/org/repo.git')
+                metadata = Path('app-metadata.json')
+                metadata.write_text('{"version":"0.19.0-preview.20261220.464d16de"}')
+                source.git('add', metadata)
+                with patch.dict(os.environ, GIT_COMMITTER_DATE='2026-12-24T01:30:00+08:00'):
+                    source.git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                               '-c', 'commit.gpgSign=false', 'commit', '-qm', 'fixture')
+                rev = source.git('rev-parse', 'HEAD')
+                metadata.write_text('{"version":"1.2.3"}')
+                source.resolve(Path(tmp), rev[:7], '', 'x86_64')
+                expected = f'0.19.0-preview.20261224.{rev[:8]}'
+                lookup.assert_called_once_with('org/repo', rev, expected)
+                self.assertEqual(Path('selection').read_text().split()[1], expected)
+                self.assertEqual(json.loads(Path('source/app-metadata.json').read_text())['version'], expected)
+                self.assertEqual(json.loads(metadata.read_text())['version'], '1.2.3')
+            finally:
+                os.chdir(previous)
+
     @patch.object(source, 'api')
     def test_receipt_selection(self, api):
         run = dict(display_title='Preview abc 1.0.0 searxng-runtime', head_branch='main',
