@@ -15,13 +15,13 @@ import { syncTailnetPolicyAfterChange } from './tailnetPolicySync';
 import { DEVICE_ENROLLMENT_TTL_MS, engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, retireDeviceNode, revokeAdmissionKey, type EngineHeadscaleConfig } from './engineHeadscale';
 
 const hash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
-const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const ENROLL_TOKEN = /^[A-Za-z0-9_-]{22}$/;
+const PROOF = /^[A-Za-z0-9_-]{43}$/;
 const TTL = DEVICE_ENROLLMENT_TTL_MS;
 const TAILNET_KEY_TTL = 10 * 60 * 1000;
 const issuingTailnetKeys = new Set<string>();
 
 const scriptPath = path.join(__dirname, '..', 'engine', 'enroll.sh');
-const managedScriptPath = path.join(__dirname, '..', 'engine', 'managed-enroll.sh');
 const enrollmentStreams = new Set<Response>();
 
 interface EnrollmentRow {
@@ -36,7 +36,7 @@ interface EnrollmentRow {
 
 export function createEngineEnrollment(nameHint: string): { id: string; token: string } {
   const id = crypto.randomUUID();
-  const token = crypto.randomBytes(32).toString('base64url');
+  const token = crypto.randomBytes(16).toString('base64url');
   getDb().prepare('INSERT INTO engine_enrollments (id, token_hash, name_hint, created_at) VALUES (?, ?, ?, ?)')
     .run(id, hash(token), nameHint.slice(0, 120), Date.now());
   publishEnrollments();
@@ -118,40 +118,21 @@ interface PendingEnrollment {
 }
 
 function pendingEnrollment(token: string): PendingEnrollment | undefined {
-  if (!TOKEN.test(token)) return undefined;
+  if (!ENROLL_TOKEN.test(token)) return undefined;
   return getDb().prepare(`SELECT id, created_at, used_at, tailnet_key_id, continuation_token_hash,
     tailnet_key_box, tailnet_key_expires_at, tailnet_recovering, finalize_token_box FROM engine_enrollments
     WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND created_at > ?`)
     .get(hash(token), Date.now() - TTL) as unknown as PendingEnrollment | undefined;
 }
 
-// finalizeEnrollment also returns a used row while the original enrollment
-// TTL is live. Managed continuation and installer reads use it to recover a
-// committed finalize after a lost reply; ordinary one-shot operations keep
-// using the pending-only lookup.
-function finalizeEnrollment(token: string): PendingEnrollment | undefined {
-  if (!TOKEN.test(token)) return undefined;
-  return getDb().prepare(`SELECT id, created_at, used_at, tailnet_key_id, continuation_token_hash,
-    tailnet_key_box, tailnet_key_expires_at, tailnet_recovering, finalize_token_box FROM engine_enrollments
-    WHERE token_hash = ? AND revoked_at IS NULL AND created_at > ?`)
-    .get(hash(token), Date.now() - TTL) as unknown as PendingEnrollment | undefined;
-}
-
-// A managed finalize can commit just before the reply is lost. Keep serving the
-// installer and public daemon artifact while the sealed finalize replay is
-// recoverable; the continuation proof, not this read-only download token,
-// remains necessary to recover the Hub-issued device credential.
-function installerEnrollment(token: string): PendingEnrollment | undefined {
-  const row = finalizeEnrollment(token);
-  return row && (row.used_at === null || row.finalize_token_box !== null) ? row : undefined;
+function installationToken(req: Request): string {
+  return /^Bearer ([A-Za-z0-9_-]{22})$/i.exec(req.get('authorization') ?? '')?.[1] ?? '';
 }
 
 export async function engineTailnetKeyHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
-  const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
-  const pending = token && pendingEnrollment(token);
-  const finalized = token && !pending ? finalizeEnrollment(token) : undefined;
-  const enrollment = pending ?? (finalized?.used_at !== null ? finalized : undefined);
+  const token = installationToken(req);
+  const enrollment = pendingEnrollment(token);
   if (!token || !enrollment) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
   if (issuingTailnetKeys.has(enrollment.id)) {
     res.status(409).json({ error: 'tailnet_admission_busy' }); return;
@@ -179,7 +160,7 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
   config: EngineHeadscaleConfig, hubId: string): Promise<void> {
   const proof = req.get('x-engine-continuation') ?? '';
   const localNode = req.body?.localNode;
-  if (!TOKEN.test(proof) || proof === token || req.body?.hubInstanceId !== hubId
+  if (!PROOF.test(proof) || req.body?.hubInstanceId !== hubId
     || (localNode !== 'unregistered' && localNode !== 'persisted')) {
     res.status(400).json({ error: 'invalid_tailnet_continuation' }); return;
   }
@@ -188,25 +169,6 @@ async function managedAdmission(req: Request, res: Response, token: string, pend
   const now = () => Date.now() - TTL;
   const pendingError = () => res.status(409).json({ error: 'tailnet_admission_changed' });
   const aad = (keyId: string) => `${hubId}:${pending.id}:${keyId}`;
-  if (pending.used_at !== null) {
-    // A managed finalize may have committed before its response was lost. The
-    // same continuation proof can resume only an already-persisted Tailnet
-    // node and only while it decrypts to this device's stored credential.
-    let recoveredToken: string | null = null;
-    try {
-      if (pending.finalize_token_box) recoveredToken = openAdmission(pending.finalize_token_box, proof, pending.id);
-    } catch { recoveredToken = null; }
-    const stored = db.prepare('SELECT token_hash FROM engine_devices WHERE id = ?').get(pending.id) as { token_hash?: string } | undefined;
-    if (!recoveredToken || !stored?.token_hash || hash(recoveredToken) !== stored.token_hash) {
-      res.status(403).json({ error: 'invalid_tailnet_continuation' }); return;
-    }
-    if (localNode !== 'persisted') { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
-    if (!pending.tailnet_key_id) { pendingError(); return; }
-    const addresses = await admissionKeyNodeAddresses(config, pending.tailnet_key_id);
-    if (!addresses || pending.tailnet_recovering !== null) { pendingError(); return; }
-    res.json({ state: 'joined', addresses });
-    return;
-  }
   if (!pending.continuation_token_hash) {
     if (localNode !== 'unregistered' || pending.tailnet_key_id) { pendingError(); return; }
     const claimed = db.prepare(`UPDATE engine_enrollments SET continuation_token_hash = ?
@@ -331,20 +293,22 @@ export function engineHubOrigin(req: Request): string | null {
 
 export async function engineEnrollHandler(req: Request, res: Response) {
   const token = typeof req.body?.token === 'string' ? req.body.token : '';
-  const pending = finalizeEnrollment(token);
-  if (!pending) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
-  if (pending.used_at !== null) {
+  if (req.body?.token === undefined && typeof req.body?.recoveryId === 'string') {
+    const pending = getDb().prepare(`SELECT e.id, e.finalize_token_box, d.token_hash FROM engine_enrollments e
+      JOIN engine_devices d ON d.enrollment_id = e.id WHERE e.id = ? AND e.used_at IS NOT NULL
+      AND e.revoked_at IS NULL AND e.created_at > ? AND d.token_hash IS NOT NULL`)
+      .get(req.body.recoveryId, Date.now() - TTL) as { id: string; finalize_token_box: string; token_hash: string } | undefined;
     // The Hub committed this finalize but the device never saw the reply.
     // The continuation holder can replay the call and receive the same
     // Hub-generated device token again; nobody else can prove holdership.
     let replayed: string | null = null;
     const proof = req.get('x-engine-continuation') ?? '';
     try {
-      if (pending.finalize_token_box && TOKEN.test(proof)) {
+      if (pending?.finalize_token_box && PROOF.test(proof)) {
         replayed = openAdmission(pending.finalize_token_box, proof, pending.id);
       }
     } catch { replayed = null; }
-    if (!replayed) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
+    if (!replayed || hash(replayed) !== pending?.token_hash) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
     res.setHeader('Cache-Control', 'no-store');
     // The replay returns the same credential; the dial address rides along
     // unchanged so a daemon that lost the first reply still learns it (63).
@@ -353,6 +317,8 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     res.json(replayDial ? { device_token: replayed, dial_url: replayDial } : { device_token: replayed });
     return;
   }
+  const pending = pendingEnrollment(token);
+  if (!pending) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
   const name = typeof req.body?.hostname === 'string' ? req.body.hostname.trim().slice(0, 120) : '';
   if (!name || !['Linux', 'macOS', 'Windows'].includes(req.body.platform)) { res.status(400).json({ error: 'invalid_device' }); return; }
   const profile = req.body.profile;
@@ -453,14 +419,14 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     res.status(400).json({ error: 'invalid_pairing_hub' }); return;
   }
   const continuation = req.get('x-engine-continuation') ?? '';
-  if ((authBound || link) && (!TOKEN.test(continuation) || !pending.continuation_token_hash
+  if ((authBound || link) && (!PROOF.test(continuation) || !pending.continuation_token_hash
     || !verifiesContinuation(continuation, pending.continuation_token_hash))) {
     res.status(403).json({ error: 'invalid_tailnet_continuation' }); return;
   }
   // Trusted-LAN installers also persist a separate local proof before the
   // redeem. Old standalone clients may omit the proof, but cannot replay.
   const lanReplay = hubNetworkMode() === 'auth-off' && continuation !== '';
-  if (lanReplay && (!TOKEN.test(continuation) || continuation === token)) {
+  if (lanReplay && !PROOF.test(continuation)) {
     res.status(400).json({ error: 'invalid_enrollment_continuation' }); return;
   }
   if (pending.tailnet_recovering !== null) { res.status(409).json({ error: 'tailnet_admission_busy' }); return; }
@@ -482,7 +448,7 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   const finalizeTokenBox = authBound || link || lanReplay ? sealAdmission(deviceToken, continuation, pending.id) : null;
   const id = transaction((db) => {
     const enrollment = db.prepare(`UPDATE engine_enrollments
-      SET used_at = ?, device_id = ?, continuation_token_hash = NULL, tailnet_key_box = NULL,
+      SET token_hash = 'used:' || id, used_at = ?, device_id = ?, continuation_token_hash = NULL, tailnet_key_box = NULL,
         tailnet_key_expires_at = NULL, finalize_token_box = ?
       WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND tailnet_key_id IS ?
         AND tailnet_recovering IS NULL AND created_at > ? RETURNING id`)
@@ -525,10 +491,10 @@ export function engineServicesDocsHandler(req: Request, res: Response) {
   res.sendFile(path.join(path.dirname(scriptPath), 'services', file));
 }
 
-export function engineEnrollScriptHandler(req: Request, res: Response) {
-  const token = typeof req.query.token === 'string' ? req.query.token : '';
-  const pending = installerEnrollment(token);
-  if (!pending) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
+export function engineContextHandler(req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'no-store');
+  const pending = pendingEnrollment(installationToken(req));
+  if (!pending) { res.status(401).json({ error: 'invalid_enrollment_token' }); return; }
   const origin = engineHubOrigin(req);
   if (!origin) { res.status(400).json({ error: 'invalid_origin' }); return; }
   let loginUrl: string | undefined;
@@ -544,28 +510,22 @@ export function engineEnrollScriptHandler(req: Request, res: Response) {
   if (link && (!loginUrl || !origin.startsWith('https://'))) {
     res.status(503).json({ error: 'managed_pairing_requires_https_headscale' }); return;
   }
-  // Spec 63 mode binding: an auth-on Hub ships the pairing installer — the
-  // device joins through its embedded node and the continuation protocol,
-  // with or without a local bridge. An auth-off Hub ships the LAN installer:
-  // zero tailnet, LAN data plane, no admission step.
-  const pairingFlow = headscale !== null;
+  res.json({ enrollmentId: pending.id, ...(headscale && { hubInstanceId: hubInstanceIdentity(), loginUrl }) });
+}
+
+export function engineEnrollScriptHandler(req: Request, res: Response) {
+  const origin = engineHubOrigin(req);
+  if (!origin || req.query.token !== undefined) { res.sendStatus(400); return; }
   res.setHeader('Cache-Control', 'no-store');
-  const vars = {
-    HUB_ENGINE_HUB_URL: origin, HUB_ENGINE_ENROLL_TOKEN: token,
-    HUB_HEADSCALE_LOGIN_URL: loginUrl ?? '',
-    HUB_ENGINE_HUB_INSTANCE_ID: pairingFlow ? hubInstanceIdentity() : '',
-    HUB_ENGINE_ENROLLMENT_ID: pairingFlow ? pending.id : '',
-  };
-  if (req.query.shell === 'powershell') {
-    const lines = Object.entries(vars).map(([key, value]) => `$env:${key}='${value.replaceAll("'", "''")}'`);
-    res.type('text/plain').send(lines.join('\n') + '\n' + fs.readFileSync(path.join(path.dirname(scriptPath), 'enroll.ps1'), 'utf8'));
+  if (req.path.endsWith('.ps1')) {
+    const script = fs.readFileSync(path.join(path.dirname(scriptPath), 'enroll.ps1'), 'utf8');
+    res.type('text/plain').send(`& {\n$hubOrigin='${origin}'\n${script}\n}`);
     return;
   }
-  const lines = Object.entries(vars).map(([key, value]) => `${key}='${value.replaceAll("'", "'\\''")}'`);
   res.type('text/x-shellscript').send(
-    `#!/usr/bin/env bash\n${lines.join('\n')}\n`
+    `#!/usr/bin/env bash\nHUB_ENGINE_HUB_URL='${origin}'\n`
     + fs.readFileSync(path.join(path.dirname(scriptPath), 'enroll-macos.sh'), 'utf8')
-    + fs.readFileSync(pairingFlow ? managedScriptPath : scriptPath, 'utf8'));
+    + fs.readFileSync(scriptPath, 'utf8'));
 }
 
 // The installer compares the digest of the published representation (gzip
@@ -573,8 +533,7 @@ export function engineEnrollScriptHandler(req: Request, res: Response) {
 const engineArtifactDigests = new Map<string, { identity: string; sha256: string }>();
 
 export function engineBinaryHandler(req: Request, res: Response) {
-  const token = typeof req.query.token === 'string' ? req.query.token : '';
-  if (!installerEnrollment(token)) { res.status(403).json({ error: 'invalid_enrollment_token' }); return; }
+  if (req.query.token !== undefined) { res.sendStatus(400); return; }
   const arch = req.query.arch;
   if (arch !== 'amd64' && arch !== 'arm64') { res.status(400).json({ error: 'invalid_arch' }); return; }
   const os = req.query.os ?? 'linux';

@@ -125,6 +125,15 @@ func Enroll(target enrollTarget) (string, error) {
 		if err == nil {
 			break
 		}
+		// A committed token is gone. Recover a lost reply with only the
+		// independently persisted proof and the enrollment identifier.
+		if id := os.Getenv("HUB_ENGINE_ENROLLMENT_ID"); id != "" && target.ContinuationProof != "" && !errors.Is(err, errReadiness) {
+			recovery, _ := json.Marshal(map[string]string{"recoveryId": id})
+			if recovered, recoveryErr := exchangeEnrollment(client, target.HubURL, target.ContinuationProof, recovery); recoveryErr == nil {
+				accepted, err = recovered, nil
+				break
+			}
+		}
 		// A managed finalize lost on the wire is replayable: the Hub keeps
 		// the token sealed to this continuation holder until the install
 		// completes (spec 63), so retrying either completes or replays the
@@ -201,6 +210,7 @@ func exchangeEnrollment(client *http.Client, hubURL, continuation string, payloa
 	return state, nil
 }
 
+var installTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
 var deviceTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 // registrationValid checks the Hub device credential at the address the

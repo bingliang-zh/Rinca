@@ -99,12 +99,12 @@ device_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}
 hub_request /admin/api/engine/enrollments -H 'Content-Type: application/json' -d '{}' > "$work/enrollment.json"
 command=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["command"])' "$work/enrollment.json")
 grep -qiE 'tailnet|headscale|tailscale' <<<"$command" \
-  && { echo "auth-off enrollment command leaks a tailnet step: $command" >&2; exit 1; }
+  && { echo "auth-off enrollment command leaks a tailnet step" >&2; exit 1; }
 # The served installer is the LAN installer: it must not invoke the system
 # Tailscale client anywhere (spec 63: installers no longer install, start,
 # or query it).
-act_as_device curl -fsS "$(python3 -c 'import json,re,sys; c=json.load(open(sys.argv[1]))["command"]; print(re.search(r"\x27([^\x27]*enroll\.sh[^\x27]*)\x27", c).group(1))' "$work/enrollment.json")" > "$work/installer.sh"
-grep -q 'trusted-LAN (auth-off) engine installer' "$work/installer.sh" \
+act_as_device curl -fsS https://compat-hub.test:4443/enroll.sh > "$work/installer.sh"
+grep -q 'runtime-stage' "$work/installer.sh" \
   || { echo 'auth-off Hub served a non-LAN installer' >&2; head -5 "$work/installer.sh" >&2; exit 1; }
 grep -qE '(^|[^a-z])tailscale([^a-z]|$)' "$work/installer.sh" \
   && { echo 'the LAN installer still invokes tailscale' >&2; exit 1; }
@@ -124,19 +124,14 @@ printf '%s\n' "$command" \
 grep -qiE 'tailscale|headscale' "$work/install.log" \
   && { echo 'the auth-off install talked to a tailnet' >&2; tail -30 "$work/install.log" >&2; exit 1; }
 retry 30 act_as_device systemctl --user is-active --quiet hub-engine-daemon.service
-retry 20 docker exec "$device" bash -ec 'test -s /home/fixture/.hub-engine-daemon/enrollment.json' \
+slots=/home/fixture/.rinca/engine/pairings
+state_path=$(docker exec "$device" find "$slots" -type f -name '*.json' ! -name lan.json)
+retry 20 docker exec "$device" test -s "$state_path" \
   || { docker exec "$device" journalctl --no-pager -q -n 30 _SYSTEMD_USER_UNIT=hub-engine-daemon.service >&2; exit 1; }
 # Agent-side proof (spec 63): the stored credential names no dial address —
-# an auth-off pairing created no tailnet node — and the daemon runs with zero
-# pairing state (the managed/paths live only in the tailnet flow).
-state=$(docker exec "$device" cat /home/fixture/.hub-engine-daemon/enrollment.json)
-python3 - "$state" <<'PY'
-import json, sys
-state = json.loads(sys.argv[1])
-assert state.get("device_token"), state
-assert not state.get("dial_url"), f"auth-off state carries a dial address: {state}"
-PY
-docker exec "$device" bash -ec '! test -d /home/fixture/.hub-engine-daemon-managed' \
+# an auth-off pairing created no tailnet node.
+docker exec "$device" cat "$state_path" | python3 -c 'import json,sys; state=json.load(sys.stdin); assert state.get("device_token") and not state.get("dial_url")'
+docker exec "$device" bash -ec '! compgen -G "/home/fixture/.rinca/engine/pairings/*/tailnet-address"'  \
   || { echo 'the plain flow wrote managed pairing state' >&2; exit 1; }
 # The data plane is bearer-guarded with the per-device data token; a request
 # without it must be refused, and with it the LAN endpoint must answer.
@@ -149,7 +144,7 @@ exercise_service_routes
 # Unenroll self-clears (spec 63): the daemon authenticates its stored token
 # against the retired row and deletes it locally instead of dialing forever.
 hub_request "/admin/api/engine/enrollments/$enroll_id" -X DELETE >/dev/null
-if ! retry 60 docker exec "$device" bash -ec '! test -e /home/fixture/.hub-engine-daemon/enrollment.json'; then
+if ! retry 60 docker exec "$device" test ! -e "$state_path"; then
   echo 'the daemon kept presenting a retired device token' >&2
   docker exec --user fixture "$device" env XDG_RUNTIME_DIR=/run/user/1000 journalctl --no-pager -q -n 20 _SYSTEMD_USER_UNIT=hub-engine-daemon.service >&2 || true
   exit 1

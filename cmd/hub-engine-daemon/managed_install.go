@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -22,9 +21,8 @@ import (
 )
 
 type managedBootstrap struct {
-	Manifest    pairingManifest `json:"manifest"`
-	Fingerprint [32]byte        `json:"fingerprint"`
-	DeviceName  string          `json:"deviceName"`
+	Manifest   pairingManifest `json:"manifest"`
+	DeviceName string          `json:"deviceName"`
 }
 
 func managedBootstrapFromEnv() (managedBootstrap, string, string, error) {
@@ -35,13 +33,13 @@ func managedBootstrapFromEnv() (managedBootstrap, string, string, error) {
 	root := os.Getenv("HUB_ENGINE_PAIRINGS_DIR")
 	token := os.Getenv("HUB_ENGINE_ENROLL_TOKEN")
 	name := strings.TrimSpace(os.Getenv("HUB_ENGINE_DEVICE_NAME"))
-	if !identity.Valid() || len(token) != 43 || !credentialPattern.MatchString(token) || !filepath.IsAbs(root) || !privateDir(root) ||
+	if !identity.Valid() || !installTokenPattern.MatchString(token) || !filepath.IsAbs(root) || !privateDir(root) ||
 		name == "" || strings.ContainsAny(name, "\r\n") {
 		return managedBootstrap{}, "", "", errors.New("invalid managed onboarding context")
 	}
 	return managedBootstrap{
-		Manifest:    pairingManifest{Identity: identity},
-		Fingerprint: sha256.Sum256([]byte(token)), DeviceName: name,
+		Manifest:   pairingManifest{Identity: identity},
+		DeviceName: name,
 	}, filepath.Join(root, identity.HubID), token, nil
 }
 

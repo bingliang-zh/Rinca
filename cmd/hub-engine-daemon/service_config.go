@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -58,10 +57,7 @@ func servicesWatchPath() string {
 	if path := os.Getenv("HUB_ENGINE_SERVICES_CONFIG"); path != "" {
 		return path
 	}
-	if runtime.GOOS != "linux" {
-		return ""
-	}
-	return privatefs.UserPath(".config/rinca/engine-services.json")
+	return privatefs.UserPath(".rinca/engine/engine-services.json")
 }
 
 func existingServicesConfig(path string) (string, error) {

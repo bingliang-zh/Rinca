@@ -1,18 +1,18 @@
 package main
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -28,15 +28,12 @@ func enginePlatform() string {
 	return "Linux"
 }
 
-// The login service reads only local settings. In particular, the one-time
-// installer token never enters the service definition or runtime file.
-type desktopConfig struct {
-	Managed                bool
-	Name, Services, Memory string
-	MonitorOnly            bool
-	// Plain LAN installations have a single Hub and a replayable checkpoint.
-	Hub, Bind   string
-	Fingerprint [32]byte
+// Device settings are independent of every upstream, including the first one.
+type runtimeConfig struct {
+	Name        string `json:"name"`
+	Memory      string `json:"memory"`
+	MonitorOnly bool   `json:"monitorOnly"`
+	Services    string `json:"services,omitempty"`
 }
 
 func desktopLANAddress(origin string) (string, error) {
@@ -60,159 +57,84 @@ func desktopLANAddress(origin string) (string, error) {
 	return addr.String(), nil
 }
 
-func desktopServicesPath(root string) string { return filepath.Join(root, "engine-services.json") }
+type installContext struct{ EnrollmentID, HubInstanceID, LoginURL string }
 
-func (cfg desktopConfig) servicesPath(root string) (string, error) {
-	if cfg.MonitorOnly || cfg.Services != "" {
-		return cfg.Services, nil
+var enrollmentIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func registrationContext(origin, token string) (installContext, error) {
+	var result installContext
+	if !validLANOrigin(origin) || !installTokenPattern.MatchString(token) {
+		return result, errors.New("use the TOKEN from Admin → Engine Enrollment")
 	}
-	return existingServicesConfig(desktopServicesPath(root))
-}
-
-func desktopServicesHint(root, origin string) string {
-	if os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1" || os.Getenv("HUB_ENGINE_SERVICES_CONFIG") != "" {
-		return ""
-	}
-	return fmt.Sprintf("Service menu not configured: give your LLM assistant %s/engine/services/SKILL.md on this host to create %s. Set deviceName there for an optional display name.", strings.TrimRight(origin, "/"), desktopServicesPath(root))
-}
-
-func newDesktopConfig(root string, managed bool) (desktopConfig, error) {
-	hostname, err := os.Hostname()
+	request, err := http.NewRequest(http.MethodPost, origin+"/engine/enroll/context", nil)
 	if err != nil {
-		return desktopConfig{}, err
+		return result, err
 	}
-	cfg := desktopConfig{
-		Managed: managed, Name: env("HUB_ENGINE_DEVICE_NAME", hostname),
-		Memory: memoryArchitecture(), Services: os.Getenv("HUB_ENGINE_SERVICES_CONFIG"),
-		MonitorOnly: os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1",
-	}
-	if cfg.Memory != "host-only" && cfg.Memory != "unified" {
-		return cfg, errors.New("invalid HARDWARE_MEMORY_ARCHITECTURE")
-	}
-	if !cfg.MonitorOnly {
-		services, err := cfg.servicesPath(root)
-		if err != nil {
-			return cfg, err
-		}
-		if services != "" {
-			if _, err := readServices(services, cfg.Memory == "unified"); err != nil {
-				return cfg, err
-			}
-		}
-	}
-	if !managed {
-		cfg.Hub = os.Getenv("HUB_ENGINE_HUB_URL")
-		cfg.Fingerprint = sha256.Sum256([]byte(os.Getenv("HUB_ENGINE_ENROLL_TOKEN")))
-		if !cfg.MonitorOnly {
-			cfg.Bind, err = desktopLANAddress(cfg.Hub)
-		}
-	}
-	return cfg, err
-}
-
-func ensureDesktopSecret(path string) error {
-	b, err := readPrivate(path, 512)
-	if os.IsNotExist(err) {
-		var key [32]byte
-		if _, err := rand.Read(key[:]); err != nil {
-			return err
-		}
-		return writePrivate(path, []byte(base64.RawURLEncoding.EncodeToString(key[:])))
-	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	client := http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
 	if err != nil {
-		return err
+		return result, err
 	}
-	if !credentialPattern.Match(b) {
-		return errors.New("invalid desktop credential")
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return result, fmt.Errorf("registration refused (HTTP %d); generate a fresh command in Admin → Engine Enrollment if expired or used", response.StatusCode)
 	}
-	return nil
+	if json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&result) != nil || !enrollmentIDPattern.MatchString(result.EnrollmentID) || (result.HubInstanceID == "") != (result.LoginURL == "") {
+		return result, errors.New("invalid registration context")
+	}
+	return result, nil
 }
 
-func configureDesktop(root, action string) error {
+func configureRuntime(root string, stage bool) error {
 	if !privateDir(root) {
-		return errors.New("desktop installation needs a private directory")
-	}
-	stage := action == "desktop-stage"
-	managed := os.Getenv("HUB_ENGINE_HUB_INSTANCE_ID") != ""
-	token := os.Getenv("HUB_ENGINE_ENROLL_TOKEN")
-	if action != "desktop-run" && (len(token) != 43 || !credentialPattern.MatchString(token) || os.Getenv("HUB_ENGINE_HUB_URL") == "") {
-		return errors.New("missing desktop enrollment context")
+		return errors.New("expected a private engine installation directory")
 	}
 	path := filepath.Join(root, "runtime.json")
-	var cfg desktopConfig
+	var cfg runtimeConfig
 	data, err := readPrivate(path, 16384)
 	if stage && os.IsNotExist(err) {
-		cfg, err = newDesktopConfig(root, managed)
+		hostname, err := os.Hostname()
 		if err != nil {
 			return err
 		}
-		data, err = json.Marshal(cfg)
-		if err != nil {
-			return err
+		if runtime.GOOS == "linux" {
+			hostname, _, _ = strings.Cut(hostname, ".")
 		}
-		if err := writePrivate(path, data); err != nil {
+		cfg = runtimeConfig{Name: env("HUB_ENGINE_DEVICE_NAME", hostname), Memory: memoryArchitecture(), Services: os.Getenv("HUB_ENGINE_SERVICES_CONFIG"), MonitorOnly: os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1"}
+		if err := importLegacy(root, &cfg); err != nil {
 			return err
 		}
 	} else if err != nil || json.Unmarshal(data, &cfg) != nil {
-		return errors.New("invalid desktop runtime settings")
+		return errors.New("cannot read private runtime.json; inspect the engine installation before retrying")
 	}
-	if action != "desktop-run" && (cfg.Managed != managed || !managed && (cfg.Hub != os.Getenv("HUB_ENGINE_HUB_URL") || cfg.Fingerprint != sha256.Sum256([]byte(token)))) {
-		return errors.New("existing desktop installation belongs to a different enrollment")
+	if strings.TrimSpace(cfg.Name) == "" || (cfg.Memory != "host-only" && cfg.Memory != "unified") {
+		return errors.New("invalid engine name or memory architecture")
 	}
-	services := cfg.Services
-	if !cfg.MonitorOnly {
-		if action == "desktop-run" {
-			// Watch the path even when missing or currently unreadable.
-			if services == "" {
-				services = desktopServicesPath(root)
-			}
-		} else {
-			services, err = cfg.servicesPath(root)
+	pairs := filepath.Join(root, "pairings")
+	if stage {
+		if err := os.MkdirAll(pairs, 0700); err != nil {
+			return err
+		}
+		if data == nil {
+			body, err := json.Marshal(cfg)
 			if err != nil {
 				return err
 			}
-		}
-	}
-	settings := map[string]string{
-		"HUB_ENGINE_PORT":              "8192",
-		"HUB_ENGINE_DEVICE_NAME":       cfg.Name,
-		"HUB_ENGINE_MONITOR_ONLY":      "0",
-		"HUB_ENGINE_SERVICES_CONFIG":   services,
-		"HARDWARE_MEMORY_ARCHITECTURE": cfg.Memory,
-		"HUB_ENGINE_PAIRINGS_DIR":      "",
-	}
-	if cfg.MonitorOnly {
-		settings["HUB_ENGINE_MONITOR_ONLY"] = "1"
-		if stage {
-			log.Print("Installing monitor-only; no inference listener")
-		}
-	}
-	if cfg.Managed {
-		dir := filepath.Join(root, "pairings")
-		if stage {
-			if err := os.MkdirAll(dir, 0700); err != nil {
+			if err := writePrivate(path, body); err != nil {
 				return err
 			}
 		}
-		settings["HUB_ENGINE_PAIRINGS_DIR"] = dir
-	} else {
-		settings["HUB_ENGINE_HUB_URL"] = cfg.Hub
-		settings["HUB_ENGINE_BIND"] = cfg.Bind
-		if !cfg.MonitorOnly {
-			settings["HUB_ENGINE_PUBLIC_URL"] = "http://" + cfg.Bind + ":8192"
-		}
-		settings["HUB_ENGINE_ENROLL_STATE_FILE"] = filepath.Join(root, "enrollment.json")
-		settings["HUB_ENGINE_ENROLL_PROOF_FILE"] = filepath.Join(root, "continuation-token")
-		settings["HUB_ENGINE_TOKEN_FILE"] = filepath.Join(root, "data-token")
-		if stage {
-			for _, key := range []string{"HUB_ENGINE_ENROLL_PROOF_FILE", "HUB_ENGINE_TOKEN_FILE"} {
-				if err := ensureDesktopSecret(settings[key]); err != nil {
-					return err
-				}
-			}
-		}
 	}
-	for k, v := range settings {
+	if !privateDir(pairs) {
+		return errors.New("expected private engine pairings")
+	}
+	services := valueOr(cfg.Services, filepath.Join(root, "engine-services.json"))
+	worker := "0"
+	if cfg.MonitorOnly {
+		worker = "1"
+	}
+	for k, v := range map[string]string{"HUB_ENGINE_DEVICE_NAME": cfg.Name, "HUB_ENGINE_SERVICES_CONFIG": services, "HARDWARE_MEMORY_ARCHITECTURE": cfg.Memory, "HUB_ENGINE_MONITOR_ONLY": worker, "HUB_ENGINE_PAIRINGS_DIR": pairs} {
 		if err := os.Setenv(k, v); err != nil {
 			return err
 		}
@@ -220,59 +142,57 @@ func configureDesktop(root, action string) error {
 	return nil
 }
 
-func desktopCommand(action string) {
+func runtimeCommand(action string) {
 	exe, err := os.Executable()
 	if err != nil {
 		log.Fatal(err)
 	}
 	root := filepath.Dir(exe)
-	if action != "desktop-run" {
-		unlock, err := tryPairingLock(root)
-		if err != nil {
-			log.Fatal(err)
-		}
-		defer unlock()
-	}
-	if err := configureDesktop(root, action); err != nil {
-		log.Fatal(err)
-	}
-	if action == "desktop-run" {
-		return
-	}
-	if action == "desktop-enroll" {
-		if hint := desktopServicesHint(root, os.Getenv("HUB_ENGINE_HUB_URL")); hint != "" {
-			// Print only after the selected LAN or managed enrollment succeeds.
-			defer fmt.Println(hint)
-		}
-	}
-	if os.Getenv("HUB_ENGINE_PAIRINGS_DIR") != "" {
-		runManagedInstallCLI(action == "desktop-stage")
-		return
-	}
-	// Unlike managed enrollment there is no Tailnet address to wait for.
-	// Require the newly launched LAN process to initialize before redeeming.
-	ready := filepath.Join(root, "lan-ready")
-	if action == "desktop-stage" {
-		if err := os.Remove(ready); err != nil && !os.IsNotExist(err) {
+	if action == "runtime-run" {
+		if err := configureRuntime(root, false); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
-		if _, err := readPrivate(ready, 16); err == nil {
-			runEnrollCLI()
-			return
-		}
+	origin := os.Getenv("HUB_ENGINE_HUB_URL")
+	token := os.Getenv("TOKEN")
+	ctx, err := registrationContext(origin, token)
+	if err != nil {
+		log.Fatal(err)
 	}
-	log.Fatal("desktop service did not start; enrollment not submitted")
-}
-
-func signalDesktopReady() {
-	if len(os.Args) < 2 || os.Args[1] != "desktop-run" {
+	if action == "runtime-check" {
 		return
 	}
-	root := filepath.Dir(os.Getenv("HUB_ENGINE_ENROLL_STATE_FILE"))
-	if err := writePrivate(filepath.Join(root, "lan-ready"), []byte("ready")); err != nil {
+	unlock, err := tryPairingLock(root)
+	if err != nil {
 		log.Fatal(err)
+	}
+	defer unlock()
+	stage := action == "runtime-stage"
+	if err := configureRuntime(root, stage); err != nil {
+		log.Fatal(err)
+	}
+	for k, v := range map[string]string{"HUB_ENGINE_HUB_INSTANCE_ID": ctx.HubInstanceID, "HUB_HEADSCALE_LOGIN_URL": ctx.LoginURL, "HUB_ENGINE_ENROLLMENT_ID": ctx.EnrollmentID, "HUB_ENGINE_ENROLL_TOKEN": token} {
+		if err := os.Setenv(k, v); err != nil {
+			log.Fatal(err)
+		}
+	}
+	worker := os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1"
+	if ctx.HubInstanceID != "" {
+		runManagedInstallCLI(stage)
+	} else if !stage {
+		if err := joinLAN(root, origin, token, os.Getenv("HUB_ENGINE_DEVICE_NAME"), worker); err != nil {
+			log.Fatal(err)
+		}
+	} else if !worker {
+		if _, err := desktopLANAddress(origin); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if !stage && !worker {
+		path := servicesWatchPath()
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			fmt.Printf("Service menu not configured: give your LLM assistant %s/engine/services/SKILL.md on this host to create %s. Set deviceName there for an optional display name.\n", origin, path)
+		}
 	}
 }
