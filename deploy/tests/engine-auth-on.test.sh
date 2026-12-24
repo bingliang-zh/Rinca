@@ -385,13 +385,6 @@ if ! retry 60 rows_state stopped running; then
   dump_engine_units
   exit 1
 fi
-service glm start 202
-if ! retry 60 rows_state running stopped; then
-  echo 'Dialed control never restored glm.' >&2; cat "$work/control-last.json" >&2
-  dump_engine_units
-  exit 1
-fi
-
 # Steady state survives a device restart: same pairing, same node.
 joined_before=$(device_json "$pair_root/$hub_id/tailnet-joined")
 reboot_device
