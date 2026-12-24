@@ -94,7 +94,7 @@ bodies are the existing `hub.hardware.*` proto messages in Connect unary JSON:
 ```json
 {"v":1,"type":"event","op":"engine.capabilities","monitor":true,"control":false}
 {"v":1,"type":"request","id":"h1","op":"hardware.get_snapshot","params":{}}
-{"v":1,"type":"request","id":"h2","op":"hardware.set_mode","params":{"modeId":"tensorfold"}}
+{"v":1,"type":"request","id":"h2","op":"hardware.set_service","params":{"service":{"id":"tensorfold","action":"start"}}}
 {"v":1,"type":"response","id":"h1","ok":true,"result":{"snapshot":{"version":1,"sampledAt":"1760000000000","host":{"bootId":"…"},"cpu":{"logicalCores":8},"memory":{"architecture":"MEMORY_ARCHITECTURE_HOST_ONLY"}}}}
 {"v":1,"type":"response","id":"h3","ok":false,"error":{"code":"surface_unavailable"}}
 ```

@@ -107,11 +107,6 @@ func newDesktopConfig(root string, managed bool) (desktopConfig, error) {
 			if _, err := readServices(services, cfg.Memory == "unified"); err != nil {
 				return cfg, err
 			}
-		} else if !devicecompat.NewEngine(cfg.LocalPort).Discover(context.Background()) {
-			if os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "0" {
-				return cfg, errors.New("local engine is not ready")
-			}
-			cfg.MonitorOnly = true
 		}
 	}
 	if !managed {
@@ -292,7 +287,7 @@ func signalDesktopReady() {
 	}
 }
 
-func desktopEngine() (*devicecompat.Engine, error) {
+func desktopEngine(active func() bool) (*devicecompat.Engine, error) {
 	port, err := strconv.Atoi(os.Getenv("HUB_ENGINE_LOCAL_PORT"))
 	if err != nil || port < 1 || port > 65535 || port == 8192 {
 		return nil, errors.New("invalid desktop engine port")
@@ -300,7 +295,9 @@ func desktopEngine() (*devicecompat.Engine, error) {
 	engine := devicecompat.NewEngine(port)
 	go func() {
 		for {
-			engine.Discover(context.Background())
+			if active() {
+				engine.Discover(context.Background())
+			}
 			time.Sleep(5 * time.Second)
 		}
 	}()

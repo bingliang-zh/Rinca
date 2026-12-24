@@ -253,16 +253,14 @@ UNIT
 systemctl --user daemon-reload
 systemctl --user enable --now hub-engine-daemon.service
 
-# Confirm the exact inference credential works and the engine profile is ready
-# before spending a single-use token or creating any Hub records. Monitor-only
-# devices serve no data plane, so there is nothing to probe locally.
+# Verify the authenticated listener before redeem, even on a new host where
+# no service has been configured or started yet.
 ready=1
 if [[ $monitor_only != 1 ]]; then
   ready=0
   for ((attempt=0; attempt<30; attempt++)); do
     if curl --noproxy '*' -fsS --max-time 2 -H "Authorization: Bearer $data_token" \
-      "$data_plane/models" >/dev/null 2>&1 \
-      && curl --noproxy '*' -fsS --max-time 2 -H "Authorization: Bearer $data_token" "$data_plane/metrics" >/dev/null 2>&1; then
+      "$data_plane/ready" >/dev/null 2>&1; then
       ready=1
       break
     fi
@@ -271,7 +269,7 @@ if [[ $monitor_only != 1 ]]; then
 fi
 if [[ "$ready" != 1 ]]; then
   journalctl --user -u hub-engine-daemon -n 20 --no-pager >&2 || true
-  fail 'The hub-engine-daemon listener or engine profile did not become ready; enrollment was not submitted.'
+  fail 'The hub-engine-daemon listener did not become ready; enrollment was not submitted.'
 fi
 
 # Do not remove the installation after submitting the redeem: the Hub may

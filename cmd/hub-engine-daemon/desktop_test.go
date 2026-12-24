@@ -73,6 +73,17 @@ func TestDesktopServicesAfterEnrollment(t *testing.T) {
 	}
 }
 
+func TestDesktopIdleInferenceHost(t *testing.T) {
+	t.Setenv("HUB_ENGINE_MONITOR_ONLY", "")
+	t.Setenv("HUB_ENGINE_SERVICES_CONFIG", "")
+	t.Setenv("HUB_ENGINE_LAN_ADDRESS", "192.168.1.5")
+	t.Setenv("HUB_ENGINE_LOCAL_PORT", "1")
+	cfg, err := newDesktopConfig(t.TempDir(), false)
+	if err != nil || cfg.MonitorOnly || cfg.Bind == "" {
+		t.Fatalf("no models should not downgrade an inference device: %v", err)
+	}
+}
+
 func TestDesktopLocalEngine(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/models" {

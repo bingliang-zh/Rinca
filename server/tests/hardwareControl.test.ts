@@ -87,7 +87,7 @@ const legacyStatus = {
 };
 
 describe('Hardware Control proxy', () => {
-  it('accepts agent-advertised new modes and sanitizes observed agent data', async () => {
+  it('discards old mode catalogs and sanitizes observed agent data', async () => {
     const agent = await listenControlAgent({
       status: {
         role: 'CONTROLLER_ROLE_REBECCA',
@@ -113,18 +113,12 @@ describe('Hardware Control proxy', () => {
       const status = await getHardwareControlStatus();
       expect(agent.lastAuth).toBe(`Bearer ${TOKEN}`);
       expect(status.targets[0]).toMatchObject({
-        targetId: 'rebecca', observedMode: 'strata', ready: true,
+        targetId: 'rebecca', ready: true,
         services: { strata: 'ready', comfyui: 'inactive' },
-        operation: { id: 'job-1', mode: 'future-profile', state: 'pending' },
+        operation: { id: 'job-1', state: 'pending' },
       });
-      // Switch names are the compat layer's contract, not the browser's hardcoding.
-      expect(status.targets[0].modes).toEqual([
-        { id: 'strata', label: 'Strata', compactLabel: 'Strata' },
-        { id: 'basalt-comfyui', label: 'Hybrid', compactLabel: 'Hybrid' },
-        { id: 'tensorfold', label: 'TensorFold', compactLabel: 'TensorFold' },
-        { id: 'basalt', label: 'Basalt', compactLabel: 'Basalt' },
-        { id: 'future-profile', label: 'Future', compactLabel: 'Future' },
-      ]);
+      expect(status.targets[0]).not.toHaveProperty('modes');
+      expect(status.targets[0]).not.toHaveProperty('observedMode');
       // Service keys outside the safe pattern are dropped, not surfaced.
       expect(JSON.stringify(status)).not.toContain('/etc/passwd');
 

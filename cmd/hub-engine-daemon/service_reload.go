@@ -25,18 +25,19 @@ type serviceRuntime struct {
 	role      pb.ControllerRole
 	validator protovalidate.Validator
 
-	mu         sync.RWMutex
-	manager    *serviceManager
-	control    http.Handler
-	engines    []engineAnnouncement
-	changed    chan struct{}
-	stopProbes context.CancelFunc
+	mu             sync.RWMutex
+	manager        *serviceManager
+	control        http.Handler
+	engines        []engineAnnouncement
+	changed        chan struct{}
+	catalogChanged chan struct{}
+	stopProbes     context.CancelFunc
 	// Only reload (the single filesystem polling loop) writes this.
 	invalid bool
 }
 
 func newServiceRuntime(path string, unified bool, measure func() []*pb.MemoryPool, fallback http.Handler, role pb.ControllerRole, validator protovalidate.Validator) *serviceRuntime {
-	return &serviceRuntime{path: path, unified: unified, measure: measure, fallback: fallback, role: role, validator: validator, changed: make(chan struct{})}
+	return &serviceRuntime{path: path, unified: unified, measure: measure, fallback: fallback, role: role, validator: validator, changed: make(chan struct{}), catalogChanged: make(chan struct{}, 1)}
 }
 
 func (s *serviceRuntime) reload(ctx context.Context) {
@@ -68,6 +69,7 @@ func (s *serviceRuntime) reload(ctx context.Context) {
 	s.manager, s.control, s.engines = nil, nil, nil
 	if present {
 		m := newServices(cfg, s.measure)
+		m.catalogChanged = s.catalogChanged
 		s.manager = m
 		_, s.control = controlv1connect.NewHardwareControlServiceHandler(&controlService{manual: m, role: s.role, validator: s.validator})
 		s.engines = []engineAnnouncement{}
@@ -83,6 +85,11 @@ func (s *serviceRuntime) reload(ctx context.Context) {
 	} else {
 		log.Print("engine service config removed; service control disabled")
 	}
+	s.notifyLocked()
+}
+
+// Each open pairing observes this broadcast and republishes its capabilities.
+func (s *serviceRuntime) notifyLocked() {
 	close(s.changed)
 	s.changed = make(chan struct{})
 }
@@ -96,6 +103,10 @@ func (s *serviceRuntime) watch(ctx context.Context) {
 			return
 		case <-ticker.C:
 			s.reload(ctx)
+		case <-s.catalogChanged:
+			s.mu.Lock()
+			s.notifyLocked()
+			s.mu.Unlock()
 		}
 	}
 }

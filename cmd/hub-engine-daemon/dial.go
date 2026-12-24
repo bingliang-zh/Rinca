@@ -264,7 +264,7 @@ func answerHardwareRequest(ctx context.Context, surfaces hardwareSurfaces, valid
 	case "hardware.get_status":
 		handler, response, procedure = surfaces.control, &controlpb.GetStatusResponse{},
 			"/hub.hardware.control.v1.HardwareControlService/GetStatus"
-	case "hardware.set_mode":
+	case "hardware.set_service":
 		handler, response, procedure = surfaces.control, &controlpb.SetModeResponse{},
 			"/hub.hardware.control.v1.HardwareControlService/SetMode"
 	default:

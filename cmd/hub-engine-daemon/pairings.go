@@ -47,6 +47,9 @@ func (s compatSurfaces) bind(data func() []string, monitor, control func() strin
 		mux.Handle(controlv1connect.HardwareControlServiceSetModeProcedure, bearerGuard(control, controlHandler))
 	}
 	if s.data != nil {
+		mux.Handle("GET /ready", dataPlaneGuard(data, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		})))
 		mux.Handle("/", dataPlaneGuard(data, s.data))
 	}
 	return mux

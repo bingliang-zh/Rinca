@@ -322,31 +322,35 @@ func engineSurfaces(host devicecompat.HostID, monitorOnly bool, validator protov
 		// or expose inference (even if controller variables are configured).
 		return surfaces, nil
 	}
-	fallback, fallbackErr := readOnlyEngine(host)
 	path := servicesWatchPath()
 	if path == "" {
-		surfaces.data = fallback
-		return surfaces, fallbackErr
+		surfaces.data, err = readOnlyEngine(host, func() bool { return true })
+		return surfaces, err
 	}
 	unified := monitorConfig.MemoryArchitecture == monitorv1.MemoryArchitecture_MEMORY_ARCHITECTURE_UNIFIED
 	role := controlv1.ControllerRole_CONTROLLER_ROLE_REBECCA
 	if host == devicecompat.HostSpark {
 		role = controlv1.ControllerRole_CONTROLLER_ROLE_SPARK_HEAD
 	}
-	live := newServiceRuntime(path, unified, memoryReader(hardwaremonitor.NewCollector(monitorConfig), unified), fallback, role, validator)
+	live := newServiceRuntime(path, unified, memoryReader(hardwaremonitor.NewCollector(monitorConfig), unified), nil, role, validator)
 	ctx := context.Background()
 	live.reload(ctx)
-	if live.manager == nil && fallbackErr != nil {
-		return compatSurfaces{}, fallbackErr
+	live.fallback, err = readOnlyEngine(host, func() bool {
+		live.mu.RLock()
+		defer live.mu.RUnlock()
+		return live.manager == nil
+	})
+	if live.manager == nil && err != nil {
+		return compatSurfaces{}, err
 	}
 	go live.watch(ctx)
 	surfaces.data, surfaces.live = live, live
 	return surfaces, nil
 }
 
-func readOnlyEngine(host devicecompat.HostID) (http.Handler, error) {
+func readOnlyEngine(host devicecompat.HostID, active func() bool) (http.Handler, error) {
 	if host == "desktop" {
-		engine, err := desktopEngine()
+		engine, err := desktopEngine(active)
 		if err != nil {
 			return nil, err
 		}
@@ -366,8 +370,8 @@ func readOnlyEngine(host devicecompat.HostID) (http.Handler, error) {
 	// Never start, stop, or reconfigure a service in this read-only path.
 	go func() {
 		for compat.Profile() == nil {
-			if matches, err := runningProfiles(host); err == nil && len(matches) == 1 {
-				if compat.SetProfile(matches[0]) == nil {
+			if active() {
+				if matches, err := runningProfiles(host); err == nil && len(matches) == 1 && compat.SetProfile(matches[0]) == nil {
 					return
 				}
 			}

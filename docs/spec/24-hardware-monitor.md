@@ -142,6 +142,10 @@ Each gets its own model catalog, metrics window and unchanged stacked inference
 card. Health service/backend precede known model owners; otherwise show Unknown.
 Never fabricate missing rates, capacities or context. Hot reload invalidates the
 Hub catalog for affected engine routes, including an unchanged ID at a new port.
+Each LLM entering or leaving model readiness also triggers a fresh capabilities
+announcement on all paired connections. Do not cache a stopped backend until the
+ordinary catalog TTL after a successful start. Idle engines may be onboarded
+before any model runs; only a confirmed service action can launch a service.
 
 ### Wire Contract, Agent Revision, and Release Gate
 

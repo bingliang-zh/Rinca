@@ -244,7 +244,7 @@ func TestFrameErrorCarriesConnectDetail(t *testing.T) {
 			w.WriteHeader(http.StatusConflict)
 			_, _ = w.Write([]byte(`{"code":"aborted","message":"operation_pending"}`))
 		}),
-	}, validator, "id-1", "hardware.set_mode", json.RawMessage(`{"modeId":"dsv41"}`))
+	}, validator, "id-1", "hardware.set_service", json.RawMessage(`{"modeId":"dsv41"}`))
 	body, _ := json.Marshal(frame)
 	if !strings.Contains(string(body), `"code":"aborted"`) || !strings.Contains(string(body), `"message":"operation_pending"`) {
 		t.Fatalf("error frame = %s, want aborted/operation_pending", body)
@@ -255,7 +255,7 @@ func TestFrameErrorCarriesConnectDetail(t *testing.T) {
 			w.WriteHeader(http.StatusConflict)
 			_, _ = w.Write([]byte(`{"code":"aborted","message":"user token hunter2 expired"}`))
 		}),
-	}, validator, "id-2", "hardware.set_mode", json.RawMessage(`{"modeId":"dsv41"}`))
+	}, validator, "id-2", "hardware.set_service", json.RawMessage(`{"modeId":"dsv41"}`))
 	body, _ = json.Marshal(leak)
 	if strings.Contains(string(body), "hunter2") || !strings.Contains(string(body), `"code":"aborted"`) {
 		t.Fatalf("leaky error frame = %s", body)

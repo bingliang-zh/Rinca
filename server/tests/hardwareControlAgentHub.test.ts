@@ -85,7 +85,7 @@ describe('the deployed Hub control proxy against the Go agent', () => {
     const [target] = status.targets;
     expect(target).toMatchObject({
       targetId: 'rebecca', label: 'Rebecca', enabled: true,
-      observedMode: 'basalt-comfyui', ready: true, errorCode: null,
+      ready: true, errorCode: null,
       services: { comfyui: 'active', basalt: 'ready' },
     });
     expect(target.operation).toBeNull();
@@ -96,7 +96,7 @@ describe('the deployed Hub control proxy against the Go agent', () => {
     stopAgents();
     const status = await (await control()).getHardwareControlStatus();
     const [target] = status.targets;
-    expect(target.observedMode).toBeNull();
+    expect(target).not.toHaveProperty('observedMode');
     expect(target.ready).toBe(false);
     expect(target.errorCode).toMatch(/^hardware_control_/);
   }, 180_000);

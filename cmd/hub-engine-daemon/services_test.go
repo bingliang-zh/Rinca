@@ -54,6 +54,33 @@ func TestServiceTemplates(t *testing.T) {
 	}
 }
 
+func TestModelReadinessEvents(t *testing.T) {
+	m := newServices(servicesConfig{Services: []localService{{ID: "model", IsLLM: true}, {ID: "other"}}}, nil)
+	changed := make(chan struct{}, 1)
+	m.catalogChanged = changed
+	for _, step := range []struct {
+		i              int
+		state, backend string
+		want           bool
+	}{
+		{0, "stopped", "", false}, {0, "running", "not_ready", false},
+		{0, "running", "TensorFold", true}, {0, "running", "TensorFold", false},
+		{1, "running", "", false}, {0, "stopped", "", true},
+	} {
+		m.observed(step.i, step.state, step.backend)
+		select {
+		case <-changed:
+			if !step.want {
+				t.Fatalf("redundant refresh: %+v", step)
+			}
+		default:
+			if step.want {
+				t.Fatalf("missing refresh: %+v", step)
+			}
+		}
+	}
+}
+
 func TestManualAdmission(t *testing.T) {
 	cfg := servicesConfig{Headroom: budget{"ramMiB": 2}, Services: []localService{
 		{ID: "a", MemoryBudget: budget{"ramMiB": 6}},
@@ -136,11 +163,11 @@ func TestIndependentRoutesAndPanelWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, handler := controlv1connect.NewHardwareControlServiceHandler(&controlService{manual: m, role: pb.ControllerRole_CONTROLLER_ROLE_REBECCA, validator: validator})
-	legacy := answerHardwareRequest(t.Context(), hardwareSurfaces{control: handler}, validator, "test", "hardware.set_mode", json.RawMessage(`{"modeId":"basalt"}`))
+	legacy := answerHardwareRequest(t.Context(), hardwareSurfaces{control: handler}, validator, "test", "hardware.set_service", json.RawMessage(`{"modeId":"basalt"}`))
 	if legacy["ok"] != false {
 		t.Fatalf("expected legacy mode to be rejected: %v", legacy)
 	}
-	for op, params := range map[string]string{"hardware.get_status": "{}", "hardware.set_mode": `{"service":{"id":"second","action":"start"}}`} {
+	for op, params := range map[string]string{"hardware.get_status": "{}", "hardware.set_service": `{"service":{"id":"second","action":"start"}}`} {
 		reply := answerHardwareRequest(t.Context(), hardwareSurfaces{control: handler}, validator, "test", op, json.RawMessage(params))
 		b, _ := json.Marshal(reply)
 		if reply["ok"] != true || strings.Contains(string(b), "commands") {

@@ -93,7 +93,7 @@ it('shares one enrollment across independent model routes and accepts only decla
       pools: [{ kind: 'unifiedMiB', total: 128000, free }],
       rows: [{ id: 'second', name: 'Second', isLlm: true, state: running ? 'running' : 'stopped', memoryBudget: { unifiedMiB: 2048 } }],
     } }),
-    'hardware.set_mode': () => ({ operation: { id: 'op', phase: 'start', state: running ? 'OPERATION_STATE_COMPLETE' : 'OPERATION_STATE_PENDING' } }),
+    'hardware.set_service': () => ({ operation: { id: 'op', phase: 'start', state: running ? 'OPERATION_STATE_COMPLETE' : 'OPERATION_STATE_PENDING' } }),
   });
   try {
     socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: true,
@@ -112,7 +112,7 @@ it('shares one enrollment across independent model routes and accepts only decla
     await expect(control.startServiceOperation(target.targetId, { id: 'second', action: 'start' })).rejects.toMatchObject({ statusCode: 409 });
     running = true;
     await expect(control.startServiceOperation(target.targetId, { id: 'second', action: 'start' })).resolves.toMatchObject({ state: 'complete' });
-    expect(ops.filter(op => op === 'hardware.set_mode')).toHaveLength(2);
+    expect(ops.filter(op => op === 'hardware.set_service')).toHaveLength(2);
     // Reload on the same connection: remove the old child and publish a new one.
     socket.send(JSON.stringify({ v: 1, type: 'event', op: 'engine.capabilities', monitor: true, control: true,
       engines: [{ id: 'primary', name: 'Primary' }, { id: 'third', name: 'Third' }] }));
@@ -278,7 +278,7 @@ it('a device operation refusal keeps its HTTP semantics through the frame plane'
   // startServiceOperation can answer 409 operation_pending, the same
   // answer the retired dial-in path produced.
   const { socket } = await connectDaemon(token, {
-    'hardware.set_mode': () => ({ __frameError: { code: 'aborted', message: 'operation_pending' } }),
+    'hardware.set_service': () => ({ __frameError: { code: 'aborted', message: 'operation_pending' } }),
     'hardware.get_status': () => ({ ...statusResult(), panel: { pools: [], rows: [{ id: 'model', name: 'Model', state: 'running' }] } }),
   });
   const { engineHardwareMonitorReady, engineHardwareConnection } = await import('../src/engineHardwareFrames');

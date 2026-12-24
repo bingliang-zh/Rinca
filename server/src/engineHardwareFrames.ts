@@ -3,7 +3,6 @@ import { fromJson } from '@bufbuild/protobuf';
 import {
   GetStatusResponseSchema,
   SetModeResponseSchema,
-  type HardwareMode,
 } from '@hub/proto/gen/hub/hardware/control/v1/control_pb';
 import { GetSnapshotResponseSchema, SnapshotSchema } from '@hub/proto/gen/hub/hardware/monitor/v1/snapshot_pb';
 import { validateHardwareContract, HardwareContractError } from './hardwareWire';
@@ -41,7 +40,7 @@ interface PendingCall {
   timer: NodeJS.Timeout;
 }
 
-type ControlInput = { mode?: HardwareMode; modeId?: string; service?: { id: string; action: string } };
+type ControlInput = { service: { id: string; action: string } };
 
 // Only identifiers and display names cross the device boundary, never origins.
 function readEngines(raw: unknown): { id: string; name: string }[] | undefined {
@@ -63,7 +62,7 @@ export interface EngineHardwareConnection {
   controlCapable: boolean;
   getSnapshot(timeoutMs?: number): Promise<unknown>;
   getStatus(timeoutMs?: number): Promise<unknown>;
-  setMode(request: ControlInput, timeoutMs?: number): Promise<unknown>;
+  setService(request: ControlInput, timeoutMs?: number): Promise<unknown>;
 }
 
 const connections = new Map<string, EngineHardwareConnection & { close(): void }>();
@@ -144,11 +143,8 @@ export function attachEngineHardware(
     validateHardwareContract(GetStatusResponseSchema, message);
     return message;
   };
-  connection.setMode = async (input, timeoutMs = REQUEST_TIMEOUT_MS) => {
-    const params = input.service ? { service: input.service } : input.modeId !== undefined
-      ? { modeId: input.modeId }
-      : { mode: Number(input.mode) };
-    const result = await request('hardware.set_mode', params, timeoutMs);
+  connection.setService = async (input, timeoutMs = REQUEST_TIMEOUT_MS) => {
+    const result = await request('hardware.set_service', { service: input.service }, timeoutMs);
     const response = fromJson(SetModeResponseSchema, (result ?? {}) as never);
     validateHardwareContract(SetModeResponseSchema, response);
     return response;

@@ -17,18 +17,21 @@ import (
 )
 
 type serviceManager struct {
-	cfg        servicesConfig
-	engines    map[string]*devicecompat.Engine
-	primary    string
-	measure    func() []*pb.MemoryPool
-	mu         sync.Mutex
-	rows       []*pb.ManualService
-	generation []uint64
-	busy       []bool
+	cfg            servicesConfig
+	engines        map[string]*devicecompat.Engine
+	primary        string
+	measure        func() []*pb.MemoryPool
+	mu             sync.Mutex
+	rows           []*pb.ManualService
+	generation     []uint64
+	busy           []bool
+	ready          []bool
+	catalogChanged chan<- struct{}
 }
 
 func newServices(cfg servicesConfig, measure func() []*pb.MemoryPool) *serviceManager {
 	m := &serviceManager{cfg: cfg, measure: measure, engines: map[string]*devicecompat.Engine{}, generation: make([]uint64, len(cfg.Services)), busy: make([]bool, len(cfg.Services))}
+	m.ready = make([]bool, len(cfg.Services))
 	for _, s := range cfg.Services {
 		m.rows = append(m.rows, &pb.ManualService{Id: s.ID, Name: s.Name, State: "unknown", IsLlm: s.IsLLM, MemoryBudget: s.MemoryBudget.message()})
 		if s.IsLLM {
@@ -195,6 +198,22 @@ func (m *serviceManager) probe(ctx context.Context, i int) (string, string) {
 	}
 	return state, engine.Label()
 }
+
+// Called under mu for both passive observations and completed commands. The
+// transient starting/stopping row is not proof that a model can serve traffic.
+func (m *serviceManager) observed(i int, state, label string) {
+	row := m.rows[i]
+	row.State, row.Backend = state, label
+	ready := state == "running" && label != "not_ready"
+	if row.IsLlm && m.ready[i] != ready {
+		m.ready[i] = ready
+		select {
+		case m.catalogChanged <- struct{}{}:
+		default: // One outstanding refresh covers all routes of this device.
+		}
+	}
+}
+
 func (m *serviceManager) watch(ctx context.Context, i int) {
 	for ctx.Err() == nil {
 		m.mu.Lock()
@@ -204,8 +223,7 @@ func (m *serviceManager) watch(ctx context.Context, i int) {
 			state, label := m.probe(ctx, i)
 			m.mu.Lock()
 			if m.generation[i] == generation {
-				m.rows[i].State = state
-				m.rows[i].Backend = label
+				m.observed(i, state, label)
 			}
 			m.mu.Unlock()
 		}
@@ -290,9 +308,7 @@ func (m *serviceManager) run(i int, action string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	row := m.rows[i]
-	row.State = state
-	row.Backend = label
-	row.Error = failed
+	m.observed(i, state, label)
+	m.rows[i].Error = failed
 	m.busy[i] = false
 }

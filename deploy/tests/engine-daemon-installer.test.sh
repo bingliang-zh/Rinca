@@ -66,15 +66,12 @@ case "${0##*/}" in
       # An auth-off Hub has no admission to mint (404).
       printf 'FAIL: auth-off installer requested a tailnet key\n' >> "$HOME/tailnet-key.log"
       exit 22
-    elif [[ "$*" == *'/models'* ]]; then
+    elif [[ "$*" == *'/ready'* ]]; then
       [[ ${FAKE_READY:-0} == 1 ]] || exit 22
       token=$(<"$HOME/.hub-engine-daemon/data-token")
-      [[ "$*" == *"Authorization: Bearer $token"*"http://$FAKE_LAN:8192/models" ]]
+      [[ "$*" == *"Authorization: Bearer $token"*"http://$FAKE_LAN:8192/ready" ]]
       grep -q -- '--user enable --now hub-engine-daemon.service' "$HOME/systemctl.log"
       touch "$HOME/profile.ready"
-    elif [[ "$*" == *'/metrics'* ]]; then
-      [[ -f "$HOME/profile.ready" ]]
-      touch "$HOME/metrics.ready"
     else
       exit 1
     fi ;;

@@ -139,7 +139,8 @@ fi
 
 runtime="$root/runtime-profile"
 if [[ -f $runtime ]]; then
-  { IFS= read -r profile && IFS= read -r control || true; } < "$runtime" || fail 'Invalid managed runtime checkpoint.'
+  IFS= read -r profile < "$runtime" || fail 'Invalid managed runtime checkpoint.'
+  [[ $profile == rebecca || $profile == spark ]] || fail 'Invalid managed runtime profile.'
   [[ -z ${HUB_ENGINE_HOST:-} || $profile == "$HUB_ENGINE_HOST" ]] || fail 'This runtime already uses a different engine family.'
   [[ -f "$root/runtime.env" && -f $unit ]] || fail 'The managed runtime checkpoint does not match the installed service.'
   saved_monitor_only=$(grep -c '^HUB_ENGINE_MONITOR_ONLY=1$' "$root/runtime.env" || true)
@@ -182,7 +183,6 @@ else
     *) fail 'Choose rebecca or spark.' ;;
   esac
   static=${HUB_ENGINE_STATIC_PROFILE:-}
-  control=0
   if [[ ${HUB_ENGINE_MONITOR_ONLY:-0} == 1 ]]; then
     [[ -z $static ]] || fail 'Monitor-only cannot have an inference profile.'
   fi
