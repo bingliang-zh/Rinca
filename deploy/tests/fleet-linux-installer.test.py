@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / 'e2e/irl/linux'))
+sys.path.insert(0, str(REPO / 'tests/platform/linux'))
 from terminal import interact
 
 ORIGIN = 'https://hub.test'

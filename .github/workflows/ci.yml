@@ -7,7 +7,7 @@ on:
     - cron: '30 18 * * *'
   workflow_dispatch:
     inputs:
-      linux_irl_only:
+      platform_linux_only:
         description: Run only the four native Linux onboarding cells and the secret audit
         type: boolean
         default: false
@@ -72,33 +72,35 @@ jobs:
   # ubuntu-24.04 is pinned: the lockfile's Playwright has no ubuntu-26 build.
   test-shards:
     needs: secret-audit
-    if: ${{ !inputs.native_only && !inputs.windows_only && !inputs.linux_irl_only }}
+    if: ${{ !inputs.native_only && !inputs.windows_only && !inputs.platform_linux_only }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         shard:
-          # Static gates, typechecks, contract generation, every unit tier.
-          - name: core
-            suites: 'Lint;Compile and contracts;Unit: workspace;Unit: root scripts;Unit: Go;Unit: engine-daemon installer;Unit: engine-compat'
+          - name: static
+            suites: 'Lint;Compile and contracts'
             timeout: 45
+          - name: unit
+            suites: 'Unit: workspace;Unit: root scripts;Unit: Go;Unit: engine-compat'
+            timeout: 45
+          - name: integration
+            suites: 'Server integration'
+            timeout: 45
+          - name: platform-codex-runtime
+            suites: 'Platform: Codex runtime'
+            timeout: 10
           # Everything that renders the Storybook in a browser: pixel
           # goldens in the pinned Linux container, host-side Fleet/admin runs.
           - name: storybook
             suites: 'Storybook pixel regression;Storybook browser regression;Admin browser regression'
             timeout: 45
-          # Server boundary tests and the Dockerized end-to-end lab
-          # moved to the nightly-only test-e2e-lab job: browser and Docker
-          # labs no longer gate pull requests; the schedule and manual
-          # dispatches run them in the same nightly run as the Windows
-          # device lab.
-          # Deployment tier: script regressions plus the real-container
-          # engine/fleet device suites (the Windows device matrix stays
-          # nightly on the e2e-irl-windows-device job).
+          # Deploy and device E2E use the same local images on this runner.
           - name: deploy
-            suites: 'Deployment: scripts;Deployment: network mode;Device E2E: engine;Device E2E: fleet'
+            label: deploy + device e2e
+            suites: 'Deployment: engine installer;Deployment: scripts;Deployment: network mode;Device E2E: engine;Device E2E: fleet'
             timeout: 90
-    name: test (${{ matrix.shard.name }})
+    name: test (${{ matrix.shard.label || matrix.shard.name }})
     timeout-minutes: ${{ matrix.shard.timeout }}
     env:
       # Compare PRs against their base. Scheduled and manual runs use HEAD.
@@ -123,18 +125,18 @@ jobs:
             df -h / /var/lib/docker
           fi
       - uses: actions/setup-go@v5
-        if: ${{ matrix.shard.name != 'storybook' }}
+        if: ${{ matrix.shard.name != 'storybook' && matrix.shard.name != 'platform-codex-runtime' }}
         with:
           go-version-file: go.mod
       - uses: bufbuild/buf-setup-action@v1.50.0
-        if: ${{ matrix.shard.name == 'core' }}
+        if: ${{ matrix.shard.name == 'static' }}
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
-      # Core validates the whole build. Device labs use dist from the tested image.
+      # Static validates the whole build. Device labs use dist from the tested image.
       # E2E builds its own web bundle and Storybook/Admin serve sources via Vite.
       - run: pnpm build
-        if: ${{ matrix.shard.name == 'core' }}
+        if: ${{ matrix.shard.name == 'static' }}
       # Chromium for the host-side Playwright layers. The runner's background
       # apt timers keep grabbing the dpkg locks the moment they are released,
       # so stop the timers first, wait for the in-flight apt to finish,
@@ -241,13 +243,27 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The browser/Docker end-to-end lab left the PR shards: it runs in the
-  # single nightly run (schedule, main push, dispatch), never on a pull
-  # request. The check name test (e2e) is preserved for manual diagnosis.
+  # Keep this check name stable even when suites move between runners.
+  merge-gate:
+    name: merge-gate
+    needs: [secret-audit, test-shards]
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every PR dependency to succeed
+        env:
+          AUDIT: ${{ needs.secret-audit.result }}
+          SHARDS: ${{ needs.test-shards.result }}
+        run: |
+          echo "secret-audit=$AUDIT test-shards=$SHARDS"
+          [[ $AUDIT == success && $SHARDS == success ]]
+
+  # One Vitest run shares the Hub image; neither suite gates a PR.
   test-e2e-lab:
-    name: test (e2e)
+    name: test (e2e + platform-codex)
     needs: secret-audit
-    if: ${{ github.event_name != 'pull_request' && !inputs.native_only && !inputs.windows_only && !inputs.linux_irl_only }}
+    if: ${{ github.event_name != 'pull_request' && !inputs.native_only && !inputs.windows_only && !inputs.platform_linux_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -264,14 +280,15 @@ jobs:
           timeout 300 sh -c 'while sudo fuser /var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done'
           pnpm --filter @hub/admin exec playwright install-deps chromium
           pnpm --filter @hub/e2e exec playwright install --only-shell chromium
-      - name: pnpm test:ci (e2e)
-        run: pnpm test:ci --only 'Real-boundary integration;Docker E2E'
+      - name: Docker E2E and Codex platform tests
+        run: |
+          pnpm test:ci --only 'Docker E2E;Platform: Codex'
 
   fleet-native-release:
-    name: build (e2e-irl-fleet)
+    name: build (platform)
     needs: [secret-audit, test-shards]
     # Reuse the deploy image except on focused runs that skip the Linux shards.
-    if: ${{ !cancelled() && needs.secret-audit.result == 'success' && github.event_name != 'pull_request' && (!inputs.windows_only || inputs.native_only || inputs.linux_irl_only) }}
+    if: ${{ !cancelled() && needs.secret-audit.result == 'success' && github.event_name != 'pull_request' && (!inputs.windows_only || inputs.native_only || inputs.platform_linux_only) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -280,13 +297,13 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: actions/download-artifact@v4
-        if: ${{ !inputs.native_only && !inputs.linux_irl_only }}
+        if: ${{ !inputs.native_only && !inputs.platform_linux_only }}
         with:
           name: tested-hub-runtime
           path: ${{ runner.temp }}
       - name: Prepare the shared release for native runners
         env:
-          NATIVE_ONLY: ${{ inputs.native_only || inputs.linux_irl_only }}
+          NATIVE_ONLY: ${{ inputs.native_only || inputs.platform_linux_only }}
         run: |
           mkdir -p "$RUNNER_TEMP/irl-release" "$RUNNER_TEMP/gateway-bin"
           if [[ $NATIVE_ONLY == true ]]; then
@@ -296,7 +313,7 @@ jobs:
             docker load -i "$RUNNER_TEMP/irl-hub.tar.gz"
           fi
           mv "$RUNNER_TEMP/irl-hub.tar.gz" "$RUNNER_TEMP/irl-release/hub.tar.gz"
-          if [[ '${{ inputs.linux_irl_only }}' != true ]]; then
+          if [[ '${{ inputs.platform_linux_only }}' != true ]]; then
             cid=$(docker create compat-lab-hub:runtime)
             trap 'docker rm -v "$cid" >/dev/null' EXIT
             docker cp "$cid:/app/fleet-gateway-binaries/." "$RUNNER_TEMP/gateway-bin/"
@@ -305,13 +322,13 @@ jobs:
             -o "$RUNNER_TEMP/irl-release/hub-engine-daemon-linux-amd64" ./cmd/hub-engine-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: linux-irl-backend
+          name: platform-linux-backend
           path: ${{ runner.temp }}/irl-release/
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.linux_irl_only }}
+        if: ${{ !inputs.platform_linux_only }}
         with:
           name: fleet-native-binaries
           path: ${{ runner.temp }}/gateway-bin/
@@ -319,9 +336,9 @@ jobs:
           retention-days: 1
 
   fleet-native:
-    name: test (e2e-irl-${{ matrix.os }}-fleet)
+    name: test (platform-fleet-${{ matrix.os }}-off)
     needs: fleet-native-release
-    if: ${{ !cancelled() && needs.fleet-native-release.result == 'success' && !inputs.linux_irl_only }}
+    if: ${{ !cancelled() && needs.fleet-native-release.result == 'success' && !inputs.platform_linux_only }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     strategy:
@@ -347,7 +364,7 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
-      # These jobs consume the checked-in bindings. The core shard separately
+      # These jobs consume the checked-in bindings. The static shard separately
       # checks regeneration; a cold Windows Go plugin build can exceed Buf's deadline.
       - name: Compile Hub from checked-in bindings
         run: |
@@ -367,7 +384,7 @@ jobs:
         env:
           HUB_NATIVE_GATEWAY_BIN_DIR: ${{ runner.temp }}/gateway-bin/
           HUB_NATIVE_DEVICE_EVIDENCE: ${{ runner.temp }}/rinca-native-evidence.json
-        run: pnpm test:e2e:irl
+        run: pnpm test:platform:fleet-smoke
       - uses: actions/upload-artifact@v4
         with:
           name: fleet-native-${{ matrix.os }}
@@ -376,7 +393,7 @@ jobs:
           retention-days: 7
 
   linux-onboarding:
-    name: test (e2e-irl-linux-${{ matrix.check }})
+    name: test (platform-${{ matrix.surface }}-linux-${{ matrix.mode }})
     needs: fleet-native-release
     if: ${{ !cancelled() && needs.fleet-native-release.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -384,12 +401,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { surface: engine, mode: 'off', check: engine-off }
-          - { surface: engine, mode: 'on', check: engine-on }
-          # F01 replaces the old Linux Fleet smoke, retaining its check name.
-          - { surface: fleet, mode: 'off', check: fleet }
-          - { surface: fleet, mode: 'on', check: fleet-on }
+        surface: [engine, fleet]
+        mode: ['off', 'on']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -400,18 +413,18 @@ jobs:
         run: npm install --global @earendil-works/pi-coding-agent@1.8.0
       - uses: actions/download-artifact@v4
         with:
-          name: linux-irl-backend
+          name: platform-linux-backend
           path: ${{ runner.temp }}/irl-release
       - name: Run native Linux onboarding
         env:
-          IRL_RELEASE_DIR: ${{ runner.temp }}/irl-release
-          IRL_EVIDENCE: ${{ runner.temp }}/rinca-native-evidence.json
+          PLATFORM_RELEASE_DIR: ${{ runner.temp }}/irl-release
+          PLATFORM_EVIDENCE: ${{ runner.temp }}/rinca-native-evidence.json
           SURFACE: ${{ matrix.surface }}
           AUTH_MODE: ${{ matrix.mode }}
         run: |
-          docker load -i "$IRL_RELEASE_DIR/hub.tar.gz"
+          docker load -i "$PLATFORM_RELEASE_DIR/hub.tar.gz"
           if [[ $AUTH_MODE == on ]]; then docker pull headscale/headscale:0.29.7; fi
-          bash e2e/irl/linux/run.sh "$SURFACE" "$AUTH_MODE" native
+          bash tests/platform/linux/run.sh "$SURFACE" "$AUTH_MODE" native
       - uses: actions/upload-artifact@v4
         with:
           name: native-linux-${{ matrix.surface }}-${{ matrix.mode }}
@@ -428,9 +441,9 @@ jobs:
   # probes) fail closed. Scheduled nightly plus on demand; the device suites
   # own the tailnet and the hosts file, so they never run concurrently.
   e2e-windows:
-    name: test (e2e-irl-windows-device)
+    name: test (platform-fleet-windows-on)
     needs: secret-audit
-    if: ${{ !inputs.native_only && !inputs.linux_irl_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !inputs.native_only && !inputs.platform_linux_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: windows-2025
     timeout-minutes: 90
     concurrency:
@@ -486,7 +499,7 @@ jobs:
       - name: Windows fleet-device suite
         timeout-minutes: 25
         shell: bash
-        run: bash e2e/irl/fleet-device-windows.test.sh
+        run: bash tests/platform/fleet-device-windows.test.sh
       - name: Upload Windows lab failure stage
         if: failure()
         uses: actions/upload-artifact@v4

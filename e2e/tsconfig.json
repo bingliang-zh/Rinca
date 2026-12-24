@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "typeRoots": ["../server/node_modules/@types"],
+    "types": ["node"],
+    "paths": { "vitest": ["./node_modules/vitest"] }
+  },
+  "include": ["harness/**/*.ts", "*.spec.ts", "vitest*.ts", "../tests/platform/codex/*.ts"]
+}

@@ -3,8 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { describe, expect, it, vi } from 'vitest';
-import { getCodexPowerShellInstaller, getCodexShellInstaller } from '../../src/codexInstaller';
-import { defaultCodexModel } from '../../src/codexSetup';
+import { getCodexPowerShellInstaller, getCodexShellInstaller } from '../../../server/src/codexInstaller';
+import { defaultCodexModel } from '../../../server/src/codexSetup';
 
 function makeHome(): string {
   return mkdtempSync(join(tmpdir(), 'codex install-'));
