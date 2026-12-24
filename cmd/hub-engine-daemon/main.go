@@ -175,9 +175,9 @@ func (a *monitorService) GetSnapshot(ctx context.Context, req *connect.Request[m
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "desktop-run", "desktop-stage", "desktop-enroll":
-			desktopCommand(os.Args[1])
-			if os.Args[1] != "desktop-run" {
+		case "runtime-run", "runtime-check", "runtime-stage", "runtime-enroll":
+			runtimeCommand(os.Args[1])
+			if os.Args[1] != "runtime-run" {
 				return
 			}
 		case "lan-enroll", "hubs", "doctor":
@@ -316,7 +316,6 @@ func main() {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		go lan.watch(ctx, surfaces, validator)
-		signalDesktopReady()
 		log.Print("hub-engine-daemon running in monitor-only mode")
 		<-ctx.Done()
 		return
@@ -326,7 +325,6 @@ func main() {
 		log.Fatalf("cannot listen on %s: %v", port, err)
 	}
 	go lan.watch(context.Background(), surfaces, validator)
-	signalDesktopReady()
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	log.Printf("hub-engine-daemon listening on :%s (data)", port)
 	if err := server.Serve(listener); err != nil {

@@ -38,7 +38,7 @@ func TestLANPairingsIndependentAndIdempotent(t *testing.T) {
 	defer a.Close()
 	b := httptest.NewServer(handler)
 	defer b.Close()
-	token := strings.Repeat("a", 43)
+	token := strings.Repeat("a", 22)
 	join := func(origin string) {
 		t.Helper()
 		if err := joinLAN(root, origin, token, "test", false); err != nil {
@@ -69,7 +69,7 @@ func TestLANPairingsIndependentAndIdempotent(t *testing.T) {
 	if keys[0] == keys[1] || len(live.tokens("10.0.0.1")) != 0 {
 		t.Fatal("LAN keys crossed bindings")
 	}
-	slot, err := readLANSlot(filepath.Join(root, "lan-pairings", lanID(a.URL)))
+	slot, err := readLANSlot(filepath.Join(root, "pairings", "lan-"+lanID(a.URL)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestLANPairingsIndependentAndIdempotent(t *testing.T) {
 	if waitKeys(1)[0] == slot.DataToken {
 		t.Fatal("retired credential still served")
 	}
-	token = strings.Repeat("b", 43)
+	token = strings.Repeat("b", 22)
 	join(a.URL)
 	waitKeys(2)
 	if posts != 3 {

@@ -49,7 +49,7 @@ func readLANSlot(dir string) (lanSlot, error) {
 	if err != nil {
 		return p, err
 	}
-	if json.Unmarshal(body, &p) != nil || !validLANOrigin(p.Origin) || filepath.Base(dir) != lanID(p.Origin) || !deviceTokenPattern.MatchString(p.Generation) || !deviceTokenPattern.MatchString(p.DataToken) || !deviceTokenPattern.MatchString(p.Proof) {
+	if json.Unmarshal(body, &p) != nil || !validLANOrigin(p.Origin) || filepath.Base(dir) != "lan-"+lanID(p.Origin) || !deviceTokenPattern.MatchString(p.Generation) || !credentialPattern.MatchString(p.DataToken) || (p.Proof != "" && !deviceTokenPattern.MatchString(p.Proof)) {
 		return p, errors.New("invalid LAN pairing metadata; preserve the directory for repair")
 	}
 	if p.Bind != "" {
@@ -88,7 +88,10 @@ func checkLANRegistration(target enrollTarget) (bool, error) {
 // Read only the pinned origin, never shell-source an operator settings file.
 func primaryLANOrigin(root string) string {
 	if data, err := readPrivate(filepath.Join(root, "runtime.json"), 16384); err == nil {
-		var config desktopConfig
+		var config struct {
+			Managed bool
+			Hub     string
+		}
 		if json.Unmarshal(data, &config) == nil && !config.Managed && validLANOrigin(config.Hub) {
 			return config.Hub
 		}
@@ -106,7 +109,7 @@ func primaryLANOrigin(root string) string {
 
 func joinLAN(root, origin, token, name string, worker bool) error {
 	origin = strings.TrimRight(origin, "/")
-	if !validLANOrigin(origin) || !deviceTokenPattern.MatchString(token) || strings.TrimSpace(name) == "" {
+	if !validLANOrigin(origin) || !installTokenPattern.MatchString(token) || strings.TrimSpace(name) == "" {
 		return errors.New("expected a Hub origin and a fresh Engine Enrollment token")
 	}
 	if !privateDir(root) {
@@ -122,11 +125,11 @@ func joinLAN(root, origin, token, name string, worker bool) error {
 			return nil
 		}
 	}
-	base := filepath.Join(root, "lan-pairings")
+	base := filepath.Join(root, "pairings")
 	if err := os.MkdirAll(base, 0700); err != nil || !privateDir(base) {
 		return errors.New("cannot open private LAN registry")
 	}
-	dir := filepath.Join(base, lanID(origin))
+	dir := filepath.Join(base, "lan-"+lanID(origin))
 	if err := os.MkdirAll(dir, 0700); err != nil || !privateDir(dir) {
 		return errors.New("cannot open private LAN slot")
 	}
@@ -149,7 +152,7 @@ func joinLAN(root, origin, token, name string, worker bool) error {
 			return nil
 		}
 	}
-	fingerprint := lanID(token)
+	fingerprint := env("HUB_ENGINE_ENROLLMENT_ID", lanID(token))
 	if p.Fingerprint != fingerprint {
 		p = lanSlot{Origin: origin, Name: name, Generation: lanSecret(), Fingerprint: fingerprint, Proof: lanSecret(), DataToken: lanSecret()}
 		if !worker {
@@ -193,19 +196,27 @@ func joinLAN(root, origin, token, name string, worker bool) error {
 	if _, err := Enroll(target); err != nil {
 		return fmt.Errorf("%w; retry the original command, or generate a new Engine Enrollment command if expired", err)
 	}
+	// The receipt and continuation are only needed while the attempt is pending.
+	p.Fingerprint = ""
+	p.Proof = ""
+	if data, err := json.Marshal(p); err == nil {
+		if err := writePrivate(filepath.Join(dir, "lan.json"), data); err != nil {
+			return err
+		}
+	}
 	fmt.Println("Enrolled:", origin)
 	return nil
 }
 
 func lanSlots(root string) []lanSlot {
-	base := filepath.Join(root, "lan-pairings")
+	base := filepath.Join(root, "pairings")
 	if !privateDir(base) {
 		return nil
 	}
 	entries, _ := os.ReadDir(base)
 	var slots []lanSlot
 	for _, entry := range entries {
-		if entry.IsDir() {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), "lan-") {
 			if p, err := readLANSlot(filepath.Join(base, entry.Name())); err == nil {
 				slots = append(slots, p)
 			}

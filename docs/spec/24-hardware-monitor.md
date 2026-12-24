@@ -94,8 +94,7 @@ after each service action; it does not run a separate polling clock.
 ### Opt-in manual services (config v1)
 
 Linux engine daemons look for one host-owned file at
-`$HOME/.config/rinca/engine-services.json`; macOS and Windows look in their private
-`.hub-engine-daemon-desktop` installation directory for `engine-services.json`.
+`$HOME/.rinca/engine/engine-services.json`, as do macOS and Windows.
 An explicit `HUB_ENGINE_SERVICES_CONFIG` takes precedence ([schema and examples](../../deploy/host-services/README.md)).
 Enrollment never chooses or writes service definitions. On successful
 interactive or non-interactive inference enrollment without either config,
