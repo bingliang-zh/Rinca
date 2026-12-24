@@ -1,7 +1,13 @@
 $ErrorActionPreference = 'Stop'
-$installToken = $env:TOKEN
-$env:TOKEN = $null
-if ($installToken -cnotmatch '^[A-Za-z0-9_-]{22}$') { throw 'Copy a fresh command from Admin > Engine Enrollment.' }
+$mode = $null
+if ($args.Count) {
+    $mode = $args[0]
+    if ($args.Count -ne 1 -or $mode -notin '--check','--update') { throw 'Expected --check or --update.' }
+} else {
+    $installToken = $env:TOKEN
+    $env:TOKEN = $null
+    if ($installToken -cnotmatch '^[A-Za-z0-9_-]{22}$') { throw 'Copy a fresh command from Admin > Engine Enrollment.' }
+}
 function Invoke-Registration([string]$Step) {
     $previousHub = $env:HUB_ENGINE_HUB_URL
     try {
@@ -19,7 +25,8 @@ $arch = $arch.ToLowerInvariant()
 if ($arch -notin 'amd64','arm64') { throw 'Expected Windows x64 or ARM64.' }
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $parent = Join-Path $HOME '.rinca'
-$null = [IO.Directory]::CreateDirectory($parent)
+if ($mode -and !(Test-Path -LiteralPath (Join-Path $parent 'engine') -PathType Container)) { throw 'Enroll Rinca Engine first.' }
+if (!$mode) { $null = [IO.Directory]::CreateDirectory($parent) }
 if ((Get-Item -Force -LiteralPath $parent).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected .rinca link.' }
 $root = Join-Path $parent 'engine'
 if (!(Test-Path -LiteralPath $root)) {
@@ -40,13 +47,40 @@ if (((Get-Item -Force -LiteralPath $root).Attributes -band [IO.FileAttributes]::
     ($rules | Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin $identity.User.Value,'S-1-5-18' })) {
     throw 'Expected private daemon directory.'
 }
+$name = "Rinca-Engine-$($identity.User.Value)"
+$url = "$hubOrigin/engine/binary?os=windows&arch=$arch"
+if ($mode) {
+    $previous = Get-ScheduledTask -TaskName $name -TaskPath '\'
+    $oldAction = $previous.Actions[0]
+    if ($previous.Actions.Count -ne 1 -or $oldAction.Arguments -ne 'runtime-run' -or
+        (Split-Path $oldAction.Execute) -ne $root -or
+        !(Test-Path -LiteralPath (Join-Path $root 'runtime.json') -PathType Leaf) -or
+        !(Test-Path -LiteralPath (Join-Path $root 'pairings') -PathType Container) -or
+        !(Test-Path -LiteralPath $oldAction.Execute -PathType Leaf) -or
+        (Split-Path $oldAction.Execute -Leaf) -notmatch '^hub-engine-daemon-([a-f0-9]{64})\.exe$') {
+        throw 'Expected an installed Rinca Engine task.'
+    }
+    $installed = $Matches[1]
+    $request = [Net.WebRequest]::Create($url)
+    $request.Method = 'HEAD'
+    $request.AllowAutoRedirect = $false
+    $request.Timeout = 15000
+    $response = $request.GetResponse()
+    try {
+        $expected = $response.Headers['X-Engine-Artifact-SHA256']
+        if ($response.StatusCode -ne 200 -or !$expected -or $expected -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid Hub artifact response.' }
+    } finally { $response.Dispose() }
+    if ($expected -eq $installed) { Write-Host 'Rinca Engine is up to date.'; return }
+    if ($mode -eq '--check') { Write-Host 'Rinca Engine differs from this Hub.'; return }
+}
 $download = Join-Path $root ([IO.Path]::GetRandomFileName())
 $tmp = "$download.exe"
 $client = [Net.WebClient]::new()
 try {
-    $client.DownloadFile("$hubOrigin/engine/binary?os=windows&arch=$arch", $download)
+    $client.DownloadFile($url, $download)
     $digest = $client.ResponseHeaders['X-Engine-Artifact-SHA256']
     if ($digest -notmatch '^[a-f0-9]{64}$' -or (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $digest) { throw 'Invalid daemon digest.' }
+    if ($mode -and $digest -ne $expected) { throw 'Hub artifact changed; retry.' }
     $binary = Join-Path $root "hub-engine-daemon-$digest.exe"
     $source = [IO.File]::OpenRead($download)
     try {
@@ -63,20 +97,45 @@ try {
     $client.Dispose()
     Remove-Item -Force -LiteralPath $download,$tmp -ErrorAction SilentlyContinue
 }
-Invoke-Registration runtime-check
-$name = "Rinca-Engine-$($identity.User.Value)"
 $action = New-ScheduledTaskAction -Execute $binary -Argument 'runtime-run' -WorkingDirectory $root
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
-$principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
-$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
-$previous = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
-if ($previous -and $previous.State -eq 'Running') {
-    Stop-ScheduledTask -TaskName $name
+if (!$mode) {
+    Invoke-Registration runtime-check
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
+    $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
+    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
+    $previous = Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue
+} else {
+    $previous = Get-ScheduledTask -TaskName $name -TaskPath '\'
+    if ($previous.State -notin 'Running','Ready','Disabled' -or $previous.Actions[0].Execute -ne $oldAction.Execute) {
+        throw 'Engine task changed or is busy; retry later.'
+    }
+}
+function Stop-EngineTask {
+    Stop-ScheduledTask -TaskName $name -TaskPath '\'
     $deadline = (Get-Date).AddSeconds(30)
-    while ((Get-ScheduledTask -TaskName $name).State -eq 'Running') {
+    while ((Get-ScheduledTask -TaskName $name -TaskPath '\').State -eq 'Running') {
         if ((Get-Date) -gt $deadline) { throw 'Timed out stopping the previous daemon.' }
         Start-Sleep -Milliseconds 250
     }
+}
+$running = $previous -and $previous.State -eq 'Running'
+if ($running) { Stop-EngineTask }
+if ($mode -eq '--update') {
+    try {
+        Set-ScheduledTask -TaskName $name -TaskPath '\' -Action $action | Out-Null
+        if ($running) {
+            Start-ScheduledTask -TaskName $name -TaskPath '\'
+            Start-Sleep -Seconds 2
+            if ((Get-ScheduledTask -TaskName $name -TaskPath '\').State -ne 'Running') { throw 'Updated Engine failed to start.' }
+        }
+    } catch {
+        if ($running -and (Get-ScheduledTask -TaskName $name -TaskPath '\').State -eq 'Running') { Stop-EngineTask }
+        Set-ScheduledTask -TaskName $name -TaskPath '\' -Action $oldAction | Out-Null
+        if ($running) { Start-ScheduledTask -TaskName $name -TaskPath '\' }
+        throw
+    }
+    Write-Host 'Rinca Engine updated.'
+    return
 }
 try { Invoke-Registration runtime-stage } catch {
     if ($previous -and $previous.State -eq 'Running') { Start-ScheduledTask -TaskName $name }

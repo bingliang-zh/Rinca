@@ -70,6 +70,20 @@ flowchart LR
   Hub --> DB[(Engine enrollment, device, and endpoint records)]
 ```
 
+## Operator-triggered Engine updates
+
+Run the same trusted Hub's `/enroll.sh` (Linux/macOS) or `/enroll.ps1`
+(Windows) as the installing user with `--check` or `--update`, without TOKEN.
+No argument retains enrollment. Both modes require the unified installation,
+never enroll or change pairings, service configuration or login policy, and use
+only the public platform artifact endpoint. Compare its HEAD digest with the
+installed **wire** digest (Linux marker or desktop executable name), not the
+unpacked file hash. Check reports drift without downloading; equal digests
+require no restart. A difference means this Hub publishes a different build,
+not necessarily a newer one. Update verifies the download against HEAD before
+switching executables, preserves stopped state and rolls back on immediate
+startup failure. This is a local process check, not a Hub connectivity test.
+
 ## Modes and rolling upgrade
 
 With the [manual configuration](24-hardware-monitor.md#opt-in-manual-services-config-v1),

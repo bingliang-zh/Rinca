@@ -120,6 +120,27 @@ topology adds a preview instance and a release-tag deploy flow.
 - [API reference](docs/API.md) — endpoints and client integration.
 - [FAQ / troubleshooting](docs/FAQ.md).
 
+## Update an installed Rinca Engine
+
+Run as the installing user **on the Engine host**. Replace `https://hub.example` with the trusted Hub that should supply the build. No `TOKEN`, admin login or re-enrollment is needed.
+
+Linux / macOS:
+
+```bash
+curl -fsSL https://hub.example/enroll.sh | bash -s -- --check
+curl -fsSL https://hub.example/enroll.sh | bash -s -- --update
+```
+
+Windows (PowerShell):
+
+```powershell
+$installer = [scriptblock]::Create((Invoke-RestMethod https://hub.example/enroll.ps1))
+& $installer --check
+& $installer --update
+```
+
+`--check` only compares the published artifact digest. `--update` installs the selected Hub's build **if different**, even if older. A running Engine briefly restarts (all paired Hubs reconnect); a stopped Engine stays stopped. Pairings and `~/.rinca/engine/engine-services.json` are preserved. For first install, use the enrollment command from Admin instead. See [Engine updates](docs/spec/61-device-compat.md#operator-triggered-engine-updates).
+
 ## License
 
 Rinca is source-available under [PolyForm Noncommercial 1.0.0 with the No
