@@ -16,7 +16,7 @@ case "$(uname -m)" in
   *) fail 'Unsupported architecture: the Hub publishes linux amd64 and arm64 daemons.' ;;
 esac
 
-# Preflight probes run before any download, prompt or filesystem change and
+# Preflight probes run before any download or filesystem change and
 # report every unmet prerequisite at once, each with the original error and a
 # concrete fix.
 probe_failures=''
@@ -58,22 +58,7 @@ if [[ ${HUB_ENGINE_ASSUME_SYSTEMD:-} != 1 ]]; then
     probe_add 'systemd is not running on this machine: the daemon needs a systemd system or user manager (original error: no /run/systemd/system directory and no user manager socket) — on WSL2 enable systemd in /etc/wsl.conf ([boot] systemd=true), or run the daemon on a host with systemd'
   fi
 fi
-# A pending checkpoint replays the original answers without prompting.
-if [[ -z ${HUB_ENGINE_HOST:-} && ! -f $HOME/.hub-engine-daemon/enrollment.pending ]] && ! { : </dev/tty; } 2>/dev/null; then
-  probe_add 'interactive terminal: the device profile is chosen on the controlling terminal; run this command from a terminal, or set HUB_ENGINE_HOST (rebecca or spark) and HUB_ENGINE_MONITOR_ONLY (1 or 0) for a non-interactive retry.'
-fi
 probe_report
-
-# The installer source arrives on stdin via curl | bash; take answers from the terminal.
-prompt_on_terminal() {
-  # Scope the terminal FD to the prompt. Suppress only the error opening /dev/tty.
-  {
-    {
-      printf '%s' "$1" >&3
-      IFS= read -r -u 3 "$2" || fail 'Setup cancelled; enrollment was not submitted.'
-    } 3<>/dev/tty 2>&4
-  } 4>&2 2>/dev/null
-}
 
 install_dir="$HOME/.hub-engine-daemon"
 unit_dir="$HOME/.config/systemd/user"
@@ -84,7 +69,7 @@ fingerprint=$(printf '%s\n%s\n' "$HUB_ENGINE_HUB_URL" "$HUB_ENGINE_ENROLL_TOKEN"
 
 finish_enrollment() {
   if ! HUB_ENGINE_HUB_URL="$HUB_ENGINE_HUB_URL" HUB_ENGINE_ENROLL_TOKEN="$HUB_ENGINE_ENROLL_TOKEN" \
-    HUB_ENGINE_DEVICE_NAME="$device_name" HUB_ENGINE_HOST="$profile" \
+    HUB_ENGINE_DEVICE_NAME="$device_name" \
     HUB_ENGINE_MONITOR_ONLY="$monitor_only" HUB_ENGINE_PUBLIC_URL="$data_plane" \
     HUB_ENGINE_ENROLL_PROOF_FILE="$proof_file" HUB_ENGINE_TOKEN_FILE="$install_dir/data-token" \
     HUB_ENGINE_ENROLL_STATE_FILE="$install_dir/enrollment.json" "$install_dir/hub-engine-daemon" enroll; then
@@ -96,13 +81,14 @@ finish_enrollment() {
 print_services_hint() {
   local config="$HOME/.config/rinca/engine-services.json"
   if [[ $monitor_only != 1 && ! -e $config && ! -L $config ]]; then
+    printf 'Optional display name: set deviceName in %s.\n' "$config"
     printf 'Service menu not configured: give your LLM assistant %s/engine/services/SKILL.md on this host to create %s.\n' "${HUB_ENGINE_HUB_URL%/}" "$config"
   fi
 }
 
 if [[ ! -L $install_dir && -f $checkpoint && ! -L $checkpoint && ! -L $proof_file && -s $proof_file && -x $install_dir/hub-engine-daemon && ! -L $unit_path && -f $unit_path ]]; then
   {
-    IFS= read -r previous_fingerprint && IFS= read -r profile && IFS= read -r monitor_only &&
+    IFS= read -r previous_fingerprint && IFS= read -r _reserved && IFS= read -r monitor_only &&
       IFS= read -r device_name && IFS= read -r data_plane
   } < "$checkpoint" || fail 'Invalid pending enrollment checkpoint.'
   [[ $previous_fingerprint == "$fingerprint" ]] || fail 'A LAN enrollment is pending; retry its original Hub command.'
@@ -113,29 +99,10 @@ if [[ ! -L $install_dir && -f $checkpoint && ! -L $checkpoint && ! -L $proof_fil
   exit 0
 fi
 
-monitor_only=${HUB_ENGINE_MONITOR_ONLY:-}
-if [[ -z $monitor_only && -z ${HUB_ENGINE_STATIC_PROFILE:-} ]]; then
-  if prompt_on_terminal 'Device usage: [1] Inference engine + monitoring  [2] Monitor only (worker) [1]: ' usage; then
-    case "$usage" in
-      ''|1) monitor_only=0 ;;
-      2) monitor_only=1 ;;
-      *) fail 'Choose 1 or 2 and retry the same enrollment command.' ;;
-    esac
-  fi
-fi
-monitor_only=${monitor_only:-0}
+monitor_only=${HUB_ENGINE_MONITOR_ONLY:-0}
 [[ $monitor_only == 0 || $monitor_only == 1 ]] || fail 'Invalid monitor-only selection.'
-profile=${HUB_ENGINE_HOST:-}
-if [[ -z "$profile" ]]; then
-  prompt_on_terminal 'Device profile (rebecca or spark): ' profile \
-    || fail 'Set HUB_ENGINE_HOST to rebecca or spark for non-interactive setup.'
-fi
-static_profile=${HUB_ENGINE_STATIC_PROFILE:-}
-case "$profile" in
-  rebecca) memory=host-only ;;
-  spark) memory=unified ;;
-  *) fail 'Unsupported device profile. Choose rebecca or spark.' ;;
-esac
+memory=${HARDWARE_MEMORY_ARCHITECTURE:-}
+[[ -z $memory || $memory == host-only || $memory == unified ]] || fail 'Invalid HARDWARE_MEMORY_ARCHITECTURE.'
 
 # The data plane is reachable on whichever network the deployment trusts:
 # an RFC 1918 address of this machine's LAN. The operator pins it with
@@ -153,8 +120,8 @@ if [[ $monitor_only != 1 ]]; then
   if [[ -z $lan_address ]]; then
     hub_host=${HUB_ENGINE_HUB_URL#*://}; hub_host=${hub_host%%/*}; hub_host=${hub_host%%:*}
     # `ip route get` takes a prefix, never a hostname: real iproute2 exits
-    # with "any valid prefix is expected" for a DNS name (rebecca enrollment
-    # regression). Resolve the Hub to an IPv4 first, then ask the kernel for
+    # with "any valid prefix is expected" for a DNS name.
+    # Resolve the Hub to an IPv4 first, then ask the kernel for
     # the source address of the route back.
     hub_ip=$hub_host
     [[ $hub_ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] \
@@ -174,10 +141,7 @@ systemctl --user show-environment >/dev/null || fail 'A running systemd user man
 [[ ! -e "$unit_path" && ! -L "$unit_path" && ! -e "$install_dir" && ! -L "$install_dir" ]] \
   || fail 'Existing hub-engine-daemon installation; use the enrollment CLI instead.'
 
-device_name=${HUB_ENGINE_DEVICE_NAME:-}
-if [[ -z "$device_name" ]]; then
-  prompt_on_terminal "Device name [$default_name]: " device_name || device_name=$default_name
-fi
+device_name=${HUB_ENGINE_DEVICE_NAME:-$default_name}
 [[ "$device_name" == *[![:space:]]* ]] || device_name=$default_name
 [[ $device_name != *$'\n'* && $device_name != *$'\r'* ]] || fail 'Device name must fit on one line.'
 
@@ -208,7 +172,6 @@ else
   mv -- "$install_dir/download" "$install_dir/hub-engine-daemon"
 fi
 chmod 0700 "$install_dir/hub-engine-daemon"
-[[ -z $static_profile || $static_profile =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fail 'Invalid static inference profile.'
 data_plane=${lan_address:+"http://$lan_address:8192"}
 data_token=$(openssl rand -hex 32)
 printf '%s\n' "$data_token" > "$install_dir/data-token"
@@ -222,9 +185,7 @@ fi
 mkdir -p "$install_dir/state" "$unit_dir"
 
 cat > "$install_dir/hub-engine-daemon.env" <<ENV
-HUB_ENGINE_HOST=$profile
 HUB_ENGINE_MONITOR_ONLY=$monitor_only
-HUB_ENGINE_STATIC_PROFILE=$static_profile
 HUB_ENGINE_PORT=8192
 HUB_ENGINE_BIND=${lan_address:-127.0.0.1}
 HUB_ENGINE_HUB_URL=$HUB_ENGINE_HUB_URL
@@ -275,7 +236,8 @@ fi
 # Do not remove the installation after submitting the redeem: the Hub may
 # commit even if the reply is lost. Save the exact inputs before the request.
 openssl rand -base64 32 | tr '/+' '_-' | tr -d '=' > "$proof_file"
-printf '%s\n' "$fingerprint" "$profile" "$monitor_only" "$device_name" "$data_plane" > "$checkpoint.tmp"
+# Preserve the reserved second line so interrupted legacy installs can resume.
+printf '%s\n' "$fingerprint" '' "$monitor_only" "$device_name" "$data_plane" > "$checkpoint.tmp"
 mv -- "$checkpoint.tmp" "$checkpoint"
 trap - EXIT
 finish_enrollment

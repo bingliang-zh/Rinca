@@ -70,11 +70,11 @@ func (e *Engine) get(ctx context.Context, path string) []byte {
 }
 
 func detectedProfile(backend, model string, port int) *CompatProfile {
-	p := hostProfiles["rebecca"][backend]
+	p := backendProfiles[backend]
 	if backend == "tensorfold" {
-		p = hostProfiles["rebecca"]["tensorfold-qwen38"]
-		for _, candidate := range hostProfiles["spark"] {
-			if candidate.ContextLengths[model] > 0 {
+		p = backendProfiles["tensorfold-qwen38"]
+		for _, candidate := range backendProfiles {
+			if candidate.Mode == ModeTensorFold && candidate.ContextLengths[model] > 0 {
 				p = candidate
 				break
 			}

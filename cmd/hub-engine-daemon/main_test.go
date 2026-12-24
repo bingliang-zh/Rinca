@@ -4,26 +4,27 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/bingliang-zh/Rinca/internal/devicecompat"
 )
 
 func TestMissingServiceConfigExposesInferenceWithoutControl(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("HARDWARE_MEMORY_ARCHITECTURE", "host-only")
-	t.Setenv("HUB_ENGINE_SERVICES_CONFIG", "")
-	t.Setenv("HUB_ENGINE_STATIC_PROFILE", "basalt")
-	surfaces, err := engineSurfaces(devicecompat.HostRebecca, false, nil)
+	t.Setenv("HUB_ENGINE_SERVICES_CONFIG", t.TempDir()+"/services.json")
+	surfaces, err := engineSurfaces(false, nil)
 	if err != nil || surfaces.control != nil || surfaces.monitor == nil || surfaces.data == nil {
 		t.Fatalf("expected telemetry and inference, but no control: %v", err)
+	}
+	w := httptest.NewRecorder()
+	surfaces.data.ServeHTTP(w, httptest.NewRequest("GET", "/v1/models", nil))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("idle inference: %d", w.Code)
 	}
 }
 
 func TestMonitorOnlyEngineDoesNotLoadControllerOrServeInference(t *testing.T) {
 	t.Setenv("HARDWARE_MEMORY_ARCHITECTURE", "unified")
 	t.Setenv("HARDWARE_CONTROL_ROLE", "invalid-controller-must-not-be-loaded")
-	t.Setenv("HUB_ENGINE_STATIC_PROFILE", "")
-	surfaces, err := engineSurfaces(devicecompat.HostSpark, true, nil)
+	surfaces, err := engineSurfaces(true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

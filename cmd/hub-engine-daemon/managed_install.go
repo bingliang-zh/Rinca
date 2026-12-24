@@ -25,7 +25,6 @@ type managedBootstrap struct {
 	Manifest    pairingManifest `json:"manifest"`
 	Fingerprint [32]byte        `json:"fingerprint"`
 	DeviceName  string          `json:"deviceName"`
-	Host        string          `json:"host"`
 }
 
 func managedBootstrapFromEnv() (managedBootstrap, string, string, error) {
@@ -35,14 +34,14 @@ func managedBootstrapFromEnv() (managedBootstrap, string, string, error) {
 	}
 	root := os.Getenv("HUB_ENGINE_PAIRINGS_DIR")
 	token := os.Getenv("HUB_ENGINE_ENROLL_TOKEN")
-	host, name := os.Getenv("HUB_ENGINE_HOST"), strings.TrimSpace(os.Getenv("HUB_ENGINE_DEVICE_NAME"))
+	name := strings.TrimSpace(os.Getenv("HUB_ENGINE_DEVICE_NAME"))
 	if !identity.Valid() || len(token) != 43 || !credentialPattern.MatchString(token) || !filepath.IsAbs(root) || !privateDir(root) ||
-		(host != "rebecca" && host != "spark" && host != "desktop") || name == "" || strings.ContainsAny(name, "\r\n") {
+		name == "" || strings.ContainsAny(name, "\r\n") {
 		return managedBootstrap{}, "", "", errors.New("invalid managed onboarding context")
 	}
 	return managedBootstrap{
 		Manifest:    pairingManifest{Identity: identity},
-		Fingerprint: sha256.Sum256([]byte(token)), DeviceName: name, Host: host,
+		Fingerprint: sha256.Sum256([]byte(token)), DeviceName: name,
 	}, filepath.Join(root, identity.HubID), token, nil
 }
 
@@ -292,9 +291,7 @@ func runManagedInstallCLI(stage bool) {
 	identity := bootstrap.Manifest.Identity
 	target := enrollTarget{
 		HubURL: identity.BootstrapURL, StateFile: filepath.Join(dir, "enrollment.json"), Token: token,
-		Hostname: bootstrap.DeviceName, Platform: enginePlatform(), Profile: bootstrap.Host, HubInstanceID: identity.HubID,
-		// The managed shell flow exports this when neither the control probe
-		// nor engine discovery found anything to serve.
+		Hostname: bootstrap.DeviceName, Platform: enginePlatform(), HubInstanceID: identity.HubID,
 		MonitorOnly:       os.Getenv("HUB_ENGINE_MONITOR_ONLY") == "1",
 		ContinuationProof: readFirstLine(filepath.Join(dir, "continuation-token")),
 	}
