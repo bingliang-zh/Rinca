@@ -1968,6 +1968,7 @@ test_comfyui_deployment_hardening
 test_rebecca_backup_assets
 test_online_deployment_verification_script
 bash "$REPO_ROOT/deploy/tests/local-install.test.sh"
+bash "$REPO_ROOT/deploy/tests/linux-onboarding.sh"
 python3 "$REPO_ROOT/deploy/tests/preview-change-scope.test.py"
 python3 "$REPO_ROOT/deploy/tests/preview-version-bump.test.py"
 

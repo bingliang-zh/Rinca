@@ -37,6 +37,24 @@ Each tier lists its parts, so a single suite can be run on its own:
 | `pnpm test:e2e:irl:windows` | Auth-on Windows device lab with a native Scheduled Task and a containerized Hub. Disposable Windows runner only. |
 | `pnpm --filter <package> test` | One package's unit suite, such as `@hub/server`, `@hub/gateway`, `@hub/app`, or `@hub/admin`. Its boundary tests run with `test:integration`. |
 
+## Native Linux onboarding
+
+See [the matrix and terminal contracts](design/linux-onboarding-irl.md).
+The Linux jobs use a disposable GitHub VM for the device and a private Docker
+network for the real Hub and optional Headscale. Run all four with
+`gh workflow run ci.yml --ref BRANCH -f linux_irl_only=true`. Each job
+uploads only `rinca-native-evidence.json`. Fleet auth-off keeps the existing
+`test (e2e-irl-linux-fleet)` check. Windows/macOS do not claim this coverage.
+
+For a local **container rehearsal**, build `compat-lab-hub:runtime` and
+`compat-lab-fleet-device:ubuntu24` as in [the lab recipe](../deploy/headscale/README.md).
+Use a disposable Docker daemon with private cgroups and the Headscale 0.29.7
+image. From the repo root run `bash e2e/irl/linux/run.sh engine off` or
+replace `engine` with `fleet` and/or `off` with `on`. A unique, non-existing
+`IRL_EVIDENCE` path can be supplied per run. The runner never installs the
+agent on the developer host. The separate `deploy/tests/linux-onboarding.sh`
+checks deterministic installer branches with mocked OS and release boundaries.
+
 ## Full-suite scheduling and timing
 
 ```text
@@ -96,9 +114,9 @@ Configure `protect-main` to require `secret-audit`, `test (core)`,
 `test (storybook)` and `test (deploy)` for pull requests. The standalone browser and
 Docker scenario job and native suites are nightly-only and must NOT be required PR
 checks (a skipped required check blocks merges): `test (e2e)`,
-`build (e2e-irl-fleet)`, `test (e2e-irl-{os}-fleet)` and
-`test (e2e-irl-windows-device)` run only in the single scheduled nightly
-run, on `main` pushes, and on manual dispatch — the one `ci.yml` schedule
+`build (e2e-irl-fleet)`, `test (e2e-irl-{os}-fleet)`, Linux Engine on/off,
+Linux Fleet on, and `test (e2e-irl-windows-device)` run only in the scheduled
+nightly run and on manual dispatch — the one `ci.yml` schedule
 is the only nightly; these jobs are gated per-job by `if:`, never by a
 second `schedule:` entry. Keep their failures triaged from the nightly:
 a red nightly means the last merged change broke a lab that no PR caught.
@@ -115,11 +133,9 @@ Keep `test (ai-review)` outside the required checks. It runs only via
 `gh workflow run ai-review.yml --ref BRANCH`. Select a trusted branch because
 the review uses repository secrets. Failures remain visible in that run.
 Local `pnpm test:sb:ai`, `pnpm test:storybook` and `pnpm test:all` are unchanged.
-The native job uses GitHub-hosted Linux, macOS and Windows VMs. It starts an
-isolated Hub bound to loopback, downloads its actual Gateway release through
-the served installer and calls a local fixture model from real Pi. Each leg
-must emit JSON evidence. Require the build itself as well, since GitHub can
-conclude dependent jobs as skipped if their build fails. Windows does not
+The existing macOS and Windows Fleet smoke jobs start a loopback Hub and
+use the real connector and Pi with a local fixture model. Linux uses the
+four native cells above. Each leg must emit JSON evidence. Windows does not
 need Docker Desktop for this smoke test; the separately scheduled auth-on
 `test (e2e-irl-windows-device)` lab is distinct. Use the workflow's
 `native_only` dispatch input for native-only diagnosis, not merge verification.

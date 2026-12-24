@@ -7,6 +7,10 @@ on:
     - cron: '30 18 * * *'
   workflow_dispatch:
     inputs:
+      linux_irl_only:
+        description: Run only the four native Linux onboarding cells and the secret audit
+        type: boolean
+        default: false
       windows_only:
         description: Run the Windows device lab and secret audit only (native_only takes precedence)
         type: boolean
@@ -68,7 +72,7 @@ jobs:
   # ubuntu-24.04 is pinned: the lockfile's Playwright has no ubuntu-26 build.
   test-shards:
     needs: secret-audit
-    if: ${{ !inputs.native_only && !inputs.windows_only }}
+    if: ${{ !inputs.native_only && !inputs.windows_only && !inputs.linux_irl_only }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -207,6 +211,17 @@ jobs:
           test -s server/dist/server.js
           docker cp "$cid:/app/fleet-gateway-binaries/." "$bundle/"
           echo "COMPAT_LAB_GATEWAY_BIN_DIR=$bundle" >> "$GITHUB_ENV"
+      - name: Share the tested runtime with native onboarding
+        if: ${{ matrix.shard.name == 'deploy' && github.event_name != 'pull_request' }}
+        run: docker save compat-lab-hub:runtime | gzip -1 > "$RUNNER_TEMP/irl-hub.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: ${{ matrix.shard.name == 'deploy' && github.event_name != 'pull_request' }}
+        with:
+          name: tested-hub-runtime
+          path: ${{ runner.temp }}/irl-hub.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
       - name: Runner identity
         run: |
           echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -f2- | xargs)"
@@ -232,7 +247,7 @@ jobs:
   test-e2e-lab:
     name: test (e2e)
     needs: secret-audit
-    if: ${{ github.event_name != 'pull_request' && !inputs.native_only && !inputs.windows_only }}
+    if: ${{ github.event_name != 'pull_request' && !inputs.native_only && !inputs.windows_only && !inputs.linux_irl_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -254,11 +269,9 @@ jobs:
 
   fleet-native-release:
     name: build (e2e-irl-fleet)
-    needs: secret-audit
-    # The real-device e2e-irl matrix is nightly-only too: schedule, main
-    # push, and dispatch — never a pull_request. Same single scheduled run
-    # as the Windows device lab; there is no second nightly.
-    if: ${{ github.event_name != 'pull_request' && (!inputs.windows_only || inputs.native_only) }}
+    needs: [secret-audit, test-shards]
+    # Reuse the deploy image except on focused runs that skip the Linux shards.
+    if: ${{ !cancelled() && needs.secret-audit.result == 'success' && github.event_name != 'pull_request' && (!inputs.windows_only || inputs.native_only || inputs.linux_irl_only) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -266,16 +279,39 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Build the complete Gateway release binary set
+      - uses: actions/download-artifact@v4
+        if: ${{ !inputs.native_only && !inputs.linux_irl_only }}
+        with:
+          name: tested-hub-runtime
+          path: ${{ runner.temp }}
+      - name: Prepare the shared release for native runners
+        env:
+          NATIVE_ONLY: ${{ inputs.native_only || inputs.linux_irl_only }}
         run: |
-          mkdir -p "$RUNNER_TEMP/gateway-bin"
-          for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64 windows/amd64; do
-            os=${target%/*}; arch=${target#*/}; suffix=''
-            if [[ $os == windows ]]; then suffix=.exe; fi
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags='-s -w' \
-              -o "$RUNNER_TEMP/gateway-bin/hub-fleet-gateway-$os-$arch$suffix" ./cmd/hub-fleet-gateway
-          done
+          mkdir -p "$RUNNER_TEMP/irl-release" "$RUNNER_TEMP/gateway-bin"
+          if [[ $NATIVE_ONLY == true ]]; then
+            docker build --target runtime -t compat-lab-hub:runtime .
+            docker save compat-lab-hub:runtime | gzip -1 > "$RUNNER_TEMP/irl-hub.tar.gz"
+          else
+            docker load -i "$RUNNER_TEMP/irl-hub.tar.gz"
+          fi
+          mv "$RUNNER_TEMP/irl-hub.tar.gz" "$RUNNER_TEMP/irl-release/hub.tar.gz"
+          if [[ '${{ inputs.linux_irl_only }}' != true ]]; then
+            cid=$(docker create compat-lab-hub:runtime)
+            trap 'docker rm -v "$cid" >/dev/null' EXIT
+            docker cp "$cid:/app/fleet-gateway-binaries/." "$RUNNER_TEMP/gateway-bin/"
+          fi
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' \
+            -o "$RUNNER_TEMP/irl-release/hub-engine-daemon-linux-amd64" ./cmd/hub-engine-daemon
       - uses: actions/upload-artifact@v4
+        with:
+          name: linux-irl-backend
+          path: ${{ runner.temp }}/irl-release/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.linux_irl_only }}
         with:
           name: fleet-native-binaries
           path: ${{ runner.temp }}/gateway-bin/
@@ -285,14 +321,13 @@ jobs:
   fleet-native:
     name: test (e2e-irl-${{ matrix.os }}-fleet)
     needs: fleet-native-release
+    if: ${{ !cancelled() && needs.fleet-native-release.result == 'success' && !inputs.linux_irl_only }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: linux
-            runner: ubuntu-24.04
           - os: macos
             runner: macos-latest
           - os: windows
@@ -340,6 +375,50 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  linux-onboarding:
+    name: test (e2e-irl-linux-${{ matrix.check }})
+    needs: fleet-native-release
+    if: ${{ !cancelled() && needs.fleet-native-release.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { surface: engine, mode: 'off', check: engine-off }
+          - { surface: engine, mode: 'on', check: engine-on }
+          # F01 replaces the old Linux Fleet smoke, retaining its check name.
+          - { surface: fleet, mode: 'off', check: fleet }
+          - { surface: fleet, mode: 'on', check: fleet-on }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pinned Pi runtime
+        if: ${{ matrix.surface == 'fleet' }}
+        run: npm install --global @earendil-works/pi-coding-agent@1.8.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-irl-backend
+          path: ${{ runner.temp }}/irl-release
+      - name: Run native Linux onboarding
+        env:
+          IRL_RELEASE_DIR: ${{ runner.temp }}/irl-release
+          IRL_EVIDENCE: ${{ runner.temp }}/rinca-native-evidence.json
+          SURFACE: ${{ matrix.surface }}
+          AUTH_MODE: ${{ matrix.mode }}
+        run: |
+          docker load -i "$IRL_RELEASE_DIR/hub.tar.gz"
+          if [[ $AUTH_MODE == on ]]; then docker pull headscale/headscale:0.29.7; fi
+          bash e2e/irl/linux/run.sh "$SURFACE" "$AUTH_MODE" native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-linux-${{ matrix.surface }}-${{ matrix.mode }}
+          path: ${{ runner.temp }}/rinca-native-evidence.json
+          if-no-files-found: error
+          retention-days: 7
+
   # Plan B for Windows: the Hub and Headscale run as Linux containers on the
   # runner's Docker Desktop, while the device under test IS the Windows host:
   # PowerShell 5.1 runs the served connect.ps1, the Go gateway joins its own
@@ -351,7 +430,7 @@ jobs:
   e2e-windows:
     name: test (e2e-irl-windows-device)
     needs: secret-audit
-    if: ${{ !inputs.native_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !inputs.native_only && !inputs.linux_irl_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: windows-2025
     timeout-minutes: 90
     concurrency:
