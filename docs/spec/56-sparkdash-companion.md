@@ -312,8 +312,14 @@ accessible section name and right-aligned icon-only layout controls.
   focus tooltip checks passed. The local review page uses labeled demo data.
 
 The lower inference area has a fixed 248px border-box height across bound,
-unbound and unavailable cards. Extra/long slot content scrolls inside that
-area, not by growing the card. Keep its bottom aligned across the card row.
+unbound and unavailable cards. Show one endpoint at a time. For multiple
+endpoints place previous/next controls and a page count in the engine header,
+not over the card edges. Retain selection by endpoint ID across samples and
+fall back to the first remaining endpoint on removal. Hide controls for zero
+or one page. Only omit explicitly stopped LLMs from a current service panel;
+keep unknown, failed and unreachable endpoints diagnosable. Long content
+within a page scrolls inside the area, not by growing the card. Keep its
+bottom aligned across the card row.
 
 Fixed-height verification: 211 Admin tests, Admin build and root lint passed;
 Chrome measured all three lower panels at 248px with identical bottom edges

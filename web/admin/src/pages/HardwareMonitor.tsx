@@ -246,6 +246,10 @@ function RealtimeTargets({ targets, responseAvailable, layout, controls, control
   controls: HardwareControlStatus[]; controlEnabled: boolean; controlStale: boolean;
 }) {
   const byId = new Map(controls.map((control) => [control.targetId, control]));
+  function currentPanel(targetId: string) {
+    const status = byId.get(targetId);
+    return controlEnabled && !controlStale && status?.enabled && !status.errorCode ? status.panel : undefined;
+  }
   function serviceControls(targetId: string) {
     const status = byId.get(targetId);
     if (!controlEnabled || !status?.panel) return null;
@@ -258,7 +262,7 @@ function RealtimeTargets({ targets, responseAvailable, layout, controls, control
         {layout === 'cards' ? <div className={deviceStyles.deviceGrid}>
           {targets.map((target) => (
             <InferenceDeviceCard key={target.id} target={target} responseAvailable={responseAvailable}
-              headStatus={serviceControls(target.id)} />
+              panel={currentPanel(target.id)} headStatus={serviceControls(target.id)} />
           ))}
         </div> : <div className="hardware-table-wrap">
         <table className="hardware-target-table" aria-label="Hardware target breakdown">
