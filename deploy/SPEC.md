@@ -144,7 +144,12 @@ Preserve the decision on upgrade. Generate independent Pi and (only for on)
 admin secrets once in private `.runtime` files, never in user `.env`. Default
 local search to Exa (spec 22). Keep `docker-compose.local.yml` optional.
 Use an explicit successful `--artifact-run` or resolve `--commit` (default
-latest origin/main) and reuse a matching verified build. Only absence of a
+latest origin/main) and reuse a matching verified build. Without an explicit
+run, derive `<base>-preview.<YYYYMMDD>.<sha8>` from the selected commit's
+metadata version core, committer calendar date (Git `%cs`, in its recorded
+time zone) and first eight SHA digits. Use this version for artifact lookup,
+the temporary build tree, image labels, receipt and health check. Never edit
+the checkout. An explicit run keeps its published version. Only absence of a
 matching build permits a local build from the selected tree. Never replace
 a failed verification with compilation. Local compilation uses a temporary
 pinned Docker CLI image with Buildx and the local daemon's Unix socket. This

@@ -59,9 +59,15 @@ def resolve(root, commit, run_id, arch):
         if revision != build[1]:
             raise ValueError('artifact revision differs from --commit')
         version, target = build[2], build[3]
-    elif repo and arch == 'x86_64':
-        run_id = find_build(repo, revision, version)
+    else:
+        identity(revision, version, target)
+        # Use the selected commit's calendar date, not HEAD or the Docker host clock.
+        date = git('show', '-s', '--format=%cs', revision).replace('-', '')
+        base = version.partition('-')[0]
+        version = f'{base}-preview.{date}.{revision[:8]}'
     identity(revision, version, target)
+    if not run_id and repo and arch == 'x86_64':
+        run_id = find_build(repo, revision, version)
     source = root / 'source'
     source.mkdir()
     with (root / 'tree.tar').open('wb') as archive:

@@ -11,8 +11,9 @@ deploy-local.sh [--auth-mode on|off] [--commit SHA] [--artifact-run ID]
 Run on the Docker host. First install requires an explicit auth mode:
   off   trusted private LAN only; no login, no Headscale
   on    requires managed Headscale settings in the instance .env
-Default: $HOME/.rinca, latest origin/main. Reuse a matching verified Actions
-build or compile in temporary Docker containers if none exists. Local builds
+Default: $HOME/.rinca, latest origin/main. Version: BASE-preview.YYYYMMDD.SHA8
+from the selected commit, unless --artifact-run pins a published version.
+Reuse a matching verified Actions build or compile if none exists. Local builds
 require a local Docker socket, not host Go or Buildx. An explicit run must verify.
 HELP
 }
@@ -108,7 +109,7 @@ stage_images() {
     read -r hub pi < "$tmp/images"
     bash "$scripts/stage-preview-images.sh" "$revision" "$version" "$target" "$hub" "$pi" 0 digest-only
   else
-    phase "building $revision in temporary Docker containers"
+    phase "building $version ($revision) in temporary Docker containers"
     if [[ -z ${DOCKER_CONTEXT:-} && -n ${DOCKER_HOST:-} ]]; then
       socket=$DOCKER_HOST
     else
