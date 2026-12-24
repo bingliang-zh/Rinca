@@ -206,7 +206,9 @@ function EngineSlot({ slot, responseAvailable, pager }: { slot: InferenceSlot; r
       {pager}
     </header>
     <div className={styles.model}>
-      <strong title={slot.endpointName}>{slot.models.join(' · ') || slot.endpointName}</strong>
+      <strong tabIndex={slot.models.length ? 0 : undefined} data-tooltip={slot.models.length ? slot.endpointName : undefined}>
+        {slot.models.join(' · ') || slot.endpointName}
+      </strong>
       <span className={styles['engine-state']}>{STATES[state]}</span>
       {/* An unfresh slot carries the last read, not the current one. A context
           length is the kind of number an operator acts on, so it disappears
