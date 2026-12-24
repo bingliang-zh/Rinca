@@ -17,6 +17,7 @@ case ${0##*/} in
   loginctl) echo yes ;;
   systemctl)
     printf '%s\n' "$*" >> "$HOME/units"
+    if [[ $2 == is-active && $3 != --quiet ]]; then echo "${STATE:-active}"; fi
     if [[ ${CUT:-} == restart && $2 == restart ]]; then exit 1; fi
     if [[ ${CUT:-} == service && $* == '--user enable --now hub-engine-daemon.service' ]]; then kill -KILL "$PPID"; fi ;;
   curl)
@@ -50,7 +51,7 @@ case $1 in
   *) exit 1 ;;
 esac
 SH
-run() { bash "$ROOT/server/engine/enroll.sh" </dev/null; }
+run() { bash "$ROOT/server/engine/enroll.sh" "$@" </dev/null; }
 if TOKEN=bad run > "$tmp/output" 2>&1; then exit 1; fi
 grep -Fq 'Missing or invalid TOKEN' "$tmp/output"
 if TEST_ARCH=s390x run > "$tmp/output" 2>&1; then exit 1; fi
@@ -94,5 +95,31 @@ cmp "$tmp/original" "$root/hub-engine-daemon"
 run
 cmp "$ARTIFACT" "$root/hub-engine-daemon"
 test "$(grep -c '^--user restart ' "$HOME/units")" -eq 2
+[[ $(<"$root/pairings/test/state") == original && $(<"$root/engine-services.json") == config ]]
+unset TOKEN
+if run --update; then exit 1; fi # no runtime.json
+printf '{}\n' > "$root/runtime.json"
+cp "$HOME/steps" "$tmp/steps"
+cp "$HOME/downloads" "$tmp/downloads"
+run --update | grep -F 'up to date'
+cp "$root/daemon-artifact-sha256" "$tmp/marker"
+cp "$ARTIFACT" "$tmp/previous"
+printf '\n# update\n' >> "$ARTIFACT"
+gzip -c "$ARTIFACT" > "$tmp/new.gz"
+export ARTIFACT="$tmp/new.gz"
+run --check | grep -F 'differs'
+cmp "$tmp/downloads" "$HOME/downloads"
+if CUT=digest run --update; then exit 1; fi
+if CUT=restart run --update; then exit 1; fi
+cmp "$tmp/previous" "$root/hub-engine-daemon"
+cmp "$tmp/marker" "$root/daemon-artifact-sha256"
+run --update
+cmp "$tmp/agent" "$root/hub-engine-daemon"
+run --check | grep -F 'up to date'
+export ARTIFACT="$tmp/previous"
+STATE=inactive run --update
+cmp "$tmp/previous" "$root/hub-engine-daemon"
+test "$(grep -c '^--user restart ' "$HOME/units")" -eq 4
+cmp "$tmp/steps" "$HOME/steps"
 [[ $(<"$root/pairings/test/state") == original && $(<"$root/engine-services.json") == config ]]
 printf 'Unified Linux installer checks passed\n'

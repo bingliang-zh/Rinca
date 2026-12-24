@@ -519,7 +519,7 @@ export function engineEnrollScriptHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.path.endsWith('.ps1')) {
     const script = fs.readFileSync(path.join(path.dirname(scriptPath), 'enroll.ps1'), 'utf8');
-    res.type('text/plain').send(`& {\n$hubOrigin='${origin}'\n${script}\n}`);
+    res.type('text/plain').send(`& {\n$hubOrigin='${origin}'\n${script}\n} @args`);
     return;
   }
   res.type('text/x-shellscript').send(

@@ -4,7 +4,13 @@ set -euo pipefail
 umask 077
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 : "${HUB_ENGINE_HUB_URL:?Use the command issued by Hub Admin}"
-[[ ${TOKEN:-} =~ ^[a-zA-Z0-9_-]{22}$ ]] || fail 'Missing or invalid TOKEN. Copy a fresh command from Admin → Engine Enrollment.'
+mode=${1:-}
+if (($#)); then
+  [[ $# == 1 && ( $mode == --check || $mode == --update ) ]] || fail 'Expected --check or --update.'
+  unset TOKEN
+else
+  [[ ${TOKEN:-} =~ ^[a-zA-Z0-9_-]{22}$ ]] || fail 'Missing or invalid TOKEN. Copy a fresh command from Admin → Engine Enrollment.'
+fi
 export -n TOKEN
 [[ $(uname -s) == Linux ]] || fail 'Expected Linux or macOS.'
 case $(uname -m) in
@@ -54,8 +60,22 @@ binary="$root/hub-engine-daemon"
 for path in "$HOME/.rinca" "$root" "$unit" "$old_unit" "$binary" "$root/runtime.json" "$root/pairings" "$root/daemon-artifact-sha256"; do
   [[ ! -L $path ]] || fail "Unexpected symlink: $path"
 done
-mkdir -p "$root" "$unit_dir"
+marker="$root/daemon-artifact-sha256"
+if [[ -n $mode ]]; then
+  [[ -f $binary && -x $binary && -f $root/runtime.json && -d $root/pairings && -f $unit ]] &&
+    grep -Fxq 'ExecStart=%h/.rinca/engine/hub-engine-daemon runtime-run' "$unit" ||
+    fail 'No unified Rinca Engine installation found. Enroll first.'
+  [[ ! -e $marker || -f $marker ]] || fail 'Invalid artifact marker.'
+else
+  mkdir -p "$root" "$unit_dir"
+fi
 [[ $(stat -c '%u:%a' "$root") == "$(id -u):700" ]] || fail 'Expected private ~/.rinca/engine (owner only).'
+if [[ -n $mode ]]; then
+  if [[ -f $marker && $(<"$marker") == "$digest" ]]; then
+    echo 'Rinca Engine is up to date.'; exit 0
+  fi
+  if [[ $mode == --check ]]; then echo 'Rinca Engine differs from this Hub.'; exit 0; fi
+fi
 work=$(mktemp -d "$root/.install.XXXXXXXX")
 service=hub-engine-daemon.service
 stopped=()
@@ -89,6 +109,37 @@ if [[ ! -x $binary || ! -f $root/daemon-artifact-sha256 || $(<"$root/daemon-arti
   candidate=$scratch
 fi
 export HUB_ENGINE_HUB_URL
+# A binary-only update never stages or replays registration. Keep the unit intact.
+if [[ $mode == --update ]]; then
+  running=0
+  case $(systemctl --user is-active "$service" || :) in
+    active) running=1 ;;
+    inactive|failed) ;;
+    *) fail 'Cannot determine stable Engine service state; retry later.' ;;
+  esac
+  cp -p "$binary" "$work/previous"
+  if [[ -f $marker ]]; then cp -p "$marker" "$work/marker"; fi
+  printf '%s\n' "$digest" > "$work/digest"
+  restore_update() {
+    if ((running)); then systemctl --user stop "$service" || true; fi
+    mv -f "$work/previous" "$binary"
+    if [[ -f $work/marker ]]; then mv -f "$work/marker" "$marker"; else rm -f "$marker"; fi
+    if ((running)); then systemctl --user start "$service"; fi
+    rm -rf -- "$work"
+  }
+  trap restore_update EXIT
+  mv -f "$candidate" "$binary"
+  if ((running)); then
+    systemctl --user restart "$service"
+    sleep 2
+    systemctl --user is-active --quiet "$service" || fail 'Updated Engine failed to start; rolling back.'
+  fi
+  mv -f "$work/digest" "$marker"
+  trap - EXIT
+  rm -rf -- "$work"
+  echo 'Rinca Engine updated.'
+  exit 0
+fi
 # Verify the private registration before interrupting a legacy runtime.
 TOKEN="$TOKEN" "$candidate" runtime-check
 if [[ -f $unit ]] && ! grep -Fxq 'ExecStart=%h/.rinca/engine/hub-engine-daemon runtime-run' "$unit"; then
