@@ -394,7 +394,12 @@ dsv41_infer() {
   [[ $status == 200 ]] || { echo "dsv41 HTTP $status: ${out%$'\n'*}" >&2; return 1; }
   printf '%s\n' "${out%$'\n'*}" | python3 -c 'import json,sys; assert json.load(sys.stdin)["choices"][0]["message"]["content"] == "fixture"'
 }
-retry 35 dsv41_infer || { echo 'The dsv41 route never served the second fixture model.' >&2; exit 1; }
+if ! retry 35 dsv41_infer; then
+  echo 'The dsv41 route never served the second fixture model.' >&2
+  docker exec "$device" bash -ec "curl -sS --max-time 5 -H \"Authorization: Bearer \$(cat /home/fixture/.hub-engine-daemon-managed/pairings/*/data-token)\" http://127.0.0.1:8192/services/dsv41/models" >&2 || true
+  hub_request /admin/api/providers >&2 || true
+  exit 1
+fi
 service glm start 202
 if ! retry 60 rows_state running stopped; then
   echo 'Dialed control never restored glm.' >&2; cat "$work/control-last.json" >&2
