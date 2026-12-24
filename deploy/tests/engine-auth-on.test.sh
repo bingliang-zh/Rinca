@@ -377,7 +377,7 @@ service() {
 }
 rows_state() {
   hub_request /admin/api/hardware/control > "$work/control-last.json"
-  python3 -c 'import json,sys; rows={r["id"]: r["state"] for r in json.load(open(sys.argv[1]))["targets"][0]["panel"]["rows"]}; assert rows == {"glm": sys.argv[1], "dsv41": sys.argv[2]}, rows' "$work/control-last.json" "$1" "$2"
+  python3 -c 'import json,sys; rows={r["id"]: r["state"] for r in json.load(open(sys.argv[1]))["targets"][0]["panel"]["rows"]}; assert rows == {"glm": sys.argv[1], "dsv41": sys.argv[3]}, rows' "$work/control-last.json" "$1" "$2"
 }
 service dsv41 start 202
 if ! retry 60 rows_state stopped running; then
