@@ -34,7 +34,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/v1/models':
             self.reply({'object': 'list', 'data': [{'id': MODEL, 'object': 'model'}]})
         elif self.path == '/health':
-            self.reply({'status': 'ok', 'backend': 'cuda', 'streams': {'prefilling': 0, 'decoding': 0}})
+            self.reply({'status': 'ok', 'service': 'tensorfold', 'backend': 'cuda', 'streams': {'prefilling': 0, 'decoding': 0}})
         elif self.path == '/metrics':
             self.send_response(200)
             self.send_header('Content-Type', 'text/plain')
