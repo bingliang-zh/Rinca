@@ -6,7 +6,6 @@ import { GenericContainer, type StartedTestContainer } from 'testcontainers';
 
 // The steering scenario reuses the hermetic Pi image (real npm-installed Pi,
 // gateway runtime and hub server); only the entrypoint differs.
-const imageTag = 'hub-pi-image-e2e:e2e';
 const hubPort = 4000;
 
 export interface SteeringEnvironment {
@@ -20,7 +19,7 @@ export interface SteeringEnvironment {
 }
 
 export async function startSteeringEnvironment(): Promise<SteeringEnvironment> {
-  await buildSharedImage(imageTag, 'e2e/pi-image/Dockerfile');
+  const imageTag = await buildSharedImage('pi-image');
   const container = await new GenericContainer(imageTag)
     .withCommand(['bash', '/repo/e2e/steering/entrypoint.sh'])
     .withExposedPorts(hubPort)

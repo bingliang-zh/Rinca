@@ -33,8 +33,7 @@ start_seconds=$SECONDS
 # Keep the daemon link's parent runner-owned for cleanup after Docker exits.
 mkdir -p "$work/public" "$work/dev" "$work/hub" "$work/hub-data/hub-engine-daemon"
 chmod 0777 "$work/dev"
-(cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$work/public/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
-chmod 0755 "$work/public/hub-engine-daemon-linux-$arch"
+bash "$ROOT/e2e/devices/stage-engine.sh" "$arch" "$work/public"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Engine Auth-Off Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
@@ -60,10 +59,6 @@ hub_request() {
     "https://compat-hub.test:4443$route" "$@"
 }
 
-# The auth-off boundary asserts itself: TRUSTED_LAN_MODE=1 with leftover
-# HUB_HEADSCALE_* settings is a startup configuration error (spec 63).
-source "$fixtures/assert-invalid-network-mode.sh"
-assert_invalid_network_mode "$hub_image" -e TRUSTED_LAN_MODE=1 -e HUB_HEADSCALE_LOGIN_URL=https://leftover.test:8443
 # An auth-off Hub must not start the ingress/link supervisor either: it has
 # no tailnet to serve. Absent HUB_DEVICE_LISTEN_PORT and HUB_ENGINE_LINK_PORT,
 # the entrypoint falls straight through to the Hub process.

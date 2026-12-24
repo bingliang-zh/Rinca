@@ -8,7 +8,7 @@ package enginetailnet
 // inference port :8192, engine↔engine stays open inside the shared
 // Hub-global trust domain, and everything else is denied — for both the
 // CGNAT (IPv4) and ULA (IPv6) families. Run via
-// deploy/tests/engine-daemon-tailnet.test.sh.
+// e2e/devices/engine-daemon-tailnet.test.sh.
 
 import (
 	"context"

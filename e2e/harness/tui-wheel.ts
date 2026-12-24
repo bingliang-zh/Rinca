@@ -1,6 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { buildSharedImage } from './image-builds.ts';
 // A bare side-effect import: docker.ts fixes up the docker environment before
 // testcontainers (imported below) snapshots it at module load.
 import './docker.ts';
@@ -12,7 +11,6 @@ import { chromium, type Browser } from 'playwright';
 // entrypoint differs. The browser stays on the host: the hub serves the real
 // built SPA, so no browser bits belong in the image. TUI_WHEEL_IMAGE pins an
 // alternative gateway build (the pre-fix regression check).
-const imageTag = process.env.TUI_WHEEL_IMAGE || 'hub-pi-image-e2e:e2e';
 const hubPort = 4000;
 
 export interface TuiWheelEnvironment {
@@ -26,20 +24,9 @@ export interface TuiWheelEnvironment {
   stop(): Promise<void>;
 }
 
-let building: Promise<void> | undefined;
-
-/** The buildkit API path hangs on some Docker Desktop engines even with a
-    warm cache; the CLI build is fast and honors the same layer cache. */
-async function buildImage(tag: string, dockerfile: string): Promise<void> {
-  building ??= promisify(execFile)('docker', ['build', '-f', dockerfile, '-t', tag, '.'], {
-    cwd: fileURLToPath(new URL('../..', import.meta.url)), maxBuffer: 64 * 1024 * 1024,
-  }).then(() => undefined);
-  await building;
-}
-
 export async function startTuiWheelEnvironment(): Promise<TuiWheelEnvironment> {
   // A pinned image (the pre-fix regression build) is used exactly as-is.
-  if (!process.env.TUI_WHEEL_IMAGE) await buildImage(imageTag, 'e2e/pi-image/Dockerfile');
+  const imageTag = process.env.TUI_WHEEL_IMAGE || await buildSharedImage('pi-image');
   // The .dockerignore excludes public/ and node_modules, so the built SPA
   // arrives as a container copy instead of a COPY layer: the image hash stays
   // independent of frontend builds. The entrypoint fails fast when the bundle

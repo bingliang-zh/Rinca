@@ -5,7 +5,6 @@ import './docker.ts';
 import { buildSharedImage } from './image-builds.ts';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
 
-const imageTag = 'hub-pi-image-e2e:e2e';
 const hubPort = 4000;
 
 export interface PiImageEnvironment {
@@ -21,7 +20,7 @@ export interface PiImageEnvironment {
 export async function startPiImageEnvironment(): Promise<PiImageEnvironment> {
   // Build is cached by the docker daemon: the npm-installed Pi and the
   // workspace dependency layers only rebuild when the manifests change.
-  await buildSharedImage(imageTag, 'e2e/pi-image/Dockerfile');
+  const imageTag = await buildSharedImage('pi-image');
   const container = await new GenericContainer(imageTag)
     .withCommand(['bash', '/repo/e2e/pi-image/entrypoint.sh'])
     .withExposedPorts(hubPort)

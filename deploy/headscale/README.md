@@ -45,8 +45,8 @@ that adds userspace pairings without changing the system Tailnet login.
 
 ## Engine-device tailnet suite
 
-Run `bash deploy/tests/engine-daemon-tailnet.test.sh` (part of
-`pnpm run test:e2e:deploy:engine-device`) with Docker available and
+Run `bash e2e/devices/engine-daemon-tailnet.test.sh` (part of
+`pnpm run test:e2e:devices:engine`) with Docker available and
 `headscale/headscale:0.29.7` and `node:22-bookworm` locally available. It creates
 an internal Docker network with two real Headscale instances, a disposable
 CA, and four userspace nodes. The two device nodes must receive the same
@@ -66,7 +66,8 @@ pnpm build
 docker build --target runtime -t compat-lab-hub:runtime .
 docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.device \
   -t compat-lab-device:ubuntu24 deploy/tests/fixtures/compat-lab
-bash deploy/tests/engine-auth-on.test.sh
+bash e2e/devices/engine-auth-on.test.sh fresh
+bash e2e/devices/engine-auth-on.test.sh resume
 ```
 
 ## Fleet-device mode-matrix suites
@@ -78,8 +79,8 @@ embeds its own tailnet node (no system Tailscale client):
 ```sh
 docker build -f deploy/tests/fixtures/compat-lab/Dockerfile.fleet-device \
   -t compat-lab-fleet-device:ubuntu24 deploy/tests/fixtures/compat-lab
-bash deploy/tests/fleet-device-auth-on.test.sh
-bash deploy/tests/fleet-device-auth-off.test.sh
+bash e2e/devices/fleet-device-auth-on.test.sh
+bash e2e/devices/fleet-device-auth-off.test.sh
 ```
 
 Use a disposable Linux Docker VM with private cgroup namespaces: the Ubuntu
