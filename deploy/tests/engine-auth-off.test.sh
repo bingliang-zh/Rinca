@@ -210,10 +210,13 @@ if ! retry 30 rows_state stopped running; then
   echo 'dsv41 start never stopped glm' >&2; hub_request /admin/api/hardware/control | python3 -m json.tool >&2 || true; exit 1
 fi
 dsv41_infer() {
-  act_as_device curl -fsS --max-time 20 -H 'Content-Type: application/json' \
+  local out status
+  out=$(act_as_device curl -sS --max-time 20 -H 'Content-Type: application/json' \
     -d '{"model":"DeepSeek-V4.1-Flash-1017","messages":[{"role":"user","content":"fixture"}]}' \
-    https://compat-hub.test:4443/api/self-host/v1/chat/completions \
-    | python3 -c 'import json,sys; assert json.load(sys.stdin)["choices"][0]["message"]["content"] == "fixture"'
+    -w $'\n%{http_code}' https://compat-hub.test:4443/api/self-host/v1/chat/completions) || { echo "dsv41 transport: $out" >&2; return 1; }
+  status=${out##*$'\n'}
+  [[ $status == 200 ]] || { echo "dsv41 HTTP $status: ${out%$'\n'*}" >&2; return 1; }
+  printf '%s\n' "${out%$'\n'*}" | python3 -c 'import json,sys; assert json.load(sys.stdin)["choices"][0]["message"]["content"] == "fixture"'
 }
 retry 35 dsv41_infer || { echo 'The dsv41 route never served the second fixture model.' >&2; exit 1; }
 if infer >/dev/null 2>&1; then echo 'glm inference must stop with the glm service.' >&2; exit 1; fi
