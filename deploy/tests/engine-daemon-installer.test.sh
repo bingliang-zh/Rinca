@@ -86,6 +86,11 @@ export FAKE_AGENT="$TMP/agent"
 cat >"$FAKE_AGENT" <<'SH'
 #!/usr/bin/env bash
 set -eu
+if [[ $1 == lan-enroll ]]; then
+  [[ -s $HOME/.hub-engine-daemon/enrollment.json ]]
+  printf '%s\n' "$HUB_ENGINE_HUB_URL" >> "$HOME/attachments"
+  exit 0
+fi
 [[ $1 == enroll ]]
 [[ "$HUB_ENGINE_DEVICE_NAME" == "$EXPECTED_DEVICE_NAME" ]]
 # The plain flow is the auth-off flow: no pairing identity is in play.
@@ -130,8 +135,20 @@ for memory in host-only unified; do
   grep -qx "HARDWARE_MEMORY_ARCHITECTURE=$memory" "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
   grep -q '"device_token"' "$HOME/.hub-engine-daemon/enrollment.json"
   test -f "$HOME/registered"
-  if bash "$ROOT/server/engine/enroll.sh" >/dev/null 2>&1; then exit 1; fi
+  touch "$HOME/.hub-engine-daemon/lan-runtime-v1"
+  run_without_terminal
+  HUB_ENGINE_LAN_ADDRESS=$FAKE_LAN HUB_ENGINE_HUB_URL=https://second.example.test run_without_terminal
+  grep -qx 'https://second.example.test' "$HOME/attachments"
   grep -q '"device_token"' "$HOME/.hub-engine-daemon/enrollment.json"
+  # A retired LAN installation can coexist with an independent older managed unit.
+  rm "$HOME/.hub-engine-daemon/enrollment.json"
+  mkdir -p "$HOME/.hub-engine-daemon-managed/pairings/other"
+  touch "$HOME/.config/systemd/user/hub-engine-daemon-managed.service"
+  touch "$HOME/.hub-engine-daemon-managed/pairings/other/enrollment.json"
+  EXPECTED_DEVICE_NAME=actual-hostname run_without_terminal
+  test -f "$HOME/.hub-engine-daemon-managed/pairings/other/enrollment.json"
+  if grep -q 'hub-engine-daemon-managed.service' "$HOME/systemctl.log"; then exit 1; fi
+  [[ $(wc -l < "$HOME/downloads") == 2 && -s $HOME/.hub-engine-daemon/enrollment.json ]]
 done
 
 unset HARDWARE_MEMORY_ARCHITECTURE

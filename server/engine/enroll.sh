@@ -41,6 +41,7 @@ probe_report() {
   done <<<"$probe_failures"
   exit 1
 }
+probe_tool flock 'install util-linux to serialize engine installations'
 probe_tool curl 'install the curl package (apt/dnf install curl, pacman -S curl) to reach the Hub'
 probe_tool gzip 'install the gzip package to unpack the published daemon artifact'
 probe_tool systemctl 'install systemd; the daemon runs as a systemd user service'
@@ -60,12 +61,29 @@ if [[ ${HUB_ENGINE_ASSUME_SYSTEMD:-} != 1 ]]; then
 fi
 probe_report
 
+# Serialize the LAN and managed installers even before a runtime exists.
+exec 8<"$HOME"
+flock -x 8
 install_dir="$HOME/.hub-engine-daemon"
 unit_dir="$HOME/.config/systemd/user"
 unit_path="$unit_dir/hub-engine-daemon.service"
 checkpoint="$install_dir/enrollment.pending"
 proof_file="$install_dir/enrollment-proof"
 fingerprint=$(printf '%s\n%s\n' "$HUB_ENGINE_HUB_URL" "$HUB_ENGINE_ENROLL_TOKEN" | openssl dgst -sha256)
+
+fetch_binary() {
+  local dest=$1
+  printf 'Fetching the hub-engine-daemon binary (%s)...\n' "$goarch"
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --max-time 600 \
+    "$HUB_ENGINE_HUB_URL/engine/binary?arch=$goarch&token=$HUB_ENGINE_ENROLL_TOKEN" -o "$dest/download"
+  if [[ $(od -An -N2 -tx1 "$dest/download" | tr -d '[:space:]') == 1f8b ]]; then
+    gzip -dc "$dest/download" > "$dest/hub-engine-daemon"
+    rm -f -- "$dest/download"
+  else
+    mv -- "$dest/download" "$dest/hub-engine-daemon"
+  fi
+  chmod 0700 "$dest/hub-engine-daemon"
+}
 
 finish_enrollment() {
   if ! HUB_ENGINE_HUB_URL="$HUB_ENGINE_HUB_URL" HUB_ENGINE_ENROLL_TOKEN="$HUB_ENGINE_ENROLL_TOKEN" \
@@ -86,20 +104,30 @@ print_services_hint() {
   fi
 }
 
-if [[ ! -L $install_dir && -f $checkpoint && ! -L $checkpoint && ! -L $proof_file && -s $proof_file && -x $install_dir/hub-engine-daemon && ! -L $unit_path && -f $unit_path ]]; then
+for path in "$install_dir" "$unit_path" "$install_dir/hub-engine-daemon" "$install_dir/hub-engine-daemon.env" "$checkpoint" "$proof_file" "$install_dir/enrollment.json"; do
+  [[ ! -L $path ]] || fail "Unexpected symlink: $path; inspect before retrying."
+done
+if [[ -f $checkpoint && -s $proof_file && -x $install_dir/hub-engine-daemon && -f $unit_path ]]; then
   {
     IFS= read -r previous_fingerprint && IFS= read -r _reserved && IFS= read -r monitor_only &&
       IFS= read -r device_name && IFS= read -r data_plane
   } < "$checkpoint" || fail 'Invalid pending enrollment checkpoint.'
-  [[ $previous_fingerprint == "$fingerprint" ]] || fail 'A LAN enrollment is pending; retry its original Hub command.'
-  systemctl --user enable --now hub-engine-daemon.service
-  finish_enrollment
-  printf 'hub-engine-daemon LAN enrollment completed.\n'
-  print_services_hint
-  exit 0
+  if [[ $previous_fingerprint == "$fingerprint" ]]; then
+    systemctl --user enable --now hub-engine-daemon.service
+    finish_enrollment
+    printf 'hub-engine-daemon LAN enrollment completed.\n'
+    print_services_hint
+    exit 0
+  fi
+  [[ $HUB_ENGINE_ENROLL_TOKEN =~ ^[A-Za-z0-9_-]{43}$ ]] || fail 'Pending enrollment preserved. Retry its original command or generate a fresh one in Admin → Engine Enrollment.'
+  grep -Fxq "HUB_ENGINE_HUB_URL=$HUB_ENGINE_HUB_URL" "$install_dir/hub-engine-daemon.env" || fail 'A different Hub enrollment is pending; retry its original command first.'
 fi
 
+managed="$HOME/.hub-engine-daemon-managed"
 monitor_only=${HUB_ENGINE_MONITOR_ONLY:-0}
+if [[ -f $install_dir/hub-engine-daemon.env ]] && grep -qx 'HUB_ENGINE_MONITOR_ONLY=1' "$install_dir/hub-engine-daemon.env"; then
+  monitor_only=1
+fi
 [[ $monitor_only == 0 || $monitor_only == 1 ]] || fail 'Invalid monitor-only selection.'
 memory=${HARDWARE_MEMORY_ARCHITECTURE:-}
 [[ -z $memory || $memory == host-only || $memory == unified ]] || fail 'Invalid HARDWARE_MEMORY_ARCHITECTURE.'
@@ -138,14 +166,67 @@ fi
 default_name=$(hostname -s) && [[ -n "$default_name" ]] || fail 'Unable to determine the hostname.'
 systemctl --user show-environment >/dev/null || fail 'A running systemd user manager is required.'
 
-[[ ! -e "$unit_path" && ! -L "$unit_path" && ! -e "$install_dir" && ! -L "$install_dir" ]] \
-  || fail 'Existing hub-engine-daemon installation; use the enrollment CLI instead.'
-
 device_name=${HUB_ENGINE_DEVICE_NAME:-$default_name}
 [[ "$device_name" == *[![:space:]]* ]] || device_name=$default_name
 [[ $device_name != *$'\n'* && $device_name != *$'\r'* ]] || fail 'Device name must fit on one line.'
 
-mkdir "$install_dir" || fail 'Existing hub-engine-daemon directory; use the enrollment CLI instead.'
+attach_lan() {
+  local root=$1 service=$2 settings=$3
+  [[ ! -L $root && ! -L $settings && -f $settings && ! -L $root/hub-engine-daemon && -x $root/hub-engine-daemon ]] || fail "Inspect $settings and $root/hub-engine-daemon before retrying; registrations preserved."
+  if grep -qx 'HUB_ENGINE_MONITOR_ONLY=1' "$settings"; then monitor_only=1; fi
+  systemctl --user enable --now "$service"
+  HUB_ENGINE_MONITOR_ONLY="$monitor_only" HUB_ENGINE_LAN_ADDRESS="$lan_address" HUB_ENGINE_DEVICE_NAME="$device_name" \
+    HUB_ENGINE_HUB_URL="$HUB_ENGINE_HUB_URL" HUB_ENGINE_ENROLL_TOKEN="$HUB_ENGINE_ENROLL_TOKEN" \
+    "$root/hub-engine-daemon" lan-enroll || fail "Check systemctl --user status $service; run $root/hub-engine-daemon hubs and retry the Hub command."
+  print_services_hint
+  exit 0
+}
+
+# Never remove an installation containing any other pairing. Older plain
+# installations need a binary upgrade, not replacement of their state.
+if [[ -e $install_dir/enrollment.json || -d $install_dir/lan-pairings || -n $(ls -A "$install_dir/pairings" 2>/dev/null || true) ]]; then
+  [[ -f $unit_path ]] || fail "Missing $unit_path; restore the unit from backup before retrying. Pairings preserved."
+  if [[ ! -f $install_dir/lan-runtime-v1 ]]; then
+    scratch=$(mktemp -d "$install_dir/.upgrade.XXXXXX")
+    trap 'rm -rf -- "$scratch"' EXIT
+    fetch_binary "$scratch"
+    cp -p "$install_dir/hub-engine-daemon" "$scratch/previous"
+    mv "$scratch/hub-engine-daemon" "$install_dir/hub-engine-daemon"
+    if ! systemctl --user restart hub-engine-daemon.service; then
+      mv "$scratch/previous" "$install_dir/hub-engine-daemon"
+      systemctl --user restart hub-engine-daemon.service
+      fail 'Daemon upgrade failed; restored previous binary.'
+    fi
+    mv "$scratch/previous" "$install_dir/hub-engine-daemon.previous"
+  fi
+  attach_lan "$install_dir" hub-engine-daemon.service "$install_dir/hub-engine-daemon.env"
+fi
+
+backup=''
+staged=''
+if [[ -e $install_dir || -e $unit_path ]]; then
+  # No registration survived. Preserve even incomplete state for rollback.
+  [[ ! -e $unit_path ]] || grep -Fxq 'ExecStart=%h/.hub-engine-daemon/hub-engine-daemon' "$unit_path" || fail "Unrecognized unit: inspect systemctl --user cat hub-engine-daemon.service before retrying."
+  backup=$(mktemp -d "$HOME/.hub-engine-recovery.XXXXXXXX")
+  # A temporary network failure or invalid token must not stop the old unit.
+  if [[ ! -f $managed/lan-runtime-v1 || ! -f $unit_dir/hub-engine-daemon-managed.service ]]; then
+    fetch_binary "$backup"
+    staged="$backup/hub-engine-daemon"
+  fi
+  if [[ -f $unit_path ]]; then
+    systemctl --user disable --now hub-engine-daemon.service
+    mv "$unit_path" "$backup/"
+    systemctl --user daemon-reload
+  fi
+  if [[ -d $install_dir ]]; then mv "$install_dir" "$backup/installation"; fi
+  printf 'Saved unregistered installation in %s; reinstalling.\n' "$backup"
+fi
+# Old managed-only daemons have no LAN slot support. Leave them running
+# untouched instead of replacing their executable from a different Hub.
+if [[ -f $unit_dir/hub-engine-daemon-managed.service && -f $managed/lan-runtime-v1 ]]; then
+  attach_lan "$managed" hub-engine-daemon-managed.service "$managed/runtime.env"
+fi
+mkdir "$install_dir" || fail "Cannot create $install_dir; inspect its owner and permissions."
 unit_installed=0
 linger_enabled=0
 login_user=$(id -un)
@@ -156,22 +237,19 @@ cleanup() {
     systemctl --user daemon-reload >/dev/null 2>&1 || true
   fi
   rm -rf -- "$install_dir"
+  if [[ -n $backup ]]; then
+    if [[ -d $backup/installation ]]; then mv "$backup/installation" "$install_dir"; fi
+    if [[ -f $backup/hub-engine-daemon.service ]]; then
+      mv "$backup/hub-engine-daemon.service" "$unit_path"
+      systemctl --user daemon-reload
+      systemctl --user enable --now hub-engine-daemon.service
+    fi
+  fi
   if [[ "$linger_enabled" == 1 ]]; then sudo -n loginctl disable-linger "$login_user" >/dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
 
-printf 'Fetching the hub-engine-daemon binary (%s)...\n' "$goarch"
-curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --max-time 600 \
-  "$HUB_ENGINE_HUB_URL/engine/binary?arch=$goarch&token=$HUB_ENGINE_ENROLL_TOKEN" -o "$install_dir/download"
-# Detect gzip by its header, not by successful decompression: a damaged gzip
-# must fail installation instead of being marked executable as a raw binary.
-if [[ $(od -An -N2 -tx1 "$install_dir/download" | tr -d '[:space:]') == 1f8b ]]; then
-  gzip -dc "$install_dir/download" > "$install_dir/hub-engine-daemon"
-  rm -f -- "$install_dir/download"
-else
-  mv -- "$install_dir/download" "$install_dir/hub-engine-daemon"
-fi
-chmod 0700 "$install_dir/hub-engine-daemon"
+if [[ -n $staged ]]; then mv "$staged" "$install_dir/hub-engine-daemon"; else fetch_binary "$install_dir"; fi
 data_plane=${lan_address:+"http://$lan_address:8192"}
 data_token=$(openssl rand -hex 32)
 printf '%s\n' "$data_token" > "$install_dir/data-token"

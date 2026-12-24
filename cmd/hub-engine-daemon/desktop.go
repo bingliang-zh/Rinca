@@ -156,9 +156,9 @@ func configureDesktop(root, action string) error {
 	} else if err != nil || json.Unmarshal(data, &cfg) != nil {
 		return errors.New("invalid desktop runtime settings")
 	}
-	if action != "desktop-run" && (cfg.Managed != managed || !managed && (cfg.Hub != os.Getenv("HUB_ENGINE_HUB_URL") || cfg.Fingerprint != sha256.Sum256([]byte(token)))) {
-		return errors.New("existing desktop installation belongs to a different enrollment")
-	}
+	// Keep the original runtime settings; an additional enrollment only
+	// configures the short-lived installer, never the scheduled task.
+	additionalLAN := action != "desktop-run" && !managed && (cfg.Managed || cfg.Hub != os.Getenv("HUB_ENGINE_HUB_URL") || cfg.Fingerprint != sha256.Sum256([]byte(token)))
 	services := cfg.Services
 	if !cfg.MonitorOnly {
 		if action == "desktop-run" {
@@ -180,6 +180,7 @@ func configureDesktop(root, action string) error {
 		"HUB_ENGINE_SERVICES_CONFIG":   services,
 		"HARDWARE_MEMORY_ARCHITECTURE": cfg.Memory,
 		"HUB_ENGINE_PAIRINGS_DIR":      "",
+		"HUB_ENGINE_ADDITIONAL_LAN":    "",
 	}
 	if cfg.MonitorOnly {
 		settings["HUB_ENGINE_MONITOR_ONLY"] = "1"
@@ -187,7 +188,9 @@ func configureDesktop(root, action string) error {
 			log.Print("Installing monitor-only; no inference listener")
 		}
 	}
-	if cfg.Managed {
+	if additionalLAN {
+		settings["HUB_ENGINE_ADDITIONAL_LAN"] = "1"
+	} else if (action == "desktop-run" && cfg.Managed) || (action != "desktop-run" && managed) {
 		dir := filepath.Join(root, "pairings")
 		if stage {
 			if err := os.MkdirAll(dir, 0700); err != nil {
@@ -244,6 +247,14 @@ func desktopCommand(action string) {
 			// Print only after the selected LAN or managed enrollment succeeds.
 			defer fmt.Println(hint)
 		}
+	}
+	if os.Getenv("HUB_ENGINE_ADDITIONAL_LAN") == "1" {
+		if action == "desktop-enroll" {
+			if err := lanCommand([]string{"lan-enroll"}); err != nil {
+				log.Fatal(err)
+			}
+		}
+		return
 	}
 	if os.Getenv("HUB_ENGINE_PAIRINGS_DIR") != "" {
 		runManagedInstallCLI(action == "desktop-stage")

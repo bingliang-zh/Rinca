@@ -21,6 +21,7 @@ func TestDesktopLANCheckpoint(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	t.Setenv("HUB_ENGINE_HUB_INSTANCE_ID", "")
+	t.Setenv("HUB_ENGINE_ADDITIONAL_LAN", "")
 	t.Setenv("HUB_ENGINE_ENROLL_TOKEN", strings.Repeat("x", 43))
 	t.Setenv("HUB_ENGINE_MONITOR_ONLY", "1")
 	if err := configureDesktop(root, "desktop-stage"); err != nil {
@@ -38,8 +39,14 @@ func TestDesktopLANCheckpoint(t *testing.T) {
 		t.Fatal("retry changed proof", err)
 	}
 	t.Setenv("HUB_ENGINE_ENROLL_TOKEN", strings.Repeat("y", 43))
-	if err := configureDesktop(root, "desktop-stage"); err == nil {
-		t.Fatal("different command replaced pending enrollment")
+	for _, origin := range []string{"http://192.168.1.4", "https://second.example.test"} {
+		t.Setenv("HUB_ENGINE_HUB_URL", origin)
+		if err := configureDesktop(root, "desktop-stage"); err != nil || os.Getenv("HUB_ENGINE_ADDITIONAL_LAN") != "1" || os.Getenv("HUB_ENGINE_HUB_URL") != origin {
+			t.Fatal("new command did not select a separate LAN slot", err)
+		}
+		if proof != readFirstLine(filepath.Join(root, "continuation-token")) || primaryLANOrigin(root) != "http://192.168.1.4" {
+			t.Fatal("changed the pending primary registration")
+		}
 	}
 }
 

@@ -77,13 +77,24 @@ artifact_sha=$(awk '{ sub(/\r$/, "") }
   tolower($1) == "x-engine-artifact-sha256:" { digest = $2 }
   END { print digest }' <<<"$preflight")
 [[ $artifact_sha =~ ^[0-9a-f]{64}$ ]] || fail 'The Hub did not publish a valid daemon download digest.'
+exec 8<"$HOME"
+flock -x 8
 root="$HOME/.hub-engine-daemon-managed"
+unit_dir="$HOME/.config/systemd/user"
+service=hub-engine-daemon-managed.service
+settings="$root/runtime.env"
+if [[ ! -e $root && -f $unit_dir/hub-engine-daemon.service ]]; then
+  # A LAN-first installation hosts Tailnet workers in the same process.
+  root="$HOME/.hub-engine-daemon"
+  service=hub-engine-daemon.service
+  settings="$root/hub-engine-daemon.env"
+  [[ -f $settings && ! -L $settings ]] && grep -Fxq 'ExecStart=%h/.hub-engine-daemon/hub-engine-daemon' "$unit_dir/$service" || fail 'Repair the LAN installation using its original command first.'
+fi
 pairings="$root/pairings"
 binary="$root/hub-engine-daemon"
 binary_revision="$root/daemon-artifact-sha256"
 restart_pending="$root/daemon-restart-pending"
-unit_dir="$HOME/.config/systemd/user"
-unit="$unit_dir/hub-engine-daemon-managed.service"
+unit="$unit_dir/$service"
 [[ ! -L $root && ! -L $pairings && ! -L $unit && ! -L $binary && ! -L $binary_revision && ! -L $restart_pending ]] \
   || fail 'Unexpected symlink in the managed daemon installation.'
 mkdir -p "$root" "$pairings"
@@ -92,9 +103,6 @@ flock -x 9
 for incomplete in "$root"/.binary.*; do
   if [[ -f "$incomplete" && ! -L "$incomplete" ]]; then rm -f -- "$incomplete"; fi
 done
-if [[ $(systemctl --user show --property=LoadState --value hub-engine-daemon.service) == loaded ]]; then
-  fail 'Stop and retire the legacy device-compat service before installing the managed shared runtime.'
-fi
 installed_sha=
 if [[ -f $binary_revision ]]; then IFS= read -r installed_sha < "$binary_revision" || true; fi
 if [[ ! -x $binary || $installed_sha != "$artifact_sha" ]]; then
@@ -137,11 +145,10 @@ else
 fi
 
 runtime="$root/runtime-profile"
-if [[ -f $runtime ]]; then
-  # Existing installations used the marker contents for a hardware family.
-  [[ -s $runtime ]] || fail 'Invalid managed runtime checkpoint.'
-  [[ -f "$root/runtime.env" && -f $unit ]] || fail 'The managed runtime checkpoint does not match the installed service.'
-  saved_monitor_only=$(grep -c '^HUB_ENGINE_MONITOR_ONLY=1$' "$root/runtime.env" || true)
+if [[ -f $runtime || $service == hub-engine-daemon.service ]]; then
+  [[ $service == hub-engine-daemon.service || -s $runtime ]] || fail 'Invalid managed runtime checkpoint.'
+  [[ -f $settings && -f $unit ]] || fail 'The runtime checkpoint does not match the installed service.'
+  saved_monitor_only=$(grep -c '^HUB_ENGINE_MONITOR_ONLY=1$' "$settings" || true)
   [[ $saved_monitor_only == 0 || $saved_monitor_only == 1 ]] || fail 'Invalid monitor-only checkpoint.'
   [[ -z ${HUB_ENGINE_MONITOR_ONLY:-} || ${HUB_ENGINE_MONITOR_ONLY} == "$saved_monitor_only" ]] || fail 'This runtime already uses a different device capability.'
   export HUB_ENGINE_MONITOR_ONLY="$saved_monitor_only"
@@ -188,9 +195,9 @@ export HUB_ENGINE_DEVICE_NAME="${HUB_ENGINE_DEVICE_NAME:-$(hostname -s)}"
 "$binary" managed-stage
 systemctl --user daemon-reload
 # --now starts an inactive service but does not restart an already active one.
-systemctl --user enable --now hub-engine-daemon-managed.service
+systemctl --user enable --now "$service"
 if [[ -f $restart_pending ]]; then
-  systemctl --user restart hub-engine-daemon-managed.service
+  systemctl --user restart "$service"
   rm -f -- "$restart_pending"
 fi
 "$binary" managed-enroll

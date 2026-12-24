@@ -124,8 +124,10 @@ dials the Hub immediately to open its persistent connection — at the Hub's
 published tailnet dial address on an auth-on Hub, at the configured URL on an
 auth-off Hub (63). Tailnet
 admission is verified at completion as below.
-Existing installations are not overwritten by the one-line installer; they are
-replaced (63 hard cut).
+Re-running the command repairs an abandoned installation, resumes a pending
+redeem with its original proof, or attaches an independent upstream. Preserve
+valid pairings and user configuration. A transport failure never authorizes
+replacement. If ownership is ambiguous stop and show actionable instructions.
 
 For an auth-on Hub, the installer exchanges the enrollment token once at
 `POST /engine/tailnet-key` for a single-use, non-ephemeral, tagged key
@@ -153,8 +155,8 @@ Removing the Hub records does not uninstall the host service. Stop it locally
 if no longer needed. On macOS, boot out `gui/<uid>/org.rinca.hub-engine-daemon`
 and remove its plist in `~/Library/LaunchAgents`; on Windows, stop and unregister
 the current user's `Rinca-Engine-<SID>` task. Retain private state until all
-pairings are retired. A desktop LAN installation is bound to its original Hub
-and enrollment; do not reuse it for a different enrollment.
+pairings are retired. The original desktop LAN checkpoint remains bound to its Hub. Additional
+LAN origins use independent slots, including on an existing managed runtime.
 
 ## Single-Hub implementation
 
@@ -254,7 +256,24 @@ controller.
 
 ### One daemon, independent Hub pairings
 
-One daemon runtime can pair with multiple Hubs, each backed by its own
+One device runtime shares telemetry, service state and command arbitration.
+Each additional trusted-LAN origin has a private slot under `lan-pairings/`
+next to the installed daemon. An origin identifies a destination, not proof
+of identity: only an explicit operator enrollment creates a slot. The installer
+verifies existing registrations; only authoritative retirement allows re-pairing.
+A new attempt gets separate proof, credential, and state. A live runtime must
+acknowledge a local bind before submission. LAN devices share a listener on
+port 8192 per private IP; only live LAN keys on that interface are accepted.
+Managed-only and explicitly restricted installations open no LAN port.
+For a pre-existing two-unit Linux layout, never replace an older Managed
+executable from a LAN Hub. Repair the unregistered LAN unit separately if
+the Managed service does not yet support LAN slots. The original pairing
+and its Tailnet state remain untouched.
+A revoked upstream cannot affect other registrations. `hubs` reports local
+state without printing credentials. `lan-enroll <origin>` takes a fresh
+one-time token on stdin (not argv); prefer the Hub-generated command.
+
+One daemon runtime can pair with multiple managed Hubs, each backed by its own
 Headscale. Each pairing has its own Tailnet connection, node identity, device
 token, and persistent connection. Isolate transport and routing even when two
 Tailnets assign the
