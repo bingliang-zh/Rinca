@@ -52,9 +52,11 @@ class Lab:
         self.key = ''
         self.csrf = 'trusted-lan'
         self.ca = str(self.public / 'ca.pem')
-        self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}),
-            urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=self.ca)),
-            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        def client(*handlers):
+            return urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=self.ca)), *handlers)
+        self.admin = client(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.public_api = client()  # An owner/device request must never borrow the Admin session.
 
     def step(self, name):
         print(f'{self.surface}/{self.mode}: {name}', flush=True)
@@ -62,14 +64,15 @@ class Lab:
 
     def request(self, path, body=None, method=None, *, status=200, text=False):
         data = None if body is None else body if isinstance(body, bytes) else json.dumps(body).encode()
-        headers = {'X-CSRF-Token': self.csrf}
+        admin = path.startswith('/admin/')
+        headers = {'X-CSRF-Token': self.csrf} if admin else {}
         if body is not None and not isinstance(body, bytes):
             headers['Content-Type'] = 'application/json'
         if path.startswith('/api/') and self.key:
             headers['Authorization'] = 'Bearer ' + self.key
         req = urllib.request.Request(ORIGIN + path, data, headers, method=method)
         try:
-            response = self.http.open(req, timeout=50)
+            response = (self.admin if admin else self.public_api).open(req, timeout=50)
         except urllib.error.HTTPError as exc:
             response = exc
         with response:
@@ -92,6 +95,7 @@ class Lab:
 
     def execute(self):
         assert __debug__ and sys.platform == 'linux' and os.geteuid() != 0
+        assert self.surface in ('engine', 'fleet') and self.mode in ('on', 'off')
         if self.kind == 'native':
             assert os.getenv('RUNNER_ENVIRONMENT') == 'github-hosted' and os.getenv('GITHUB_ACTIONS') == 'true'
         else:

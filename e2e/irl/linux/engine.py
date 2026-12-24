@@ -1,7 +1,6 @@
 """Two real user units exposing fixture LLMs, plus a non-LLM worker."""
+import filecmp
 import json
-import os
-from pathlib import Path
 import re
 import shlex
 import socket
@@ -28,7 +27,7 @@ def unit(key):
     return 'rinca-test-' + key + '.service'
 
 
-def write_config(lab, name=None):
+def write_config(name=None):
     config = {'version': 1, 'services': []}
     if name:
         config['deviceName'] = name
@@ -53,7 +52,7 @@ def fixture_units(lab):
         with (UNITS / unit(key)).open('x') as file:
             file.write(f'[Service]\nExecStart={program}\n')
     service('daemon-reload')
-    write_config(lab)
+    write_config()
 
 
 def observe(lab, active, expected):
@@ -94,6 +93,10 @@ def sample(lab, previous=0):
     row = targets[0]
     s = row['snapshot']
     assert s['cpu']['logicalCores'] > 0 and s['host']['uptimeSeconds'] > 0
+    if previous and s['cpu']['utilizationPercent'] is None:
+        return False
+    if s['cpu']['utilizationPercent'] is not None:
+        assert 0 <= s['cpu']['utilizationPercent'] <= 100
     assert 0 <= s['memory']['usedBytes'] <= s['memory']['totalBytes'] and s['memory']['totalBytes'] > 0
     assert all(0 <= fs['usedBytes'] <= fs['totalBytes'] and fs['totalBytes'] > 0 for fs in s['filesystems'])
     if lab.kind == 'native':
@@ -106,8 +109,10 @@ def lifecycle(lab):
     created = lab.request(ENROLL, {}, status=(200, 201))
     command = created['command']
     token = re.fullmatch(r'curl -fsSL ' + re.escape(ORIGIN) + r'/enroll\.sh \| TOKEN=([\w-]{22}) bash', command)[1]
-    rows = lambda: lab.request(ENROLL)['enrollments']
-    assert len(rows()) == 1 and rows()[0]['usedAt'] is None
+    def rows():
+        return lab.request(ENROLL)['enrollments']
+    pending, = rows()
+    assert pending['id'] == created['id'] and pending['usedAt'] is None
     lab.step('terminal:download-verify-install-register-no-input')
     interact(command, [('Downloading Rinca Engine for Linux', None),
                        ('Engine pairing verified by the Hub' if lab.mode == 'on' else 'Enrolled: ' + ORIGIN, None),
@@ -117,10 +122,16 @@ def lifecycle(lab):
     assert service('is-enabled', UNIT) == 'enabled'
     pid = service_pid(UNIT)
     assert pid > 0 and ROOT.stat().st_mode & 0o077 == 0 and not CONFIG.exists()
-    assert (ROOT / 'hub-engine-daemon').samefile(f'/proc/{pid}/exe')
+    executable = ROOT / 'hub-engine-daemon'
+    assert executable.samefile(f'/proc/{pid}/exe')
+    published, = lab.public.glob('hub-engine-daemon-linux-*')
+    assert filecmp.cmp(executable, published, shallow=False), 'installed binary differs from published artifact'
+    lab.step('verified-binary-and-systemd-pid')
     slots = list((ROOT / 'pairings').glob('*/lan.json' if lab.mode == 'off' else '*/pairing.json'))
     assert len(slots) == 1
     slot = slots[0].parent
+    assert slot.stat().st_mode & 0o077 == 0
+    assert len(list((ROOT / 'pairings').iterdir())) == 1
     registration = slot / ('enrollment.json' if lab.mode == 'on' else json.loads(slots[0].read_text())['Generation'] + '.json')
     assert registration.stat().st_mode & 0o077 == 0
     assert bool(json.loads(registration.read_text()).get('dial_url')) == (lab.mode == 'on')
@@ -133,6 +144,8 @@ def lifecycle(lab):
     assert enrolled['id'] == created['id'] and enrolled['usedAt'] and enrolled['deviceName'] == socket.gethostname().split('.')[0]
     first = wait(lambda: sample(lab))
     wait(lambda: sample(lab, first))
+    topology = lab.request(ADMIN + 'hardware/topology')
+    assert len(topology['targets']) == 1 and topology['targets'][0]['label'] == enrolled['deviceName']
     assert not lab.request(CONTROL)['targets'] and catalog(lab, set())
     lab.step('hot-load-three-services')
     fixture_units(lab)
@@ -150,11 +163,12 @@ def lifecycle(lab):
             reply = lab.request(API + 'chat/completions', {'model': MODELS[engine], 'messages': [{'role':'user','content':'fixture'}]})
             assert reply['model'] == MODELS[engine] and reply['choices'][0]['message']['content'] == 'fixture'
     lab.step('rename-without-restart')
-    write_config(lab, 'IRL Engine')
+    write_config('IRL Engine')
     wait(lambda: rows()[0]['deviceName'] == 'IRL Engine')
     topology = lab.request(ADMIN + 'hardware/topology')
     assert len(topology['targets']) == 1 and topology['targets'][0]['label'] == 'IRL Engine'
     assert len(topology['endpoints']) == 2 and rows()[0]['id'] == created['id'] and service_pid(UNIT) == pid
+    assert observe(lab, active, events) == target
     lab.step('unenroll-and-retire')
     lab.request(ENROLL + '/' + created['id'], method='DELETE', status=(200, 204))
     wait(lambda: not registration.exists())

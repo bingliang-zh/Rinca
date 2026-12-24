@@ -96,9 +96,9 @@ Configure `protect-main` to require `secret-audit`, `test (core)`,
 `test (storybook)` and `test (deploy)` for pull requests. The browser and
 Docker end-to-end suites are nightly-only and must NOT be required PR
 checks (a skipped required check blocks merges): `test (e2e)`,
-`build (e2e-irl-fleet)`, `test (e2e-irl-{os}-fleet)` and
-`test (e2e-irl-windows-device)` run only in the single scheduled nightly
-run, on `main` pushes, and on manual dispatch — the one `ci.yml` schedule
+`build (e2e-irl-fleet)`, `test (e2e-irl-{os}-fleet)`, Linux Engine on/off,
+Linux Fleet on, and `test (e2e-irl-windows-device)` run only in the scheduled
+nightly run and on manual dispatch — the one `ci.yml` schedule
 is the only nightly; these jobs are gated per-job by `if:`, never by a
 second `schedule:` entry. Keep their failures triaged from the nightly:
 a red nightly means the last merged change broke a lab that no PR caught.
@@ -115,11 +115,9 @@ Keep `test (ai-review)` outside the required checks. It runs only via
 `gh workflow run ai-review.yml --ref BRANCH`. Select a trusted branch because
 the review uses repository secrets. Failures remain visible in that run.
 Local `pnpm test:sb:ai`, `pnpm test:storybook` and `pnpm test:all` are unchanged.
-The native job uses GitHub-hosted Linux, macOS and Windows VMs. It starts an
-isolated Hub bound to loopback, downloads its actual Gateway release through
-the served installer and calls a local fixture model from real Pi. Each leg
-must emit JSON evidence. Require the build itself as well, since GitHub can
-conclude dependent jobs as skipped if their build fails. Windows does not
+The existing macOS and Windows Fleet smoke jobs start a loopback Hub and
+use the real connector and Pi with a local fixture model. Linux uses the
+four native cells above. Each leg must emit JSON evidence. Windows does not
 need Docker Desktop for this smoke test; the separately scheduled auth-on
 `test (e2e-irl-windows-device)` lab is distinct. Use the workflow's
 `native_only` dispatch input for native-only diagnosis, not merge verification.

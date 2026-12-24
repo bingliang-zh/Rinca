@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import subprocess
 import threading
 
 from scenario import HOME, ORIGIN, run, service, service_pid, wait
@@ -71,6 +72,8 @@ def connect(lab):
     issued = lab.request(ENROLL, {}, status=(200, 201))
     token = issued['token']
     assert re.fullmatch(r'[A-Za-z0-9_-]{43}', token)
+    pending, = lab.request(ENROLL)['enrollments']
+    assert pending['id'] == issued['id'] and not pending.get('usedAt')
     # Import the same pure builder as ConnectDialog. Never put the secret in argv.
     builder = (lab.public / 'connectCommand.ts').as_uri()
     program = "import {connectCommand} from '" + builder + "'; import fs from 'node:fs'; console.log(connectCommand(process.argv[1],fs.readFileSync(0,'utf8'),false))"
@@ -86,7 +89,10 @@ def connect(lab):
     assert interact(command, steps, 300, [token, base64.b64encode(token.encode()).decode(), lab.key],
                     ['Enrollment token for ', 'Hub API key for ', 'password for']) == [4, 6, 8]
     lab.step('native-service-and-owner-confirmation')
-    assert service('is-enabled', UNIT) == 'enabled' and service_pid(UNIT) > 0
+    pid = service_pid(UNIT)
+    assert service('is-enabled', UNIT) == 'enabled' and pid > 0
+    assert Path(f'/proc/{pid}/exe').resolve().parent == ROOT / 'bin'
+    assert ROOT.stat().st_mode & 0o077 == 0
     credentials = ROOT / 'credentials.json'
     assert credentials.stat().st_mode & 0o077 == 0 and token not in credentials.read_text()
     assert json.loads((ROOT / 'config.json').read_text())['defaultWorkingDirectory'] == str(WORK)
@@ -102,7 +108,7 @@ def connect(lab):
         assert row['id'] == issued['id'] and row['usedAt'] and row['deviceId'] == devices[0]['id']
         assert devices[0]['platform'] == 'Linux'
         return devices[0]['id']
-    return DEVICES + '/' + wait(connected)
+    return DEVICES + '/' + wait(connected), pid
 
 
 def chat(lab, model, device):
@@ -146,7 +152,7 @@ def onboard(lab):
     original = MODELS.read_bytes()
     uninstall = f"curl -fsSL '{ORIGIN}/connect.sh' | bash -s -- --uninstall"
     try:
-        device = connect(lab)
+        device, pid = connect(lab)
         chat(lab, model, device)
         lab.step('owner-unenroll')
         lab.request(device, method='DELETE', status=204)
@@ -154,11 +160,12 @@ def onboard(lab):
         lab.step('uninstall-preserves-pi')
         interact(uninstall, [('Gateway directory removed; Pi and its packages were preserved.', None)], 90)
         assert not ROOT.exists() and not (HOME / '.config/systemd/user' / UNIT).exists()
+        wait(lambda: not Path(f'/proc/{pid}').exists(), 10)
         assert MODELS.read_bytes() == original and shutil.which('pi') and run('pi', '--version')
     finally:
         model.shutdown()
         model.server_close()
         if ROOT.exists():
-            os.system('systemctl --user stop hub-fleet-gateway.service >/dev/null 2>&1')
+            subprocess.run(['systemctl', '--user', 'stop', UNIT], capture_output=True, timeout=15)
         MODELS.unlink(missing_ok=True)
         shutil.rmtree(WORK)
