@@ -94,7 +94,7 @@ async function withEnroll(run: (enroll: (token: string, baseUrl?: string, profil
   } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
 }
 
-it('serves the services skill and schema without an enrollment token, but no other files', async () => {
+it('serves the services skill, schema, and example without an enrollment token, but no private files', async () => {
   await withEnroll(async (_enroll, origin) => {
     const base = `${origin}/engine/services`;
     const skill = await fetch(`${base}/SKILL.md`);
@@ -107,6 +107,16 @@ it('serves the services skill and schema without an enrollment token, but no oth
     expect(schema.status).toBe(200);
     expect(await schema.json()).toMatchObject({ type: 'object', required: ['version'],
       properties: { deviceName: { type: 'string' }, services: { type: 'array' } } });
+    const exampleName = 'config.systemd-docker.example.json';
+    expect(instructions).toContain(`(${exampleName})`);
+    const example = await fetch(`${base}/${exampleName}`);
+    expect(example.status).toBe(200);
+    expect(example.headers.get('content-type')).toContain('application/json');
+    expect(await example.json()).toMatchObject({ version: 1, services: expect.arrayContaining([
+      expect.objectContaining({ id: 'basalt-qwen38-flash-next', isLlm: true }),
+      expect.objectContaining({ id: 'comfyui', commands: expect.objectContaining({ start: 'docker start comfyui' }) }),
+    ]) });
+    expect((await fetch(`${base}/engine-services.json`)).status).toBe(404);
     expect((await fetch(`${base}/..%2Fenroll.sh`)).status).toBe(404);
   });
 });

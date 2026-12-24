@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "services": [
+    {
+      "id": "basalt-mistral-5-nano-preview",
+      "name": "Basalt · Mistral 5 Nano Preview",
+      "isLlm": true,
+      "endpoint": "http://127.0.0.1:8082",
+      "commands": {
+        "start": "systemctl --user start basalt-mistral.service",
+        "stop": "systemctl --user stop basalt-mistral.service",
+        "status": "systemctl --user is-active basalt-mistral.service"
+      },
+      "memoryBudget": { "ramMiB": 65536, "vramMiB": 61440 }
+    },
+    {
+      "id": "basalt-muse-glimmer-1-5-30b",
+      "name": "Basalt · Muse Glimmer 1.5 30B",
+      "isLlm": true,
+      "endpoint": "http://127.0.0.1:8083",
+      "commands": {
+        "start": "systemctl --user start basalt-muse.service",
+        "stop": "systemctl --user stop basalt-muse.service",
+        "status": "systemctl --user is-active basalt-muse.service"
+      },
+      "memoryBudget": { "ramMiB": 8192, "vramMiB": 24576 }
+    },
+    {
+      "id": "basalt-qwen38-flash-next",
+      "name": "Basalt · Qwen3.8 Flash Next",
+      "isLlm": true,
+      "endpoint": "http://127.0.0.1:8080",
+      "commands": {
+        "start": "systemctl --user start basalt-qwen38.service",
+        "stop": "systemctl --user stop basalt-qwen38.service",
+        "status": "systemctl --user is-active basalt-qwen38.service"
+      },
+      "memoryBudget": { "ramMiB": 49152, "vramMiB": 81920 }
+    },
+    {
+      "id": "basalt-qwen4-35b-a3b",
+      "name": "Basalt · Qwen4 35B A3B",
+      "isLlm": true,
+      "endpoint": "http://127.0.0.1:8081",
+      "commands": {
+        "start": "systemctl --user start basalt-qwen4.service",
+        "stop": "systemctl --user stop basalt-qwen4.service",
+        "status": "systemctl --user is-active basalt-qwen4.service"
+      },
+      "memoryBudget": { "ramMiB": 24576, "vramMiB": 32768 }
+    },
+    {
+      "id": "breeze-tts",
+      "name": "Breeze TTS 2",
+      "commands": {
+        "start": "systemctl --user start breeze-tts.service",
+        "stop": "systemctl --user stop breeze-tts.service",
+        "status": "systemctl --user is-active breeze-tts.service"
+      },
+      "memoryBudget": { "ramMiB": 2048, "vramMiB": 8192 }
+    },
+    {
+      "id": "cavaminer",
+      "name": "CavaMiner",
+      "commands": {
+        "start": "systemctl --user start cavaminer.service",
+        "stop": "systemctl --user stop cavaminer.service",
+        "status": "systemctl --user is-active cavaminer.service"
+      },
+      "memoryBudget": { "ramMiB": 1024 }
+    },
+    {
+      "id": "comfyui",
+      "name": "ComfyUI",
+      "commands": {
+        "start": "docker start comfyui",
+        "stop": "docker stop comfyui",
+        "status": "state=$(docker inspect --format '{{.State.Running}}' comfyui 2>/dev/null) || exit 1; case \"$state\" in true) exit 0 ;; false) exit 3 ;; *) exit 1 ;; esac"
+      },
+      "memoryBudget": { "ramMiB": 2048, "vramMiB": 2048 }
+    },
+    {
+      "id": "strata",
+      "name": "Strata · Qwen3.8 Flash Next",
+      "isLlm": true,
+      "endpoint": "http://127.0.0.1:8090",
+      "commands": {
+        "start": "systemctl --user start strata.service",
+        "stop": "systemctl --user stop strata.service",
+        "status": "systemctl --user is-active strata.service"
+      },
+      "memoryBudget": { "ramMiB": 24576, "vramMiB": 36864 }
+    },
+    {
+      "id": "tensorfold",
+      "name": "TensorFold · Qwen3.8 Flash Next",
+      "isLlm": true,
+      "endpoint": "http://127.0.0.1:8889",
+      "commands": {
+        "start": "systemctl --user start tensorfold-qwen38.service",
+        "stop": "systemctl --user stop tensorfold-qwen38.service",
+        "status": "systemctl --user is-active tensorfold-qwen38.service"
+      },
+      "memoryBudget": { "ramMiB": 8192, "vramMiB": 86016 }
+    }
+  ]
+}
