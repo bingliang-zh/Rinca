@@ -314,6 +314,9 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     // unchanged so a daemon that lost the first reply still learns it (63).
     let replayDial: string | null = null;
     try { replayDial = await resolveHubDialUrl(); } catch { replayDial = null; }
+    if (hubNetworkMode() === 'auth-on' && !replayDial) {
+      res.status(503).json({ error: 'hub_dial_address_unavailable' }); return;
+    }
     res.json(replayDial ? { device_token: replayed, dial_url: replayDial } : { device_token: replayed });
     return;
   }
