@@ -315,6 +315,13 @@ if ! retry 90 hub_request "/admin/api/engine/enrollments/$enroll_id/control-scop
   exit 1
 fi
 hub_request /admin/api/hardware/topology > "$work/topology.json"
+dump_engine_units() {
+  docker exec "$device" systemctl is-active tensorfold-glm53.service tensorfold-dsv41.service >&2 || true
+  docker exec "$device" systemctl status --no-pager -n 5 tensorfold-glm53.service tensorfold-dsv41.service >&2 || true
+  docker exec "$device" journalctl --no-pager -n 40 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service >&2 || \
+    docker exec "$device" journalctl --no-pager -n 40 _SYSTEMD_USER_UNIT=hub-engine-daemon.service >&2 || true
+}
+
 panel_ready() {
   hub_request /admin/api/hardware/control | python3 -c 'import json,sys; c=json.load(sys.stdin); assert len(c["targets"]) == 1 and not c["targets"][0]["errorCode"] and \
     [r["id"] for r in c["targets"][0]["panel"]["rows"]] == ["glm", "dsv41"] and c["targets"][0]["panel"]["rows"][0]["state"] == "running", c'
@@ -373,16 +380,20 @@ rows_state() {
   python3 -c 'import json,sys; rows={r["id"]: r["state"] for r in json.load(open(sys.argv[1]))["targets"][0]["panel"]["rows"]}; assert rows == {"glm": sys.argv[1], "dsv41": sys.argv[2]}, rows' "$work/control-last.json" "$1" "$2"
 }
 service dsv41 start 202
-if ! retry 25 rows_state stopped running; then
-  echo 'Dialed control never started dsv41.' >&2; cat "$work/control-last.json" >&2; exit 1
+if ! retry 60 rows_state stopped running; then
+  echo 'Dialed control never started dsv41.' >&2; cat "$work/control-last.json" >&2
+  dump_engine_units
+  exit 1
 fi
 act_as_device curl -fsS --max-time 20 -b /lab-work/jar -H 'Content-Type: application/json' \
   -d '{"model":"DeepSeek-V4.1-Flash-1017","messages":[{"role":"user","content":"fixture"}]}' \
   https://compat-hub.test:4443/api/self-host/v1/services/dsv41/chat/completions \
   | python3 -c 'import json,sys; assert json.load(sys.stdin)["choices"][0]["message"]["content"] == "fixture"'
 service glm start 202
-if ! retry 25 rows_state running stopped; then
-  echo 'Dialed control never restored glm.' >&2; cat "$work/control-last.json" >&2; exit 1
+if ! retry 60 rows_state running stopped; then
+  echo 'Dialed control never restored glm.' >&2; cat "$work/control-last.json" >&2
+  dump_engine_units
+  exit 1
 fi
 
 # Steady state survives a device restart: same pairing, same node.

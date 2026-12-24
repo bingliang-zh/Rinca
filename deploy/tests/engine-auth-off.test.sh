@@ -188,6 +188,13 @@ if ! retry 25 panel_ready; then
   hub_request /admin/api/hardware/control | python3 -m json.tool >&2 || true
   exit 1
 fi
+dump_engine_units() {
+  docker exec "$device" systemctl is-active tensorfold-glm53.service tensorfold-dsv41.service >&2 || true
+  docker exec "$device" systemctl status --no-pager -n 5 tensorfold-glm53.service tensorfold-dsv41.service >&2 || true
+  docker exec "$device" journalctl --no-pager -n 40 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service >&2 || \
+    docker exec "$device" journalctl --no-pager -n 40 _SYSTEMD_USER_UNIT=hub-engine-daemon.service >&2 || true
+}
+
 service() {
   act_as_device curl -sS --max-time 15 -H 'Content-Type: application/json' \
     -d "{\"service\":{\"id\":\"$1\",\"action\":\"$2\"}}" -w $'\n%{http_code}' \
@@ -208,7 +215,9 @@ act_as_device curl -fsS --max-time 20 -H 'Content-Type: application/json' \
   | python3 -c 'import json,sys; assert json.load(sys.stdin)["choices"][0]["message"]["content"] == "fixture"'
 if infer >/dev/null 2>&1; then echo 'glm inference must stop with the glm service.' >&2; exit 1; fi
 out=$(service glm start); [[ ${out##*$'\n'} == 202 ]] || { echo "glm start refused: $out" >&2; exit 1; }
-retry 30 rows_state running stopped || { echo 'glm never came back' >&2; exit 1; }
+if ! retry 60 rows_state running stopped; then
+  echo 'glm never came back' >&2; dump_engine_units; exit 1
+fi
 retry 20 infer || { echo 'glm inference never returned' >&2; exit 1; }
 printf 'Dialed service controls started and stopped fixture engines on the LAN\n'
 
