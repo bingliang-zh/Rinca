@@ -116,8 +116,12 @@ describe('hub tailnet dial address publication', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('resolves the tag:hub node address to an https dial URL', async () => {
-    hubNodes.push({ id: '9', tags: ['tag:hub'], ipAddresses: ['100.64.9.9'], registered: true, loggedOut: false });
+  it('skips an earlier Hub with the same tag and publishes only the current instance', async () => {
+    const { hubInstanceIdentity } = await import('../src/engineInstance');
+    hubNodes.push(
+      { name: 'compat-retired', tags: ['tag:hub'], ipAddresses: ['100.64.0.4'] },
+      { name: `compat-${hubInstanceIdentity()}`, tags: ['tag:hub'], ipAddresses: ['100.64.9.9'], loggedOut: false },
+    );
     const { resolveHubDialUrl } = await import('../src/networkMode');
     await expect(resolveHubDialUrl()).resolves.toBe('http://100.64.9.9');
   });
@@ -125,7 +129,8 @@ describe('hub tailnet dial address publication', () => {
   it('resolves a 0.29-shaped node that carries no registration flags', async () => {
     // Headscale 0.29's REST payload has no registered/loggedOut fields at
     // all: the assigned tailnet address is the registration proof.
-    hubNodes.push({ id: '9', tags: ['tag:hub'], ipAddresses: ['100.64.9.9'] });
+    const { hubInstanceIdentity } = await import('../src/engineInstance');
+    hubNodes.push({ name: `compat-${hubInstanceIdentity()}`, tags: ['tag:hub'], ipAddresses: ['100.64.9.9'] });
     const { resolveHubDialUrl } = await import('../src/networkMode');
     await expect(resolveHubDialUrl()).resolves.toBe('http://100.64.9.9');
   });
@@ -144,7 +149,8 @@ describe('hub tailnet dial address publication', () => {
     await expect(resolveHubDialUrl()).rejects.toThrow('literal tailnet IPv4 address');
   });
 
-  it('yields null when no Hub tailnet node is registered', async () => {
+  it('yields null when only the previous Hub instance is registered', async () => {
+    hubNodes.push({ name: 'compat-retired', tags: ['tag:hub'], ipAddresses: ['100.64.0.4'] });
     const { resolveHubDialUrl } = await import('../src/networkMode');
     await expect(resolveHubDialUrl()).resolves.toBeNull();
   });
@@ -250,7 +256,7 @@ describe('device surface and redeem over HTTP (mode binding end to end)', () => 
     writeFileSync(join(dir, 'credentials.json'), JSON.stringify({ adminUsername: 'admin', adminPasswordHash: hashPassword('pw'), sessionEpoch: 1 }));
     vi.stubEnv('AI_PROXY_HUB_DATA_DIR', dir);
     for (const [key, value] of Object.entries(extraEnv)) vi.stubEnv(key, value);
-    hubNodes = [{ id: '9', tags: ['tag:hub'], ipAddresses: ['100.64.9.9'], registered: true, loggedOut: false }];
+    hubNodes = [{ name: 'compat-retired', tags: ['tag:hub'], ipAddresses: ['100.64.0.4'] }];
     const upstream = express();
     upstream.use(express.json());
     upstream.post('/api/v1/preauthkey', (_req, res) => res.json({ preAuthKey: { id: '42', key: 'fixture-dial-surface-key-0001' } }));
@@ -333,7 +339,9 @@ describe('device surface and redeem over HTTP (mode binding end to end)', () => 
       method: 'POST', headers: { Authorization: `Bearer ${enrollment.token}` },
     });
     expect(admission.status).toBe(200);
-    hubNodes.push({ id: '55', preAuthKey: { id: '42' }, tags: [fleetOwnerTag('key-a')], ipAddresses: ['100.64.0.55'], registered: true, loggedOut: false });
+    const { hubInstanceIdentity } = await import('../src/engineInstance');
+    hubNodes.push({ name: `compat-${hubInstanceIdentity()}`, tags: ['tag:hub'], ipAddresses: ['100.64.9.9'] },
+      { id: '55', preAuthKey: { id: '42' }, tags: [fleetOwnerTag('key-a')], ipAddresses: ['100.64.0.55'], registered: true, loggedOut: false });
     const response = await fetch(`${baseUrl}/api/fleet/enroll`, {
       method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${enrollment.token}` },
       body: JSON.stringify({ hostname: 'dial-probe', platform: 'macOS', tailnetAddress: '100.64.0.55' }),

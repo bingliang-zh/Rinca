@@ -328,7 +328,7 @@ it('issues one private Headscale key per admission, binds enrollment to its node
     res.json({ preAuthKey: { id: '42', key: joinKey } });
   });
   const liveNodes = [
-    { id: '11', preAuthKey: { id: '41' }, tags: ['tag:preview-hub'], ipAddresses: ['100.64.0.1'] },
+    { id: '10', name: 'compat-retired', preAuthKey: { id: '40' }, tags: ['tag:preview-hub'], ipAddresses: ['100.64.0.4'] },
     { id: '12', preAuthKey: { id: '42' }, tags: ['tag:preview-compat'], ipAddresses: ['100.64.0.9'] },
   ];
   upstream.get('/api/v1/node', (_req, res) => res.json({ nodes: liveNodes }));
@@ -344,8 +344,12 @@ it('issues one private Headscale key per admission, binds enrollment to its node
     if (!address || typeof address === 'string') throw new Error('missing Headscale test address');
     vi.stubEnv('HUB_HEADSCALE_API_URL', `http://127.0.0.1:${address.port}`);
     vi.stubEnv('HUB_HEADSCALE_TOKEN_FILE', secretFile);
+    vi.stubEnv('HUB_TAILNET_DIAL_URL', undefined);
+    vi.stubEnv('HUB_HEADSCALE_HUB_TAG', 'tag:preview-hub');
     await withEnroll(async (_enroll, origin) => {
       const hubId = hubInstanceIdentity();
+      const hubNode = { id: '11', name: `compat-${hubId}`, preAuthKey: { id: '41' }, tags: ['tag:preview-hub'], ipAddresses: ['100.64.0.5'] };
+      liveNodes.push(hubNode);
       const { id, token } = createEngineEnrollment('device');
       // Spec 63 mode binding: every auth-on installer is the pairing
       // installer — embedded node, continuation protocol, with or without a
@@ -383,13 +387,18 @@ it('issues one private Headscale key per admission, binds enrollment to its node
       expect(accepted.status).toBe(200);
       const issued = await accepted.json() as { device_token: string; dial_url: string };
       expect(issued.device_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-      expect(issued.dial_url).toBe('http://100.64.9.9');
+      expect(issued.dial_url).toBe('http://100.64.0.5');
       // Auth-on redeems seal the token to the continuation holder: a lost
       // reply replays the same device token and dial address (spec 63).
       expect((await redeem({}, proof)).status).toBe(401);
       const replay = await redeem({ token: undefined, recoveryId: id }, proof);
       expect(replay.status).toBe(200);
       await expect(replay.json()).resolves.toEqual(issued);
+      liveNodes.splice(liveNodes.indexOf(hubNode), 1);
+      const noHub = await redeem({ token: undefined, recoveryId: id }, proof);
+      expect(noHub.status).toBe(503);
+      await expect(noHub.json()).resolves.toEqual({ error: 'hub_dial_address_unavailable' });
+      liveNodes.push(hubNode);
       const deviceToken = issued.device_token;
       expect((await redeem({}, 'q'.repeat(43))).status).toBe(401);
       expect((await redeem({})).status).toBe(401);

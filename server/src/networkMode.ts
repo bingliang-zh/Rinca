@@ -11,6 +11,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { IncomingMessage } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { engineHeadscaleConfig } from './engineHeadscale';
+import { hubInstanceIdentity } from './engineInstance';
 import { isTailnetIpv4 } from './tailnet';
 import { isTrustedLanMode } from './trustedLanMode';
 
@@ -64,7 +65,7 @@ function normalizeOverride(value: string): string {
 /**
  * The Hub's own tailnet dial address, published in auth-on redeem
  * responses. An operator override wins; otherwise the registered,
- * non-logged-out node carrying the Hub tag resolves through Headscale.
+ * ingress node for this instance resolves through Headscale.
  * auth-off runs zero tailnet and publishes nothing.
  */
 export function hubTailnetDevicePort(): number {
@@ -98,20 +99,24 @@ export async function resolveHubDialUrl(): Promise<string | null> {
   // into every consumer graph that only needs the mode helpers.
   const { hubTailnetTag } = await import('./tailnetPolicySync');
   const hubTag = hubTailnetTag();
+  // The embedded ingress uses this raw Headscale node name. Tags are shared
+  // by old and new deployments and are not sufficient to identify the Hub.
+  const nodeName = `compat-${hubInstanceIdentity()}`;
+  const addresses = new Set<string>();
   for (const node of body.nodes as Array<Record<string, unknown>>) {
     // Headscale only assigns a tailnet address to a registered node, and
     // 0.29's REST payload carries no explicit registration flag — the
     // address IS the proof. An explicitly logged-out node never qualifies.
-    if (node.loggedOut === true) continue;
+    if (node.name !== nodeName || node.loggedOut === true || node.online === false) continue;
     if (!Array.isArray(node.tags) || !node.tags.includes(hubTag)) continue;
-    const address = (Array.isArray(node.ipAddresses) ? node.ipAddresses : [])
-      .find((candidate): candidate is string => typeof candidate === 'string' && isTailnetIpv4(candidate));
-    if (address) {
-      const port = hubTailnetDevicePort();
-      return port === 80 ? `http://${address}` : `http://${address}:${port}`;
+    for (const address of Array.isArray(node.ipAddresses) ? node.ipAddresses : []) {
+      if (typeof address === 'string' && isTailnetIpv4(address)) addresses.add(address);
     }
   }
-  return null;
+  if (addresses.size !== 1) return null;
+  const [address] = addresses;
+  const port = hubTailnetDevicePort();
+  return port === 80 ? `http://${address}` : `http://${address}:${port}`;
 }
 
 /**
