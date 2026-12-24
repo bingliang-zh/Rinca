@@ -1,5 +1,5 @@
 import { expect, within } from 'storybook/test';
-import { shot } from './acceptance';
+import { capturePage, shot } from './acceptance';
 import { Modal } from '../../../web/shared/src/components/Modal';
 import { Button } from '../../../web/shared/src/components/Button';
 
@@ -22,5 +22,6 @@ export const Basic = {
     await expect(within(modal).getByRole('textbox', { name: 'Name' })).toHaveValue('Example');
     await expect(within(modal).getByRole('button', { name: 'Save' })).toBeVisible();
     if ((globalThis as Record<string, unknown>).__vitest_worker__) await shot('[data-modal]', 'shared-modal-basic');
+    await capturePage('viewport');
   },
 };

@@ -1,8 +1,15 @@
-import { beforeEach } from 'vitest';
+import { afterEach, beforeEach } from 'vitest';
+import { commands } from 'vitest/browser';
 import { vis } from 'storybook-addon-vis/vitest-setup';
 
 // Disable automatic Vis captures; every story still runs as a component test.
 vis.setup({ auto: false });
+
+beforeEach(async () => { await commands.watchStory(); });
+afterEach(async ({ story }) => {
+  await commands.finishStory();
+  if (typeof story?.play !== 'function') throw new Error('Missing story play function');
+});
 
 /* The whole pixel suite shares one browser page, so page-level input state
    leaks from one story's interactions into the next story's pixels: a stale

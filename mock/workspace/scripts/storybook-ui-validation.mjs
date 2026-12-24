@@ -7,19 +7,25 @@ export function componentTestCoverage(output, expected) {
   return passed === expected && total === expected && !/\b\d+ (?:skipped|failed|todo)\b/.test(summary);
 }
 
-export function obsoleteGoldens(stories, files) {
-  const expected = new Set(stories.map(story => `${story.id}.png`));
-  return files.filter(name => name.endsWith('.png') && !expected.has(name));
+export function missingCaptures(baselines, results) {
+  const captured = new Set(results);
+  return baselines.filter(file => file.endsWith('.png') && !captured.has(file));
+}
+
+function storySnapshots(stories, snapshotsBySource) {
+  const slug = value => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const entries = stories.map(story => ({ id: story.id, source: story.importPath?.replace(/^\.\/src\//, ''),
+    prefix: `${slug(story.name)}-`, files: [] })).sort((a, b) => b.prefix.length - a.prefix.length);
+  for (const [source, files] of Object.entries(snapshotsBySource)) {
+    for (const file of files.filter(name => name.endsWith('.png'))) {
+      entries.find(entry => entry.source === source && file.startsWith(entry.prefix))?.files.push(file);
+    }
+  }
+  return entries;
 }
 
 export function visualSnapshotCoverage(stories, snapshotsBySource) {
-  const slug = value => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  const coverage = stories.map(story => {
-    const source = story.importPath?.replace(/^\.\/src\//, '');
-    const prefix = `${slug(story.name)}-`;
-    const snapshots = (snapshotsBySource[source] || []).filter(name => name.endsWith('.png') && name.startsWith(prefix));
-    return { id: story.id, snapshots: snapshots.length };
-  });
+  const coverage = storySnapshots(stories, snapshotsBySource).map(({ id, files }) => ({ id, snapshots: files.length }));
   const missing = coverage.filter(item => item.snapshots === 0);
   const insufficient = coverage.filter(item => item.snapshots < (VISUAL_STATE_MINIMUMS[item.id] || 1));
   return { missing, insufficient, multiState: coverage.filter(item => item.snapshots > 1), total: coverage.reduce((sum, item) => sum + item.snapshots, 0) };
@@ -54,11 +60,7 @@ const VISUAL_STATE_MINIMUMS = {
 };
 
 export function obsoleteVisualSnapshots(stories, snapshotsBySource) {
-  const slug = value => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  const used = new Set(stories.map(story => {
-    const prefix = `${slug(story.name)}-`;
-    const source = story.importPath?.replace(/^\.\/src\//, '');
-    return (snapshotsBySource[source] || []).filter(name => name.endsWith('.png') && name.startsWith(prefix)).map(name => `${source}/${name}`);
-  }).flat());
+  const used = new Set(storySnapshots(stories, snapshotsBySource).flatMap(({ source, files }) =>
+    files.map(file => `${source}/${file}`)));
   return Object.entries(snapshotsBySource).flatMap(([source, files]) => files.filter(name => name.endsWith('.png') && !used.has(`${source}/${name}`)).map(name => `${source}/${name}`));
 }

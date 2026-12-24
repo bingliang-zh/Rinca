@@ -60,7 +60,8 @@ run scripts with `pnpm <script>` (e.g. `pnpm dev`, `pnpm test`).
 - Interactions and readiness waits are permitted only to prepare a screenshot state; verify the visual outcome with screenshot assertions.
 - Never update screenshot references or relax comparison tolerances merely to make a failing test pass. Inspect and explain visual differences before accepting a new reference.
 - Golden (screenshot reference) production must run in the canonical Linux
-  container via `pnpm test:sb:ui` (`--vis`/`--update-vis`/`--create-missing-vis`).
+  container via `pnpm test:sb:ui --update-goldens [story filter]`.
+  Element and viewport captures share the same per-story references.
   A native host run (e.g. `vitest run --project storybook` on macOS) may be
   used as a debugging aid only; its darwin captures are gitignored and are
   never a fallback for producing or accepting goldens.
