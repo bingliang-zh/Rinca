@@ -385,10 +385,13 @@ if ! retry 60 rows_state stopped running; then
   dump_engine_units
   exit 1
 fi
-act_as_device curl -fsS --max-time 20 -b /lab-work/jar -H "Authorization: Bearer $api_key" -H 'Content-Type: application/json' \
-  -d '{"model":"DeepSeek-V4.1-Flash-1017","messages":[{"role":"user","content":"fixture"}]}' \
-  https://compat-hub.test:4443/api/self-host/v1/chat/completions \
-  | python3 -c 'import json,sys; assert json.load(sys.stdin)["choices"][0]["message"]["content"] == "fixture"'
+dsv41_infer() {
+  act_as_device curl -fsS --max-time 20 -b /lab-work/jar -H "Authorization: Bearer $api_key" -H 'Content-Type: application/json' \
+    -d '{"model":"DeepSeek-V4.1-Flash-1017","messages":[{"role":"user","content":"fixture"}]}' \
+    https://compat-hub.test:4443/api/self-host/v1/chat/completions \
+    | python3 -c 'import json,sys; assert json.load(sys.stdin)["choices"][0]["message"]["content"] == "fixture"'
+}
+retry 35 dsv41_infer || { echo 'The dsv41 route never served the second fixture model.' >&2; exit 1; }
 service glm start 202
 if ! retry 60 rows_state running stopped; then
   echo 'Dialed control never restored glm.' >&2; cat "$work/control-last.json" >&2
