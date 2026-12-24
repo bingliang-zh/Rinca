@@ -170,13 +170,11 @@ passed every test in the pre-binding codebase):
 | fleet-device auth-on | authenticated Hub + Headscale | same enrollment chain on the fleet surface → `transports`/`connect` over the dial address → one Pi session operation round-trip → 401 retirement path |
 | fleet-device auth-off | trusted-LAN Hub, zero tailnet | zero-token join → connect over the LAN URL → one Pi session operation round-trip |
 
-Wiring (no orphan suites): `test:e2e:deploy` covers the deployment surface
-in three named groups — `test:e2e:deploy:scripts` (the pre-existing
-deployment-script regression), `test:e2e:deploy:engine-device` and
-`test:e2e:deploy:fleet-device` — and `test:e2e:deploy` stays the umbrella that
-runs all three, so existing invocations keep working. Each matrix suite is a
-`deploy/tests/<surface>-<mode>.test.sh` wired into exactly one of those
-groups; a suite that no `package.json` script reaches does not count as
+Wiring (no orphan suites): `test:deploy` owns the script and network-mode
+startup regressions. `test:e2e:devices:engine` and `test:e2e:devices:fleet`
+own the device matrix. All remain in the required deploy shard. The old
+`test:e2e:deploy` umbrella and its subcommands still work as aliases. Each
+matrix suite is an `e2e/devices/<surface>-<mode>.test.sh` in exactly one group; a suite that no `package.json` script reaches does not count as
 shipped. The `<mode>` half is `auth-on`/`auth-off` and the `<surface>` half is
 the device kind as spelled in the table above, so the four cell suites are
 `engine-auth-on`, `engine-auth-off`, `fleet-device-auth-on` and
@@ -771,8 +769,7 @@ Resolved decisions (previously open):
   validated by the Windows 11 experiment before the rewrite (decided; the
   contract lands in 61's worker process launch and PTY contract).
 - Each device-kind × network-mode combination gets a mode-matrix e2e suite
-  wired into `test:e2e:deploy`, which splits into engine-device and
-  fleet-device groups; the unreferenced `*-lab.sh` scripts fold into the
+  wired into `test:e2e:devices`, which splits into engine and Fleet groups; the unreferenced `*-lab.sh` scripts fold into the
   engine-device group instead of keeping a separate identity, and every
   suite carries a hard five-minute wall-clock budget treated as a test
   failure when exceeded (decided; see Mode-matrix e2e verification).

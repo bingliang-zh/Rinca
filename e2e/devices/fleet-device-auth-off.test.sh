@@ -77,10 +77,6 @@ device_json() { act_as_device cat "$@"; }
 arrived_from() { docker exec -e 'EXPECT_PORT=4443' -e "EXPECT_PEER=$1" -e 'NO_CGNAT=1' \
   "$hub" node /lab-fixtures/probe-peer.cjs >/dev/null; }
 
-# TRUSTED_LAN_MODE=1 with leftover HUB_HEADSCALE_* settings must fail startup.
-source "$fixtures/assert-invalid-network-mode.sh"
-assert_invalid_network_mode "$hub_image" -e TRUSTED_LAN_MODE=1 -e HUB_HEADSCALE_LOGIN_URL=https://leftover.test:8443
-
 docker network create "$lab" >/dev/null
 docker run -d --name "$hub" --network "$lab" --network-alias compat-hub.test --user 0 \
   -v "$work/hub:/lab-hub:ro" -v "$work/public:/lab-public:ro" -v "$work/hub-data:/lab-state/data" \

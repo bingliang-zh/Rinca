@@ -4,93 +4,74 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { plans, runSuites } = require('./test-suites.cjs');
-
-// The deploy tier's named groups (spec 63 mode matrix): every suite listed
-// here must exist, carry the wall-clock budget, and be reached by exactly one
-// group script. This is the watchdog against the failure mode spec 63 calls
-// out — a suite that no package.json script reaches does not count as shipped.
-const deployGroups = {
-  'test:e2e:deploy:engine-device': [
-    'engine-auth-on.test.sh',
-    'engine-auth-off.test.sh',
-    'engine-daemon-tailnet.test.sh',
-  ],
-  'test:e2e:deploy:fleet-device': [
-    'fleet-device-auth-on.test.sh',
-    'fleet-device-auth-off.test.sh',
-  ],
-};
-
+const { scripts } = require('../package.json');
+const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+const workflow = read('.github/workflows/ci.yml');
+const job = name => workflow.split(`\n  ${name}:`)[1]?.split(/\n  [a-z]/)[0] ?? '';
 const ok = { status: 0 };
+const quiet = () => {};
 
 async function run(mode, statuses = {}) {
   const calls = [], logs = [];
   const result = await runSuites(mode, {
-    execute: (_command, args) => {
-      calls.push(args);
-      return statuses[args[0]] ?? ok;
-    },
+    execute: (_command, args) => { calls.push(args); return statuses[args[0]] ?? ok; },
     log: line => logs.push(line),
   });
   return { calls, result, logs };
 }
 
-test('quick runs lint, compile, and a scoped workspace subset and stops after a failure', async () => {
-  const success = await run('quick');
-  assert.equal(success.result, 0);
-  const args = success.calls.at(-1);
+test('quick scopes the workspace and stops on failure or interruption', async () => {
+  const { result, calls } = await run('quick');
+  assert.equal(result, 0);
+  const args = calls.at(-1);
   assert.deepEqual(args.filter((_, index) => args[index - 1] === '--filter'), [
     '@hub/agent-contract', 'agent-workspace-mock', '@hub/pi-agent', '@hub/admin',
   ]);
   assert.equal((await run('quick', { lint: { status: 1 } })).calls.length, 1);
+  const interrupted = await run('quick', { lint: { signal: 'SIGTERM' } });
+  assert.deepEqual(interrupted.calls, [['lint']]);
+  assert.equal(interrupted.result, 143);
 });
 
-test('all covers every tier and reports failures from both queues', async () => {
+test('all covers every tier once and reports failures from both queues', async () => {
   const { calls, result, logs } = await run('all', {
     lint: { status: 1 }, 'test:sb:ai': { error: new Error('spawn failed') },
   });
   assert.equal(result, 1);
-  assert.equal(calls.length, plans.all.length);
-  assert.deepEqual(calls.map(args => args[0]).sort(), plans.all.map(suite => suite.args[0]).sort());
+  const commands = calls.map(args => args[0]).sort();
+  assert.deepEqual(commands, plans.all.map(suite => suite.args[0]).sort());
+  assert.deepEqual(commands, ['lint', 'test:compile', 'test:unit:workspace', 'test:unit:scripts', 'test:unit:go',
+    'test:unit:engine-daemon', 'test:unit:engine-compat', 'test:sb:ui', 'test:sb:ai', 'test:sb:browser', 'test:sb:admin',
+    'test:e2e:integration', 'test:e2e:container', 'test:deploy:scripts', 'test:deploy:network',
+    'test:e2e:devices:engine', 'test:e2e:devices:fleet', 'test:e2e:irl'].sort());
   assert.match(logs.join('\n'), /Failed:.*Lint.*Storybook AI review/);
   assert.match(logs.join('\n'), /Total wall time: [\d.]+s/);
-  for (const command of ['test:compile', 'test:unit:workspace', 'test:unit:go', 'test:sb:ui', 'test:sb:ai',
-    'test:sb:browser', 'test:sb:admin', 'test:e2e:integration', 'test:e2e:container',
-    'test:e2e:deploy:scripts', 'test:e2e:deploy:engine-device', 'test:e2e:deploy:fleet-device',
-    'test:e2e:irl']) {
-    assert.ok(calls.some(args => args.includes(command)), command);
-  }
 });
 
-test('all overlaps AI review with one main suite at a time, then runs Fleet browser', async () => {
-  const review = Promise.withResolvers();
-  const pixel = Promise.withResolvers();
-  const pixelStarted = Promise.withResolvers();
-  const mainFinished = Promise.withResolvers();
-  let reviewStarted = false;
+test('all overlaps AI review with the serial queue, then runs Fleet browser', async () => {
+  const review = Promise.withResolvers(), pixel = Promise.withResolvers();
+  const started = Promise.withResolvers(), finished = Promise.withResolvers();
   const calls = [];
   const running = runSuites('all', {
     execute: (_command, [suite]) => {
       calls.push(suite);
-      if (suite === 'test:sb:ai') { reviewStarted = true; return review.promise; }
-      if (suite === 'test:sb:ui') { pixelStarted.resolve(); return pixel.promise; }
+      if (suite === 'test:sb:ai') return review.promise;
+      if (suite === 'test:sb:ui') { started.resolve(); return pixel.promise; }
       return ok;
     },
-    log: line => { if (line.startsWith('[PASS] Deployment: scripts')) mainFinished.resolve(); },
+    log: line => { if (line.startsWith('[PASS] Deployment: scripts')) finished.resolve(); },
   });
-  await pixelStarted.promise;
-  assert.equal(reviewStarted, true);
-  assert.equal(calls.includes('test:e2e:container'), false);
+  await started.promise;
+  assert.ok(calls.includes('test:sb:ai') && !calls.includes('test:e2e:container'));
   pixel.resolve(ok);
-  await mainFinished.promise;
-  assert.equal(calls.includes('test:e2e:container'), true);
-  assert.equal(calls.includes('test:sb:browser'), false);
+  await finished.promise;
+  assert.ok(calls.includes('test:e2e:container') && !calls.includes('test:sb:browser'));
   review.resolve(ok);
   assert.equal(await running, 0);
   assert.equal(calls.at(-1), 'test:sb:browser');
 });
 
-test('an interruption in one queue cancels the other and prevents later launches', async () => {
+test('an interruption cancels the other queue and prevents later launches', async () => {
   const calls = [], cancelled = [];
   const result = await runSuites('all', {
     execute: (_command, [suite], { signal }) => {
@@ -100,131 +81,103 @@ test('an interruption in one queue cancels the other and prevents later launches
         cancelled.push(signal.reason);
         resolve({ signal: signal.reason });
       }, { once: true }));
-    },
-    log: () => {},
+    }, log: quiet,
   });
   assert.deepEqual(calls.sort(), ['lint', 'test:sb:ai']);
   assert.deepEqual(cancelled, ['SIGINT']);
   assert.equal(result, 130);
 });
 
-test('an interrupted quick suite stops the plan', async () => {
-  const { calls, result } = await run('quick', { lint: { signal: 'SIGTERM' } });
-  assert.deepEqual(calls, [['lint']]);
-  assert.equal(result, 143);
+test('deploy and device groups own disjoint cases; both auth-on paths remain mandatory', () => {
+  const dir = path.join(__dirname, '../e2e/devices');
+  const groups = { engine: ['engine-auth-on.test.sh:fresh', 'engine-auth-on.test.sh:resume',
+    'engine-auth-off.test.sh', 'engine-daemon-tailnet.test.sh'], fleet: ['fleet-device-auth-on.test.sh', 'fleet-device-auth-off.test.sh'] };
+  for (const [name, scenarios] of Object.entries(groups)) {
+    assert.equal(scripts[`test:e2e:devices:${name}`], `bash e2e/devices/run.sh ${scenarios.join(' ')}`);
+  }
+  const files = [...new Set(Object.values(groups).flat().map(s => s.split(':')[0]))];
+  assert.deepEqual(fs.readdirSync(dir).filter(f => f.endsWith('.test.sh')).sort(), files.sort());
+  for (const file of files) {
+    const body = read(`e2e/devices/${file}`);
+    assert.match(body, /wall_clock_limit=300/, file);
+    assert.doesNotMatch(body, /assert_invalid_network_mode|go build .*hub-engine-daemon/, file);
+  }
+  assert.equal(scripts['test:e2e:deploy'], 'pnpm run test:deploy && pnpm run test:e2e:devices');
+  assert.match(scripts['test:deploy'], /test:deploy:network/);
+  assert.equal(scripts['test:e2e:integration'], 'pnpm --filter @hub/server test:integration');
+  assert.deepEqual(plans.all.filter(s => scripts[s.args[0]]?.includes('go test ./cmd/')).map(s => s.name), ['Unit: Go']);
+  assert.ok(!fs.readdirSync(path.join(__dirname, '../deploy/tests')).some(f => f.endsWith('-lab.sh')));
 });
 
-test('the deploy tier reaches every mode-matrix suite through exactly one named group', () => {
-  const testsDir = path.join(__dirname, '..', 'deploy', 'tests');
-  const scripts = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).scripts;
-  const reachable = new Set();
-  for (const [group, suites] of Object.entries(deployGroups)) {
-    const command = scripts[group];
-    assert.ok(command, `package.json must define the ${group} script`);
-    for (const suite of suites) {
-      const file = path.join(testsDir, suite);
-      assert.ok(fs.existsSync(file), `deploy/tests/${suite} must exist`);
-      assert.ok(command.includes(`bash deploy/tests/${suite}`), `${group} must run deploy/tests/${suite}`);
-      // Spec 63: the five-minute wall-clock budget is a first-class assertion.
-      assert.match(fs.readFileSync(file, 'utf8'), /wall_clock_limit=300/, `${suite} must cap its wall clock at 300s`);
-      assert.ok(!reachable.has(suite), `${suite} is wired into more than one deploy group`);
-      reachable.add(suite);
-    }
-  }
-  // The umbrella keeps existing invocations working: it runs the
-  // deployment-script group plus both device groups.
-  for (const group of ['test:e2e:deploy:scripts', ...Object.keys(deployGroups)]) {
-    assert.ok(scripts['test:e2e:deploy'].includes(`pnpm run ${group}`), `test:e2e:deploy must run ${group}`);
-  }
+test('one private build directory per device batch, cleaned even after a failure', async () => {
+  const dirs = [];
+  const result = await runSuites('all', { only: 'Device E2E: engine;Deployment: engine devices;Deployment: fleet devices', log: quiet,
+    execute: (_, args, { engineDir }) => {
+      assert.ok(fs.statSync(engineDir).isDirectory());
+      dirs.push(engineDir);
+      return { status: 1 };
+    } });
+  assert.equal(result, 1);
+  assert.equal(dirs.length, 2);
+  assert.equal(dirs[0], dirs[1]);
+  assert.ok(!fs.existsSync(dirs[0]));
 });
 
 test('CI and the manual-only AI review cover the full plan exactly once', () => {
-  const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
   const suites = [...workflow.matchAll(/^\s+suites: '([^']+)'$/gm)].flatMap(([, names]) => names.split(';'));
-  // The nightly e2e lab job carries its suites inline in the test:ci --only.
-  const e2eOnly = workflow.match(/run: pnpm test:ci --only '([^']+)'/)?.[1];
-  assert.ok(e2eOnly, 'test (e2e) job must run its suites via test:ci --only');
-  suites.push(...e2eOnly.split(';'));
+  const e2e = job('test-e2e-lab');
+  assert.match(e2e, /name: test \(e2e\)/);
+  assert.match(e2e, /if: \$\{\{ github.event_name != 'pull_request'/);
+  assert.match(e2e, /pnpm --filter @hub\/e2e exec playwright install --only-shell chromium/);
+  suites.push(...e2e.match(/run: pnpm test:ci --only '(Real-boundary integration;Docker E2E)'/)[1].split(';'));
   assert.doesNotMatch(workflow, /ai-review|Storybook AI review|STORYBOOK_AI_/);
-  const ai = fs.readFileSync(path.join(__dirname, '../.github/workflows/ai-review.yml'), 'utf8');
+  const ai = read('.github/workflows/ai-review.yml');
   assert.match(ai, /^on:\s*\n  workflow_dispatch:\s*\n\S/m);
   assert.match(ai, /name: test \(ai-review\)/);
   assert.match(ai, /run: pnpm test:ci --only 'Storybook AI review'/);
   assert.doesNotMatch(ai, /continue-on-error/);
-  suites.push('Storybook AI review');
   const native = plans.all.find(suite => suite.name === 'Real-device matrix');
-  assert.equal(native?.command, 'pnpm');
-  assert.deepEqual(native?.args, ['test:e2e:irl']);
+  assert.deepEqual([native.command, ...native.args], ['pnpm', 'test:e2e:irl']);
   assert.match(workflow, /- name: Real-device matrix\n(?:[^\n]*\n)*?        run: pnpm test:e2e:irl\n/);
-  assert.deepEqual([...suites, native.name].sort(), plans.all.map(suite => suite.name).sort());
+  assert.deepEqual([...suites, 'Storybook AI review', native.name].sort(), plans.all.map(s => s.name).sort());
 });
 
-test('Fleet checks expose stable per-platform names for branch protection', () => {
-  const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
-  const native = workflow.split('\n  fleet-native:\n')[1]?.split('\n  # Plan B')[0];
+test('Fleet checks expose stable per-platform names and run the Windows parser once', () => {
+  const native = job('fleet-native');
   assert.match(native, /name: test \(e2e-irl-\$\{\{ matrix.os \}\}-fleet\)/);
   assert.deepEqual([...native.matchAll(/- os: (\w+)\n\s+runner: ([\w.-]+)/g)].map(m => m.slice(1)),
     [['linux', 'ubuntu-24.04'], ['macos', 'macos-latest'], ['windows', 'windows-2025']]);
   assert.match(native, /if-no-files-found: error/);
-  // The native runtime must not depend on compiling Buf's Go plugins on Windows.
   assert.match(native, /pnpm --filter @hub\/server exec tsc\n/);
   assert.doesNotMatch(native, /pnpm --filter @hub\/server build/);
+  assert.match(native, /runner.os == 'Windows'[^\n]*\n +shell: powershell\n +run: .*windows-parser/);
+  assert.match(job('e2e-windows'), /inputs.windows_only[^\n]*\n +shell: powershell\n +run: .*windows-parser/);
   assert.match(workflow, /name: build \(e2e-irl-fleet\)/);
   assert.match(workflow, /name: test \(e2e-irl-windows-device\)/);
   assert.doesNotMatch(workflow, /device-enrollment-gate:/);
 });
 
 test('the secret audit gates PRs incrementally and audits full history off the PR path', () => {
-  const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
-  const audit = workflow.split(/\n  secret-audit:/)[1]?.split(/\n  [a-z]/)[0] ?? '';
-  // One job keeps the protect-main check name stable; the scope is chosen
-  // from the event, never from a hardcoded string in a shard.
-  assert.match(audit, /EVENT_NAME: \$\{\{ github\.event_name \}\}/);
+  const audit = job('secret-audit');
+  assert.match(audit, /EVENT_NAME: \$\{\{ github.event_name \}\}/);
   assert.match(audit, /if \[\[ "\$EVENT_NAME" == pull_request \]\]/);
-  // A pull request scans only the commits it introduces against its base.
   assert.match(audit, /log_opts="origin\/\$\{BASE_REF\}\.\.HEAD"/);
-  // Every other trigger (schedule, main push, dispatch) audits every ref.
   assert.match(audit, /log_opts='--all'/);
   assert.match(audit, /git \/repo --log-opts="\$log_opts"/);
-  // Both scopes stay on the pinned scanner image with the same redacted
-  // report, so the nightly evidence shape matches the gate's.
   assert.match(audit, /ghcr\.io\/gitleaks\/gitleaks:v8\.30\.1/);
 });
 
-test('CI engine onboarding keeps both uninterrupted and interrupted auth-on scenarios', () => {
-  const scripts = JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).scripts;
-  const engine = scripts['test:e2e:deploy:engine-device'];
-  for (const scenario of ['fresh', 'resume']) assert.ok(engine.includes(`engine-auth-on.test.sh ${scenario}`));
-});
-
-test('CI installs Playwright OS packages once per browser runner, including Docker E2E', () => {
-  const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
-  const browser = workflow.match(/- name: Install Playwright browsers\n([\s\S]*?)(?=^      (?:#|-) |$(?![\s\S]))/m)?.[1];
-  assert.ok(browser);
-  // The browser apt step belongs to the storybook shard; the Docker E2E lab
-  // moved to the nightly test (e2e) job with its own browser install.
+test('Playwright OS packages install once on the browser runner', () => {
+  const browser = workflow.match(/- name: Install Playwright browsers\n([\s\S]*?)(?=^      (?:#|-) |$(?![\s\S]))/m)[1];
   assert.match(browser, /matrix\.shard\.name == 'storybook'/);
   assert.doesNotMatch(browser, /matrix\.shard\.name == 'ai-review'/);
-  const e2eJob = workflow.split(/\n  test-e2e-lab:/)[1]?.split(/\n  [a-z]/)[0] ?? '';
-  assert.match(e2eJob, /name: test \(e2e\)/);
-  assert.match(e2eJob, /if: \$\{\{ github\.event_name != 'pull_request'/);
-  assert.match(e2eJob, /pnpm --filter @hub\/e2e exec playwright install --only-shell chromium/);
-  const apt = browser.trim().split('\n').filter(line => line.includes('playwright install-deps'));
+  const apt = browser.split('\n').filter(line => line.includes('playwright install-deps'));
   assert.equal(apt.length, 1);
   assert.equal(apt[0].match(/--filter\b/g)?.length, 1);
 });
 
 test('an empty or unknown CI shard fails without running a suite', async () => {
   for (const only of ['', ' ; ', 'not a suite']) {
-    assert.equal(await runSuites('all', {
-      only, execute: () => assert.fail('invalid selection started a suite'), log: () => {},
-    }), 2);
-  }
-});
-
-test('no deploy suite keeps a separate *-lab.sh identity', () => {
-  const testsDir = path.join(__dirname, '..', 'deploy', 'tests');
-  for (const entry of fs.readdirSync(testsDir)) {
-    assert.ok(!entry.endsWith('.sh') || !entry.includes('-lab'), `deploy/tests/${entry} keeps an orphan lab identity`);
+    assert.equal(await runSuites('all', { only, execute: () => assert.fail('invalid selection started a suite'), log: quiet }), 2);
   }
 });

@@ -42,9 +42,7 @@ case "$(docker info --format '{{.Architecture}}')" in aarch64|arm64) arch=arm64 
 mkdir -p "$work/public" "$work/dev" "$work/hub" "$work/hub-data/hub-engine-daemon" "$work/hs"
 chmod 0777 "$work/dev"
 bash "$ROOT/deploy/tests/stage-fleet-gateway.sh" "$work/fleet"
-(cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
-  -o "$work/public/hub-engine-daemon-linux-$arch" ./cmd/hub-engine-daemon)
-chmod 0755 "$work/public/hub-engine-daemon-linux-$arch"
+bash "$ROOT/e2e/devices/stage-engine.sh" "$arch" "$work/public"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Fleet Device Auth-On Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1
@@ -119,11 +117,6 @@ reboot_gateway() {
   docker exec --user fixture "$device" env XDG_RUNTIME_DIR=/run/user/1000 \
     systemctl --user restart hub-fleet-gateway.service
 }
-
-# The mode boundary asserts itself (spec 63): an authenticated Hub missing its
-# HUB_HEADSCALE_* set is a startup configuration error.
-source "$fixtures/assert-invalid-network-mode.sh"
-assert_invalid_network_mode "$hub_image"
 
 docker network create --internal "$lab" >/dev/null
 # Database policy mode: the Hub owns the document and uploads it through the

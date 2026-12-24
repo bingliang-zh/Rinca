@@ -62,12 +62,20 @@ vitest (assertions, one language)
 ## Running
 
 ```bash
-pnpm test:e2e:container          # the whole e2e suite
+pnpm test:e2e:container          # Docker scenarios below
+pnpm test:e2e:devices            # Linux Engine/Fleet labs (separate prerequisites)
 pnpm exec vitest run pi-image.spec.ts   # one scenario (from e2e/)
 ```
 
-The image build is cached by the docker daemon; only manifests invalidate the
-dependency layers. The suite is excluded from `pnpm test` (the quick gate)
+The Linux device labs live under `devices/`; see [the setup recipe](../deploy/headscale/README.md).
+They are separate from the Vitest browser scenarios and still gate PRs.
+
+Vitest allocates a private image namespace per run. The first worker needing
+an image builds it with Docker CLI BuildKit; other workers wait for that result.
+Each scenario still starts isolated containers. Teardown drops only this run's
+tags; Docker can reuse dependency layers on the next run. `TUI_WHEEL_IMAGE`
+selects a prebuilt TUI fixture and is never removed by the harness.
+The suite is excluded from `pnpm test` (the quick gate)
 because that must work without Docker; it runs in `pnpm test:e2e` and
 `pnpm test:all`.
 
