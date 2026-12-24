@@ -1016,7 +1016,9 @@ test_hardware_control_deployment_wiring() {
   local config="$REPO_ROOT/deploy/hardware-control/config.example.json"
   local agent="$REPO_ROOT/cmd/hardware-control-agent/main.go"
   assert_file_contains "$compose" './.runtime/hardware-control:/run/hardware-control:ro'
-  assert_file_contains "$agent" 'mux.Handle(controlv1connect.HardwareControlServiceSetModeProcedure'
+  # Standalone agents are read-only. Enrolled daemons own service mutations.
+  assert_file_contains "$agent" 'mux.Handle(controlv1connect.HardwareControlServiceGetStatusProcedure'
+  assert_file_not_contains "$agent" 'mux.Handle(controlv1connect.HardwareControlServiceSetModeProcedure'
   assert_file_contains "$REPO_ROOT/deploy/hardware-control-agent/spark-systemctl.sudoers" \
     'systemctl enable --now tensorfold-dsv41.service'
   # A switch carries enablement with itself, so the rule must cover retiring
