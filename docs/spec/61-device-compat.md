@@ -84,15 +84,18 @@ not necessarily a newer one. Update verifies the download against HEAD before
 switching executables, preserves stopped state and rolls back on immediate
 startup failure. This is a local process check, not a Hub connectivity test.
 
-## Modes and rolling upgrade
+## Manual services and inference routing
 
 With the [manual configuration](24-hardware-monitor.md#opt-in-manual-services-config-v1),
-`engine.capabilities.engines` lists ordered LLM IDs and names only. Null/absent
-means legacy. Empty means no inference endpoint. `GetStatus.panel` replaces
-`modes` and `SetMode.service` takes `{id, action}` instead of a mode. Never mix
-the two. The Hub resolves child IDs `engine:<enrollment>:<service>` only from
-the current connection. They inherit the parent address, scope and credential,
-with a `/services/<service>` path. Stopping a worker does not reassign IDs.
+`engine.capabilities.engines` lists LLM IDs and names only. Missing, null or empty
+means no inference endpoint. `GetStatus.panel` replaces `modes` and
+`SetMode.service` takes `{id, action}` instead of a mode. Never mix the two.
+Every announced LLM uses the stable Hub endpoint ID `engine:<enrollment>:<service>`
+and the daemon path `/services/<service>`, inheriting the pairing address, scope
+and credential. The enrollment itself is not an inference target. The configured
+daemon returns 404 for unscoped inference requests or unknown service IDs; it
+never routes by array position or fails over when a model stops. Hardware
+topology and endpoint scopes use the same service-qualified endpoint IDs.
 The existing model selector and duplicate-model rules still apply.
 
 Without configured services, the daemon publishes no controls and returns

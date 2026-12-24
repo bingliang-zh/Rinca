@@ -143,7 +143,16 @@ func TestIndependentRoutesAndPanelWire(t *testing.T) {
 		row.State, row.Backend = m.probe(t.Context(), i)
 	}
 	guarded := dataPlaneGuard(func() []string { return []string{"local-test"} }, m)
-	for prefix, want := range map[string]string{"": "first", "/services/second": "second"} {
+	for _, path := range []string{"/v1/models", "/services/missing/v1/models"} {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("Authorization", "Bearer local-test")
+		w := httptest.NewRecorder()
+		guarded.ServeHTTP(w, r)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("%s: got %d, want 404", path, w.Code)
+		}
+	}
+	for prefix, want := range map[string]string{"/services/first": "first", "/services/second": "second"} {
 		for path, match := range map[string]string{"/models": want, "/v1/chat/completions": want, "/metrics": "vLLM"} {
 			method := "GET"
 			if path == "/v1/chat/completions" {
