@@ -89,6 +89,10 @@ it('shares one enrollment across independent model routes and accepts only decla
     expect(endpoints.getSelfHostEndpointRecord(`engine:${id}`)).toBeNull();
     expect(rows[0].baseUrl).toMatch(/\/services\/primary$/);
     expect(rows[1].baseUrl).toMatch(/\/services\/second$/);
+    const hardware = await import('../src/hardwareMonitor');
+    const topology = hardware.getHardwareTopology();
+    expect(topology.targets[0].endpoints).toEqual(rows.map(row => row.id));
+    expect(topology.endpoints.map(endpoint => endpoint.targetIds)).toEqual([[topology.targets[0].id], [topology.targets[0].id]]);
     const control = await import('../src/hardwareControl');
     const target = (await control.getHardwareControlStatus()).targets[0];
     expect(target.panel?.rows[0].memoryBudget.unifiedMiB).toBe(2048);

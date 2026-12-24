@@ -443,18 +443,19 @@ export function resetHardwareMonitorConfigForTests(): void {
   rebootStateCache.clear();
 }
 
-function boundEndpointTargets(current: HardwareMonitorConfig, endpoint: { id: string; baseUrl: string; pairedTailnetOrigin?: string }): ConfiguredHardwareTarget[] {
-  const enrollmentId = engineEnrollmentId(endpoint.id);
+function boundEndpointTargets(current: HardwareMonitorConfig, endpoint: { id: string; baseUrl: string; pairedTailnetOrigin?: string; parentEndpointId?: string }): ConfiguredHardwareTarget[] {
+  const bindingId = endpoint.parentEndpointId ?? endpoint.id;
+  const enrollmentId = engineEnrollmentId(bindingId);
   const origin = endpoint.pairedTailnetOrigin ?? endpoint.baseUrl;
   const ipv4 = /^http:\/\/([0-9.]+):8192$/.exec(origin)?.[1];
   let automatic: ConfiguredHardwareTarget | undefined;
-  const paired = enrollmentId && current.targets.some(target => target.pairingEndpointId === endpoint.id);
+  const paired = enrollmentId && current.targets.some(target => target.pairingEndpointId === bindingId);
   if (!paired && enrollmentId && ipv4 && isTailnetIpv4(ipv4)) {
     const matches = current.targets.filter(target => !target.pairingEndpointId && target.baseUrl === origin);
     if (matches.length === 1 && getDb().prepare(`SELECT 1 FROM engine_enrollments
       WHERE id = ? AND used_at IS NOT NULL`).get(enrollmentId)) automatic = matches[0];
   }
-  return current.targets.filter(target => target === automatic || target.endpoints?.includes(endpoint.id));
+  return current.targets.filter(target => target === automatic || target.endpoints?.includes(bindingId));
 }
 
 function endpointViews(current: HardwareMonitorConfig): HardwareTopologyEndpoint[] {
@@ -464,8 +465,7 @@ function endpointViews(current: HardwareMonitorConfig): HardwareTopologyEndpoint
 function inferenceEndpoints(current = config()): InferenceEndpoint[] {
   if (!current.enabled) return [];
   return listSelfHostEndpointRecords().flatMap((endpoint) => {
-    const binding = endpoint.parentEndpointId ? { ...endpoint, id: endpoint.parentEndpointId } : endpoint;
-    const targetIds = boundEndpointTargets(current, binding).map(target => target.id);
+    const targetIds = boundEndpointTargets(current, endpoint).map(target => target.id);
     return targetIds.length ? [{ ...endpoint, targetIds }] : [];
   });
 }
@@ -481,14 +481,16 @@ export function getHardwareTopology(): {
   endpoints: HardwareTopologyEndpoint[];
 } {
   const current = config();
+  const endpoints = endpointViews(current);
   return {
     enabled: current.enabled,
     groups: current.groups.map((group) => ({ ...group })),
-    targets: current.targets.map(({ baseUrl: _baseUrl, requestBaseUrl: _requestUrl, token: _token, pairingEndpointId: _pairing, ...target }) => ({
+    targets: current.targets.map(({ baseUrl: _baseUrl, requestBaseUrl: _requestUrl, token: _token, pairingEndpointId, ...target }) => ({
       ...target,
+      ...(pairingEndpointId ? { endpoints: endpoints.filter(endpoint => endpoint.targetIds.includes(target.id)).map(endpoint => endpoint.id) } : {}),
       filesystems: [...target.filesystems],
     })),
-    endpoints: endpointViews(current),
+    endpoints,
   };
 }
 

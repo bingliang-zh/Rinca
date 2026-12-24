@@ -94,8 +94,9 @@ Every announced LLM uses the stable Hub endpoint ID `engine:<enrollment>:<servic
 and the daemon path `/services/<service>`, inheriting the pairing address, scope
 and credential. The enrollment itself is not an inference target. The configured
 daemon returns 404 for unscoped inference requests or unknown service IDs; it
-never routes by array position or fails over when a model stops. The existing
-model selector and duplicate-model rules still apply.
+never routes by array position or fails over when a model stops. Hardware
+topology and endpoint scopes use the same service-qualified endpoint IDs.
+The existing model selector and duplicate-model rules still apply.
 
 Without configured services, the daemon publishes no controls and returns
 503 for authenticated inference while keeping the readiness route available.
