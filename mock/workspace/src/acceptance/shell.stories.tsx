@@ -22,6 +22,7 @@ export const HubShellSharesOneBorderLanguage = {
     await waitFor(() => expect(document.querySelector('[data-device-id]')).toBeTruthy());
     await settle();
     await captureInRunner('[data-layout]', 'shell-hub');
+    await capturePage('viewport');
   },
 };
 
@@ -34,7 +35,6 @@ export const DividerHover = {
   },
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     if (!(globalThis as Record<string, unknown>).__vitest_worker__) return;
-    await capturePage();
     await runnerViewport(1280, 800);
     await focusLowerLeft(canvasElement);
     const divider = within(canvasElement).getByRole('separator', { name: 'Resize columns' });
@@ -76,6 +76,7 @@ export const CompactLayoutUsesFooterWithoutFrame = {
     await waitFor(() => expect(document.querySelector('[data-session-open]')).toBeTruthy());
     await settle();
     await captureInRunner('[data-layout]', 'shell-compact-footer');
+    await capturePage('viewport');
   },
 };
 

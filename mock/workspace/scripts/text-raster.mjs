@@ -9,25 +9,20 @@ export function acceptsTextRaster(before, after, reference, actual) {
   if (!reference || reference.signature !== actual?.signature) return false;
   const { width, height } = before;
   if (width !== after.width || height !== after.height) return false;
-  // A reviewed second paint is exact, not an increased patch budget. It
-  // still needs identical DOM evidence and only neutral text differences.
-  const reviewed = Boolean(reference.reviewedPaint && reference.reviewedPaint === actual.paint);
   const a = before.data, b = after.data, patches = new Set();
   const textAt = (boxes, x, y) => boxes.some(([l, t, r, bottom]) => l <= x && x < r && t <= y && y < bottom);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const i = (y * width + x) * 4, delta = a[i] - b[i];
     const neutral = a[i + 1] - b[i + 1] === delta && a[i + 2] - b[i + 2] === delta;
     if (!neutral || a[i + 3] !== b[i + 3]) return false;
-    if (!delta || (reviewed && Math.abs(delta) === 1)) continue;
+    if (!delta) continue;
     if (!textAt(reference.bounds, x, y) || !textAt(actual.bounds, x, y)) return false;
-    if (reviewed) continue;
     for (let py = Math.max(0, Math.ceil((y - patchSize) / patchStride) * patchStride); py <= y + 1 && py < height; py += patchStride) {
       for (let px = Math.max(0, Math.ceil((x - patchSize) / patchStride) * patchStride); px <= x + 1 && px < width; px += patchStride) {
         patches.add(py * width + px);
       }
     }
   }
-  if (reviewed) return true;
   if (!patches.size) return false;
   const clamp = (v, size) => Math.max(0, Math.min(v, size - 1));
   const blur = data => {

@@ -46,7 +46,7 @@ existing order and fail-fast behavior.
 The runner reports each suite's duration, per-queue duration and the total
 wall time; overlapping durations should not be added together. Pixel logs
 also break down image build, container run, artifact copy, story discovery,
-interaction snapshots, page capture, and comparison or golden updates.
+story snapshots and coverage checks.
 
 CI runs on pull requests, the nightly schedule and manual dispatch, not again
 on push to `main`. Preview relies on the protected merge and does not wait for
@@ -143,7 +143,7 @@ lint (`lint:docker`) and live deployment verification remain separate gates.
 | Command | Purpose |
 | --- | --- |
 | `pnpm test:storybook` | Pixel regression, AI review, then the Fleet and Admin browser regressions. |
-| `pnpm test:sb:ui` | Run interaction-state Vis snapshots and full-page golden comparisons in Docker without AI calls. |
+| `pnpm test:sb:ui` | Compare declared element and viewport snapshots in one Vitest run inside Docker, without AI calls. |
 | `pnpm test:sb:ai` | Review story source, titles, and categories with the configured review model, without UI tests. |
 
 Development does not require Docker: `pnpm dev` starts Storybook with the
@@ -152,17 +152,27 @@ it, run `pnpm --filter agent-workspace-mock build-storybook`. For snapshot
 updates, credentials, and resuming a review, see the
 [Storybook workspace guide](../mock/workspace/README.md).
 
-### Pixel runner parity
+### Single-runner visual regression
 
-Vitest captures the page viewport in the same story execution as the
-interaction snapshots. The default capture runs after `play()`; a story
-whose later interactions change the preview state can call `capturePage()`
-at the matching checkpoint instead. Use 1280×800 unless the story requests a
-shared `screenshotViewport`; `runnerViewport` changes only the interaction
-view. A viewport is not the full scrollable document. Both scopes use the
+Vitest runs each story once. Keep the smallest capture that tests the state.
+Use `captureInRunner(selector, name)` for interactions. Add `capturePage(name,
+width, height)` when surrounding content matters (default 1280×800). Both
+use Vis and share one per-story golden directory. No implicit end-of-story
+screenshot is taken. `pnpm test:sb:ui --update-goldens [story filter]` is the
+only recording command; review the diff and verify without update flags.
+
+The migration keeps the element states, including chat themes, pane focus,
+hover, short sidebars and split-overlay backdrops. Viewport captures cover
+responsive topbars, shell layouts and modal placement. Repeated final views
+of unrelated chrome are not part of isolated component checks. A viewport
+is not the full scrollable document. For tall element
+screenshots, resize the outer browser window before the first capture and
+restore it even on failure. Preserve the logical story viewport and iframe
+scale: capturing beyond the outer viewport can change later terminal glyphs
+in a reused Chromium session. Both scopes use the
 [same pixelmatch policy](../mock/workspace/README.md#storybook-screenshot-tests)
-with the existing reference images. Missing, unexpected, or duplicate captures,
-render and console errors, or a failed comparison fail the run.
+with the existing reference images. Missing or obsolete captures, render and
+console errors, or a failed comparison fail the run.
 
 ## Lint
 

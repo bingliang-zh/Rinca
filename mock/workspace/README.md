@@ -5,9 +5,8 @@ Device controls and chat responses are mocks, not live Pi or Codex connections.
 
 ## Storybook screenshot tests
 
-For the planned migration and screenshot scope criteria, see the
-[single-runner design](../../docs/TESTING.md#storybook-single-runner-design-planned).
-The commands below describe the current implementation.
+For screenshot scope criteria, see the
+[single-runner design](../../docs/TESTING.md#single-runner-visual-regression).
 
 Each `storybook-addon-vis` capture compares against a committed PNG under
 `__visual__/linux/__baselines__/<file>/<name>`. Elements and viewports use
@@ -21,12 +20,10 @@ upload, or cloud comparison is required.
 
 Stories tagged `test` run in the Storybook component-test project. Their `play`
 functions prepare and capture screenshot states. Preview-only stories use `!test`.
-`test:sb:ui` also captures each tested story after play and
-compares it with its committed golden; failed plays, console errors, missing
-and obsolete goldens fail the run. On failure it prints the directory containing
-the rendered page screenshots for review.
-Existing multi-state Vis snapshots are retained in addition to these per-story
-goldens. Compare the captured files, not a second render of the same story.
+Use `captureInRunner(selector, name)` for a component or `capturePage(name,
+width, height)` for viewport placement. Both write named states beside each
+other; there is no automatic second screenshot. Failed plays, console errors,
+missing captures and obsolete goldens fail the run.
 
 See the [root Storybook command reference](../../README.md#storybook-commands)
 for local UI checks, AI review, builds, and snapshot updates.
@@ -199,22 +196,10 @@ Golden files live under `__visual__/linux/`. Raw results and diffs are exported
 under the repository's `.runtime/storybook-ui/run.*`; the runner prints the
 exact path. The suite is opt-in via `test:sb:ui` or `test:all`.
 
-A failed pixel comparison can only be classified as text rasterization noise
-when the screenshot has reviewed DOM metadata for that exact golden, the
-visible text and element geometry/paint still agree, and the changed pixels
-are confined to text with bounded local shape differences. For a second
-reviewed Chromium paint that exceeds the local shape bound, require an exact
-match to its decoded RGBA digest in addition to the golden digest, DOM signature
-and text regions. Outside text only neutral one-level rounding is permitted for
-that exact paint. Never learn digests from a failed run automatically. A missing
-or stale metadata entry never grants tolerance. Both the raw screenshots and the
-original diff remain available for review. No AI review is used by this gate.
-To refresh a metadata entry without touching the PNGs, use
-`STORYBOOK_RECORD_TEXT_RASTER=1 pnpm test:sb:ui --vis <story file>`
-(or omit `--vis` to include page captures). Only byte-equal decoded pixels
-produce a candidate under `run.*/page/text-raster/`. Review the affected states
-and copy their records, keyed by `key`, into `text-raster-goldens.json` beside
-`__baselines__/`. Do not import every candidate from a full run automatically.
+The reviewed raster metadata registry is empty. Do not approve alternate
+paint hashes. Investigate rendering differences at capture time, especially
+whether a previous element exceeded the outer viewport. The runner temporarily
+resizes that window for long captures without changing the story dimensions.
 
 ### App Chat and Session Flow pixel regression
 
@@ -232,8 +217,7 @@ update references in CI. When an intentional change is approved, inspect the
 actual and diff first, then record only the affected interaction snapshots:
 
 ```sh
-pnpm test:sb:ui --create-missing-vis src/Example.stories.tsx
-pnpm test:sb:ui --update-vis src/Example.stories.tsx
+pnpm test:sb:ui --update-goldens src/Example.stories.tsx
 ```
 
 The first mode only creates previously missing references; the second updates
@@ -286,9 +270,5 @@ source files and category metadata are sent to the selected Hub; run this only
 with content appropriate for that endpoint. The runner starts its own preview
 on a free port unless `STORYBOOK_URL` selects a running Storybook.
 
-Finished-page goldens live under `__visual__/linux/__baselines__/__page__/`.
-Review and explicitly create or replace them with `pnpm test:sb:ui --update-goldens`,
-which refreshes both the page goldens and the interaction-state Vis snapshots
-in one pass; a normal run never updates references. Add `--create-missing-vis`
-after `--update-goldens` to create missing intermediate references in the same
-run, for example when adding a new story.
+To refresh the entire snapshot set use `pnpm test:sb:ui --update-goldens`.
+A normal run never updates references.

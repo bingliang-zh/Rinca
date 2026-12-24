@@ -1,12 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { componentTestCoverage, obsoleteGoldens, visualSnapshotCoverage, obsoleteVisualSnapshots, viewportCaptureCoverage } from './storybook-ui-validation.mjs';
-
-test('viewport evidence cannot count missing or unindexed stories as covered', () => {
-  assert.deepEqual(viewportCaptureCoverage([{ id: 'a' }, { id: 'b' }], ['a.png', 'old.png', 'b.png.accepted']), {
-    missing: ['b'], unexpected: ['old.png'],
-  });
-});
+import { componentTestCoverage, missingCaptures, visualSnapshotCoverage, obsoleteVisualSnapshots } from './storybook-ui-validation.mjs';
 
 test('requires one passed component test per story, with no skips', () => {
   assert.equal(componentTestCoverage(' Tests  62 passed (62)', 62), true);
@@ -14,8 +8,12 @@ test('requires one passed component test per story, with no skips', () => {
   assert.equal(componentTestCoverage(' Tests  61 passed (61)', 62), false);
 });
 
-test('detects outdated goldens without flagging unrelated files', () => {
-  assert.deepEqual(obsoleteGoldens([{ id: 'current' }], ['current.png', 'old.png', '.DS_Store']), ['old.png']);
+test('requires the declared viewport capture and counts overlapping story names once', () => {
+  assert.deepEqual(missingCaptures(['a.png', 'a-viewport.png'], ['a.png']), ['a-viewport.png']);
+  const stories = ['LLM', 'LLM Help'].map(name => ({ id: name, name, importPath: './src/Usage.tsx' }));
+  const coverage = visualSnapshotCoverage(stories, { 'Usage.tsx': ['llm-help-state.png'] });
+  assert.equal(coverage.total, 1);
+  assert.equal(coverage.missing[0].id, 'LLM');
 });
 
 

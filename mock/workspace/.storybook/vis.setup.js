@@ -1,44 +1,15 @@
 import { afterEach, beforeEach } from 'vitest';
-import { page, commands } from 'vitest/browser';
+import { commands } from 'vitest/browser';
 import { vis } from 'storybook-addon-vis/vitest-setup';
 
 // Disable automatic Vis captures; every story still runs as a component test.
 vis.setup({ auto: false });
 
-if (import.meta.env.VITE_CAPTURE_PAGES === '1') {
-  beforeEach(async ({ task }) => {
-    await commands.watchStory();
-    window.__captureStoryPage = async prepare => {
-      const [width, height] = window.__storyViewport ?? [1280, 800];
-      const inner = [window.innerWidth, window.innerHeight];
-      const scroll = [window.scrollX, window.scrollY];
-      const previous = await commands.prepareViewport(width, height);
-      try {
-        await page.viewport(width, height);
-        // Element screenshots scroll the target into view; the standalone
-        // preview starts at the top of the document.
-        window.scrollTo(0, 0);
-        await prepare?.();
-        await commands.saveViewport(task.meta.storyId);
-        delete window.__captureStoryPage;
-      } finally {
-        await commands.prepareViewport(previous.width, previous.height);
-        await page.viewport(...inner);
-        window.scrollTo(...scroll);
-      }
-    };
-  });
-  afterEach(async ({ story }) => {
-    try {
-      if (typeof story?.play !== 'function') throw new Error('Missing story play function');
-      await window.__captureStoryPage?.();
-    } finally {
-      delete window.__storyViewport;
-      delete window.__captureStoryPage;
-      await commands.finishStory();
-    }
-  });
-}
+beforeEach(async () => { await commands.watchStory(); });
+afterEach(async ({ story }) => {
+  await commands.finishStory();
+  if (typeof story?.play !== 'function') throw new Error('Missing story play function');
+});
 
 /* The whole pixel suite shares one browser page, so page-level input state
    leaks from one story's interactions into the next story's pixels: a stale

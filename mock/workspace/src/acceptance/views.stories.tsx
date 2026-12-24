@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import WorkspacePreview from '../WorkspacePreview.tsx';
 import { expect, userEvent, waitFor } from 'storybook/test';
-import { all, captureInRunner, capturePage, frame, one, settle } from '../acceptance';
+import { all, captureInRunner, frame, one, settle } from '../acceptance';
 
 /* What a pane shows: one picker that names the view, content that fills the
    pane it is given, and titles that stay readable at any width. */
@@ -25,21 +25,12 @@ export const PickerOffersChatOnce = {
     await userEvent.click(one<HTMLElement>('[data-session-open]'));
     await waitFor(() => expect(document.querySelector('[data-chat-composer] textarea')).toBeTruthy());
 
-    const openPicker = async () => {
-      await userEvent.click(one<HTMLButtonElement>('[data-pane-view-trigger]'));
-      await waitFor(() => expect(document.querySelector('[role="listbox"]')).toBeTruthy());
-      await userEvent.keyboard('{ArrowUp}');
-      one<HTMLButtonElement>('[data-pane-view-trigger]').blur();
-      await settle();
-    };
-    await openPicker();
+    await userEvent.click(one<HTMLButtonElement>('[data-pane-view-trigger]'));
+    await waitFor(() => expect(document.querySelector('[role="listbox"]')).toBeTruthy());
+    await userEvent.keyboard('{ArrowUp}');
+    one<HTMLButtonElement>('[data-pane-view-trigger]').blur();
+    await settle();
     await captureInRunner('[data-testid="workspace-pane"]', 'views-picker');
-    // The picker dismisses itself on window resize. Restore the same state
-    // if switching to the reference viewport dismissed it.
-    await capturePage(async () => {
-      await frame();
-      if (!document.querySelector('[role="listbox"]')) await openPicker();
-    });
   },
 };
 

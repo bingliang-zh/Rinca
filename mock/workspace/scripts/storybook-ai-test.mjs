@@ -1,13 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, copyFile } from 'node:fs/promises';
-import { comparePages } from './pixel-comparison.mjs';
+import { readFile, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseReview, requirePassingReview, storySource } from './storybook-review-helpers.mjs';
-import { componentTestCoverage, obsoleteGoldens, visualSnapshotCoverage, obsoleteVisualSnapshots, viewportCaptureCoverage } from './storybook-ui-validation.mjs';
+import { componentTestCoverage, missingCaptures, visualSnapshotCoverage, obsoleteVisualSnapshots } from './storybook-ui-validation.mjs';
 import { createLlmCallManager } from './llm-call-manager.mjs';
 import { reasoningEffort, selectModels } from './storybook-model.mjs';
 
@@ -42,14 +40,8 @@ if (!nativeOnly && !apiKey) {
   console.error('STORYBOOK_AI_API_KEY is not configured: the AI review needs the endpoint key from the environment.');
   process.exit(2);
 }
-const baseline = join(root, '__visual__', process.platform, '__baselines__', '__page__');
-const artifactDir = process.env.STORYBOOK_ARTIFACT_DIR;
-if (artifactDir) await mkdir(artifactDir, { recursive: true });
-const tmp = await mkdtemp(join(artifactDir || tmpdir(), 'storybook-ai-test-'));
-const actual = join(tmp, 'actual'), expected = join(tmp, 'expected'), diffs = join(tmp, 'diffs');
-await Promise.all([mkdir(actual), mkdir(expected), mkdir(diffs), mkdir(baseline, { recursive: true })]);
 const headers = { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) };
-const failures = [], evidence = [];
+const failures = [];
 let server;
 const request = async (path, options = {}) => {
   const response = await fetch(api + path, { ...options, headers, signal: AbortSignal.timeout(120000) });
@@ -146,15 +138,9 @@ try {
   } else console.log('AI review skipped (--native-only).');
   if (!aiOnly) {
   const componentStarted = performance.now();
-  console.log(process.env.VITE_VIS_CREATE === '1'
-    ? '3/4 Running Storybook component tests (creating missing snapshots only)...'
-    : '3/4 Running Storybook component tests (no snapshot updates)...');
-  // One recorder entry point: --update-goldens refreshes BOTH golden trees —
-  // the vitest interaction baselines (--update below) and the page goldens
-  // under __baselines__/__page__ (written after the captures).
+  console.log(update ? '3/4 Recording story snapshots...' : '3/4 Comparing story snapshots...');
   const native = spawnSync('pnpm', ['exec', 'vitest', 'run', '--project', 'storybook', ...(update ? ['--update'] : [])], {
     cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-    env: { ...process.env, STORYBOOK_PAGE_DIR: actual },
   });
   process.stdout.write(native.stdout || '');
   process.stderr.write(native.stderr || '');
@@ -163,46 +149,25 @@ try {
   if (native.status !== 0) fail('Storybook component tests', `exit ${native.status ?? native.error?.message ?? 'unknown'}`);
   else if (!componentTestCoverage(nativeOutput, visualStories.length)) fail('Storybook component tests', `expected ${visualStories.length} passed tests with no skips`);
   const snapshotRoot = join(root, '__visual__', process.platform, '__baselines__');
-  const snapshotsBySource = Object.fromEntries(await Promise.all([...new Set(visualStories.map(story => story.importPath?.replace(/^\.\/src\//, '')).filter(Boolean))].map(async source => {
-    try { return [source, await readdir(join(snapshotRoot, source))]; } catch { return [source, []]; }
-  })));
+  console.log('4/4 Checking screenshot coverage...');
+  const baselines = await readdir(snapshotRoot, { recursive: true });
+  const results = await readdir(join(snapshotRoot, '..', '__results__'), { recursive: true });
+  for (const file of missingCaptures(baselines, results)) fail(file, 'snapshot not captured');
+  const snapshotsBySource = Object.create(null);
+  for (const file of baselines) {
+    if (file.endsWith('.png')) (snapshotsBySource[dirname(file)] ??= []).push(basename(file));
+  }
   const snapshotCoverage = visualSnapshotCoverage(visualStories, snapshotsBySource);
   for (const file of obsoleteVisualSnapshots(visualStories, snapshotsBySource)) fail('Storybook component tests', `obsolete visual golden: ${file}`);
   for (const story of snapshotCoverage.missing) fail(story.id, 'no interaction-state visual golden image');
   for (const story of snapshotCoverage.insufficient.filter(item => item.snapshots > 0)) fail(story.id, `only ${story.snapshots} visual golden(s); expected all declared interaction states`);
   console.log(`Visual state goldens: ${snapshotCoverage.total} across ${visualStories.length} stories; ${snapshotCoverage.multiState.length} stories cover multiple states.`);
-  for (const name of obsoleteGoldens(visualStories, await readdir(baseline)))
-    fail('Golden image comparison', `obsolete golden: ${name}`);
-  logTiming('Interaction snapshots and coverage checks', componentStarted);
-  console.log(`4/4 Checking ${visualStories.length} viewport captures...`);
-  const files = await readdir(actual);
-  const { missing, unexpected } = viewportCaptureCoverage(visualStories, files);
-  for (const id of missing) fail(id, 'missing viewport capture');
-  for (const file of unexpected) fail(file, 'unexpected viewport capture');
-  const goldenStarted = performance.now();
-  for (const { id } of visualStories) if (!missing.includes(id)) evidence.push({ id });
-  if (!update) {
-    const results = await comparePages(evidence.map(item => item.id), { baseline, expected, actual, diffs });
-    for (const { id, mismatch, error } of results) {
-      if (error) fail(id, error);
-      else if (files.includes(`${id}.png.accepted`)) console.log(`${id}: ${mismatch}; accepted reviewed text raster`);
-      else fail(id, mismatch);
-    }
-  }
-  if (update && !failures.length && evidence.length === visualStories.length) {
-    for (const { id } of evidence) await copyFile(join(actual, `${id}.png`), join(baseline, `${id}.png`));
-    console.log(`Updated ${evidence.length} golden images for review.`);
-  } else if (update) {
-    console.error('Golden images were not updated because the run did not fully pass.');
-  }
-  logTiming(update ? 'Page golden update' : 'Page pixel comparison', goldenStarted);
+  logTiming('Story snapshots and coverage checks', componentStarted);
   } else console.log('Storybook component and golden checks skipped (--ai-only).');
 } catch (error) { fail('Storybook test setup', error); }
 finally {
   if (server) { server.kill('SIGTERM'); }
-  if (artifactDir || (failures.length && evidence.length)) console.error(`Storybook screenshot artifacts: ${tmp}`);
-  else await rm(tmp, { recursive: true, force: true });
 }
-console.log(`Storybook AI test: ${evidence.length} stories rendered; ${failures.length} failure(s).`);
+console.log(`Storybook: ${failures.length} failure(s).`);
 console.log(`Elapsed: ${((Date.now() - startedAt) / 1000).toFixed(1)}s; LLM calls: ${llmCalls}; tokens: ${totalTokens} (input ${inputTokens}, output ${outputTokens})${missingUsage ? `; ${missingUsage} response(s) missing usage` : ''}.`);
 if (failures.length) process.exitCode = 1;

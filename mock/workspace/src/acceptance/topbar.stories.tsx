@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import { expect, waitFor } from 'storybook/test';
 import WorkspacePreview from '../WorkspacePreview.tsx';
-import { captureInRunner, one, screenshotViewport, settle, withAppearance } from '../acceptance';
+import { captureInRunner, capturePage, one, screenshotViewport, settle, withAppearance } from '../acceptance';
 
 /* The app topbar in the product shell. The title and the controls belong on one
    row whenever they fit: the header is subtracted from a 100vh content column,
@@ -55,6 +55,7 @@ async function keepsOneRow(width: number, viewport: number) {
   // Appearance is a Storybook global, so a capture pins it instead of inheriting
   // whichever theme the previous story left behind.
   await withAppearance('dark', () => captureInRunner('[data-topbar]', `topbar-one-row-${width}`));
+  await capturePage('viewport', viewport, 820);
 }
 
 export const OneRowAtNarrowestPhoneThatFits = {
@@ -76,5 +77,6 @@ export const WrapsInsideTheHeaderBelowThat = {
     await waitFor(() => expect(rows()).toBe(2));
     expect(inside()).toBe(true);
     await withAppearance('dark', () => captureInRunner('[data-topbar]', 'topbar-wrapped-320'));
+    await capturePage('viewport', 360, 820);
   },
 };

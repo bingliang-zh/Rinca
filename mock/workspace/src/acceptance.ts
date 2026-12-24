@@ -23,26 +23,13 @@ export async function runnerViewport(width: number, height: number): Promise<voi
   if (underRunner) await (await browser()).page.viewport(width, height);
 }
 
-declare global {
-  interface Window {
-    __storyViewport?: [number, number];
-    __captureStoryPage?: (prepare?: () => Promise<void>) => Promise<void>;
-  }
-}
+export const screenshotViewport = runnerViewport;
 
-// Capture the preview state before runner-only interactions change it.
-export async function capturePage(prepare?: () => Promise<void>) {
-  await window.__captureStoryPage?.(prepare);
-}
-
-// Only a shared viewport request changes the page golden dimensions.
-export async function screenshotViewport(width: number, height: number): Promise<void> {
-  if (underRunner) {
-    window.__storyViewport = [width, height];
-    await runnerViewport(width, height);
-  }
-  else await (window as Window & { __hubScreenshotViewport?: (width: number, height: number) => Promise<void> })
-    .__hubScreenshotViewport?.(width, height);
+// Use a viewport only when placement relative to the shell is part of the test.
+export async function capturePage(name: string, width = 1280, height = 800) {
+  if (!underRunner) return;
+  const { visPage } = await import('./visScreenshot');
+  await visPage(name, width, height);
 }
 
 /* The story queries are written against the shipped markup, so a missing node
