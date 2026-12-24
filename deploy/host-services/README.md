@@ -10,9 +10,11 @@ checks the existing host, asks which services to manage, and prepares one file a
 valid changes after outstanding service operations finish; no restart or
 re-enrollment is needed. Invalid updates leave the last valid configuration in place.
 
-For manual editing, use the [dedicated GPU](templates/config.example.json) or
-[unified memory](templates/config.unified.example.json) examples. Their names,
-budgets and commands are illustrative. An explicit absolute
+For manual editing, see the [Linux systemd and Docker](../../server/engine/services/config.systemd-docker.example.json),
+[basic dedicated GPU](templates/config.example.json), or
+[unified memory](templates/config.unified.example.json) examples. Verify all
+ports and service names locally and replace the illustrative budgets with
+operator-approved estimates before writing a config. An explicit absolute
 `HUB_ENGINE_SERVICES_CONFIG` overrides the default file. If neither exists,
 there is no service control menu. Legacy modes are not supported.
 Monitor-only workers ignore either file. Set
