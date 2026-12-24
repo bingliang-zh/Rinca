@@ -2,7 +2,6 @@
 import json
 import signal
 import sys
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL = sys.argv[1]
@@ -10,8 +9,6 @@ PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8080
 
 
 def stop(*_):
-    # Keep a real systemd transition pending while the other Hub requests one.
-    time.sleep(5)
     raise SystemExit
 
 
