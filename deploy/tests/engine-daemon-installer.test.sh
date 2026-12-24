@@ -12,11 +12,12 @@ cat > "$tmp/bin/mock" <<'SH'
 set -eu
 [[ -z ${TOKEN:-} ]] || exit 41
 case ${0##*/} in
-  uname) if [[ $1 == -s ]];then echo Linux;else echo aarch64;fi ;;
+  uname) if [[ $1 == -s ]];then echo Linux;else echo "${TEST_ARCH:-aarch64}";fi ;;
   flock) : ;;
   loginctl) echo yes ;;
   systemctl)
     printf '%s\n' "$*" >> "$HOME/units"
+    if [[ ${CUT:-} == restart && $2 == restart ]]; then exit 1; fi
     if [[ ${CUT:-} == service && $* == '--user enable --now hub-engine-daemon.service' ]]; then kill -KILL "$PPID"; fi ;;
   curl)
     [[ $* == *'/engine/binary?arch=arm64'* && $* != *token=* ]] || exit 42
@@ -41,6 +42,7 @@ cat > "$ARTIFACT" <<'SH'
 #!/usr/bin/env bash
 set -eu
 [[ ${#TOKEN} == 22 ]]
+echo "$1" >> "$HOME/steps"
 case $1 in
   runtime-check) [[ ${CUT:-} != expired ]] ;;
   runtime-stage) touch "$HOME/staged"; if [[ ${CUT:-} == stage ]];then kill -KILL "$PPID";fi ;;
@@ -49,6 +51,13 @@ case $1 in
 esac
 SH
 run() { bash "$ROOT/server/engine/enroll.sh" </dev/null; }
+if TOKEN=bad run > "$tmp/output" 2>&1; then exit 1; fi
+grep -Fq 'Missing or invalid TOKEN' "$tmp/output"
+if TEST_ARCH=s390x run > "$tmp/output" 2>&1; then exit 1; fi
+grep -Fq 'Expected Linux amd64 or arm64' "$tmp/output"
+if HARDWARE_MEMORY_ARCHITECTURE=invalid run > "$tmp/output" 2>&1; then exit 1; fi
+grep -Fq 'Invalid HARDWARE_MEMORY_ARCHITECTURE' "$tmp/output"
+test ! -e "$HOME/downloads"
 for cut in binary stage service join; do
   export HOME="$tmp/$cut"; mkdir "$HOME"
   if CUT=$cut run;then exit 1;fi
@@ -65,12 +74,25 @@ for cut in busy transport expired;do
   if grep -Eq ' (stop|restart|enable) ' "$HOME/units"; then exit 1; fi
 done
 export HOME="$tmp/upgrade";mkdir "$HOME"
-run; run
+run > "$tmp/output"
+grep -q 'Downloading Rinca Engine for Linux arm64' "$tmp/output"
+grep -q 'Hardware monitoring is enabled' "$tmp/output"
+if grep -Fq "$TOKEN" "$tmp/output"; then exit 1; fi
+[[ $(<"$HOME/steps") == $'runtime-check\nruntime-stage\nruntime-enroll' ]]
+root=$HOME/.rinca/engine
+mkdir -p "$root/pairings/test"
+echo original > "$root/pairings/test/state"
+echo config > "$root/engine-services.json"
+cp "$root/hub-engine-daemon" "$tmp/original"
+run
 test "$(wc -l < "$HOME/downloads")" -eq 1
 printf '\n# upgrade\n' >> "$ARTIFACT"
 if CUT=digest run; then exit 1;fi
 ! cmp -s "$ARTIFACT" "$HOME/.rinca/engine/hub-engine-daemon" || exit 1
+if CUT=restart run; then exit 1; fi
+cmp "$tmp/original" "$root/hub-engine-daemon"
 run
-cmp "$ARTIFACT" "$HOME/.rinca/engine/hub-engine-daemon"
-test "$(grep -c '^--user restart ' "$HOME/units")" -eq 1
+cmp "$ARTIFACT" "$root/hub-engine-daemon"
+test "$(grep -c '^--user restart ' "$HOME/units")" -eq 2
+[[ $(<"$root/pairings/test/state") == original && $(<"$root/engine-services.json") == config ]]
 printf 'Unified Linux installer checks passed\n'

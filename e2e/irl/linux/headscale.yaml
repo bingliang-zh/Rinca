@@ -1,0 +1,38 @@
+server_url: https://compat-headscale.test:8443
+listen_addr: 0.0.0.0:8443
+metrics_listen_addr: ''
+grpc_listen_addr: 127.0.0.1:50443
+unix_socket: /tmp/headscale.sock
+tls_cert_path: /lab/server.pem
+tls_key_path: /lab/server.key
+noise:
+  private_key_path: /tmp/noise.key
+prefixes:
+  v4: 100.64.0.0/24
+  allocation: sequential
+database:
+  type: sqlite
+  sqlite:
+    path: /tmp/headscale.sqlite
+disable_check_updates: true
+log:
+  level: warn
+logtail:
+  enabled: false
+policy:
+  mode: database
+dns:
+  magic_dns: false
+  override_local_dns: false
+derp:
+  urls: []
+  auto_update_enabled: false
+  server:
+    enabled: true
+    region_id: 999
+    region_code: lab
+    region_name: Lab DERP
+    stun_listen_addr: 0.0.0.0:3478
+    private_key_path: /tmp/derp.key
+    automatically_add_embedded_derp_region: true
+    verify_clients: true

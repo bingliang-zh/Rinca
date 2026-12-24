@@ -146,7 +146,15 @@ test('Fleet checks expose stable per-platform names and run the Windows parser o
   const native = job('fleet-native');
   assert.match(native, /name: test \(e2e-irl-\$\{\{ matrix.os \}\}-fleet\)/);
   assert.deepEqual([...native.matchAll(/- os: (\w+)\n\s+runner: ([\w.-]+)/g)].map(m => m.slice(1)),
-    [['linux', 'ubuntu-24.04'], ['macos', 'macos-latest'], ['windows', 'windows-2025']]);
+    [['macos', 'macos-latest'], ['windows', 'windows-2025']]);
+  const linux = workflow.split('\n  linux-onboarding:\n')[1]?.split('\n  # Plan B')[0];
+  assert.match(linux, /name: test \(e2e-irl-linux-\$\{\{ matrix.check \}\}\)/);
+  assert.match(linux, /runs-on: ubuntu-24.04/);
+  assert.deepEqual([...linux.matchAll(/surface: (\w+), mode: '(\w+)', check: ([\w-]+)/g)].map(m => m.slice(1)), [
+    ['engine', 'off', 'engine-off'], ['engine', 'on', 'engine-on'], ['fleet', 'off', 'fleet'], ['fleet', 'on', 'fleet-on'],
+  ]);
+  assert.match(linux, /run\.sh "\$SURFACE" "\$AUTH_MODE" native/);
+  assert.match(linux, /if-no-files-found: error/);
   assert.match(native, /if-no-files-found: error/);
   assert.match(native, /pnpm --filter @hub\/server exec tsc\n/);
   assert.doesNotMatch(native, /pnpm --filter @hub\/server build/);
