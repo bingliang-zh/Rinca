@@ -216,7 +216,8 @@ docker run -d --name "$device" --hostname compat-device --network "$lab" --privi
 # systemd-tmpfiles may race the hook scripts' /tmp scratch on first boot.
 retry 5 docker exec "$device" bash -ec 'cp /lab-public/ca.pem /usr/local/share/ca-certificates/compat-lab-ca.crt; update-ca-certificates' >/dev/null
 docker exec "$device" loginctl enable-linger fixture
-retry 30 docker exec "$device" systemctl is-active --quiet tensorfold-glm53.service
+docker exec "$device" systemctl disable --now tensorfold-glm53.service
+source "$fixtures/service-lifecycle.sh"
 retry 20 act_as_device systemctl --user show-environment >/dev/null
 retry 25 docker exec "$hub" node -e 'fetch("http://127.0.0.1:4000/health").then(r=>process.exit(r.ok?0:1))'
 
@@ -254,6 +255,7 @@ if [[ $scenario == resume ]]; then
   done
 fi
 printf 'Engine auth-on onboarding scenario: %s\n' "$scenario"
+
 if ! run_install; then
   docker exec "$device" journalctl --no-pager -n 30 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service
   headscale nodes list -o json | python3 -c 'import json,sys; print([(n.get("name"), n.get("tags"), n.get("ip_addresses")) for n in json.load(sys.stdin)])'
@@ -264,6 +266,7 @@ fi
 node_count 1
 pair_root=/home/fixture/.hub-engine-daemon-managed/pairings
 hub_id=$(<"$work/hub/hub-id")
+
 
 # Redeem carried the Hub tailnet dial address and the agent persisted it:
 # every later device request goes to that address, not the bootstrap URL.
@@ -280,48 +283,23 @@ status_gate=$(act_as_device curl -sS -o /lab-work/status-gate.json -w '%{http_co
 [[ $status_gate == 403 ]] || { echo "Plain-network engine/status returned $status_gate, want 403." >&2; exit 1; }
 grep -q tailnet_required "$work/dev/status-gate.json"
 
-# The dialed frame plane must come up through the ingress path: the control
-# scope grant only becomes grantable once the daemon's dialer has connected
-# over the tailnet dial address and announced its surfaces.
-enroll_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/enrollment.json")
-if ! retry 90 hub_request "/admin/api/engine/enrollments/$enroll_id/control-scope" \
-  -X PUT -H 'Content-Type: application/json' -d '{"enabled":true}' >/dev/null 2>&1; then
-  echo "Control scope grant never became grantable for enrollment $enroll_id" >&2
-  hub_request /admin/api/engine/enrollments | python3 -m json.tool >&2 || true
-  docker exec "$device" journalctl --no-pager -n 40 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service >&2 || true
-  docker logs "$hub" 2>&1 | tail -30 >&2 || true
-  exit 1
-fi
-hub_request /admin/api/hardware/topology > "$work/topology.json"
-control_ready() {
-  hub_request /admin/api/hardware/control | python3 -c 'import json,sys; c=json.load(sys.stdin); assert len(c["targets"]) == 1 and c["targets"][0]["observedMode"] == "glm" and not c["targets"][0]["errorCode"], c'
-}
-if ! retry 25 control_ready; then
-  echo 'Dialed control probe never answered' >&2
-  hub_request /admin/api/hardware/control | python3 -m json.tool >&2 || true
-  docker exec "$device" journalctl --no-pager -n 40 _SYSTEMD_USER_UNIT=hub-engine-daemon-managed.service >&2 || true
-  exit 1
-fi
-hub_request /admin/api/hardware/topology > "$work/topology.json"
-python3 - "$work/topology.json" <<'PY'
-import json, sys
-card = json.load(open(sys.argv[1]))
-assert len(card['targets']) == len(card['endpoints']) == 1, card
-assert card['endpoints'][0]['targetIds'] == [card['targets'][0]['id']], card
-PY
 
+enroll_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/enrollment.json")
 # Data plane on 100.64/10: inference is forwarded through the Hub's own
 # tailnet node to the engine's data-plane port. The auth-on Hub has no
 # trusted-LAN bypass, so the request rides a real API key.
 hub_request /admin/api/keys -H 'Content-Type: application/json' -d '{"name":"lab-suite"}' > "$work/key.json"
 api_key=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["key"])' "$work/key.json")
-infer() {
-  act_as_device curl -fsS --max-time 20 -H "Authorization: Bearer $api_key" -H 'Content-Type: application/json' \
-    -d '{"model":"GLM-5.3-Flash-EXL3","messages":[{"role":"user","content":"fixture"}]}' \
-    https://compat-hub.test:4443/api/self-host/v1/chat/completions \
-    | python3 -c 'import json,sys; assert json.load(sys.stdin)["choices"][0]["message"]["content"] == "fixture"'
-}
-retry 35 infer || { echo 'Routed inference over the tailnet data plane never worked.' >&2; exit 1; }
+configure_idle_engine hub-engine-daemon-managed.service
+hub_request /admin/api/hardware/topology > "$work/topology.json"
+python3 - "$work/topology.json" <<'PY'
+import json, sys
+card = json.load(open(sys.argv[1]))
+assert len(card['targets']) == 1 and len(card['endpoints']) == 2, card
+assert card['endpoints'][0]['targetIds'] == [card['targets'][0]['id']], card
+assert card['endpoints'][1]['id'] == card['endpoints'][0]['id'] + ':dsv41', card
+PY
+
 retry 8 probe_link 200
 if probe_link 401 2>/dev/null; then echo 'probe unexpectedly accepted wrong credentials' >&2; exit 1; fi
 
@@ -329,38 +307,18 @@ if probe_link 401 2>/dev/null; then echo 'probe unexpectedly accepted wrong cred
 # stop inference while the dialed monitor/control plane keeps answering —
 # the two planes only share the one node, not each other's sessions.
 docker exec "$hub" touch /lab-state/link-fault
-retry 25 hub_request /admin/api/hardware/control 2>/dev/null | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["targets"][0]["observedMode"] == "glm" and not c["targets"][0]["errorCode"]' || control_ready
+retry 25 service_state running stopped
 if infer >/dev/null 2>&1; then echo 'Inference must fail while the data-plane bridge is blind.' >&2; exit 1; fi
 docker exec "$hub" rm -f /lab-state/link-fault
 retry 25 infer
 printf 'Data-plane blinding stopped inference without touching the dialed plane\n'
 
-# A device-wide mode switch rides the dialed control plane end to end.
-target_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["targets"][0]["id"])' "$work/topology.json")
-switch() {
-  local mode=$1 expected=$2 out status
-  out=$(act_as_device curl -sS --max-time 15 -b /lab-work/jar -H "X-CSRF-Token: $(<"$work/csrf")" -H 'Content-Type: application/json' \
-    -d "{\"mode\":\"$mode\"}" -w $'\n%{http_code}' "https://compat-hub.test:4443/admin/api/hardware/control/$target_id")
-  status=${out##*$'\n'}
-  [[ $status == "$expected" ]] || { printf 'Unexpected switch response: %s\n' "$out" >&2; return 1; }
-}
-control_is() {
-  hub_request /admin/api/hardware/control > "$work/control-last.json"
-  python3 -c 'import json,sys; item, = json.load(open(sys.argv[1]))["targets"]; assert item["observedMode"] == sys.argv[2] and item["ready"] and not item["errorCode"] and (item["operation"] or {}).get("state") != "pending", item' "$work/control-last.json" "$1"
-}
-switch dsv41 202
-if ! retry 25 control_is dsv41; then
-  echo 'Dialed control never observed dsv41.' >&2; cat "$work/control-last.json" >&2; exit 1
-fi
-switch glm 202
-if ! retry 25 control_is glm; then
-  echo 'Dialed control never observed glm.' >&2; cat "$work/control-last.json" >&2; exit 1
-fi
+exercise_service_routes
 
 # Steady state survives a device restart: same pairing, same node.
 joined_before=$(device_json "$pair_root/$hub_id/tailnet-joined")
 reboot_device
-retry 30 control_is glm 2>/dev/null
+retry 30 service_state running stopped || { echo "Service panel not ready after reboot" >&2; exit 1; }
 node_count 1
 [[ $(device_json "$pair_root/$hub_id/tailnet-joined") == "$joined_before" ]]
 retry 8 probe_link 200

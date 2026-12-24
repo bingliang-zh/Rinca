@@ -36,12 +36,12 @@ test('skips rather than failing when the running image predates the reader', asy
 test('passes when every configured control target is reachable', async () => {
   const result = await verify({ monitor: {}, control: { enabled: true, targets: [target()] } });
   assert.equal(result.code, 0);
-  assert.match(result.output, /Verified hardware mode control for 1 target/);
+  assert.match(result.output, /Verified hardware control status for 1 target/);
 });
-test('fails when telemetry is configured but mode control is absent', async () => {
+test('accepts telemetry without an optional engine service config', async () => {
   const result = await verify({ monitor: {}, control: { enabled: false, targets: [] } });
-  assert.equal(result.code, 1);
-  assert.match(result.output, /not configured while telemetry is/);
+  assert.equal(result.code, 0);
+  assert.match(result.output, /No optional engine service control/);
 });
 test('accepts an absent control section only when explicitly allowed', async () => {
   const result = await verify({

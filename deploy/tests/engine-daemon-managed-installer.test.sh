@@ -55,7 +55,7 @@ if [[ $1 == discover ]]; then
   echo called >> "$HOME/discovery.log"
   exit 1
 fi
-[[ $HUB_ENGINE_HOST == spark && $HUB_ENGINE_DEVICE_NAME == managed-spark && $HUB_ENGINE_CONTROL_AVAILABLE == 0 ]]
+[[ $HUB_ENGINE_HOST == spark && $HUB_ENGINE_DEVICE_NAME == managed-spark ]]
 [[ $HUB_ENGINE_MONITOR_ONLY == "${EXPECTED_MONITOR_ONLY:-0}" ]]
 pairing="$HUB_ENGINE_PAIRINGS_DIR/$HUB_ENGINE_HUB_INSTANCE_ID"
 case "$1" in

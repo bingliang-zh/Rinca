@@ -83,7 +83,8 @@ docker run -d --name "$device" --hostname compat-device --network "$lab" --privi
   -v "$work/dev:/lab-work" "$device_image" >/dev/null
 retry 5 docker exec "$device" bash -ec 'cp /lab-public/ca.pem /usr/local/share/ca-certificates/compat-lab-ca.crt; update-ca-certificates' >/dev/null
 docker exec "$device" loginctl enable-linger fixture
-retry 30 docker exec "$device" systemctl is-active --quiet tensorfold-glm53.service
+docker exec "$device" systemctl disable --now tensorfold-glm53.service
+source "$fixtures/service-lifecycle.sh"
 retry 20 act_as_device systemctl --user show-environment >/dev/null
 retry 25 docker exec "$hub" node -e 'fetch("http://127.0.0.1:4000/health").then(r=>process.exit(r.ok?0:1))'
 
@@ -111,6 +112,7 @@ grep -qE '(^|[^a-z])tailscale([^a-z]|$)' "$work/installer.sh" \
 # CSRF shape is enforced, not decorative.
 gate=$(act_as_device curl -sS -o /dev/null -w '%{http_code}' -X DELETE 'https://compat-hub.test:4443/admin/api/engine/enrollments/none')
 [[ $gate == 403 ]] || { echo "auth-off mutation without the CSRF sentinel returned $gate, want 403" >&2; exit 1; }
+
 
 # Install: the plain flow with no admission step — no join key, no node.
 printf '%s\n' "$command" \
@@ -140,27 +142,9 @@ docker exec "$device" bash -ec '! test -d /home/fixture/.hub-engine-daemon-manag
 # without it must be refused, and with it the LAN endpoint must answer.
 data_plane_status=$(docker exec "$device" bash -ec "curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://$device_ip:8192/v1/models")
 [[ $data_plane_status == 401 ]] || { echo "unguarded data plane returned $data_plane_status, want 401" >&2; exit 1; }
-retry 10 docker exec "$device" bash -ec 'curl -fsS --max-time 5 -H "Authorization: Bearer $(cat /home/fixture/.hub-engine-daemon/data-token)" "http://'"$device_ip"':8192/v1/models" >/dev/null' \
-  || { echo "device data plane not serving on the LAN address $device_ip" >&2; exit 1; }
-
-# The Hub forwarded the declared LAN origin: inference round-trips through
-# it (trusted-LAN requests need no API key — the LAN is the trust).
-infer() {
-  act_as_device curl -fsS --max-time 20 -H 'Content-Type: application/json' \
-    -d '{"model":"GLM-5.3-Flash-EXL3","messages":[{"role":"user","content":"fixture"}]}' \
-    https://compat-hub.test:4443/api/self-host/v1/chat/completions \
-    | python3 -c 'import json,sys; assert json.load(sys.stdin)["choices"][0]["message"]["content"] == "fixture"'
-}
-retry 35 infer || { echo 'LAN-forwarded inference never worked.' >&2; docker logs "$hub" 2>&1 | tail -20 >&2; exit 1; }
-printf 'LAN data plane served inference end to end with zero tailnet\n'
-
-# The dialed frame plane answers on the LAN too: control needs the frame
-# connection up before the admin grants the scope.
 enroll_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/enrollment.json")
-retry 90 hub_request "/admin/api/engine/enrollments/$enroll_id/control-scope" \
-  -X PUT -H 'Content-Type: application/json' -d '{"enabled":true}' >/dev/null
-hub_request /admin/api/hardware/control | python3 -c 'import json,sys; c=json.load(sys.stdin); assert len(c["targets"]) == 1 and c["targets"][0]["observedMode"] == "glm" and not c["targets"][0]["errorCode"], c' \
-  || { hub_request /admin/api/hardware/control | python3 -m json.tool >&2; exit 1; }
+configure_idle_engine hub-engine-daemon.service
+exercise_service_routes
 
 # Unenroll self-clears (spec 63): the daemon authenticates its stored token
 # against the retired row and deletes it locally instead of dialing forever.

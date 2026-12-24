@@ -1,6 +1,24 @@
 # Optional manual service control
 
-Use **one** host-local `config.json` ([schema](schema/config.schema.json)). Start from either the [dedicated GPU](templates/config.example.json) or [unified memory](templates/config.unified.example.json) example. All names, budgets and commands are illustrative. Point `HUB_ENGINE_SERVICES_CONFIG` at its absolute path and restart hub-engine-daemon. Unset preserves legacy modes. Monitor-only workers do not run commands. Set `HARDWARE_MEMORY_ARCHITECTURE=unified` on shared-memory machines as for existing monitoring.
+On an enrolled Linux, macOS or Windows inference host, give your LLM assistant the static [Engine
+Services Skill](../../server/engine/services/SKILL.md) as the daemon user. The
+Hub also serves it at `/engine/services/SKILL.md`, with the
+[schema](../../server/engine/services/config.schema.json) next to it. The Skill
+checks the existing host, asks which services to manage, and prepares one file at
+`$HOME/.config/rinca/engine-services.json` on Linux, or
+`$HOME/.hub-engine-daemon-desktop/engine-services.json` on macOS and Windows
+(use the private directory created by enrollment). The running daemon detects
+valid changes after outstanding service operations finish; no restart or
+re-enrollment is needed. Invalid updates leave the last valid configuration in place.
+
+For manual editing, use the [dedicated GPU](templates/config.example.json) or
+[unified memory](templates/config.unified.example.json) examples. Their names,
+budgets and commands are illustrative. An explicit absolute
+`HUB_ENGINE_SERVICES_CONFIG` overrides the default file. If neither exists,
+there is no service control menu. Legacy modes are not supported.
+Monitor-only workers ignore either file. Set
+`HARDWARE_MEMORY_ARCHITECTURE=unified` on shared-memory machines as for existing
+monitoring.
 
 Treat this file as executable code. Keep it in a trusted directory, writable only by the operator, and run the daemon unprivileged. Commands are local `/bin/sh -c` strings, never supplied by the Hub. Use a detached service or supervisor; start/stop must return 0 on success. `status` is a quick, read-only check: exit 0 running, 3 stopped, other unknown. `systemctl is-active` transitional and failed labels are distinguished. LLM start additionally waits for a nonempty `/v1/models`. Errors expose safe codes only. No service is started automatically.
 

@@ -276,7 +276,7 @@ describe('hardware selector helpers', () => {
 });
 
 describe('Hardware Monitor UI', () => {
-  it('shows the reported control catalog for an enrolled target in cards and list', async () => {
+  it('does not expose mode controls from an old daemon without a service panel', async () => {
     const id = 'engine-ef68f7cb-de2f-4020-9289-f572769ed79b';
     const device = { ...target('rebecca', 'Rebecca'), id };
     mocks.status.mockResolvedValue({ ...fleetStatus, targets: [device] });
@@ -285,10 +285,10 @@ describe('Hardware Monitor UI', () => {
       modes: ['basalt-comfyui', 'basalt', 'tensorfold', 'strata'].map(name => ({ id: name, label: name, compactLabel: name })) }] });
     render(<MemoryRouter><HardwareMonitor /></MemoryRouter>);
     const card = await screen.findByRole('article', { name: 'Rebecca device' });
-    await within(card).findByRole('button', { name: 'tensorfold' });
-    expect(within(card).getByRole('button', { name: 'basalt' })).toBeTruthy();
+    await waitFor(() => expect(mocks.control).toHaveBeenCalled());
+    expect(within(card).queryByRole('button', { name: /tensorfold|basalt/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'List' }));
-    expect(await screen.findByRole('button', { name: 'tensorfold' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /tensorfold|basalt/i })).toBeNull();
   });
 
   it('mints a profile-neutral command, shows the device-reported profile, and restores a failed revoke', async () => {

@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "headroom": {
+    "unifiedMiB": 256
+  },
+  "services": [
+    {
+      "id": "glm",
+      "name": "GLM fixture",
+      "isLlm": true,
+      "endpoint": "http://127.0.0.1:8080",
+      "commands": {
+        "start": "sudo /usr/bin/systemctl enable --now tensorfold-glm53.service",
+        "stop": "sudo /usr/bin/systemctl disable --now tensorfold-glm53.service",
+        "status": "systemctl is-active tensorfold-glm53.service"
+      }
+    },
+    {
+      "id": "dsv41",
+      "name": "DeepSeek fixture",
+      "isLlm": true,
+      "endpoint": "http://127.0.0.1:8081",
+      "commands": {
+        "start": "sudo /usr/bin/systemctl enable --now tensorfold-dsv41.service",
+        "stop": "sudo /usr/bin/systemctl disable --now tensorfold-dsv41.service",
+        "status": "systemctl is-active tensorfold-dsv41.service"
+      }
+    }
+  ]
+}

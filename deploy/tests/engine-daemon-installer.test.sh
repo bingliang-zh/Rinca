@@ -66,15 +66,12 @@ case "${0##*/}" in
       # An auth-off Hub has no admission to mint (404).
       printf 'FAIL: auth-off installer requested a tailnet key\n' >> "$HOME/tailnet-key.log"
       exit 22
-    elif [[ "$*" == *'/models'* ]]; then
+    elif [[ "$*" == *'/ready'* ]]; then
       [[ ${FAKE_READY:-0} == 1 ]] || exit 22
       token=$(<"$HOME/.hub-engine-daemon/data-token")
-      [[ "$*" == *"Authorization: Bearer $token"*"http://$FAKE_LAN:8192/models" ]]
+      [[ "$*" == *"Authorization: Bearer $token"*"http://$FAKE_LAN:8192/ready" ]]
       grep -q -- '--user enable --now hub-engine-daemon.service' "$HOME/systemctl.log"
       touch "$HOME/profile.ready"
-    elif [[ "$*" == *'/metrics'* ]]; then
-      [[ -f "$HOME/profile.ready" ]]
-      touch "$HOME/metrics.ready"
     else
       exit 1
     fi ;;
@@ -89,11 +86,6 @@ set -eu
 if [[ $1 == discover ]]; then
   [[ $HUB_ENGINE_HOST == spark ]]
   echo tensorfold-glm
-  exit 0
-fi
-if [[ $1 == probe-rebecca-control ]]; then
-  [[ $HARDWARE_CONTROL_ROLE == rebecca && -w $HARDWARE_CONTROL_STRATA_CONFIG && -n $HARDWARE_CONTROL_STATE_FILE ]]
-  echo 1
   exit 0
 fi
 [[ $1 == enroll ]]
@@ -125,14 +117,21 @@ for profile in rebecca spark; do
   mkdir -p "$HOME/Services/strata"
   touch "$HOME/Services/strata/strata-nvfp4-coexist.json"
   if [[ $profile == rebecca ]]; then
-    HUB_ENGINE_DEVICE_NAME= EXPECTED_DEVICE_NAME=actual-hostname run_without_terminal
+    HUB_ENGINE_DEVICE_NAME= EXPECTED_DEVICE_NAME=actual-hostname run_without_terminal > "$HOME/install.out"
+    tail -1 "$HOME/install.out" | grep -F 'https://hub.example.test/engine/services/SKILL.md'
+    tail -1 "$HOME/install.out" | grep -F "$HOME/.config/rinca/engine-services.json"
+    test ! -e "$HOME/.config/rinca/engine-services.json"
   else
-    HUB_ENGINE_DEVICE_NAME='Rack Spark' EXPECTED_DEVICE_NAME='Rack Spark' bash "$ROOT/server/engine/enroll.sh"
+    mkdir -p "$HOME/.config/rinca"
+    printf '%s\n' 'existing config' > "$HOME/.config/rinca/engine-services.json"
+    HUB_ENGINE_DEVICE_NAME='Rack Spark' EXPECTED_DEVICE_NAME='Rack Spark' bash "$ROOT/server/engine/enroll.sh" > "$HOME/install.out"
+    if grep -Fq '/engine/services/SKILL.md' "$HOME/install.out"; then exit 1; fi
+    grep -qx 'existing config' "$HOME/.config/rinca/engine-services.json"
   fi
   grep -qx "HUB_ENGINE_HOST=$profile" "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
   grep -qx 'HUB_ENGINE_BIND=192.168.7.30' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
   if [[ $profile == spark ]]; then
-    grep -qx 'HARDWARE_CONTROL_ROLE=spark-head' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
+    grep -qx 'HARDWARE_MEMORY_ARCHITECTURE=unified' "$HOME/.hub-engine-daemon/hub-engine-daemon.env"
   fi
   grep -q '"device_token"' "$HOME/.hub-engine-daemon/enrollment.json"
   test -f "$HOME/registered"
@@ -171,6 +170,7 @@ log=$(printf '%s\n' 2 spark 'Spark worker' | HUB_ENGINE_HOST= HUB_ENGINE_MONITOR
   python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
   bash -c 'bash -s < "$1"' _ "$ROOT/server/engine/enroll.sh")
 [[ "$log" == *'Monitor only (worker)'*'enrolled on the LAN as a monitor-only device'* ]]
+[[ "$log" != *'/engine/services/SKILL.md'* ]]
 [[ -f "$HOME/registered" && ! -e "$HOME/profile.ready" ]]
 
 # A pinned LAN address wins over route discovery.

@@ -274,15 +274,6 @@ describe('ComfyUI monitoring status copy', () => {
     expect(refreshDiscStyles).not.toContain('.hw-refresh-disc.is-error');
     expect(adminStyles).not.toContain('.hardware-coverage-banner');
     expect(hardwareStyles).toContain('.hw-temp');
-    // The mode switch stays visible while locked, and locked means grey, never the live accent.
-    const lockedSwitch = hardwareStyles.match(/\.hardware-mode-choice \.MuiToggleButton-root\.Mui-disabled \{([^}]+)\}/)?.[1] ?? '';
-    expect(lockedSwitch).toContain('color: var(--muted)');
-    const lockedSelected = hardwareStyles.match(/\.MuiToggleButton-root\.Mui-disabled\.Mui-selected \{([^}]+)\}/)?.[1] ?? '';
-    expect(lockedSelected).not.toContain('--accent');
-    // A single fixed box and divider, instead of MUI's overlapping borders that flicker.
-    expect(hardwareStyles).toMatch(/\.hardware-mode-control \{[^}]*border:1px solid var\(--border\);/);
-    expect(hardwareStyles).toMatch(/\.hardware-mode-choice \.MuiToggleButton-root \{[^}]*border: none !important;/);
-    expect(hardwareStyles).toMatch(/\.MuiToggleButton-root \+ \.MuiToggleButton-root \{ border-left: 1px solid var\(--border\) !important; }/);
     expect(adminStyles).not.toContain('.hardware-view-tabs');
     expect(comfyuiOperationsSource).not.toContain('Hardware Monitor');
     expect(comfyuiOperationsSource).not.toContain('Shared plugins');

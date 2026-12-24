@@ -93,6 +93,13 @@ finish_enrollment() {
   rm -f -- "$checkpoint" "$proof_file"
 }
 
+print_services_hint() {
+  local config="$HOME/.config/rinca/engine-services.json"
+  if [[ $monitor_only != 1 && ! -e $config && ! -L $config ]]; then
+    printf 'Service menu not configured: give your LLM assistant %s/engine/services/SKILL.md on this host to create %s.\n' "${HUB_ENGINE_HUB_URL%/}" "$config"
+  fi
+}
+
 if [[ ! -L $install_dir && -f $checkpoint && ! -L $checkpoint && ! -L $proof_file && -s $proof_file && -x $install_dir/hub-engine-daemon && ! -L $unit_path && -f $unit_path ]]; then
   {
     IFS= read -r previous_fingerprint && IFS= read -r profile && IFS= read -r monitor_only &&
@@ -102,6 +109,7 @@ if [[ ! -L $install_dir && -f $checkpoint && ! -L $checkpoint && ! -L $proof_fil
   systemctl --user enable --now hub-engine-daemon.service
   finish_enrollment
   printf 'hub-engine-daemon LAN enrollment completed.\n'
+  print_services_hint
   exit 0
 fi
 
@@ -122,30 +130,12 @@ if [[ -z "$profile" ]]; then
   prompt_on_terminal 'Device profile (rebecca or spark): ' profile \
     || fail 'Set HUB_ENGINE_HOST to rebecca or spark for non-interactive setup.'
 fi
-strata_config=${HUB_ENGINE_STRATA_CONFIG:-$HOME/Services/strata/strata-nvfp4-coexist.json}
 static_profile=${HUB_ENGINE_STATIC_PROFILE:-}
 case "$profile" in
-  rebecca)
-    # No config file is required at enrollment: the mode catalog lives in the
-    # modes file (HUB_ENGINE_MODES_FILE, optional), the Basalt facts follow
-    # the running engine, and the controller tolerates absent files.
-    role=rebecca; memory=host-only; breeze=1 ;;
-  spark)
-    role=spark-head; memory=unified; breeze=0
-    [[ $monitor_only == 1 ]] || command -v sudo >/dev/null || fail 'Spark control requires sudo.' ;;
+  rebecca) memory=host-only ;;
+  spark) memory=unified ;;
   *) fail 'Unsupported device profile. Choose rebecca or spark.' ;;
 esac
-
-allows_unattended_root_command() {
-  local policy
-  policy=$(LC_ALL=C sudo -n -k -ll "$@" 2>/dev/null) || return 1
-  # A short sudo -l success also covers password-required rules. Be
-  # conservative about other policy plugins and conflicting rule matches.
-  awk '/^Sudoers entry:/ { rules++ }
-       /^[[:space:]]+RunAsUsers: (root|ALL)$/ { root++ }
-       /^[[:space:]]+Options: !authenticate$/ { nopass++ }
-       END { exit !(rules == 1 && root == 1 && nopass == 1) }' <<<"$policy"
-}
 
 # The data plane is reachable on whichever network the deployment trusts:
 # an RFC 1918 address of this machine's LAN. The operator pins it with
@@ -177,7 +167,6 @@ if [[ $monitor_only != 1 ]]; then
     || fail 'No RFC 1918 LAN address for the data plane; set HUB_ENGINE_LAN_ADDRESS (an auth-off Hub trusts the LAN).'
 fi
 
-control_available=
 
 default_name=$(hostname -s) && [[ -n "$default_name" ]] || fail 'Unable to determine the hostname.'
 systemctl --user show-environment >/dev/null || fail 'A running systemd user manager is required.'
@@ -219,38 +208,7 @@ else
   mv -- "$install_dir/download" "$install_dir/hub-engine-daemon"
 fi
 chmod 0700 "$install_dir/hub-engine-daemon"
-# Probe local control capability with the fresh binary. The Spark probes check
-# the commands they need without using cached sudo authorization and never
-# change a mode during onboarding. The Hub enables mode control only when
-# the enrolled daemon reports the capability (spec 63).
-if [[ $monitor_only != 1 ]]; then
-  if [[ $profile == spark && -z $static_profile ]]; then
-    control_available=yes
-    for unit in tensorfold-glm53.service tensorfold-dsv41.service; do
-      if [[ $(systemctl show --property=LoadState --value "$unit") != loaded ]] \
-        || ! allows_unattended_root_command /usr/bin/systemctl enable --now "$unit" \
-        || ! allows_unattended_root_command /usr/bin/systemctl enable "$unit" \
-        || ! allows_unattended_root_command /usr/bin/systemctl disable --now "$unit"; then
-        control_available=
-        break
-      fi
-    done
-  fi
-  if [[ $profile == rebecca && -z $static_profile ]]; then
-    if breeze=$(HARDWARE_CONTROL_ROLE=rebecca HARDWARE_CONTROL_STATE_FILE="$install_dir/state/operation.json" \
-      HARDWARE_CONTROL_STRATA_CONFIG="$strata_config" "$install_dir/hub-engine-daemon" probe-rebecca-control); then
-      control_available=yes
-    else
-      breeze=0
-      printf 'Continuing without mode control; the probe above explains what is missing.\n' >&2
-    fi
-  fi
-  if [[ -z $control_available && -z $static_profile ]]; then
-    static_profile=$(HUB_ENGINE_HOST="$profile" "$install_dir/hub-engine-daemon" discover) \
-      || fail 'No usable inference engine found. For a worker, retry the same command and choose Monitor only.'
-  fi
-  [[ -z $static_profile || $static_profile =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fail 'Invalid static inference profile.'
-fi
+[[ -z $static_profile || $static_profile =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || fail 'Invalid static inference profile.'
 data_plane=${lan_address:+"http://$lan_address:8192"}
 data_token=$(openssl rand -hex 32)
 printf '%s\n' "$data_token" > "$install_dir/data-token"
@@ -272,12 +230,6 @@ HUB_ENGINE_BIND=${lan_address:-127.0.0.1}
 HUB_ENGINE_HUB_URL=$HUB_ENGINE_HUB_URL
 HUB_ENGINE_TOKEN_FILE=$install_dir/data-token
 HUB_ENGINE_ENROLL_STATE_FILE=$install_dir/enrollment.json
-HARDWARE_CONTROL_ROLE=$role
-HARDWARE_CONTROL_STATE_FILE=$install_dir/state/operation.json
-HARDWARE_CONTROL_STRATA_CONFIG=$strata_config
-HARDWARE_CONTROL_BASALT_CONFIG=${HUB_ENGINE_BASALT_CONFIG:-$HOME/Services/basalt/basalt_config.json}
-HARDWARE_CONTROL_MODES_FILE=${HUB_ENGINE_MODES_FILE:-$install_dir/modes.json}
-HARDWARE_CONTROL_MANAGE_BREEZE_TTS=$breeze
 HARDWARE_MEMORY_ARCHITECTURE=$memory
 ENV
 
@@ -301,16 +253,14 @@ UNIT
 systemctl --user daemon-reload
 systemctl --user enable --now hub-engine-daemon.service
 
-# Confirm the exact inference credential works and the engine profile is ready
-# before spending a single-use token or creating any Hub records. Monitor-only
-# devices serve no data plane, so there is nothing to probe locally.
+# Verify the authenticated listener before redeem, even on a new host where
+# no service has been configured or started yet.
 ready=1
 if [[ $monitor_only != 1 ]]; then
   ready=0
   for ((attempt=0; attempt<30; attempt++)); do
     if curl --noproxy '*' -fsS --max-time 2 -H "Authorization: Bearer $data_token" \
-      "$data_plane/models" >/dev/null 2>&1 \
-      && curl --noproxy '*' -fsS --max-time 2 -H "Authorization: Bearer $data_token" "$data_plane/metrics" >/dev/null 2>&1; then
+      "$data_plane/ready" >/dev/null 2>&1; then
       ready=1
       break
     fi
@@ -319,7 +269,7 @@ if [[ $monitor_only != 1 ]]; then
 fi
 if [[ "$ready" != 1 ]]; then
   journalctl --user -u hub-engine-daemon -n 20 --no-pager >&2 || true
-  fail 'The hub-engine-daemon listener or engine profile did not become ready; enrollment was not submitted.'
+  fail 'The hub-engine-daemon listener did not become ready; enrollment was not submitted.'
 fi
 
 # Do not remove the installation after submitting the redeem: the Hub may
@@ -334,6 +284,4 @@ if [[ $monitor_only == 1 ]]; then
 else
   printf 'hub-engine-daemon is enrolled and running on %s.\n' "$data_plane"
 fi
-if [[ -n $control_available ]]; then
-  printf 'Mode control is available once the daemon connects to the Hub.\n'
-fi
+print_services_hint

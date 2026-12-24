@@ -17,7 +17,7 @@ import { historyRouter } from './historyRoutes';
 import { workspaceRouter } from './workspaceRoutes';
 import { fleetDeviceRouter, fleetPublicDeviceRouter, fleetDeviceAuth } from './fleetDevices';
 import { fleetConfirmEnrollmentHandler, fleetEnrollHandler, fleetEnrollTailnetKeyHandler, fleetEnrollmentsRouter } from './fleetEnrollments';
-import { engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineBinaryHandler, engineTailnetKeyHandler } from './engineEnroll';
+import { engineEnrollmentStatusHandler, engineEnrollHandler, engineEnrollScriptHandler, engineServicesDocsHandler, engineBinaryHandler, engineTailnetKeyHandler } from './engineEnroll';
 import { startTailnetNodeRetirementWorker } from './engineHeadscale';
 import { closeFleetWebSockets, registerFleetWebSocketUpgrade } from './fleetWebsocket';
 import { assertNetworkModeConfig, deviceNetworkGate, hubDeviceIngressServer, hubNetworkMode } from './networkMode';
@@ -209,6 +209,7 @@ app.use(adminSessionMiddleware);
 
 app.post(paths.engineEnroll, engineEnrollHandler);
 app.get(paths.engineEnrollSh, engineEnrollScriptHandler);
+app.get(paths.engineServicesDocs, engineServicesDocsHandler);
 app.get(paths.engineBinary, engineBinaryHandler);
 // Post-redeem device polls obey the mode binding (spec 63): only the
 // bootstrap surface above stays plain-reachable in both modes.

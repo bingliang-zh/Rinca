@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/bingliang-zh/Rinca/internal/privatefs"
 	pb "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 	"github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
@@ -50,12 +52,38 @@ func (b budget) message() *pb.MemoryBudget {
 	return &pb.MemoryBudget{RamMiB: b["ramMiB"], VramMiB: b["vramMiB"], UnifiedMiB: b["unifiedMiB"]}
 }
 
+func servicesWatchPath() string {
+	if path := os.Getenv("HUB_ENGINE_SERVICES_CONFIG"); path != "" {
+		return path
+	}
+	if runtime.GOOS != "linux" {
+		return ""
+	}
+	return privatefs.UserPath(".config/rinca/engine-services.json")
+}
+
+func existingServicesConfig(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	if _, err := os.Lstat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil
+		}
+		return "", err
+	}
+	return path, nil
+}
+
 func readServices(path string, unified bool) (servicesConfig, error) {
 	if !filepath.IsAbs(path) {
 		return servicesConfig{}, errors.New("expected absolute services config path")
 	}
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || !trustedServiceConfig(path, info) || info.Size() > 1<<20 {
+	if err != nil {
+		return servicesConfig{}, err
+	}
+	if !info.Mode().IsRegular() || !trustedServiceConfig(path, info) || info.Size() > 1<<20 {
 		return servicesConfig{}, errors.New("services config must be a regular file not writable by group or others")
 	}
 	data, err := os.ReadFile(path)

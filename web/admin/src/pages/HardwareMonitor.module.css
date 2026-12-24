@@ -1,18 +1,4 @@
-.root { display:contents; }.root :global(.hardware-monitor) { display:flex; flex-direction:column; gap:12px; }.root :global(.hardware-mode-switch-wrap) { display:inline-flex; align-items:center; gap:3px; }.root :global(.hardware-mode-control) { position:relative; display:inline-flex; flex-shrink:0; border:1px solid var(--border); background:var(--bg); }.root :global(.hardware-mode-progress) { position:absolute; inset:0; margin:auto; z-index:1; pointer-events:none; color:var(--muted-hi); }.root :global(.hardware-mode-choice .MuiToggleButton-root) {
-  min-width: 64px;
-  padding: 4px 7px;
-  border: none !important;
-  margin: 0 !important;
-  border-radius: 0;
-  color: var(--muted-hi);
-  background: transparent;
-  font-family: var(--mono);
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 1.2;
-  text-transform: none;
-  white-space: nowrap;
-}.root :global(.hardware-mode-choice .MuiToggleButton-root + .MuiToggleButton-root) { border-left: 1px solid var(--border) !important; }.root :global(.hardware-mode-choice .MuiToggleButton-root:hover:not(.Mui-disabled)) { color: var(--text); background: var(--panel-hi); }.root :global(.hardware-mode-choice .MuiToggleButton-root.Mui-selected) { color: var(--accent); background: var(--accent-soft); }.root :global(.hardware-mode-choice .MuiToggleButton-root:focus-visible) { outline: 1px solid var(--accent); outline-offset: -3px; }.root :global(.hardware-mode-choice .MuiToggleButton-root.Mui-disabled) { color: var(--muted); background: transparent; }.root :global(.hardware-mode-choice .MuiToggleButton-root.Mui-disabled.Mui-selected) { color: var(--muted-hi); background: var(--panel-hi); }.root :global(.hardware-selector-bar) { display:flex; align-items:flex-end; justify-content:flex-start; flex-wrap:wrap; gap:8px; }.root :global(.hardware-selector-bar label) {
+.root { display:contents; }.root :global(.hardware-monitor) { display:flex; flex-direction:column; gap:12px; }.root :global(.hardware-selector-bar) { display:flex; align-items:flex-end; justify-content:flex-start; flex-wrap:wrap; gap:8px; }.root :global(.hardware-selector-bar label) {
   display:grid;
   gap:4px;
   color:var(--muted);
