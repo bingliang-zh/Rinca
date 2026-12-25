@@ -171,8 +171,7 @@ user ask, and ask when the request is ambiguous:
 - **Flow A — preview candidate (default for publishing `ai-preview`):**
   prerelease version only
   (`<candidate>-preview.<UTC-YYYYMMDD>.<random-lowercase-hex>`), no
-  changelog entry, no Git tag, preview data refreshed from production by
-  default.
+  changelog entry, no Git tag, preserve Preview data by default.
 - **Flow B — formal release (explicit production deployment or release request):**
   finalize the version, add the changelog
   entry, create the annotated tag, validate preview at the tag, then
@@ -238,14 +237,14 @@ complete this sequence end to end:
 
 This workflow is flow A of the [Release Flow Gate](#release-flow-gate).
 The plan states the exact candidate version string and the data-refresh
-decision (refresh from production by default); the final Preview pre-state
+decision (keep Preview data by default); the final Preview pre-state
 is checked automatically after candidate preparation.
 
 Deployment is scripted: `deploy/scripts/deploy-preview.sh` (tests:
 `deploy/tests/deploy-scripts.test.sh`) prints the plan without prompting,
 enforces the automatic pre-state check, deploys the
-exact pushed candidate commit, refreshes preview data from production
-(unless explicitly `--data-refresh keep`), and supports `--rollback`. The
+exact pushed candidate commit, preserves Preview data
+(unless explicitly `--data-refresh auto`), and supports `--rollback`. The
 `deploy-ai-proxy-hub` skill (`.codex/skill/deploy-ai-proxy-hub/SKILL.md`)
 maps user intent to script arguments; do not hand-write the ssh/cp
 sequence.

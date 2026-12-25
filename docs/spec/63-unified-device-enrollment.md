@@ -147,6 +147,16 @@ Consequences of the binding:
   make a request count as a tailnet arrival for the mode gate. The gate
   itself is the arrival network — the device-surface listener bound to the
   dial address, or a tailnet source address — never a header.
+- A managed enrollment without an explicit address override can also advertise
+  `dial_peer` (the stable Hub ingress name and configured Hub tag). Engine and
+  Fleet keep this hint alongside `dial_url`. For each new device-plane TCP
+  connection, resolve the peer within the pairing's authenticated Tailnet map,
+  requiring both exact name and tag and one unambiguous online IPv4 address.
+  Retain the published port. No OS DNS, public bootstrap fallback, cross-pairing
+  search or selection by tag alone. Missing/ambiguous membership means retry.
+  Older records and operator-pinned addresses retain literal-IP behavior;
+  upgrade and re-enroll legacy clients before changing the ingress IP. Ordinary
+  application upgrades do not rotate the ingress and need no re-enrollment.
 - One daemon or gateway holds one embedded tailnet node per auth-on Hub
   pairing under that pairing's private state directory — its own identity,
   joined with the Hub-issued tagged PreAuthKey, logged out at unenroll.

@@ -192,10 +192,13 @@ docker run -d --name "$hub" --network "$lab" --network-alias compat-hub.test --u
     node /lab-fixtures/tls-proxy.cjs & exec node --disable-warning=ExperimentalWarning dist/server.js' >/dev/null
 # The device surface must exist at the dial address before any redeem can
 # publish it, so the ingress node joins first.
-docker exec -d -e HUB_ENGINE_INSTANCE_ID_FILE=/lab-hub/hub-id \
-  -e HUB_INGRESS_STATE_DIR=/lab-state/ingress -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443 \
-  -e HUB_INGRESS_JOIN_KEY_FILE=/lab-hub/ingress-key -e HUB_INGRESS_UPSTREAM=127.0.0.1:4100 \
-  "$hub" bash -ec 'echo $$ > /lab-state/ingress.pid; exec /lab-public/hub-engine-daemon-linux-* hub-ingress'
+spawn_ingress_with_env() {
+  docker exec -d -e HUB_ENGINE_INSTANCE_ID_FILE=/lab-hub/hub-id \
+    -e HUB_INGRESS_STATE_DIR=/lab-state/ingress -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443 \
+    -e HUB_INGRESS_JOIN_KEY_FILE=/lab-hub/ingress-key -e HUB_INGRESS_UPSTREAM=127.0.0.1:4100 \
+    "$hub" bash -ec 'echo $$ > /lab-state/ingress.pid; exec /lab-public/hub-engine-daemon-linux-* hub-ingress'
+}
+spawn_ingress_with_env
 retry 40 hub_node_ready 2>/dev/null || { docker logs "$hub" | tail -30; docker logs "$hs" | tail -20; exit 1; }
 
 # The fleet device: systemd in a private cgroup namespace, real Node 22 + Pi
@@ -409,6 +412,14 @@ if ! retry 30 fleet_sessions; then
   exit 1
 fi
 printf 'Restart rejoined the same embedded node: %s\n' "$(<"$work/sessions.json")"
+
+source "$ROOT/e2e/devices/rotate-lab-ingress.sh"
+journal_mark
+rotate_lab_ingress
+retry 45 journal_has 'hub connected'
+retry 30 fleet_sessions
+fleet_node_count 1
+echo 'Fleet session recovered after Hub ingress replacement without re-enrollment'
 
 # Unenroll retires everything: the row, the live connection, the tailnet node
 # (gracefully — the retired node count is proven below), and the local

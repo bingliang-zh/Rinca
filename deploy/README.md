@@ -32,9 +32,50 @@ session is needed.
    to infer a version and dispatch or reuse a build without a version prompt.
    To deploy a specific published build, pin `--candidate-commit SHA`,
    `--build-version VERSION` and `--artifact-run RUN_ID` instead. Use
-   `--data-refresh keep` to preserve Preview data. Nothing is built on the
+   `--data-refresh keep` (default) to preserve Preview data, or explicitly
+   opt into `--data-refresh auto` for allowlisted imports. Nothing is built on the
    deployment host, including during rollback. Production stable versions
    still require confirmation. See the [distribution contract](./SPEC.md#preview-build-and-distribution).
+
+## Application and Tailnet maintenance
+
+Normal upgrades keep the existing Hub ingress identity and do not restart
+Headscale. On Preview use `deploy-preview.sh` as above. It verifies the same
+online ingress ID, machine identity and IP before and after replacement. If
+an identity is missing or the control plane is offline, restore it first;
+never use re-enrollment or an implicit network reset to repair an upgrade.
+Existing peer-to-peer sessions do not need the Hub to forward traffic. Hub
+WebSockets can disconnect and reconnect during the application restart.
+
+For an existing installation **owned by the private Docker-host installer**:
+
+```bash
+bash deploy/scripts/deploy.sh --name rinca-local --plan
+bash deploy/scripts/deploy.sh --name rinca-local --recreate --plan
+bash deploy/scripts/deploy.sh --name rinca-demo --rotate-node --plan
+bash deploy/scripts/deploy.sh --name rinca-demo --clean-install --plan
+```
+
+- `--recreate` uses the installed images and replaces only Hub and Pi.
+- `--rotate-node` is a maintenance operation, not a routine upgrade. It keeps
+  the Hub instance ID, stops the Hub, replaces its embedded ingress, checks
+  the replacement and only then retires the pinned previous node. This can
+  briefly interrupt Hub requests. Before rotating, ensure Engine and Fleet
+  clients have the new `dial_peer` enrollment metadata. Older clients and
+  explicit IP overrides cannot automatically follow a changed IP. Do not
+  rotate if those clients cannot be migrated.
+- `--clean-install` archives existing data and resets the instance, including
+  its own managed Headscale store, sessions and Pi workspace. It retains the
+  fixed domain configuration and existing admin login. Devices must enroll
+  again. Both maintenance operations require `--confirm-instance NAME` in
+  place of `--plan`, and reject external Headscale or custom mounts. Managed
+  reset targets the standard `headscale/data/db.sqlite` layout with one local
+  Headscale user. Its new management key must be renewed before 90 days.
+- Backups are private. For an online control plane restore `headscale.sqlite`
+  alongside `service.tar.gz` as `headscale/data/db.sqlite` with Headscale
+  stopped and no stale WAL/SHM. A reset backs up the stopped control plane
+  inside the archive. Never restore a retired node over a live replacement.
+- Local flags do not adopt or bypass public Preview or production release gates.
 
 ## Private local installation
 
