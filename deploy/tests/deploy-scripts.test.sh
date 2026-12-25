@@ -1211,14 +1211,18 @@ SH
     { printf 'cat <<PAYLOAD\n'; cat "$up_payload"; printf 'PAYLOAD\n'; } |
       PREVIEW_DIR="$compose_root" SERVICE_ROOT="$compose_root" DEPLOY_ID=test \
       DEPLOY_BUNDLE_FLAG=1 CANDIDATE_VERSION=test LIGHT_HUB_ONLY=0 \
-      ALLOW_MISSING_CONTROL=0 ENGINE_LINK=0 PREVIEW_URL=https://preview.example.test PI_CHECK_SNIPPET=: bash -eu |
+      ALLOW_MISSING_CONTROL=0 ENGINE_LINK=0 ENGINE_BEFORE='' PREVIEW_URL=https://preview.example.test PI_CHECK_SNIPPET=: bash -eu |
       PATH="$compose_root/bin:$PATH" COMPOSE_TEST_ARGS="$compose_args" bash 2>&1
   )" || compose_status=$?
   if [[ $compose_status -ne 23 ]]; then
     printf 'Expected Docker startup stub to stop the remote payload; got %s:\n%s\n' "$compose_status" "$compose_output" >&2
     exit 1
   fi
-  [[ "$(cat "$compose_args")" == 'compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml up -d --no-build --pull never' ]]
+  local expected='compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml up -d --no-build --pull never --no-deps ai-proxy-hub pi-agent'
+  if [[ "$(cat "$compose_args")" != "$expected" ]]; then
+    echo "Preview must update only Hub and Pi; expected: $expected; got: $(cat "$compose_args")" >&2
+    return 1
+  fi
   local deploy_payload="$TMP_ROOT/deploy-preview-deploy-payload.sh"
   awk '
     /^cat > "\$DEPLOY_FILE" <<DEPLO$/ { in_deploy = 1; next }
@@ -1310,7 +1314,7 @@ SH
   [[ $rc -eq 0 ]]
   grep -Eq 'version estimate +: v0\.2\.5 \+ minor -> 0\.3\.0 .*1 feat' <<<"$out"
   grep -Eq 'candidate version +: 0\.3\.0-preview\.[0-9]{8}\.[0-9a-f]{8}' <<<"$out"
-  grep -q 'preserve Preview database, identity, Fleet and local files' <<<"$out"
+  grep -q 'keep current preview server/data' <<<"$out"
   [[ "$(git -C "$ws" rev-parse main)" == "$DP_SHA_B" ]]
   [[ -z "$(git -C "$ws" status --porcelain)" ]]
   [[ "$(cut -f1 <<<"$(git -C "$ws" ls-remote origin refs/heads/main)")" == "$DP_SHA_C" ]]
@@ -1360,7 +1364,7 @@ SH
   grep -q 'change scope.*hub-only.*Pi/workspaces remain running' <<<"$out"
   grep -q 'container actions.*replace ai-proxy-hub only' <<<"$out"
   rc=0; err_file="$root/light-data.err"
-  "$script" --candidate-commit "$DP_SHA_B" --light --dry-run --repo-dir "$ws" \
+  "$script" --candidate-commit "$DP_SHA_B" --light --data-refresh auto --dry-run --repo-dir "$ws" \
     "${common[@]}" >"$root/light-data.out" 2>"$err_file" || rc=$?
   [[ $rc -eq 2 ]]
   grep -q -- '--light requires --data-refresh keep' "$err_file"

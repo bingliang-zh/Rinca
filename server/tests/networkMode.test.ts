@@ -350,6 +350,7 @@ describe('device surface and redeem over HTTP (mode binding end to end)', () => 
     const body = await response.json() as { device_token: string; dial_url: string };
     expect(body.device_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(body.dial_url).toBe('http://100.64.9.9');
+    expect(body).toMatchObject({ dial_peer: { name: `compat-${hubInstanceIdentity()}`, tag: 'tag:hub' } });
     const { confirmFleetDevice } = await import('./helpers/confirmFleetDevice');
     expect((await confirmFleetDevice(baseUrl, body.device_token)).status).toBe(403);
     expect(getDb().prepare('SELECT used_at FROM fleet_enrollments').get()).toEqual({ used_at: null });

@@ -16,7 +16,7 @@ import { syncTailnetPolicy, syncTailnetPolicyAfterChange } from './tailnetPolicy
 import { isTailnetIpv4 } from './tailnet';
 import { openAdmission, sealAdmission } from './engineAdmission';
 import { DEVICE_ENROLLMENT_TTL_MS, engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, revokeAdmissionKey } from './engineHeadscale';
-import { hubNetworkMode, resolveHubDialUrl } from './networkMode';
+import { dialPeerHint, hubNetworkMode, resolveHubDialUrl } from './networkMode';
 import { FLEET_PROTOCOL_VERSION } from './fleetTransports';
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -249,7 +249,7 @@ export async function fleetEnrollHandler(req: Request, res: Response) {
   });
   if (error) { res.status(error.status).json({ error: error.error }); return; }
   if (!pending) notifyFleetNotice(ownerKeyId, { kind: 'devices' });
-  res.json(dialUrl ? { device_token: deviceToken, dial_url: dialUrl } : { device_token: deviceToken });
+  res.json(dialUrl ? { device_token: deviceToken, dial_url: dialUrl, ...dialPeerHint() } : { device_token: deviceToken });
 }
 
 function enrollmentTransaction<T>(run: (db: ReturnType<typeof getDb>) => T): T {

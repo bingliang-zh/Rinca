@@ -39,7 +39,7 @@ VERSION_BASE_TAG=""
 VERSION_BUMP_INFERRED=""
 VERSION_STABLE_ESTIMATE=""
 VERSION_EVIDENCE=""
-DATA_REFRESH="auto"
+DATA_REFRESH="keep"
 PI_AGENT_TOKEN=""
 PI_SEARXNG_BUNDLE="auto"
 PI_SEARXNG_URL=""
@@ -90,7 +90,7 @@ Options:
   --dry-run                same as --up-to plan: print the plan, change nothing
   --data-refresh auto|keep refresh allowlisted Preview catalog keys from production
                            (verified snapshot + migrate + selective import), or keep
-                           all Preview configuration (default: auto)
+                           all Preview configuration (default: keep)
   --light                  update only affected
                            Compose services; requires a fast-forward + keep data
   --pi-agent-token <hex>   32-byte random token for the required Pi capability
@@ -729,6 +729,7 @@ DEPLOY_TS="$(date -u +%Y%m%dT%H%M%SZ)"
 DEPLOY_ID="$DEPLOY_TS-$$"
 ENGINE_INSTALLER_STAGE=".engine-installers.$DEPLOY_ID"
 ENGINE_LINK=0
+ENGINE_BEFORE=''
 if [[ $SKIP_DOCKER -eq 0 ]]; then
   ENGINE_FILE="$(tmp_payload)"
   {
@@ -741,6 +742,8 @@ if [[ $SKIP_DOCKER -eq 0 ]]; then
   printf '%s\n' "$ENGINE_PROBE"
   ENGINE_LINK="$(printf '%s\n' "$ENGINE_PROBE" | awk '/^@ENGINE_LINK /{print $2}')"
   [[ $ENGINE_LINK == 0 || $ENGINE_LINK == 1 ]] || die 'invalid Preview engine-daemon preflight result'
+  ENGINE_BEFORE=$(awk '/^@INGRESS /{print $2}' <<< "$ENGINE_PROBE")
+  [[ -z $ENGINE_BEFORE || $ENGINE_BEFORE =~ ^[0-9a-f]{64}$ ]] || die 'invalid Preview ingress fingerprint'
   if [[ $ENGINE_LINK == 1 ]]; then
     (cd "$ARTIFACTS" && COPYFILE_DISABLE=1 tar -cf - SHA256SUMS RAW_SHA256SUMS revision manifest.json \
       hub-engine-daemon-{linux,darwin}-{amd64,arm64}.gz hub-engine-daemon-windows-{amd64,arm64}.exe.gz) \
@@ -917,7 +920,7 @@ if [[ -f server/data/hub.db ]]; then
   fi
 fi
 if [[ "\$ENGINE_LINK" == 1 ]]; then
-  timed_phase preview.engine.prepare bash deploy/scripts/preview-engine-tailnet.sh prepare "\$PREVIEW_URL" "\$ENGINE_INSTALLER_STAGE" "\$SHA"
+  timed_phase preview.engine.prepare bash deploy/scripts/preview-engine-tailnet.sh prepare "\$PREVIEW_URL" "\$ENGINE_INSTALLER_STAGE" "\$SHA" '$ENGINE_BEFORE'
 fi
 DEPLO
 timed remote.data_refresh run_remote "$DEPLOY_FILE"
@@ -969,7 +972,9 @@ echo "== compose up -d =="
 if [[ "\$LIGHT_HUB_ONLY" == "1" ]]; then
   timed_phase preview.compose.up.hub-only docker compose "\${CF[@]}" up -d --no-build --pull never --no-deps ai-proxy-hub
 else
-  timed_phase preview.compose.up docker compose "\${CF[@]}" up -d --no-build --pull never
+  # Headscale was verified independently. Rolling the application must not
+  # recreate it or any other dependency in the environment.
+  timed_phase preview.compose.up docker compose "\${CF[@]}" up -d --no-build --pull never --no-deps ai-proxy-hub pi-agent
 fi
 echo "== compose ps =="
 docker compose "\${CF[@]}" ps
@@ -1014,7 +1019,7 @@ check_hardware_control() {
 }
 timed_phase preview.hardware.control check_hardware_control
 if [[ "\$ENGINE_LINK" == 1 ]]; then
-  timed_phase preview.engine.verify bash deploy/scripts/preview-engine-tailnet.sh verify "\$PREVIEW_URL"
+  timed_phase preview.engine.verify bash deploy/scripts/preview-engine-tailnet.sh verify "\$PREVIEW_URL" '$ENGINE_BEFORE'
 fi
 UPLO
   timed remote.compose_start run_remote "$UP_FILE"

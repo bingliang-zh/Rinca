@@ -398,6 +398,7 @@ it('issues one private Headscale key per admission, binds enrollment to its node
       const issued = await accepted.json() as { device_token: string; dial_url: string };
       expect(issued.device_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
       expect(issued.dial_url).toBe('http://100.64.0.5');
+      expect(issued).toMatchObject({ dial_peer: { name: `compat-${hubId}`, tag: 'tag:preview-hub' } });
       // Auth-on redeems seal the token to the continuation holder: a lost
       // reply replays the same device token and dial address (spec 63).
       expect((await redeem({}, proof)).status).toBe(401);

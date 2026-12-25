@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bingliang-zh/Rinca/internal/enginetailnet"
 	"github.com/bingliang-zh/Rinca/internal/privatefs"
 )
 
@@ -73,7 +74,8 @@ type enrollState struct {
 	// transports, connect, status — goes to this address, never to the public
 	// bootstrap URL; a tailnet outage means backoff, never downgrade. auth-off
 	// publishes nothing and requests keep using the bootstrap URL.
-	DialURL string `json:"dial_url,omitempty"`
+	DialURL  string                  `json:"dial_url,omitempty"`
+	DialPeer *enginetailnet.DialPeer `json:"dial_peer,omitempty"`
 }
 
 // effectiveHubURL is the single address all post-enrollment device requests

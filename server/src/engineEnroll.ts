@@ -10,7 +10,7 @@ import { engineEndpointId } from './engineEndpointId';
 import { engineInstanceConfig, hubInstanceIdentity } from './engineInstance';
 import { continuationHash, openAdmission, sealAdmission, verifiesContinuation } from './engineAdmission';
 import { engineHardwareControlReady } from './engineHardwareFrames';
-import { hubNetworkMode, resolveHubDialUrl } from './networkMode';
+import { dialPeerHint, hubNetworkMode, resolveHubDialUrl } from './networkMode';
 import { syncTailnetPolicyAfterChange } from './tailnetPolicySync';
 import { DEVICE_ENROLLMENT_TTL_MS, engineHeadscaleConfig, admissionKeyNodeAddresses, admissionKeyOwnsAddress, expireAdmissionKey, issueAdmissionKey, retireDeviceNode, revokeAdmissionKey, type EngineHeadscaleConfig } from './engineHeadscale';
 
@@ -317,7 +317,7 @@ export async function engineEnrollHandler(req: Request, res: Response) {
     if (hubNetworkMode() === 'auth-on' && !replayDial) {
       res.status(503).json({ error: 'hub_dial_address_unavailable' }); return;
     }
-    res.json(replayDial ? { device_token: replayed, dial_url: replayDial } : { device_token: replayed });
+    res.json(replayDial ? { device_token: replayed, dial_url: replayDial, ...dialPeerHint() } : { device_token: replayed });
     return;
   }
   const pending = pendingEnrollment(token);
@@ -474,7 +474,7 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   publishEnrollments();
   await syncTailnetPolicyAfterChange();
   res.setHeader('Cache-Control', 'no-store');
-  res.json(hubDialAddress ? { device_token: deviceToken, dial_url: hubDialAddress } : { device_token: deviceToken });
+  res.json(hubDialAddress ? { device_token: deviceToken, dial_url: hubDialAddress, ...dialPeerHint() } : { device_token: deviceToken });
 }
 
 export function engineEnrollmentStatusHandler(req: Request, res: Response) {

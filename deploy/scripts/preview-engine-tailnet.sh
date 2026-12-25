@@ -33,6 +33,23 @@ headscale=${headscale:-"$hub-headscale"}
 [[ $headscale =~ ^[a-zA-Z0-9_.-]+$ && $headscale == *preview* && $headscale != "$hub" ]] \
   || fail 'a Preview-only Headscale container is required for first admission'
 
+ingress_fingerprint() {
+  [[ -s $data/hub-instance-id && -s $ingress_state/tailscaled.state ]] ||
+    fail 'missing persisted Hub ingress; restore the instance before upgrading'
+  docker exec "$headscale" headscale nodes list -o json | python3 -c '
+import hashlib,ipaddress,json,re,sys
+identity,tag=sys.argv[1:]
+if not re.fullmatch(r"[0-9a-f-]{36}",identity): sys.exit("invalid Hub instance ID")
+rows=[n for n in json.load(sys.stdin) if n.get("name")=="compat-"+identity and n.get("online") and tag in (n.get("tags") or [])]
+if len(rows)!=1: sys.exit("expected one online Preview ingress")
+n=rows[0]
+ips=[a for a in n.get("ip_addresses",[]) if ipaddress.ip_address(a) in ipaddress.ip_network("100.64.0.0/10")]
+if len(ips)!=1 or not n.get("id") or not n.get("machine_key"): sys.exit("invalid ingress node identity")
+print(hashlib.sha256(json.dumps([identity,n["id"],n["machine_key"],ips]).encode()).hexdigest())
+' "$(<"$data/hub-instance-id")" "${ingress_tag:-tag:preview-hub}"
+}
+ingress_tag=$(value HUB_HEADSCALE_HUB_TAG)
+
 preflight() {
   curl --proto '=https' -fsS --max-time 12 "$login/key?v=130" \
     | python3 -c 'import json,sys; assert json.load(sys.stdin).get("publicKey")' \
@@ -46,7 +63,11 @@ preflight() {
       if (!r.ok) process.exitCode=1;
     })().catch(() => { process.exitCode=1; });' "$api" "$manage" \
     || fail 'Preview cannot reach its configured private Headscale management API'
-  if [[ ! -s "$data/hub-link-state/tailscaled.state" && ! -s $key ]]; then
+  if [[ -n $(value HUB_DEVICE_LISTEN_PORT) ]]; then
+    local before
+    before=$(ingress_fingerprint) || fail 'cannot verify current Preview ingress; no replacement attempted'
+    echo "@INGRESS $before"
+  elif [[ ! -s "$data/hub-link-state/tailscaled.state" && ! -s $key ]]; then
     local actual
     # Inspect the same Headscale over the former Hub private API and over
     # the configured container CLI. Match the existing node inventory
@@ -89,6 +110,9 @@ prepare() {
   local stage=${3:?missing artifact stage} expected=${4:?missing revision}
   [[ $stage =~ ^\.engine-installers\.[0-9]{8}T[0-9]{6}Z-[0-9]+$ && $expected =~ ^[a-f0-9]{40}$ ]] || fail 'invalid artifact stage'
   local src="$stage" file
+  if [[ -n ${5:-} ]]; then
+    [[ -s $data/hub-instance-id && -s $ingress_state/tailscaled.state ]] || fail 'ingress state disappeared during upgrade; refusing to issue a new admission'
+  fi
   [[ $(<"$src/revision") == "$expected" && $(git rev-parse HEAD) == "$expected" ]] || fail 'installer build revision does not match Preview'
   (cd "$src" && sha256sum --strict -c SHA256SUMS RAW_SHA256SUMS) || fail 'installer checksum verification failed'
   install -d -m 0700 "$data" "$runtime"
@@ -103,7 +127,9 @@ prepare() {
     printf 'Preview installer %s: %s raw -> %s gzip\n' "$file" \
       "$(wc -c < "$data/$file" | tr -d ' ')" "$(wc -c < "$data/$file.gz" | tr -d ' ')"
   done
-  if [[ ! -s "$data/hub-link-state/tailscaled.state" && ! -s $key ]]; then
+  if [[ -n $(value HUB_DEVICE_LISTEN_PORT) ]]; then
+    echo 'Preview engine daemon: the ingress carries the link; no separate admission'
+  elif [[ ! -s "$data/hub-link-state/tailscaled.state" && ! -s $key ]]; then
     local user tag staged_key
     user=$(value HUB_ENGINE_LINK_HUB_USER_ID)
     user=${user:-$(value HUB_HEADSCALE_USER_ID)}
@@ -125,7 +151,7 @@ prepare() {
   # Hub's one and only tailnet node (the loopback link rides the same node),
   # so the ingress node needs its own single admission on the Hub tag.
   if [[ -n $(value HUB_DEVICE_LISTEN_PORT) ]]; then
-    if [[ ! -s "$ingress_state/tailscaled.state" && ! -s $ingress_key ]]; then
+    if [[ -z ${5:-} && ! -s "$ingress_state/tailscaled.state" && ! -s $ingress_key ]]; then
       local iuser itag
       iuser=$(value HUB_ENGINE_LINK_HUB_USER_ID)
       iuser=${iuser:-$(value HUB_HEADSCALE_USER_ID)}
@@ -156,17 +182,13 @@ verify() {
   # The Hub's ingress and engine-data link share one embedded node. The old
   # probe expected a synthetic /ready route that the pinned TCP proxy does
   # not expose; verify the actual joined Headscale node instead.
-  local hub_id
-  hub_id=$(<"$data/hub-instance-id")
-  docker exec "$headscale" headscale nodes list -o json | python3 -c '
-import json,re,sys
-hub_id=sys.argv[1]
-nodes=json.load(sys.stdin)
-expected="compat-"+hub_id
-matches=[n for n in nodes if n.get("name")==expected and "tag:preview-hub" in (n.get("tags") or [])
-         and n.get("online") and any(re.fullmatch(r"100\.64\.\d+\.\d+", a) for a in n.get("ip_addresses", []))]
-assert len(matches)==1, "Hub ingress node is not online in Preview Headscale"
-' "$hub_id" || fail 'the Hub ingress node did not join the configured Headscale'
+  local expected=${1:-} current='' i
+  for i in {1..20}; do
+    if current=$(ingress_fingerprint 2>/dev/null); then break; fi
+    sleep 2
+  done
+  [[ $current =~ ^[0-9a-f]{64}$ ]] || fail 'the ingress did not rejoin the Preview Headscale'
+  [[ -z $expected || $current == "$expected" ]] || fail 'Preview ingress identity or IP changed during deployment'
   rm -f -- "$key"
   docker exec -i "$hub" node - "$preview_url" <<'JS'
 const assert = require('node:assert/strict');
@@ -203,6 +225,6 @@ JS
 case "$phase" in
   preflight) preflight ;;
   prepare) prepare "$@" ;;
-  verify) verify ;;
+  verify) verify "${3:-}" ;;
   *) fail 'unknown deployment phase' ;;
 esac
