@@ -446,10 +446,10 @@ same release tag is deployed to production.
 This section nails down the release flows for the two public instances.
 Every publish must follow the selected flow and pass its applicable gate
 reviews. An explicit deployment request preauthorizes deployment to the
-requested instance(s). Review gates are internal by default, except that every
-Preview candidate requires presenting the Git-derived version estimate and
-waiting for the user's version confirmation before candidate mutation. The
-mechanical steps stay with the Deployment Scenarios and the script contracts
+requested instance(s). Preview picks and reports its Git-derived version
+without manual confirmation. For production, present the exact proposed
+stable version and wait for confirmation before the first release action.
+The mechanical steps stay with the Deployment Scenarios and the script contracts
 in this spec.
 
 Flow selection is made from the user's request, and the flow must never be
@@ -464,13 +464,11 @@ with the user, not guessed:
 ### Authorization and review gates
 
 Requests such as "deploy preview", "deploy prod", or "deploy prod and preview"
-preauthorize the corresponding deployment sequence. For every Preview
-candidate, however, inspect commits since the newest stable tag, show the
-inferred bump and estimated version, and wait for the user's confirmation or
-correction before any candidate commit, push, data change, or deployment. This
-version-selection confirmation is required even when Preview deployment is
-preauthorized. Do not request another deployment approval after that
-confirmation unless scope or safety state materially changes.
+preauthorize the corresponding deployment sequence. A Preview deployment
+does not pause for version approval. A production release does: confirm the
+exact stable version before preparing or publishing the release. Do not ask
+for a second approval unless the user requested it, or scope or safety state
+materially changes.
 
 Use these defaults unless the user specifies otherwise:
 
@@ -478,8 +476,8 @@ Use these defaults unless the user specifies otherwise:
   newest stable Git tag: a breaking-change marker or `!` means `major` for
   stable versions >=1 and `minor` while the stable major is 0; `feat` means
   `minor`; all other changes default to `patch`. Ignore Flow A preview-prep
-  commits. Always show the evidence and exact estimated version and wait for
-  user confirmation/correction before candidate commit, push, or deployment.
+  commits. Report the evidence and exact selected version without blocking
+  on confirmation, and honor any requested version or bump.
   The prerelease suffix is
   `-preview.<UTC-YYYYMMDD>.<random-lowercase-hex>`.
 - A production deployment uses Flow B. Its final version is the next patch
@@ -533,8 +531,9 @@ purging or refreshing instance `server/data`. Ordinary feature commits to
 `main` are not release actions.
 
 1. **Gate 1 — plan review**, before the first release action. Produce the
-   complete plan and review it internally by default. Present it for approval
-   only if the user requested confirmation or a material decision needs input:
+   complete plan and review it internally. Confirm the exact version for
+   production; request any other approval only if the user asked or a
+   material decision needs input:
    - the flow (A or B) and the instance(s) it touches
    - the exact version string (candidate or final)
    - the changelog entry text, when any (flow B)
@@ -544,13 +543,12 @@ purging or refreshing instance `server/data`. Ordinary feature commits to
    - the expected image tag and `/health` version after the deploy
    - the verification gates and the rollback or backup point
 
-   Script approval flags remain required where enforced. Supply their exact
-   values from the internally reviewed plan under the deployment request's
-   authorization; the user need not type or separately approve those values.
-2. **Flow A post-approval pre-state check**, after candidate preparation and
+   Keep any required script approval flags and use their exact reviewed
+   values. Do not treat an internal review as production version confirmation.
+2. **Flow A pre-state check**, after candidate preparation and
    immediately before the step that changes Preview state. This is automatic,
    not a second user confirmation: re-probe the Preview checkout, dirty state,
-   and running image; abort if they drifted from the approved plan, then run
+   and running image; abort if they drifted from the reviewed plan, then run
    the exact deployment commands.
 3. **Flow B Gate 2 — go review**, after all reversible preparation is done and
    its preconditions verified, immediately before stopping production and
@@ -570,9 +568,8 @@ or proceed outside the requested scope.
 
 Scripted implementation: the steps below are executed by
 `deploy/scripts/deploy-preview.sh` (tests:
-`deploy/tests/deploy-scripts.test.sh`). The script enforces one plan gate (TTY
-prompt, or `--approve-gate1 <exact candidate version>` in non-interactive use,
-fail closed), automatically rechecks the final Preview pre-state after
+`deploy/tests/deploy-scripts.test.sh`). The script prints the plan without a
+version prompt and automatically rechecks the final Preview pre-state after
 candidate preparation, and supports `--data-refresh keep` and `--rollback
 --preview-commit <sha>` to undo a deploy; `--up-to plan` prints a read-only
 plan.
@@ -629,16 +626,12 @@ fall back to a local build. Production deployment remains separate.
    bodies since the newest stable release tag. Infer the next SemVer version:
    breaking changes use `major` when the stable major is >=1, but use `minor`
    while the stable major is 0; `feat` uses `minor`; other changes default to
-   `patch`. Ignore preview-preparation commits. Present the commit evidence and
-   exact estimated version to the user, then wait for them to confirm or select
-   a different bump/exact version before any candidate commit, push, or deploy.
-   `deploy-preview.sh --up-to plan` prints the same inferred recommendation;
-   a non-interactive deployment requires the exact approved version.
-2. **Gate 1 — plan review** (after the user confirms the version; no further
-   deployment confirmation is required unless material scope/state changes).
-3. For a local Preview rollout use `--candidate-commit <merged-main-sha>`
-   with `--build-version <confirmed-preview-version>` and the same version
-   for `--approve-gate1`. Change only the top-level `app-metadata.json`
+   `patch`. Ignore preview-preparation commits. `--branch main` picks the
+   version automatically in both interactive and non-interactive runs, and
+   `--up-to plan` reports the proposed version without deploying.
+2. Review the plan for scope and safety; no version approval is required.
+3. To pin a rollout, use `--candidate-commit <merged-main-sha>` with
+   `--build-version <preview-version>`. Change only the top-level `app-metadata.json`
    version in the Actions build context, not in either deployment checkout.
    Record both SHA and image tag. No version commit, push, PR,
    changelog entry or Git tag is needed. Omit `--build-version` for immutable

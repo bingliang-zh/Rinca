@@ -6,11 +6,8 @@ set -Eeuo pipefail
 # deploy/SPEC.md. Production is read-only: only allowlisted catalog settings
 # are read; the production database, .env and containers are never modified.
 #
-# Gate (SPEC: Release Flow Contract):
-#   Gate 1 (plan confirm): TTY prompt, or --approve-gate1 <exact candidate
-#     version> in non-interactive use. After candidate preparation, the
-#     final Preview pre-state is rechecked automatically; no second prompt.
-# Fail closed: non-TTY without the matching approval flag -> exit 2.
+# Preview version selection is automatic. Print the plan and recheck the
+# final Preview pre-state after candidate preparation before making changes.
 #
 # Rollback mode: --rollback --preview-commit <sha> [--env-backup <name>]
 #   [--restore-data <remote-backup-dir>] [--approve-rollback <sha>]
@@ -115,8 +112,8 @@ Options:
   Phase timings are printed and persisted on the deploy host under
   ~/Services/ai-proxy-hub-preview-deploy-logs/ (newest 20, mode 0600).
 
-Gate (fail closed without TTY):
-  --approve-gate1 <exact candidate version>
+Optional version assertion (backward-compatible flag):
+  --approve-gate1 <exact candidate version>  fail if it differs from the plan
 
 Rollback mode:
   --preview-commit <sha>   commit to check out (required)
@@ -243,9 +240,6 @@ if [[ -n "$BUILD_VERSION" ]]; then
 fi
 if [[ $DRY_RUN -eq 1 ]]; then
   UP_TO="plan"
-fi
-if [[ -n "$BRANCH" && -z "$CANDIDATE_VERSION" && "$UP_TO" != plan && ! -t 0 ]]; then
-  die "non-interactive candidate creation requires the user-confirmed --candidate-version; run --up-to plan first"
 fi
 REPO_DIR="${REPO_DIR:-$REPO_ROOT}"
 [[ -f "$REPO_DIR/.git" || -d "$REPO_DIR/.git" ]] || die "repo dir is not a git checkout: $REPO_DIR"
@@ -619,7 +613,7 @@ ROLLB
   exit 0
 fi
 
-# ---------------------------------------------------------------- print plan + Gate 1
+# ---------------------------------------------------------------- print plan
 PLAN=""
 add() { PLAN+="$*"$'\n'; }
 add "===================== FLOW A — ai-preview deployment plan ====================="
@@ -642,7 +636,7 @@ add "  candidate commit     : $CANDIDATE_SHA"
 add "  git operations       : no commit or push (merged main history only)"
 add "  build source         : GitHub Actions build.yml (${ARTIFACT_RUN:-reuse or dispatch}); GHCR by digest; no host builds"
 add "  tests                : rely on PR merge; no pre-deployment test run or CI status check"
-add "  preview checkout     : ${PREVIEW_HEAD:-(unprobed)} -> ${CANDIDATE_SHA:-(after Gate 1)}"
+add "  preview checkout     : ${PREVIEW_HEAD:-(unprobed)} -> $CANDIDATE_SHA"
 add "  .env                 : IMAGE_TAG=v$CANDIDATE_VERSION (backup: .env.<utc-ts>.bak)"
 if [[ -n "$PI_AGENT_TOKEN" ]]; then
   add "  pi-agent             : required capability (token: provided, base http://pi-agent:4317)"
@@ -671,8 +665,9 @@ if [[ $UP_TO == "plan" ]]; then
   log "plan only (--up-to plan / --dry-run); nothing was changed"
   exit 0
 fi
-gate "Gate 1 (plan confirm)" "$CANDIDATE_VERSION" "$APPROVE_GATE1" \
-  "[re-run with --approve-gate1 $CANDIDATE_VERSION after user approval]"
+if [[ -n "$APPROVE_GATE1" && "$APPROVE_GATE1" != "$CANDIDATE_VERSION" ]]; then
+  die "--approve-gate1 value '$APPROVE_GATE1' does not match Preview version '$CANDIDATE_VERSION'"
+fi
 
 # Prepare immutable inputs before the final drift check. Dry runs and the
 # Docker-free fixture mode must not publish images or call GitHub Actions.
@@ -701,7 +696,7 @@ if [[ $UP_TO == "candidate" ]]; then
 fi
 
 # ---------------------------------------------------------------- automatic final pre-state check
-log "probing final pre-state (read-only; no second confirmation)"
+log "probing final pre-state (read-only)"
 FINAL_PROBE_OUT="$(probe_remote)"
 echo "==================== Final pre-state check ============================"
 printf '%s\n' "$FINAL_PROBE_OUT"
@@ -710,13 +705,13 @@ FINAL_PREVIEW_DIRTY="$(printf '%s\n' "$FINAL_PROBE_OUT" | sed -n 's/^@DIRTY //p'
 FINAL_PREVIEW_HUB_IMAGE="$(printf '%s\n' "$FINAL_PROBE_OUT" | sed -n 's/^@HUB_IMAGE //p' | head -1)"
 FINAL_PREVIEW_HUB_BUNDLE="$(printf '%s\n' "$FINAL_PROBE_OUT" | sed -n 's/^@BUNDLE //p' | head -1)"
 if [[ "$FINAL_PREVIEW_HEAD" != "$PLANNED_PREVIEW_HEAD" ]]; then
-  die "preview checkout changed after plan approval: expected $PLANNED_PREVIEW_HEAD, found $FINAL_PREVIEW_HEAD"
+  die "preview checkout changed after planning: expected $PLANNED_PREVIEW_HEAD, found $FINAL_PREVIEW_HEAD"
 fi
 if [[ "$FINAL_PREVIEW_HUB_IMAGE" != "$PLANNED_PREVIEW_HUB_IMAGE" ]]; then
-  die "preview hub image changed after plan approval: expected $PLANNED_PREVIEW_HUB_IMAGE, found $FINAL_PREVIEW_HUB_IMAGE"
+  die "preview hub image changed after planning: expected $PLANNED_PREVIEW_HUB_IMAGE, found $FINAL_PREVIEW_HUB_IMAGE"
 fi
 if [[ "$FINAL_PREVIEW_HUB_BUNDLE" != "$PLANNED_PREVIEW_HUB_BUNDLE" ]]; then
-  die "preview SearXNG bundle mode changed after plan approval: expected $PLANNED_PREVIEW_HUB_BUNDLE, found $FINAL_PREVIEW_HUB_BUNDLE"
+  die "preview SearXNG bundle mode changed after planning: expected $PLANNED_PREVIEW_HUB_BUNDLE, found $FINAL_PREVIEW_HUB_BUNDLE"
 fi
 if [[ "$FINAL_PREVIEW_DIRTY" == "1" ]]; then
   die "preview checkout is dirty immediately before deploy"

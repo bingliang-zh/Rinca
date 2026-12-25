@@ -1276,7 +1276,7 @@ SH
   local prod_fp_before
   prod_fp_before="$(deploy_preview_prod_fp "$prod")"
 
-  # --help exits clean and documents the single plan gate + rollback.
+  # --help exits clean and documents the optional version assertion + rollback.
   rc=0; out="$("$script" --help 2>&1)" || rc=$?
   [[ $rc -eq 0 ]]
   grep -q -- "--approve-gate1" <<<"$out"
@@ -1288,12 +1288,13 @@ SH
   grep -q -- "--rollback" <<<"$out"
   grep -q -- "--version-bump auto|major|minor|patch" <<<"$out"
 
-  # A non-interactive mutation cannot silently accept its own inferred version.
+  # A legacy approval flag, if supplied, is now just a version assertion.
   rc=0
-  "$script" --branch main --repo-dir "$ws" --approve-gate1 0.3.0-preview \
-    >"$root/no-version.out" 2>&1 || rc=$?
+  env PROD_HEALTH_URL="file://$root/prod-health.json" "$script" \
+    --candidate-commit "$DP_SHA_B" --approve-gate1 0.3.0-preview --repo-dir "$ws" "${common[@]}" \
+    >"$root/version-mismatch.out" 2>&1 || rc=$?
   [[ $rc -eq 2 ]]
-  grep -q 'requires the user-confirmed --candidate-version' "$root/no-version.out"
+  grep -q 'does not match Preview version' "$root/version-mismatch.out"
 
   # Unknown arguments fail closed with usage.
   rc=0; err_file="$root/unknown.err"
@@ -1364,13 +1365,10 @@ SH
   [[ $rc -eq 2 ]]
   grep -q -- '--light requires --data-refresh keep' "$err_file"
 
-  # Non-TTY without --approve-gate1 fails closed at Gate 1; nothing mutates.
-  rc=0; err_file="$root/gate1.err"
+  # Non-TTY selects an inferred version without approval and can stage it.
   out="$(env PROD_HEALTH_URL="file://$root/prod-health.json" "$script" \
-    --candidate-commit "$DP_SHA_B" --pi-searxng-bundle 1 --repo-dir "$ws" "${common[@]}" \
-    </dev/null 2>"$err_file")" || rc=$?
-  [[ $rc -eq 2 ]]
-  grep -q "Gate 1 (plan confirm) failed closed" "$err_file"
+    --branch main --up-to candidate --pi-searxng-bundle 1 --repo-dir "$ws" "${common[@]}" </dev/null)"
+  grep -Eq "candidate ready: $DP_SHA_C \(0\.3\.0-preview\.[0-9]{8}\.[0-9a-f]{8}\)" <<<"$out"
   [[ "$(git -C "$prev" rev-parse HEAD)" == "$DP_SHA_A" ]]
   grep -q '^IMAGE_TAG=old-tag$' "$prev/.env"
 
@@ -1490,13 +1488,12 @@ PYTEST
   mkdir "$backup_root/unrelated"
   ln -s "$backup_root/unrelated" "$backup_root/pre-refresh-20260101T000000Z"
 
-  # Full scripted deploy: candidate commit, required Pi capability, data refresh from prod.
+  # Full non-interactive deploy without version approval, including data refresh.
   rc=0; err_file="$root/full.err"
   out="$(env PROD_HEALTH_URL="file://$root/prod-health.json" "$script" \
     --candidate-commit "$DP_SHA_B" \
-    --approve-gate1 0.1.1-preview.20260901.deadbeef \
     --data-refresh auto --pi-searxng-bundle 1 \
-    --repo-dir "$ws" "${common[@]}" 2>"$err_file")" || rc=$?
+    --repo-dir "$ws" "${common[@]}" </dev/null 2>"$err_file")" || rc=$?
   [[ $rc -eq 0 ]]
   assert_file_not_contains "$err_file" 'compose: command not found'
   [[ "$(git -C "$prev" rev-parse HEAD)" == "$DP_SHA_B" ]]

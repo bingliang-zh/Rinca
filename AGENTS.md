@@ -179,18 +179,15 @@ user ask, and ask when the request is ambiguous:
   promote with `deploy-release-to-prod.sh`.
 
 An explicit request such as "deploy preview" or "deploy prod and preview"
-preauthorizes the deployment sequence, but every Preview candidate still
-requires showing the Git-derived version estimate and waiting for the user's
-version confirmation before creating or pushing it. Use the version and
-sequencing defaults in the normative contract, and honor user-selected bumps
-or exact versions.
+preauthorizes the deployment sequence. Preview automatically selects and
+reports its Git-derived version unless the user chooses a bump or version;
+no version approval is required. For production, show the exact proposed
+stable version and wait for confirmation before the first release action.
 
 Flow A's plan review and final pre-state check, and Flow B's plan review and
-immediate pre-production go review, remain mandatory. The Preview version
-estimate is the one required user-facing decision before candidate preparation;
-after the user confirms that version, do not ask them to approve the same
-plan again. Keep script approval flags and runtime safety checks intact;
-populate flags from the exact confirmed plan, not guessed values.
+immediate pre-production go review, remain mandatory. Keep runtime safety checks and any production approval flags intact. After
+production version confirmation, do not ask for duplicate approval unless
+scope or safety state changes.
 
 Authorization is scoped to the requested deployment, not unrelated or future
 deployments. Stop and ask if a safety check fails or scope materially changes.
@@ -240,13 +237,13 @@ complete this sequence end to end:
 ## Preview Candidate Workflow
 
 This workflow is flow A of the [Release Flow Gate](#release-flow-gate).
-The single plan gate states the exact candidate version string and the
-data-refresh decision (refresh from production by default); the final Preview
-pre-state is checked automatically after candidate preparation.
+The plan states the exact candidate version string and the data-refresh
+decision (refresh from production by default); the final Preview pre-state
+is checked automatically after candidate preparation.
 
 Deployment is scripted: `deploy/scripts/deploy-preview.sh` (tests:
-`deploy/tests/deploy-scripts.test.sh`) enforces the plan gate and automatic
-pre-state check, deploys the
+`deploy/tests/deploy-scripts.test.sh`) prints the plan without prompting,
+enforces the automatic pre-state check, deploys the
 exact pushed candidate commit, refreshes preview data from production
 (unless explicitly `--data-refresh keep`), and supports `--rollback`. The
 `deploy-ai-proxy-hub` skill (`.codex/skill/deploy-ai-proxy-hub/SKILL.md`)
@@ -273,15 +270,14 @@ explicitly asks for a release or version tag:
    candidate base. Infer `major` for breaking changes on stable versions,
    `minor` for breaking changes while the stable major is `0`, `minor` for
    `feat` commits, and `patch` otherwise. Preview-preparation commits do not
-   count as feature evidence. Show the evidence and exact estimated version to
-   the user and wait for confirmation or a different bump/exact version before
-   deployment. The script implements this inference and prints it in the
-   read-only plan. In the temporary build context only, set the top-level
-   `version` in `app-metadata.json` to
-   `<confirmed-version>-preview.<UTC-YYYYMMDD>.<random-lowercase-hex>`.
+   count as feature evidence. Use `--branch main` to infer and apply the
+   version without waiting for approval. The plan reports the evidence and
+   version. In the temporary build context only, set the top-level `version`
+   in `app-metadata.json` to `<base>-preview.<UTC-YYYYMMDD>.<random-lowercase-hex>`.
 2. Do not add a formal changelog entry and do not create a Git tag.
-3. Deploy the existing merged commit with `--candidate-commit` and the
-   confirmed `--build-version`. No Preview-only version commit, push or PR.
+3. Deploy the existing merged tip with `--branch main`, or pin a merged SHA
+   and prerelease version with `--candidate-commit` and `--build-version`.
+   No Preview-only version commit, push or PR.
    Use the [Preview artifact pipeline](deploy/SPEC.md#preview-build-and-distribution);
    never build on the deployment host, including during rollback.
 4. Tag the Docker image as `v<preview-version>` and make the Preview `.env`

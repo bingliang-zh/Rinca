@@ -20,7 +20,7 @@ session is needed.
    developer emails, home paths and retired project identities). Never put
    the list in source control. No personal access token is needed.
 2. Run **Actions → Build Preview** on `main`. Use the full merged SHA, the
-   exact approved version (for local auto-selection, the revision-derived
+   exact build version (for local auto-selection, the revision-derived
    version described below) and `searxng-runtime` for the bundled Hub. Only a successful
    publication scan permits the workflow to upload anything to GHCR.
 3. For anonymous distribution the package owner must explicitly set all
@@ -28,10 +28,13 @@ session is needed.
    public after reviewing the release. Anyone can then download them.
    Copy the Actions **run ID**, not a job ID. Use ORAS 1.3+ on the operator
    machine. A public run ID requires neither `gh auth login` nor a PAT.
-4. For Preview, use `deploy-preview.sh --candidate-commit SHA --build-version VERSION
-   --artifact-run RUN_ID` with the actual domains and the existing approval
-   gate. See the [distribution contract](./SPEC.md#preview-build-and-distribution).
-   Nothing is built on the deployment host, including during rollback.
+4. For Preview, use `deploy-preview.sh --branch main` with the actual domains
+   to infer a version and dispatch or reuse a build without a version prompt.
+   To deploy a specific published build, pin `--candidate-commit SHA`,
+   `--build-version VERSION` and `--artifact-run RUN_ID` instead. Use
+   `--data-refresh keep` to preserve Preview data. Nothing is built on the
+   deployment host, including during rollback. Production stable versions
+   still require confirmation. See the [distribution contract](./SPEC.md#preview-build-and-distribution).
 
 ## Private local installation
 
