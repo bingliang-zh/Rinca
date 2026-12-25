@@ -1218,7 +1218,11 @@ SH
     printf 'Expected Docker startup stub to stop the remote payload; got %s:\n%s\n' "$compose_status" "$compose_output" >&2
     exit 1
   fi
-  [[ "$(cat "$compose_args")" == 'compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml up -d --no-build --pull never' ]]
+  local expected='compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml up -d --no-build --pull never --no-deps ai-proxy-hub pi-agent'
+  if [[ "$(cat "$compose_args")" != "$expected" ]]; then
+    echo "Preview must update only Hub and Pi; expected: $expected; got: $(cat "$compose_args")" >&2
+    return 1
+  fi
   local deploy_payload="$TMP_ROOT/deploy-preview-deploy-payload.sh"
   awk '
     /^cat > "\$DEPLOY_FILE" <<DEPLO$/ { in_deploy = 1; next }
