@@ -44,9 +44,6 @@ func managedBootstrapFromEnv() (managedBootstrap, string, string, error) {
 }
 
 func stageManagedPairing(bootstrap managedBootstrap, dir, token string) error {
-	if err := forgetRetiredPairing(dir, bootstrap.Manifest.Identity); err != nil {
-		return err
-	}
 	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
 		return err
 	}
@@ -138,29 +135,6 @@ func stageManagedPairing(bootstrap managedBootstrap, dir, token string) error {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-}
-
-func forgetRetiredPairing(dir string, replacement enginetailnet.Identity) error {
-	if _, err := os.Lstat(filepath.Join(dir, pairingRevokedName)); os.IsNotExist(err) {
-		return nil
-	}
-	previous, err := readPairingManifest(dir)
-	if err != nil || previous.Identity.HubID != replacement.HubID || previous.Identity.EnrollmentID == replacement.EnrollmentID {
-		return errors.New("the existing enrollment has been revoked; use a new Admin command")
-	}
-	unlock, err := tryPairingLock(dir)
-	if err != nil {
-		return errors.New("the old pairing is still shutting down")
-	}
-	defer unlock()
-	if _, err := readPrivate(filepath.Join(dir, pairingRetiredName), 32); err != nil {
-		return errors.New("the old pairing is still being retired")
-	}
-	obsolete := filepath.Join(filepath.Dir(dir), ".retired-"+previous.Identity.EnrollmentID)
-	if err := os.Rename(dir, obsolete); err != nil {
-		return err
-	}
-	return os.RemoveAll(obsolete)
 }
 
 func stageManagedNode(dir, manifestPath string, manifest pairingManifest, token, proof string) error {
@@ -270,7 +244,9 @@ func runManagedInstallCLI(stage bool) {
 		log.Fatal(err)
 	}
 	if stage {
-		if err := stageManagedPairing(bootstrap, dir, token); err != nil {
+		if err := replaceManagedPairing(bootstrap, dir, func(path string) error {
+			return stageManagedPairing(bootstrap, path, token)
+		}); err != nil {
 			log.Fatal(err)
 		}
 		return

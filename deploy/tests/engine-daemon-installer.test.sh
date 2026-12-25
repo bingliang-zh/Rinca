@@ -90,7 +90,10 @@ test "$(wc -l < "$HOME/downloads")" -eq 1
 printf '\n# upgrade\n' >> "$ARTIFACT"
 if CUT=digest run; then exit 1;fi
 ! cmp -s "$ARTIFACT" "$HOME/.rinca/engine/hub-engine-daemon" || exit 1
+stages=$(grep -c '^runtime-stage$' "$HOME/steps")
 if CUT=restart run; then exit 1; fi
+# A runtime without replacement support must not stage the new enrollment.
+[[ $(grep -c '^runtime-stage$' "$HOME/steps") == "$stages" ]]
 cmp "$tmp/original" "$root/hub-engine-daemon"
 run
 cmp "$ARTIFACT" "$root/hub-engine-daemon"

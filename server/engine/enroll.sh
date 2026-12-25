@@ -162,6 +162,11 @@ if [[ $candidate != "$binary" ]]; then
   mv -f "$candidate" "$binary"
   printf '%s\n' "$digest" > "$work/digest"
   mv -f "$work/digest" "$root/daemon-artifact-sha256"
+  # The live runtime must understand the replacement checkpoint before a
+  # new installer asks it to release an old same-origin pairing.
+  if [[ -f $work/unit ]] && systemctl --user is-active --quiet "$service"; then
+    systemctl --user restart "$service"
+  fi
 fi
 TOKEN="$TOKEN" "$binary" runtime-stage
 swapped=1
@@ -182,9 +187,6 @@ WantedBy=default.target
 UNIT
 mv -f "$work/service" "$unit"
 systemctl --user daemon-reload
-if [[ -f $work/previous ]] && systemctl --user is-active --quiet "$service"; then
-  systemctl --user restart hub-engine-daemon.service
-fi
 systemctl --user enable --now hub-engine-daemon.service
 if [[ -f $old_unit ]]; then
   systemctl --user disable hub-engine-daemon-managed.service

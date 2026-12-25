@@ -281,8 +281,10 @@ per managed Hub ID or LAN origin (`lan-` plus its origin digest). No LAN keys
 belong to a managed node. Preserve old installations during migration; never
 silently overwrite conflicting local credentials or service configuration. An origin identifies a destination, not proof
 of identity: only an explicit operator enrollment creates a slot. The installer
-verifies existing registrations; only authoritative retirement allows re-pairing.
-A new attempt gets separate proof, credential, and state. A live runtime must
+verifies existing registrations. Managed re-enrollment explicitly requested
+with a fresh, authenticated Admin command replaces only Managed pairings for
+that HTTPS origin; automatic reconciliation still requires authoritative
+retirement. A new attempt gets separate proof, credential, and state. A live runtime must
 acknowledge a local bind before submission. LAN devices share a listener on
 port 8192 per private IP; only live LAN keys on that interface are accepted.
 Managed-only and explicitly restricted installations open no LAN port.
@@ -309,9 +311,12 @@ The protected installer response reached with the Admin-issued token declares
 this ID, the enrollment UUID, and the configured Headscale control origin.
 The device pins the tuple of instance ID, enrollment UUID, authenticated
 bootstrap origin, and Headscale origin before making host changes. A device
-may have at most one active or pending pairing for a given Hub instance; a
-new install command for an already paired Hub must not replace it. A URL, DNS
-name, IP address, or self-reported instance ID alone does not prove identity.
+may have at most one active or pending pairing for a given Hub instance.
+A fresh command verifies and stages separate admission before quiescing and
+replacing any Managed pairing for the same exact HTTPS origin, even if the
+Hub instance ID changed. Replaying the same command keeps its checkpoint.
+Other origins and LAN state are untouched. A URL, DNS name, IP address, or
+self-reported instance ID alone does not prove identity.
 A bootstrap over HTTPS to an IP
 checks the IP certificate identity; never disable certificate verification.
 Endpoints on the same IP need unambiguous bootstrap origins (for example,
