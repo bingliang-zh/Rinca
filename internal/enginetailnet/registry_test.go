@@ -20,7 +20,7 @@ func (n fixtureNode) Close() error                        { return n.listener.Cl
 
 // DialDevicePlane on the plain fixture never joined: like a node still
 // joining, it refuses rather than pretending a route exists.
-func (n fixtureNode) DialDevicePlane(context.Context, netip.AddrPort) (net.Conn, error) {
+func (n fixtureNode) DialDevicePlane(context.Context, netip.AddrPort, *DialPeer) (net.Conn, error) {
 	return nil, ErrNoNode
 }
 
@@ -31,7 +31,7 @@ type dialNode struct {
 	tunnel net.Conn
 }
 
-func (n dialNode) DialDevicePlane(context.Context, netip.AddrPort) (net.Conn, error) {
+func (n dialNode) DialDevicePlane(context.Context, netip.AddrPort, *DialPeer) (net.Conn, error) {
 	client, server := net.Pipe()
 	go func() {
 		defer n.tunnel.Close()
@@ -159,7 +159,7 @@ func TestRegistryDialRoutesDeviceRequestsThroughTheJoinedNode(t *testing.T) {
 		}
 		return dialNode{fixtureNode{listener}, tunnel}, nil
 	}
-	if _, err := registry.Dial(ctx, identity.HubID, netip.MustParseAddrPort("100.64.9.9:443")); !errors.Is(err, ErrNoNode) {
+	if _, err := registry.Dial(ctx, identity.HubID, netip.MustParseAddrPort("100.64.9.9:443"), nil); !errors.Is(err, ErrNoNode) {
 		t.Fatalf("dial before join must fail retryably, got %v", err)
 	}
 	finished := make(chan error, 1)
@@ -168,7 +168,7 @@ func TestRegistryDialRoutesDeviceRequestsThroughTheJoinedNode(t *testing.T) {
 	}()
 	deadline := time.After(3 * time.Second)
 	for {
-		if _, err := registry.Dial(ctx, identity.HubID, netip.MustParseAddrPort("100.64.9.9:443")); err == nil {
+		if _, err := registry.Dial(ctx, identity.HubID, netip.MustParseAddrPort("100.64.9.9:443"), nil); err == nil {
 			break
 		} else if !errors.Is(err, ErrNoNode) {
 			t.Fatalf("dial after join: %v", err)

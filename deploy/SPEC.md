@@ -135,6 +135,36 @@ switch.
 
 ## Instance Contract
 
+### Instance lifecycle
+
+An environment owns a fixed public Hub origin and, in managed mode, a fixed
+Headscale origin. Neither changes with a container or release. Compose service
+names are not node identities. The private deployment entry point distinguishes:
+
+| Operation | Hub / Pi | Hub data and ingress identity | Dedicated Headscale |
+| --- | --- | --- | --- |
+| ordinary upgrade | reconcile images, migrate if required | preserve | leave running |
+| `--recreate` | force recreate application containers | preserve | leave running |
+| `--rotate-node` | maintenance of an existing authenticated installation | keep Hub ID and DB, replace ingress only | keep DB and every unrelated node |
+| `--clean-install` | explicit rebuild | verified backup, initialize new state | reset only an instance-owned control plane after backup |
+
+Maintenance modes are mutually exclusive; a plan never makes changes. Never
+interpret missing state as permission to initialize during upgrade. Reject
+external control-plane reset, cross-project resources and unconfirmed destructive
+operations. Dedicated Headscale image/config changes are separate maintenance,
+not implicit consequences of an application upgrade. Back up an unchanged live
+Headscale SQLite store using the SQLite backup API, not a file copy of a live
+WAL database. Preserve stopped-Hub data and rollback images. A clean install
+requires fresh admissions; do not reuse old join keys or device registrations.
+
+On Preview, keep existing data by default. Reuse the single ingress node when
+it also carries the Hub link. Validate its identity, node ID and address before
+and after a deploy. Never issue an extra link admission, change the Tailnet ACL
+or replace a missing ingress as a side effect of application deployment. Do not
+restart Headscale alongside an ordinary Hub roll. Distinct device identities
+and existing peer routes survive this process. WebSockets terminating at the
+Hub may reconnect; this is not a zero-downtime application handover.
+
 ### Private local installation
 
 Run `deploy/scripts/deploy.sh` on the Docker host. `--name` defaults to
@@ -644,7 +674,7 @@ fall back to a local build. Production deployment remains separate.
    `git fetch origin --prune --tags` (deleting stale local tags that would
    clobber a fetched tag first), `git checkout <preview-commit>`, and
    `IMAGE_TAG=v<preview-version>` in the preview `.env`.
-   `--data-refresh auto` (default) imports only `service_config` keys explicitly
+   Explicit `--data-refresh auto` imports only `service_config` keys explicitly
    allowed by the [storage policy](../server/src/storage-policy.json). Other
    configuration keys, credentials, endpoints, identity/permissions, sessions,
    histories, Fleet state, operations and local files stay in their original
@@ -655,7 +685,7 @@ fall back to a local build. Production deployment remains separate.
    is an instance-local owner, not a production account to match or import.
    Apply approved catalog changes in one transaction, on the existing Preview
    database. A missing allowlisted source key clears its destination override.
-   `--data-refresh keep` skips the imports.
+   `--data-refresh keep` (default) skips the imports.
 
    If a migration is pending, stop only the Preview Hub before taking the
    snapshot. Before a refresh or migration, snapshot Preview SQLite using

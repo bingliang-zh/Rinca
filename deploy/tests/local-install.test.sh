@@ -21,6 +21,16 @@ printf '20260702.7\n' >"$old/server/data/DATA_VERSION"
 bash "$canonical" --name rinca-local --instance-dir "$old" --plan >"$tmp/out"
 grep -Fxq "Directory: $old" "$tmp/out"
 grep -Fq 'Data version: 20260702.7' "$tmp/out"
+grep -Fxq 'Operation: upgrade' "$tmp/out"
+plan=(bash "$canonical" --name rinca-local --instance-dir "$old" --plan)
+"${plan[@]}" --recreate | grep -Fx 'Operation: recreate'
+"${plan[@]}" --clean-install | grep -Fx 'Operation: clean-install'
+if "${plan[@]}" --rotate-node >/dev/null 2>&1; then exit 1; fi
+if "${plan[@]}" --clean-install --recreate >/dev/null 2>&1; then exit 1; fi
+if bash "$canonical" --name rinca-local --instance-dir "$old" --clean-install >"$tmp/out" 2>&1; then exit 1; fi
+grep -q 'confirm-instance' "$tmp/out"
+[[ $(<"$old/server/data/DATA_VERSION") == 20260702.7 ]]
+python3 "$(dirname "$script")/../tests/instance-lifecycle.test.py"
 if bash "$canonical" --name rinca-local --instance-dir "$old" --auth-mode on --plan >"$tmp/out" 2>&1; then exit 1; fi
 grep -q 'auth mode conflicts' "$tmp/out"
 if bash "$canonical" --name '../prod' --auth-mode off --plan >/dev/null 2>&1; then exit 1; fi
@@ -33,6 +43,42 @@ if PATH="$tmp/bin:$PATH" bash "$canonical" --name rinca-test --instance-dir "$tm
 grep -q 'owned by another installation' "$tmp/out"
 test ! -e "$tmp/collision/.env"
 source "$script"
+# Back up a managed instance without ever stopping its control plane or Pi.
+(
+  export project=fixture old_headscale=fixture-headscale action=upgrade operation=test
+  restart_old=()
+  cd "$old"
+  lifecycle() { echo "$1" >> actions; }
+  docker() {
+    case "$1" in
+      inspect)
+        if [[ $3 == *Running* ]]; then
+          if [[ ${fail_inspect:-} == "$4" ]]; then return 1; fi
+          echo true
+        else echo image; fi ;;
+      image) : ;;
+      stop|start) echo "$*" >> actions ;;
+      *) exit 42 ;;
+    esac
+  }
+  local_backup_archive() { [[ $4 == online ]]; tar -czf "$3" ./.env; }
+  backup_instance
+  [[ $(<actions) == $'preflight\nstop --time 30 fixture\nsnapshot-db' ]]
+  resume_previous
+  [[ $(tail -1 actions) == 'start fixture' ]]
+  # Docker inspection failures are not evidence that a writer stopped.
+  # A clean install must abort and restore any writer already stopped.
+  : > actions
+  action=clean-install operation=bad-inspect fail_inspect=fixture-headscale
+  set +e
+  (set -e; trap resume_previous EXIT; backup_instance) >"$tmp/failure.log" 2>&1
+  rc=$?
+  set -e
+  [[ $rc != 0 ]]
+  grep -q 'fixture-headscale' "$tmp/failure.log"
+  test ! -e "$tmp/fixture-backups/bad-inspect/service.tar.gz"
+  if grep -q '^stop ' actions; then grep -q '^start .*fixture' actions; fi
+)
 repo=$(cd "$(dirname "$script")/../.." && pwd)
 cd "$tmp"
 (

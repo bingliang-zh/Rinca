@@ -16,7 +16,7 @@ var ErrNoNode = errors.New("the pairing has no joined node yet")
 type pairingNode interface {
 	Address() netip.Addr
 	Listen(uint16) (net.Listener, error)
-	DialDevicePlane(context.Context, netip.AddrPort) (net.Conn, error)
+	DialDevicePlane(context.Context, netip.AddrPort, *DialPeer) (net.Conn, error)
 	Close() error
 }
 
@@ -105,7 +105,7 @@ func (r *Registry) Serve(parent context.Context, stateDir string, id Identity, k
 // the dial address the Hub published at redeem (spec 63). A pairing whose
 // node has not joined yet answers with an error the caller is expected to
 // retry, never falling back to another transport.
-func (r *Registry) Dial(ctx context.Context, hubID string, dst netip.AddrPort) (net.Conn, error) {
+func (r *Registry) Dial(ctx context.Context, hubID string, dst netip.AddrPort, peer *DialPeer) (net.Conn, error) {
 	r.mu.Lock()
 	var node pairingNode
 	if pair := r.pairings[hubID]; pair != nil {
@@ -115,7 +115,7 @@ func (r *Registry) Dial(ctx context.Context, hubID string, dst netip.AddrPort) (
 	if node == nil {
 		return nil, ErrNoNode
 	}
-	return node.DialDevicePlane(ctx, dst)
+	return node.DialDevicePlane(ctx, dst, peer)
 }
 
 // Stop only stops the exact enrolled pairing and waits for resource cleanup.

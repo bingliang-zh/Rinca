@@ -134,7 +134,7 @@ func (s *tailnetService) Route(ctx context.Context, pairing *Pairing) (fleetgate
 		if network != "tcp" {
 			return nil, errors.New("a pairing node routes device traffic over TCP only")
 		}
-		return node.DialDevicePlane(dialCtx, destination)
+		return node.DialDevicePlane(dialCtx, destination, pairing.DialPeer)
 	}, nil
 }
 

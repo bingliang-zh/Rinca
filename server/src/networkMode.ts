@@ -78,6 +78,17 @@ export function hubTailnetDevicePort(): number {
   return port;
 }
 
+export function hubTailnetTag(): string {
+  return process.env.HUB_HEADSCALE_HUB_TAG || 'tag:hub';
+}
+
+// A stable service name scoped to the authenticated pairing, never OS DNS.
+// Explicit addresses can refer to a different ingress, so keep them literal.
+export function dialPeerHint() {
+  if (process.env.HUB_TAILNET_DIAL_URL?.trim()) return {};
+  return { dial_peer: { name: `compat-${hubInstanceIdentity()}`, tag: hubTailnetTag() } };
+}
+
 export async function resolveHubDialUrl(): Promise<string | null> {
   if (hubNetworkMode() === 'auth-off') return null;
   const override = process.env.HUB_TAILNET_DIAL_URL?.trim();
@@ -94,10 +105,6 @@ export async function resolveHubDialUrl(): Promise<string | null> {
   if (!response?.ok) return null;
   const body = await response.json().catch(() => null) as { nodes?: unknown } | null;
   if (!body || !Array.isArray(body.nodes)) return null;
-  // Deferred like fleetEnrollments' websocket import: the tag getter lives
-  // in the policy module, and a static edge would drag the policy surface
-  // into every consumer graph that only needs the mode helpers.
-  const { hubTailnetTag } = await import('./tailnetPolicySync');
   const hubTag = hubTailnetTag();
   // The embedded ingress uses this raw Headscale node name. Tags are shared
   // by old and new deployments and are not sufficient to identify the Hub.

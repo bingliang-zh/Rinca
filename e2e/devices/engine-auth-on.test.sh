@@ -311,6 +311,15 @@ if [[ $scenario == fresh ]]; then
   node_count 1
   [[ $(device_json "$pair_root/$hub_id/tailnet-joined") == "$joined_before" ]]
   retry 8 probe_link 200
+
+  # Replace only the lab Hub ingress. Keep the old offline entry and the
+  # device running: the new session must not use the persisted old IPv4.
+  source "$ROOT/e2e/devices/rotate-lab-ingress.sh"
+  rotate_lab_ingress
+  retry 45 service_state running stopped
+  retry 8 probe_link 200
+  [[ $(device_json "$pair_root/$hub_id/tailnet-joined") == "$joined_before" ]]
+  echo 'Replacement Hub ingress discovered without re-enrolling the engine'
 fi
 
 # Unenroll retires node and token: the tailnet node is gone, the device

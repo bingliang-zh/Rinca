@@ -30,6 +30,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/bingliang-zh/Rinca/internal/enginetailnet"
 	"github.com/bingliang-zh/Rinca/internal/fleetgateway"
 )
 
@@ -74,7 +75,8 @@ type Pairing struct {
 	// DialURL is the Hub tailnet dial address published at redeem. Every
 	// device-surface request after enrollment uses it, never the public
 	// bootstrap URL; a tailnet outage means backoff, not a downgrade.
-	DialURL string `json:"dialUrl,omitempty"`
+	DialURL  string                  `json:"dialUrl,omitempty"`
+	DialPeer *enginetailnet.DialPeer `json:"dialPeer,omitempty"`
 	// HubID and EnrollmentID name the pairing's embedded tailnet node so its
 	// identity is stable across restarts and re-enrollments.
 	HubID        string `json:"hubId,omitempty"`

@@ -334,7 +334,14 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 		if err != nil {
 			return nil, err
 		}
-		return registry.Dial(ctx, manifest.Identity.HubID, dst)
+		state, err := loadEnrollState(target.StateFile)
+		if err != nil || state.DialURL == "" {
+			return nil, errors.New("missing managed dial state")
+		}
+		if state.DialPeer != nil && state.DialPeer.Name != "compat-"+manifest.Identity.HubID {
+			return nil, enginetailnet.ErrIdentity
+		}
+		return registry.Dial(ctx, manifest.Identity.HubID, dst, state.DialPeer)
 	}
 	target.route = route
 	go func() {

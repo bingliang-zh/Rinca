@@ -36,6 +36,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bingliang-zh/Rinca/internal/enginetailnet"
 	"github.com/bingliang-zh/Rinca/internal/fleetgateway"
 )
 
@@ -84,8 +85,9 @@ type EnrollTarget struct {
 
 // enrollReply is the Hub redeem response.
 type enrollReply struct {
-	DeviceToken string `json:"device_token"`
-	DialURL     string `json:"dial_url,omitempty"`
+	DeviceToken string                  `json:"device_token"`
+	DialURL     string                  `json:"dial_url,omitempty"`
+	DialPeer    *enginetailnet.DialPeer `json:"dial_peer,omitempty"`
 }
 
 // tailnetAdmission is the `POST /api/fleet/enroll/tailnet-key` reply.
@@ -207,6 +209,7 @@ func Enroll(target EnrollTarget) (*Pairing, error) {
 		return nil, errors.New("invalid enrollment response")
 	}
 	pairing.DeviceToken = accepted.DeviceToken
+	pairing.DialPeer = accepted.DialPeer
 	pairing.DialURL = strings.TrimRight(accepted.DialURL, "/")
 	if pairing.HeadscaleURL != "" && !pairing.managed() {
 		return nil, errors.New("the Hub did not publish a managed device address")

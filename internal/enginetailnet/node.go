@@ -269,12 +269,27 @@ func (n *Node) Dial(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
 // address the Hub published at redeem (spec 63 mode binding). The tailnet
 // family is enforced; the port rides the published address, because the
 // Hub's ingress listener port belongs to the deployment, not to the device.
-func (n *Node) DialDevicePlane(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
+func (n *Node) DialDevicePlane(ctx context.Context, dst netip.AddrPort, peer *DialPeer) (net.Conn, error) {
 	tailnet := cgnat.Contains(dst.Addr()) || (dst.Addr().Is6() && dst.Addr().IsPrivate())
 	if !tailnet {
 		return nil, errors.New("invalid device-plane Tailnet destination")
 	}
-	return n.server.Dial(ctx, "tcp", dst.String())
+	if peer == nil {
+		return n.server.Dial(ctx, "tcp", dst.String())
+	}
+	pin := *peer
+	resolve := func(ctx context.Context) (netip.AddrPort, error) {
+		return n.resolveHub(ctx, pin, dst.Port())
+	}
+	resolved, err := resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := n.server.Dial(ctx, "tcp", resolved.String())
+	if err != nil {
+		return nil, err
+	}
+	return followIngress(conn, resolved, resolve), nil
 }
 
 func (n *Node) Close() error { return n.server.Close() }

@@ -1,12 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { getDb } from './db';
 import { DEVICE_ENROLLMENT_TTL_MS, engineHeadscaleConfig, readAclPolicy, uploadAclPolicy } from './engineHeadscale';
-import { hubTailnetDevicePort } from './networkMode';
+import { hubTailnetDevicePort, hubTailnetTag } from './networkMode';
 import { renderTailnetPolicy, tailnetPolicyJson } from './tailnetPolicy';
 
-export function hubTailnetTag(): string {
-  return process.env.HUB_HEADSCALE_HUB_TAG || 'tag:hub';
-}
+export { hubTailnetTag };
 
 export function currentTailnetPolicy(): string {
   const config = engineHeadscaleConfig();
