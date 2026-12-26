@@ -320,6 +320,14 @@ if [[ $scenario == fresh ]]; then
   retry 8 probe_link 200
   [[ $(device_json "$pair_root/$hub_id/tailnet-joined") == "$joined_before" ]]
   echo 'Replacement Hub ingress discovered without re-enrolling the engine'
+
+  # A fresh Admin command after rotation must confirm the original identity.
+  hub_request /admin/api/engine/enrollments -H 'Content-Type: application/json' -d '{}' > "$work/enrollment.json"
+  run_install
+  [[ $(device_json "$pair_root/$hub_id/tailnet-joined") == "$joined_before" ]]
+  [[ $(device_json "$pair_root/$hub_id/enrollment.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["device_token"])') == "$device_token" ]]
+  retry 30 service_state running stopped
+  retry 8 probe_link 200
 fi
 
 # Unenroll retires node and token: the tailnet node is gone, the device
