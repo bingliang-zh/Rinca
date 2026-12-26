@@ -477,33 +477,32 @@ export async function engineEnrollHandler(req: Request, res: Response) {
   res.json(hubDialAddress ? { device_token: deviceToken, dial_url: hubDialAddress, ...dialPeerHint() } : { device_token: deviceToken });
 }
 
-export function engineEnrollmentStatusHandler(req: Request, res: Response) {
+export async function engineEnrollmentStatusHandler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
   if (req.method === 'POST') {
-    // A fresh installer confirms an existing managed device, not a second
-    // admission. Consume only an unclaimed command in the same atomic check.
+    // Only the newly enrolled device can request cleanup, and it must also
+    // prove possession of the previous credential. Never match by hostname.
     const { hubInstanceId, deviceId, enrollmentId, fingerprint } = req.body ?? {};
     if (!token || hubNetworkMode() !== 'auth-on' || hubInstanceId !== hubInstanceIdentity()
-      || typeof deviceId !== 'string' || typeof enrollmentId !== 'string'
+      || typeof deviceId !== 'string' || typeof enrollmentId !== 'string' || deviceId === enrollmentId
       || typeof fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(fingerprint)) {
       res.sendStatus(400); return;
     }
-    const pending = getDb().prepare(`SELECT token_hash FROM engine_enrollments WHERE id = ? AND used_at IS NULL`)
-      .get(enrollmentId) as { token_hash: string } | undefined;
-    if (!pending || !crypto.timingSafeEqual(Buffer.from(fingerprint, 'hex'),
-      crypto.createHmac('sha256', Buffer.from(pending.token_hash, 'hex'))
-        .update(`engine-confirm:${hubInstanceId}:${deviceId}:${enrollmentId}`).digest())) {
+    const current = getDb().prepare(`SELECT 1 FROM engine_devices d JOIN engine_enrollments e ON e.id = d.enrollment_id
+      WHERE e.id = ? AND d.token_hash = ? AND e.used_at IS NOT NULL AND e.revoked_at IS NULL`)
+      .get(enrollmentId, hash(token));
+    if (!current) { res.sendStatus(409); return; }
+    const previous = getDb().prepare(`SELECT d.token_hash FROM engine_devices d JOIN engine_enrollments e ON e.id = d.enrollment_id
+      WHERE e.id = ? AND e.used_at IS NOT NULL`).get(deviceId);
+    if (!previous) { res.sendStatus(204); return; }
+    if (typeof previous.token_hash !== 'string' || !crypto.timingSafeEqual(Buffer.from(fingerprint, 'hex'),
+      crypto.createHmac('sha256', Buffer.from(previous.token_hash, 'hex'))
+        .update(`engine-retire:${hubInstanceId}:${deviceId}:${enrollmentId}`).digest())) {
       res.sendStatus(409); return;
     }
-    const result = getDb().prepare(`DELETE FROM engine_enrollments
-      WHERE id = ? AND token_hash = ? AND created_at > ? AND used_at IS NULL AND revoked_at IS NULL
-        AND continuation_token_hash IS NULL AND tailnet_key_id IS NULL AND tailnet_recovering IS NULL
-        AND EXISTS (SELECT 1 FROM engine_devices d JOIN engine_enrollments e ON e.id = d.enrollment_id
-          WHERE e.id = ? AND d.token_hash = ? AND e.used_at IS NOT NULL AND e.revoked_at IS NULL)`)
-      .run(enrollmentId, pending.token_hash, Date.now() - TTL, deviceId, hash(token));
-    if (result.changes !== 1) { res.sendStatus(409); return; }
-    publishEnrollments();
+    try { await revokeEngineEnrollment(deviceId); }
+    catch { res.sendStatus(503); return; }
     res.sendStatus(204); return;
   }
   const registered = token && getDb().prepare(`SELECT 1 FROM engine_devices d JOIN engine_enrollments e ON e.id = d.enrollment_id
