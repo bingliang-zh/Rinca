@@ -315,18 +315,15 @@ topology, inference sampling and endpoint scopes share the resolved targets;
 removing the enrollment or endpoint removes the automatic binding on the next
 read without restarting the Hub.
 
-TARGET: Every deployment path verifies hardware capability parity against the
-running Hub container rather than against host files:
-`deploy/scripts/verify-hardware-control.cjs` calls the same section reader and
-status path the Admin panel uses. Telemetry configured without a `control`
-section fails, and a configured controller that is unreachable fails. Because
-the runtime directory is instance-owned and no deploy step creates or copies it,
-this check is the only thing that distinguishes "control intentionally not
-wanted" from "control silently absent"; the first is recorded with the explicit
-`--allow-missing-control` opt-out. Production runs it before stopping anything
-and again after the directory switch, where a failure restores the previous
-production. Setup and the shared-token rule for a second controlling instance
-are owned by `deploy/hardware-control/README.md`.
+Production and Preview upgrades run preflight and postflight checks with
+`deploy/scripts/verify-hardware-control.cjs` inside the Hub container.
+`monitor` and `control` are independently optional. Check both sections even
+on control-only installations. Reader failures, invalid configuration, malformed
+responses and unexpected error codes fail verification. Only per-target
+`hardware_control_timeout` and `hardware_control_unavailable` are warnings.
+Do not infer a disconnected Engine from a probe outside the live process or
+print tokens, origins or response bodies. See the [deployment health rules](../../deploy/SPEC.md#deployment-health-boundaries)
+and [setup instructions](../../deploy/hardware-control/README.md).
 
 When the config path is absent, Hardware Monitor is safely disabled and the
 Admin UI shows `No hardware targets configured`; the rest of the Hub starts

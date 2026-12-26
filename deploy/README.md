@@ -13,6 +13,20 @@ It includes the cookie-free `curl` checks for the anonymous `/admin` and `/app`
 login boundaries that must pass before the deployment is accepted; no browser
 session is needed.
 
+## Public deployments
+
+Use the same script for both targets. Preview is the default. For production,
+confirm the stable version, inspect the plan, then remove `--dry-run` after
+reviewing [the release gates](SPEC.md#release-flow-contract).
+
+```bash
+bash deploy/scripts/deploy-preview.sh --branch main --preview-domain <preview-domain> --prod-domain <prod-domain>
+DEPLOY_ENV=prod bash deploy/scripts/deploy-preview.sh --candidate-version 0.19.0 --prod-domain <prod-domain> --dry-run
+```
+
+Production uses its own configuration, data, backup and rollback point. An
+old installation that lacks the managed ingress needs migration first.
+
 ## Build once on Actions
 
 1. In the repository's Actions secrets, set `PUBLICATION_DENYLIST` to one
@@ -102,7 +116,8 @@ names. The default directory is `$HOME/.rinca`, or `$HOME/Services/<name>` for
 named instances; `--instance-dir` lets you choose independently. Legacy
 `deploy-local.sh` commands retain their defaults. `--plan` does not access
 Docker or modify the instance; it is not a health or ownership check.
-Public Preview and production releases still use their gated release scripts.
+`deploy.sh` and `deploy-local.sh` remain private local installers. Use the
+shared public deployment command above for Preview or production.
 For `--auth-mode on`, provision managed
 [Headscale](headscale/README.md) and its five `.env` settings first. Use
 `--commit SHA` to pin a revision or `--artifact-run ID` to pin a verified

@@ -176,7 +176,7 @@ user ask, and ask when the request is ambiguous:
   finalize the version, add the changelog
   entry, merge the release PR and tag the merged commit. Preview validation
   of the tag is recommended, not required; honor an explicit skip before
-  starting it. Deploy with `deploy-release-to-prod.sh`.
+  starting it. Use the production runbook in `deploy/SPEC.md` (Scenario 3).
 
 An explicit request such as "deploy preview" or "deploy prod and preview"
 preauthorizes the deployment sequence. Preview automatically selects and
@@ -338,9 +338,9 @@ in [`deploy/SPEC.md`](deploy/SPEC.md); public acceptance checks live in
    Follow the independent production-candidate and backup rules in
    [`deploy/SPEC.md`](deploy/SPEC.md); do not improvise an in-place overwrite
    or stop, rewrite, or move the preview instance.
-8. **Deploy production and verify.** Use
-   `deploy/scripts/deploy-release-to-prod.sh` with the explicit release tag and
-   data versions; do not deploy by moving the preview checkout. Wait for the
+8. **Deploy production and verify.** Follow Scenario 3 with `DEPLOY_ENV=prod`
+   on the shared `deploy/scripts/deploy-preview.sh` entry point. Use the exact
+   approved stable version; never move the Preview checkout. Wait for the
    production health check, then run the same verification gate against the
    production HTTPS hostname. Repeat the cookie-free `curl` login checks from
    [`deploy/VERIFICATION.md`](deploy/VERIFICATION.md) and record the acceptance
