@@ -56,8 +56,11 @@ func stageManagedPairing(bootstrap managedBootstrap, dir, token string) error {
 	checkpointPath := filepath.Join(dir, "bootstrap.json")
 	if contents, err := readPrivate(checkpointPath, 4096); err == nil {
 		var previous managedBootstrap
-		if json.Unmarshal(contents, &previous) != nil || previous != bootstrap {
-			return errors.New("an existing pairing belongs to a different onboarding command")
+		if json.Unmarshal(contents, &previous) != nil {
+			return errors.New("invalid managed pairing checkpoint")
+		}
+		if previous != bootstrap {
+			return confirmablePairing(dir, previous, bootstrap)
 		}
 	} else if os.IsNotExist(err) {
 		state, err := os.ReadDir(dir)
@@ -277,7 +280,7 @@ func runManagedInstallCLI(stage bool) {
 	}
 	contents, err := readPrivate(filepath.Join(dir, "bootstrap.json"), 4096)
 	var previous managedBootstrap
-	if err != nil || json.Unmarshal(contents, &previous) != nil || previous != bootstrap {
+	if err != nil || json.Unmarshal(contents, &previous) != nil {
 		log.Fatal("managed onboarding checkpoint does not match this command")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
@@ -285,6 +288,13 @@ func runManagedInstallCLI(stage bool) {
 	ip, err := waitManagedAddress(ctx, dir)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if previous != bootstrap {
+		if err := confirmManaged(ctx, dir, previous, bootstrap, token); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("Existing Engine pairing confirmed by the Hub")
+		return
 	}
 	identity := bootstrap.Manifest.Identity
 	target := enrollTarget{

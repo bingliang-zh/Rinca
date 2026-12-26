@@ -216,6 +216,7 @@ app.get(paths.engineBinary, engineBinaryHandler);
 // bootstrap surface above stays plain-reachable in both modes.
 app.use(paths.engineStatus, deviceNetworkGate);
 app.get(paths.engineStatus, engineEnrollmentStatusHandler);
+app.post(paths.engineStatus, engineEnrollmentStatusHandler);
 app.post(paths.engineTailnetKey, engineTailnetKeyHandler);
 app.use(adminRouter);
 

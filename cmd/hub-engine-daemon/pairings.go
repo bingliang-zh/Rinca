@@ -406,6 +406,9 @@ func watchPairingRegistration(ctx context.Context, target enrollTarget, revoked 
 		}
 		state, err := loadEnrollState(target.StateFile)
 		if err == nil && state.DeviceToken != "" {
+			if target.route != nil {
+				processConfirmation(ctx, client, filepath.Dir(target.StateFile), state)
+			}
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 				state.effectiveHubURL(target.HubURL)+"/engine/status", nil)
 			if err == nil {
