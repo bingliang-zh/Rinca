@@ -321,14 +321,25 @@ if [[ $scenario == fresh ]]; then
   [[ $(device_json "$pair_root/$hub_id/tailnet-joined") == "$joined_before" ]]
   echo 'Replacement Hub ingress discovered without re-enrolling the engine'
 
-  # A fresh Admin command after rotation must confirm the original identity.
-  hub_request /admin/api/engine/enrollments -H 'Content-Type: application/json' -d '{}' > "$work/enrollment.json"
-  run_install
-  [[ $(device_json "$pair_root/$hub_id/tailnet-joined") == "$joined_before" ]]
-  [[ $(device_json "$pair_root/$hub_id/enrollment.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["device_token"])') == "$device_token" ]]
-  retry 30 service_state running stopped
-  retry 8 probe_link 200
+else
+  # Simulate server-side cleanup while the device is offline: no 401 or
+  # retirement receipt can arrive before the original node is removed.
+  act_as_device systemctl --user stop hub-engine-daemon.service
+  hub_request "/admin/api/engine/enrollments/$enroll_id" -X DELETE >/dev/null
+  retry 60 node_count 0
+  act_as_device test -f "$pair_root/$hub_id/enrollment.json"
 fi
+
+# A new command replaces both a healthy pairing and a locally orphaned one.
+hub_request /admin/api/engine/enrollments -H 'Content-Type: application/json' -d '{}' > "$work/enrollment.json"
+run_install
+enroll_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/enrollment.json")
+device_json "$pair_root/$hub_id/pairing.json" | python3 -c 'import json,sys; assert json.load(sys.stdin)["identity"]["enrollmentId"] == sys.argv[1]' "$enroll_id"
+[[ $(device_json "$pair_root/$hub_id/enrollment.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["device_token"])') != "$device_token" ]]
+retry 70 node_count 1
+retry 30 service_state running stopped
+retry 8 probe_link 200
+echo 'Explicit re-enrollment replaced the device and retired the previous node'
 
 # Unenroll retires node and token: the tailnet node is gone, the device
 # writes its retirement receipt, and the bridge token stops answering.

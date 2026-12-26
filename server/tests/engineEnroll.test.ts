@@ -142,20 +142,17 @@ it('keeps same-host Hub registrations independent without creating a Fleet devic
     expect((await status(one.token)).status).toBe(401);
     expect((await status('a'.repeat(64))).status).toBe(401);
     expect((await status(credentials[0])).status).toBe(204);
-    const fresh = createEngineEnrollment('confirm');
-    const proof = createHmac('sha256', createHash('sha256').update(fresh.token).digest())
-      .update(`engine-confirm:${hubInstanceIdentity()}:${one.id}:${fresh.id}`).digest('hex');
-    const confirm = (credential: string, fingerprint = proof) => fetch(`${origin}/engine/status`, {
+    const proof = createHmac('sha256', createHash('sha256').update(credentials[0]).digest())
+      .update(`engine-retire:${hubInstanceIdentity()}:${one.id}:${two.id}`).digest('hex');
+    const retire = (credential: string, fingerprint = proof) => fetch(`${origin}/engine/status`, {
       method: 'POST', headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deviceId: one.id, hubInstanceId: hubInstanceIdentity(), enrollmentId: fresh.id, fingerprint }),
+      body: JSON.stringify({ deviceId: one.id, hubInstanceId: hubInstanceIdentity(), enrollmentId: two.id, fingerprint }),
     });
-    expect((await confirm(credentials[0], '0'.repeat(64))).status).toBe(409);
-    expect((await confirm(credentials[1])).status).toBe(409);
-    expect((await confirm(credentials[0])).status).toBe(204);
-    expect((await confirm(credentials[0])).status).toBe(409);
-    expect((await enroll(fresh.token)).status).toBe(401);
+    expect((await retire(credentials[1], '0'.repeat(64))).status).toBe(409);
+    expect((await retire(credentials[0])).status).toBe(409);
     expect((await status(credentials[0])).status).toBe(204);
-    expect(await revokeEngineEnrollment(one.id)).toBe(true);
+    expect((await retire(credentials[1])).status).toBe(204);
+    expect((await retire(credentials[1])).status).toBe(204);
     expect((await status(credentials[0])).status).toBe(401);
     expect((await status(credentials[1])).status).toBe(204);
     expect(listEngineEnrollments().map(({ id }) => id)).toEqual([two.id]);

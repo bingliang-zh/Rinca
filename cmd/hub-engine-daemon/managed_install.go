@@ -60,7 +60,7 @@ func stageManagedPairing(bootstrap managedBootstrap, dir, token string) error {
 			return errors.New("invalid managed pairing checkpoint")
 		}
 		if previous != bootstrap {
-			return confirmablePairing(dir, previous, bootstrap)
+			return errors.New("wrong managed pairing checkpoint")
 		}
 	} else if os.IsNotExist(err) {
 		state, err := os.ReadDir(dir)
@@ -272,29 +272,39 @@ func runManagedInstallCLI(stage bool) {
 	if err != nil {
 		log.Fatal(err)
 	}
+	unlock, err := tryPairingLock(filepath.Dir(dir))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer unlock()
 	if stage {
-		if err := stageManagedPairing(bootstrap, dir, token); err != nil {
+		path, err := managedStageDir(dir, bootstrap)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := stageManagedPairing(bootstrap, path, token); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
+	if err := withManagedReplacement(dir, bootstrap, func() error {
+		return redeemManaged(bootstrap, dir, token)
+	}); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func redeemManaged(bootstrap managedBootstrap, dir, token string) error {
 	contents, err := readPrivate(filepath.Join(dir, "bootstrap.json"), 4096)
 	var previous managedBootstrap
-	if err != nil || json.Unmarshal(contents, &previous) != nil {
-		log.Fatal("managed onboarding checkpoint does not match this command")
+	if err != nil || json.Unmarshal(contents, &previous) != nil || previous != bootstrap {
+		return errors.New("managed onboarding checkpoint does not match this command")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
 	defer cancel()
 	ip, err := waitManagedAddress(ctx, dir)
 	if err != nil {
-		log.Fatal(err)
-	}
-	if previous != bootstrap {
-		if err := confirmManaged(ctx, dir, previous, bootstrap, token); err != nil {
-			log.Fatal(err)
-		}
-		fmt.Println("Existing Engine pairing confirmed by the Hub")
-		return
+		return err
 	}
 	identity := bootstrap.Manifest.Identity
 	target := enrollTarget{
@@ -311,10 +321,11 @@ func runManagedInstallCLI(stage bool) {
 	}
 	if verified, err := VerifyEnrollment(target); err == nil && verified {
 		fmt.Println("engine pairing already verified")
-		return
+		return nil
 	}
 	if _, err := Enroll(target); err != nil {
-		log.Fatal(err)
+		return err
 	}
 	fmt.Println("Engine pairing verified by the Hub")
+	return nil
 }

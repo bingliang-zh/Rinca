@@ -281,7 +281,8 @@ per managed Hub ID or LAN origin (`lan-` plus its origin digest). No LAN keys
 belong to a managed node. Preserve old installations during migration; never
 silently overwrite conflicting local credentials or service configuration. An origin identifies a destination, not proof
 of identity: only an explicit operator enrollment creates a slot. The installer
-verifies existing registrations; only authoritative retirement allows re-pairing.
+verifies existing registrations. Only explicit enrollment with a fresh command
+or authoritative retirement allows re-pairing; updates never do so.
 A new attempt gets separate proof, credential, and state. A live runtime must
 acknowledge a local bind before submission. LAN devices share a listener on
 port 8192 per private IP; only live LAN keys on that interface are accepted.
@@ -309,21 +310,22 @@ The protected installer response reached with the Admin-issued token declares
 this ID, the enrollment UUID, and the configured Headscale control origin.
 The device pins the tuple of instance ID, enrollment UUID, authenticated
 bootstrap origin, and Headscale origin before making host changes. A device
-may have at most one active or pending pairing for a given Hub instance; a
-new install command for an already paired Hub must not replace it. When the
-Hub ID, HTTPS origin and Headscale origin match a completed pairing, a fresh
-command confirms that pairing via the running node's pinned Tailnet route
-(`POST /engine/status`). The Hub validates the existing device credential,
-original enrollment ID and fresh unused command together, then removes only
-that unclaimed command. Preserve the original device, credentials, node and
-routing metadata. Only a confirmation-specific fingerprint crosses the
-private installer-to-runtime file channel, never the enrollment token. Use
-HMAC-SHA256 keyed by the raw SHA-256 digest of the fresh token over the UTF-8
-string `engine-confirm:<hubId>:<deviceId>:<enrollmentId>` (lowercase hex
-output); it grants neither admission nor access to a device. A failed
-confirmation never starts a second admission or
-retires the pairing; an interrupted original install resumes with its original
-command. A URL, DNS
+may have at most one active pairing per managed Hub. The same enrollment
+UUID resumes its checkpoint. A fresh explicit Admin command for the same
+Hub ID, HTTPS origin and Headscale origin requests a new device identity,
+not an update or a test of the previous connection. Stage an independent
+admission before quiescing the matching worker. Keep a private rollback copy
+until the new node binds and redemption succeeds; on failure restore the old
+slot and keep the new checkpoint for a retry. No old live node is required.
+Do not touch LAN, other Hub slots, shared configuration or service definitions.
+
+After successful redemption the new device requests retirement of the old
+registration over its own Tailnet via `POST /engine/status`. Require the new
+device credential and proof of the old credential bound to both IDs and this
+Hub (HMAC-SHA256 over `engine-retire:<hubId>:<oldId>:<newId>`, keyed by the
+raw SHA-256 digest of the old device token, lowercase hex output). Never
+transfer the old credential. Missing old records are already retired. Retry
+transient cleanup errors without rolling back the new device. A URL, DNS
 name, IP address, or self-reported instance ID alone does not prove identity.
 A bootstrap over HTTPS to an IP
 checks the IP certificate identity; never disable certificate verification.
