@@ -80,18 +80,15 @@ and never reuse a monitor token for control.
 
 ## Checking an instance, and adding control later
 
-Every deployment path runs `deploy/scripts/verify-hardware-control.cjs` inside
-the running Hub container. It reads the same sections and status path the Admin
-panel uses, so it reports what the panel will show: telemetry configured with
-no `control` section fails, and a configured controller that is unreachable
-fails. An instance that intentionally does not control modes opts out with
-`--allow-missing-control`.
+Production and Preview run `deploy/scripts/verify-hardware-control.cjs` inside
+the Hub container. A controller timeout or unavailable device is a warning:
+check the live Admin panel for connectivity. Invalid local config or a broken
+verifier still fails deployment. Telemetry and control are independently
+optional; `--allow-missing-control` is accepted for compatibility only and
+does not suppress errors. See [deployment health boundaries](../SPEC.md#deployment-health-boundaries).
 
-Because the runtime directory is instance-owned, no deploy step creates it and
-no deploy step copies it between instances. That is how Production ended up on
-the same release as Preview with the mode switch absent: Preview was configured
-for control when the feature landed, Production never was, and the legacy-layout
-migration had no `control` file to fold there.
+The runtime directory belongs to the instance. Enabling control on Preview
+does not enable it on production.
 
 To add control to an instance that already has `monitor`, add the `control`
 section from `config.example.json` plus one token per target under

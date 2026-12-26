@@ -99,8 +99,8 @@ Options:
   --pi-searxng-bundle auto|1|0  single-container SearXNG bundle override
                            (default: auto = keep current preview state)
   --pi-searxng-url <url>   external SearXNG base URL when bundle=0
-  --allow-missing-control  accept an instance whose hardware runtime has no
-                           control section (mode switch would be absent)
+  --allow-missing-control  compatibility flag for older candidates; control
+                           is optional, invalid configuration is not
   --skip-docker            skip compose up + container health gates
   --ssh-target <target>    ssh target for the deploy host (default: sailor)
   --ssh-bin <path>         ssh binary (default: ssh; test hook)
@@ -731,6 +731,17 @@ ENGINE_INSTALLER_STAGE=".engine-installers.$DEPLOY_ID"
 ENGINE_LINK=0
 ENGINE_BEFORE=''
 if [[ $SKIP_DOCKER -eq 0 ]]; then
+  # Existing instances must be healthy before mutation. A first install has
+  # no running image to check; it still goes through the postdeploy gates.
+  if [[ $FINAL_PREVIEW_HUB_IMAGE != '(none)' ]]; then
+    existing_hub="$(awk '/^@HUB_NAME /{print $2}' <<<"$FINAL_PROBE_OUT")"
+    [[ $existing_hub =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $existing_hub == "$(probe_get '@HUB_NAME')" &&
+       $existing_hub != "$PROD_CONTAINER_NAME" && $PROD_CONTAINER_NAME == "$(awk '/^@PROD_NAME /{print $2}' <<<"$FINAL_PROBE_OUT")" ]] || die 'invalid or changed Preview Hub identity'
+    for check in verify-hub-health verify-hardware-control; do
+      "$SSH_BIN" "$SSH_TARGET" docker exec -i "$existing_hub" node --disable-warning=ExperimentalWarning - predeploy \
+        < "$SCRIPT_DIR/$check.cjs" || die "Preview preflight failed: $check"
+    done
+  fi
   ENGINE_FILE="$(tmp_payload)"
   {
     printf 'cd %q || exit 1\n' "$PREVIEW_DIR"
@@ -1002,9 +1013,12 @@ check_local_health() {
 }
 timed_phase preview.health.local check_local_health
 check_hardware_control() {
-  # The hardware runtime directory is instance-owned, so no deploy step creates
-  # it: Preview can validate a release with the mode switch silently absent.
-  # Ask the running Hub itself, the same way the Admin panel reads it.
+  # Validate the local configuration, not whether every device is connected.
+  # Older candidate checkouts have only the original ingress checks.
+  if [[ -f deploy/scripts/verify-hub-health.cjs ]]; then
+    docker exec -i "\$HUB_CONTAINER" node --disable-warning=ExperimentalWarning - postdeploy \
+      < deploy/scripts/verify-hub-health.cjs || return 1
+  fi
   # A candidate that predates this check has no verifier to pipe; skipping is
   # correct there, because the release being deployed cannot have changed the
   # runtime contract.
@@ -1012,7 +1026,7 @@ check_hardware_control() {
     echo "hardware control: skipped, this checkout has no verifier"
     return 0
   fi
-  ALLOW_ARGS=()
+  ALLOW_ARGS=(postdeploy)
   if [[ "\$ALLOW_MISSING_CONTROL" == "1" ]]; then ALLOW_ARGS+=(--allow-missing-control); fi
   docker exec -i "\$HUB_CONTAINER" node --disable-warning=ExperimentalWarning - "\${ALLOW_ARGS[@]}" \
     < deploy/scripts/verify-hardware-control.cjs

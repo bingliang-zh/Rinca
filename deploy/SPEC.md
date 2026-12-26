@@ -817,6 +817,25 @@ version used by flow A becomes the version flow B finalizes, so the work
 steps from "published on preview" to "released" without being
 re-prepared.
 
+### Deployment health boundaries
+
+Gate the instance, not its clients. Check production before stopping it and
+again after startup. A stopped or unhealthy Hub, unreadable or invalid local
+configuration, or a failed required probe is a deployment failure. When the
+Hub manages a Tailnet, require working Headscale management and an online
+Hub node for this exact instance, not just any peer with a Hub tag. Allow
+startup time for the node to rejoin. Trusted LAN requires no Headscale.
+Preview and local deployments retain their own ingress identity checks.
+
+Engine and Fleet device presence is diagnostic. Zero connected devices and
+external controller timeouts or unavailability do not block deployment or
+trigger rollback. A separate verifier process cannot see the live Hub's
+in-memory device connections; its observations are not a device census.
+Report reachability warnings separately from configuration and protocol
+errors. See [hardware verification](../docs/spec/24-hardware-monitor.md#deployment-configuration).
+The database, backup, migration, version, public access and rollback gates
+remain mandatory. Failed production postchecks require rollback.
+
 ## Deployment Scenarios
 
 Preview can validate a release but is not a production staging directory.

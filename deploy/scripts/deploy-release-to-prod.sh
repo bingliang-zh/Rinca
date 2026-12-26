@@ -177,20 +177,16 @@ deploy_postdeploy_gate() {
   return 0
 }
 
-# Hardware mode control lives in the instance-owned runtime directory, which
-# deployment never creates or copies from Preview, so a release can roll out
-# with the mode switch silently absent on Production while telemetry still
-# looks healthy. Check the running container's own view: monitor configured but
-# control absent, or a configured controller unreachable, fails before anything
-# is stopped. --allow-missing-control is the explicit opt-out for an instance
-# that intentionally does not control modes.
+# Check the running instance, not the availability of individual clients.
+# Local config and the Hub's own network are required. The legacy
+# --allow-missing-control flag never suppresses a configuration error.
 check_hardware_control() {
   local stage="$1"
   if [[ "$SKIP_DOCKER" -eq 1 ]]; then
     echo "hardware control ($stage): skipped with --skip-docker"
     return 0
   fi
-  if [[ ! -f "$SCRIPT_DIR/verify-hardware-control.cjs" ]]; then
+  if [[ ! -f "$SCRIPT_DIR/verify-hardware-control.cjs" || ! -f "$SCRIPT_DIR/verify-hub-health.cjs" ]]; then
     echo "hardware control ($stage): verifier missing next to this script: $SCRIPT_DIR" >&2
     return 1
   fi
@@ -202,10 +198,12 @@ check_hardware_control() {
   fi
   running="$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null || echo false)"
   if [[ "$running" != "true" ]]; then
-    echo "hardware control ($stage): skipped, $container is not running"
-    return 0
+    echo "Hub health ($stage): $container is not running" >&2
+    return 1
   fi
-  local args=()
+  docker exec -i "$container" node --disable-warning=ExperimentalWarning - "$stage" \
+    < "$SCRIPT_DIR/verify-hub-health.cjs" || return 1
+  local args=("$stage")
   if [[ "$ALLOW_MISSING_CONTROL" -eq 1 ]]; then args+=(--allow-missing-control); fi
   local report status=0
   report="$(docker exec -i "$container" node --disable-warning=ExperimentalWarning - "${args[@]}" \
@@ -388,6 +386,8 @@ fi
 
 if [[ "$SKIP_DOCKER" -eq 0 ]]; then
   (cd "$CANDIDATE_DIR" && docker compose build)
+  # Builds can be long. Recheck the live instance immediately before stopping it.
+  check_hardware_control predeploy
   (cd "$PROD_DIR" && docker compose down)
   PROD_STOPPED=1
 fi

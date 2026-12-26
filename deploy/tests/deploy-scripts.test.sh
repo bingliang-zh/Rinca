@@ -840,8 +840,8 @@ test_hardware_control_deployment_check() {
   local preview="$REPO_ROOT/deploy/scripts/deploy-preview.sh"
   local readme="$REPO_ROOT/deploy/hardware-control/README.md"
 
-  # The check asks the running Hub itself, so it reports what the Admin panel
-  # will show rather than re-reading host files the container cannot see.
+  # Check configuration in the Hub container; the separate verifier process
+  # cannot see the server's live device connections.
   assert_file_contains "$verifier" "optional('/app/server/dist/hardwareControl.js')"
   assert_file_contains "$verifier" "optional('/app/server/dist/hardwareRuntimeConfig.js')"
   # The pre-deploy call asks the image that is still running, so a missing
@@ -849,8 +849,9 @@ test_hardware_control_deployment_check() {
   assert_file_contains "$verifier" "predates the hardware runtime reader"
   assert_file_contains "$verifier" "No optional engine service control is configured"
 
-  # Every deployment path runs it: production before anything is stopped and
-  # again after the switch, preview after the Hub is healthy.
+  # Production checks before and after switching, Preview after Hub startup.
+  assert_file_contains "$prod" '$SCRIPT_DIR/verify-hub-health.cjs'
+  assert_file_contains "$preview" 'deploy/scripts/verify-hub-health.cjs'
   assert_file_contains "$prod" "check_hardware_control predeploy"
   assert_file_contains "$prod" "check_hardware_control postdeploy"
   assert_file_contains "$prod" "postdeploy hardware control verification failed; restoring previous production"
@@ -867,6 +868,21 @@ test_hardware_control_deployment_check() {
   # The instance-owned runtime and optional service controls are documented.
   assert_file_contains "$readme" "deploy/scripts/verify-hardware-control.cjs"
   assert_file_contains "$readme" "--allow-missing-control"
+
+  # A stopped production Hub or failed infrastructure probe cannot become a
+  # per-device warning, even on the legacy compatibility flag.
+  local fixture="$TMP_ROOT/control-gate"
+  mkdir -p "$fixture"
+  printf 'CONTAINER_NAME=test-hub\n' > "$fixture/.env"
+  sed -n '/^check_hardware_control()/,/^}/p' "$prod" > "$fixture/gate.sh"
+  (
+    PROD_DIR="$fixture" SCRIPT_DIR="$REPO_ROOT/deploy/scripts" SKIP_DOCKER=0 ALLOW_MISSING_CONTROL=1
+    source "$fixture/gate.sh"
+    docker() { if [[ $1 == inspect ]]; then echo false; else return 0; fi; }
+    if check_hardware_control predeploy; then exit 1; fi
+    docker() { if [[ $1 == inspect ]]; then echo true; else return 1; fi; }
+    if check_hardware_control postdeploy; then exit 1; fi
+  )
 }
 
 test_hardware_monitor_agent_uninstall() {
@@ -1945,7 +1961,7 @@ test_caddy_request_body_budget
 python3 "$REPO_ROOT/deploy/tests/caddy-websocket.test.py"
 python3 "$REPO_ROOT/deploy/tests/local-backup-docker.test.py"
 node --test "$REPO_ROOT/deploy/tests/preview-rollback-health.test.cjs"
-node --test "$REPO_ROOT/deploy/tests/hardware-control-verifier.test.cjs"
+node --test "$REPO_ROOT/deploy/tests/hardware-control-verifier.test.cjs" "$REPO_ROOT/deploy/tests/hub-health-verifier.test.cjs"
 test_image_workspace_manifests
 test_normalize_checkout_modes
 test_hardware_monitor_deployment_wiring
