@@ -117,6 +117,17 @@ def build_metadata(repo: Path) -> dict:
             entry = generated_entry(repo, tags, index)
         entries.append(entry)
 
+    # A history rewrite can leave only the most recent release tags. Keep
+    # the older published notes in their original order, not untagged drafts
+    # above the newest release. Git still determines the current version.
+    tagged = {tag.version for tag in tags}
+    reached_release = False
+    for version, entry in existing_entries.items():
+        if version in tagged:
+            reached_release = True
+        elif reached_release:
+            entries.append(entry)
+
     return {"version": current, "changelog": entries}
 
 
