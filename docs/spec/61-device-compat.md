@@ -310,7 +310,20 @@ this ID, the enrollment UUID, and the configured Headscale control origin.
 The device pins the tuple of instance ID, enrollment UUID, authenticated
 bootstrap origin, and Headscale origin before making host changes. A device
 may have at most one active or pending pairing for a given Hub instance; a
-new install command for an already paired Hub must not replace it. A URL, DNS
+new install command for an already paired Hub must not replace it. When the
+Hub ID, HTTPS origin and Headscale origin match a completed pairing, a fresh
+command confirms that pairing via the running node's pinned Tailnet route
+(`POST /engine/status`). The Hub validates the existing device credential,
+original enrollment ID and fresh unused command together, then removes only
+that unclaimed command. Preserve the original device, credentials, node and
+routing metadata. Only a confirmation-specific fingerprint crosses the
+private installer-to-runtime file channel, never the enrollment token. Use
+HMAC-SHA256 keyed by the raw SHA-256 digest of the fresh token over the UTF-8
+string `engine-confirm:<hubId>:<deviceId>:<enrollmentId>` (lowercase hex
+output); it grants neither admission nor access to a device. A failed
+confirmation never starts a second admission or
+retires the pairing; an interrupted original install resumes with its original
+command. A URL, DNS
 name, IP address, or self-reported instance ID alone does not prove identity.
 A bootstrap over HTTPS to an IP
 checks the IP certificate identity; never disable certificate verification.
