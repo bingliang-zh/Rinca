@@ -174,8 +174,9 @@ user ask, and ask when the request is ambiguous:
   changelog entry, no Git tag, preserve Preview data by default.
 - **Flow B — formal release (explicit production deployment or release request):**
   finalize the version, add the changelog
-  entry, create the annotated tag, validate preview at the tag, then
-  promote with `deploy-release-to-prod.sh`.
+  entry, merge the release PR and tag the merged commit. Preview validation
+  of the tag is recommended, not required; honor an explicit skip before
+  starting it. Deploy with `deploy-release-to-prod.sh`.
 
 An explicit request such as "deploy preview" or "deploy prod and preview"
 preauthorizes the deployment sequence. Preview automatically selects and
@@ -221,17 +222,13 @@ complete this sequence end to end:
    pnpm --filter @hub/admin build
    ```
 
-4. Commit the release metadata change as `chore: release vX.Y.Z`, create
-   `vX.Y.Z` on that commit, then run the repository-owned updater:
-
-   ```bash
-   pnpm release:changelog
-   ```
-
-   The updater is tag-derived. It must leave no unexpected
-   `app-metadata.json` diff; if it changes the file, fix the metadata, amend
-   the release commit, and recreate the local tag.
-5. Push `main` and the tag unless the user asked for a local-only release.
+4. Commit the metadata as `chore: release vX.Y.Z` on a release branch and
+   open a PR against protected `main`. Keep the metadata commit separate
+   from any accompanying policy changes. Do not tag a PR head.
+5. After merge, verify the reviewed scope on `main`, then create the annotated
+   `vX.Y.Z` tag on the merged release commit. Run `pnpm release:changelog`;
+   require no `app-metadata.json` diff before pushing the tag. Resolve any
+   mismatch through review, never by rewriting published history.
 
 ## Preview Candidate Workflow
 
@@ -320,8 +317,9 @@ in [`deploy/SPEC.md`](deploy/SPEC.md); public acceptance checks live in
    tag-derived metadata check in [Release Workflow](#release-workflow). Verify
    the new version appears in `/app/changelog` and is the same version reported
    by `/health`.
-6. **Validate preview.** Deploy the immutable candidate to the preview
-   instance according to [`deploy/SPEC.md`](deploy/SPEC.md), then run:
+6. **Validate Preview (recommended, optional).** If the operator skips this
+   step, record the decision in Gate 2 and leave Preview unchanged. Otherwise
+   deploy the tag according to [`deploy/SPEC.md`](deploy/SPEC.md), then run:
 
    ```bash
    bash deploy/scripts/verify-online-deployment.sh \
@@ -331,7 +329,8 @@ in [`deploy/SPEC.md`](deploy/SPEC.md); public acceptance checks live in
    Also perform the cookie-free `curl` `/admin` and `/app` login checks from
    [`deploy/VERIFICATION.md`](deploy/VERIFICATION.md); do not use an existing
    signed-in browser session as proof of anonymous access. Keep production
-   running and untouched while preview is being validated.
+   running and untouched while Preview is being validated. A failed check
+   stops the release; it cannot be reclassified as a skip.
 7. **Prepare production safety.** Before changing production, freeze writes,
    back up the actual production `server/data`, verify the archive, record the
    current image/config for rollback, and confirm the production `.env`,

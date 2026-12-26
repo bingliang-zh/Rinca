@@ -72,7 +72,8 @@ to roll back.
 
 Target properties:
 
-- Production traffic is not used for first validation of a new release.
+- Build and lint before production. Online validation on Preview is
+  recommended and may be skipped under the Flow B rules.
 - A preview instance exists at a separate subdomain.
 - Preview and production have separate service directories, container names,
   host ports, data directories, and Pi containers.
@@ -126,9 +127,9 @@ than a migration in progress. Two consequences are intentional and must not be
   `--prod-dir-name`, so a production invocation always passes the real name
   explicitly instead of relying on a default.
 
-Production still follows the production deployment scenario below: validate the
-immutable release in preview, create an independent production candidate
-checkout of that same tag, freeze and back up production, migrate a copy of
+Production follows the deployment scenario below: optionally validate the
+release in Preview, create an independent production candidate checkout of
+the immutable tag, freeze and back up production, migrate a copy of
 frozen production data in the candidate, then switch only the production
 directory. Preview stays online and unchanged throughout the production
 switch.
@@ -513,10 +514,12 @@ Use these defaults unless the user specifies otherwise:
 - A production deployment uses Flow B. Its final version is the next patch
   above the newest stable Git tag, or the accepted candidate's base version
   when finalizing the same work cycle.
-- When both instances are requested, validate Preview before changing
-  production. Flow B already includes Preview validation of the immutable
-  release tag; an additional Flow A candidate is needed only when requested
-  or already part of the agreed work cycle.
+- Flow B recommends validating the immutable tag on Preview. The operator
+  may explicitly skip this step before it starts, for example after accepting
+  the same work cycle's Preview candidate. Record the skip and any prior
+  evidence separately; a prerelease check is not a tagged-release check.
+  When both instances are requested, validate Preview first. Never skip a
+  failed check or waive production safeguards. Flow A is unchanged.
 - Keep the existing data-refresh, backup, migration, instance-isolation, and
   rollback defaults of the selected flow. These normal workflow operations
   are covered by the deployment request.
@@ -585,8 +588,8 @@ purging or refreshing instance `server/data`. Ordinary feature commits to
    swapping directories. Produce the current pre-state and exact commands
    that follow next. Review them internally by default, or obtain an explicit
    go when the user requested confirmation or a material decision needs input:
-   - flow B: the preview verification results for the release tag, the
-     production backup plan and path, the migration `<from-version>` /
+   - flow B: the tagged Preview results or the operator's explicit skip,
+     the production backup plan and path, the migration `<from-version>` /
      `<to-version>`, and the exact `deploy-release-to-prod.sh` invocation
 
 If a user-facing gate is required, a non-explicit or negative response stops
@@ -783,15 +786,17 @@ Only when the user explicitly requests production deployment or a formal release
    results are not a Flow B deployment gate. Review the plan internally under
    the explicit deployment request; ask only when required by the
    authorization rules above.
-2. Create the release: on `main`, commit `chore: release vX.Y.Z` changing
-   only `app-metadata.json` (finalize `version` to `X.Y.Z` and prepend the
-   changelog entry), run `pnpm release:changelog` and confirm no unexpected
-   metadata diff, create the annotated tag `vX.Y.Z` on the release commit,
-   and push `main` and the tag.
-3. Validate the tagged release on preview: deploy preview at `vX.Y.Z`
-   (Scenario 1 with the release tag, `IMAGE_TAG=vX.Y.Z`, data-refresh rule
-   as in flow A) and pass the full preview verification gates, including
-   `/health` reporting the release version.
+2. Open a release PR against protected `main`. The `chore: release vX.Y.Z`
+   commit changes only `app-metadata.json` (set `version` to `X.Y.Z` and
+   prepend the changelog entry). After merge, verify the reviewed changes,
+   create the annotated tag `vX.Y.Z` on the merged release commit, and run
+   `pnpm release:changelog`. Require unchanged metadata, including historical
+   entries predating the available tags, before pushing the tag.
+3. **Recommended, optional:** validate the tagged release on Preview. If
+   explicitly skipped, leave Preview untouched and proceed to Gate 2.
+   Otherwise deploy `vX.Y.Z` (Scenario 1, `IMAGE_TAG=vX.Y.Z`, data-refresh
+   rule as in Flow A) and pass the full Preview checks including `/health`
+   reporting `X.Y.Z`. On failure follow Scenario 2; do not deploy production.
 4. **Gate 2 — go review**, immediately before stopping production. Review it
    internally under the explicit deployment request; ask only when required
    by the authorization rules above.
@@ -814,21 +819,24 @@ re-prepared.
 
 ## Deployment Scenarios
 
-The deployment process is defined by scenarios. Preview validates the release,
-but it is not a production staging directory and is never promoted, moved, or
-stopped by the production deployment script. Production uses a temporary,
-independent checkout of the validated immutable release tag.
+Preview can validate a release but is not a production staging directory.
+The production script never promotes, moves or stops Preview. Production uses
+a temporary independent checkout of the immutable release tag.
 
 ```mermaid
 flowchart TD
-    A[Checkout release tag in preview] --> B[Build or pull release-tagged image]
-    B --> C[Back up Preview and check catalog allowlist]
-    C --> D[Migrate Preview and import allowed catalog settings]
+    S{Validate tag on Preview?} -->|Recommended| A[Checkout release tag in preview]
+    S -->|Explicit skip| T[Record skip in Gate 2]
+    A --> B[Build or pull release-tagged image]
+    B --> C[Check Preview data and back up before changes]
+    C --> D[Migrate if needed and preserve Preview data by default]
     D --> E[Smoke test preview domain]
     E --> F{Preview passed?}
     F -- No --> G[Discard or debug preview only]
     G --> A
-    F -- Yes --> H[Create independent production candidate checkout]
+    F -- Yes --> T2[Review production Gate 2]
+    T --> T2
+    T2 --> H[Create independent production candidate checkout]
     H --> I[Copy production env and set release image tag]
     I --> J[Build candidate]
     J --> K[Stop production to freeze writes]
@@ -839,7 +847,6 @@ flowchart TD
     O --> P{Production passed?}
     P -- Yes --> Q[Release complete]
     P -- No --> R[Restore production backup]
-    E -. Preview remains online and unchanged .-> Q
 ```
 
 ### Scenario 1: Existing Production, Create Preview
@@ -894,10 +901,11 @@ If preview validation fails:
 No production backup, production stop, or production directory change happens
 in this scenario.
 
-### Scenario 3: Deploy Validated Release To Production
+### Scenario 3: Deploy Release To Production
 
-Use this after preview has passed validation and the release is ready for the
-production hostname.
+Use this after Gate 2 records either successful tagged Preview validation or
+an explicit skip. The production backup, migration, rollback and verification
+requirements apply in both cases.
 
 This scenario is owned by `deploy/scripts/deploy-release-to-prod.sh`. It must
 perform the risky mechanical steps while leaving `<preview-dir>` and
