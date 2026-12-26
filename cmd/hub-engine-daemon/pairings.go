@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"buf.build/go/protovalidate"
@@ -174,6 +175,9 @@ func servePairingDirectory(ctx context.Context, root string, shared compatSurfac
 				continue
 			}
 			dir := filepath.Join(root, entry.Name())
+			if pairingPaused(dir) {
+				continue
+			}
 			manifest, err := readPairingManifest(dir)
 			if err != nil {
 				continue
@@ -276,6 +280,9 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 		return err
 	}
 	defer unlock()
+	if current, err := readPairingManifest(dir); err != nil || current != manifest || pairingPaused(dir) {
+		return context.Canceled
+	}
 	handler, err := bindPairing(dir, shared)
 	if err != nil {
 		return err
@@ -320,7 +327,10 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 		if err := writePrivate(filepath.Join(dir, pairingRevokedName), []byte("retired\n")); err != nil {
 			return false
 		}
-		revoked <- struct{}{}
+		select {
+		case revoked <- struct{}{}:
+		default:
+		}
 		cancel()
 		return true
 	}
@@ -344,7 +354,9 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 		return registry.Dial(ctx, manifest.Identity.HubID, dst, state.DialPeer)
 	}
 	target.route = route
-	go func() {
+	// Keep the node lock until no old worker can write to a reused slot.
+	var workers sync.WaitGroup
+	workers.Go(func() {
 		err := dialHub(nodeCtx, manifest.Identity.BootstrapURL, target.StateFile,
 			shared.hardware(), validator, route)
 		if errors.Is(err, errCredentialRetired) && nodeCtx.Err() == nil {
@@ -354,8 +366,8 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 		if err != nil && !errors.Is(err, context.Canceled) && nodeCtx.Err() == nil {
 			log.Printf("managed pairing %s: hub dial stopped: %v", manifest.Identity.HubID, err)
 		}
-	}()
-	go watchPairingRegistration(nodeCtx, target, markRevoked)
+	})
+	workers.Go(func() { watchPairingRegistration(nodeCtx, target, markRevoked) })
 	err = registry.Serve(nodeCtx, nodeDir, manifest.Identity, strings.TrimSpace(string(key)), handler, func(address netip.Addr) error {
 		if err := writePrivate(filepath.Join(dir, pairingJoinedName), []byte(address.String()+"\n")); err != nil {
 			return err
@@ -368,6 +380,8 @@ func servePairing(ctx context.Context, dir string, manifest pairingManifest, sha
 		}
 		return nil
 	})
+	cancel()
+	workers.Wait()
 	select {
 	case <-revoked:
 		retired = true
@@ -407,7 +421,7 @@ func watchPairingRegistration(ctx context.Context, target enrollTarget, revoked 
 		state, err := loadEnrollState(target.StateFile)
 		if err == nil && state.DeviceToken != "" {
 			if target.route != nil {
-				processConfirmation(ctx, client, filepath.Dir(target.StateFile), state)
+				retirePrevious(ctx, client, filepath.Dir(target.StateFile), state)
 			}
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 				state.effectiveHubURL(target.HubURL)+"/engine/status", nil)
