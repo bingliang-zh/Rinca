@@ -1032,8 +1032,12 @@ if [[ $DEPLOY_ENV == preview ]]; then timed remote.data_refresh run_remote "$DEP
 production_switch() {
   set -euo pipefail
   umask 077
-  local live="$root/ai-proxy-hub" candidate="$work/candidate" tools="$work/tools"
-  local previous="$root/ai-proxy-hub.failed-$stamp" service image backup
+  # This function owns a dedicated remote shell. Bash 5 can unwind function
+  # locals before the EXIT trap runs, so keep rollback paths in shell scope.
+  live="$root/ai-proxy-hub"
+  previous="$root/ai-proxy-hub.failed-$stamp"
+  tools="$work/tools"
+  local candidate="$work/candidate" service image backup
   exec 9>"$root/.prod-deploy.lock"
   flock -n 9 || { echo 'Another production switch is active' >&2; exit 1; }
   cd "$live"

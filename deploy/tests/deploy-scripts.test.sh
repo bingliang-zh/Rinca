@@ -1069,6 +1069,7 @@ test_shared_prod_plan() {
   local root="$TMP_ROOT/shared-prod" script="$REPO_ROOT/deploy/scripts/deploy-preview.sh"
   seed_deploy_preview_env "$root"
   local ws="$root/ws" live="$root/svc/ai-proxy-hub" preview="$root/svc/ai-proxy-hub-preview"
+  local -x PROD_HEALTH_URL="file://$root/prod-health.json"
   git -C "$ws" checkout -q main
   git -C "$ws" merge -q --ff-only origin/main
   mkdir -p "$ws/deploy/migrations/data"
