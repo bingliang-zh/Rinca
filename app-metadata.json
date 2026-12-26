@@ -1,6 +1,19 @@
 {
-  "version": "0.19.0-preview.20261220.464d16de",
+  "version": "0.19.0",
   "changelog": [
+    {
+      "version": "0.19.0",
+      "date": "2026-12-26",
+      "title": "Unified device enrollment, Engine service controls and Fleet Gateway",
+      "changes": [
+        "Unified Engine and Fleet enrollment around one-time commands. Authenticated Hubs use a private Tailnet for device traffic, while trusted LAN installations connect directly.",
+        "Added Engine installation and updates on Linux, macOS and Windows. A fresh enrollment command can recover a stale pairing; routine updates preserve the existing device identity.",
+        "Replaced separate hardware monitoring and control credentials with one device connection. Admin can now manage multiple services per Engine, distinguish model warm-up from errors and select explicit inference routes.",
+        "Replaced the Node.js Fleet gateway with hub-fleet-gateway and removed the QUIC transport. Fleet keeps the composer available during reconnects and resumes the same Pi session after SSH continuation.",
+        "Added a configurable default model for requests that omit the model or specify 'default'. The Gemini catalog now shows only chat models available on the current plan.",
+        "Added local Docker installs and upgrades without SSH or a public domain, plus read-only deployment plans. Hub upgrades preserve network identity, and devices can reconnect after an ingress change."
+      ]
+    },
     {
       "version": "0.18.0",
       "date": "2026-12-19",
