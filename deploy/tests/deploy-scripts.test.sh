@@ -307,122 +307,6 @@ test_backup_and_restore_prod() {
   find "$service_root" -maxdepth 1 -type d -name 'ai-proxy-hub-prod.failed-*' | grep -q .
 }
 
-test_deploy_release_to_prod_keeps_preview() {
-  local service_root="$TMP_ROOT/deploy-release"
-  local source="$service_root/source"
-  local prod="$service_root/ai-proxy-hub-prod"
-  local preview="$service_root/ai-proxy-hub-preview"
-  mkdir -p "$source" "$prod/server/data" "$preview/server/data"
-
-  printf 'release-code\n' > "$source/release-marker.txt"
-  printf 'services: {}\n' > "$source/docker-compose.yml"
-  git -C "$source" init -q
-  git -C "$source" add release-marker.txt docker-compose.yml
-  git -C "$source" -c user.email=test@example.com -c user.name=test commit -q -m init
-  git -C "$source" tag v9.9.9
-
-  mkdir -p "$prod/.runtime/hardware-control/tokens"
-  printf 'prod-topology\n' > "$prod/.runtime/hardware-control/config.json"
-  printf 'prod-token\n' > "$prod/.runtime/hardware-control/tokens/rebecca.token"
-  printf '20260702.0\n' > "$prod/server/data/DATA_VERSION"
-  create_minimal_hub_db "$prod/server/data/hub.db"
-  printf 'prod-data\n' > "$prod/server/data/value.txt"
-  printf 'services: {}\n' > "$prod/docker-compose.yml"
-  cat > "$prod/.env" <<'EOF'
-COMPOSE_PROJECT_NAME=ai-proxy-hub-prod
-COMPOSE_FILE=docker-compose.yml:docker-compose.searxng-bundle.yml:.agent-workspaces/compose.json
-CONTAINER_NAME=ai-proxy-hub-prod
-IMAGE_TAG=v1.0.0
-HOST_PORT=4002
-PUBLIC_DOMAIN=ai.example.invalid
-SESSION_SECRET=prod-only-secret
-PORT=4000
-TRUST_PROXY=1
-CHAT_MODELS=retired
-COMFYUI_BASE_URL=https://old.invalid
-COMFYUI_OPS_BASE_URL=https://old.invalid
-COMFYUI_OPS_TOKEN=retired
-FOUNDRY_IMAGE_DEPLOYMENT=retired
-FOUNDRY_IMAGE_ENDPOINT=https://old.invalid
-FOUNDRY_IMAGE_KEY=retired
-H3_COMFYUI_BASE_URL=https://old.invalid
-IMAGE_MODELS=retired
-PI_AGENT_BASE_URL=https://old.invalid
-PI_AGENT_DEFAULT_MODE_ENABLED=1
-PI_AGENT_ENABLED=1
-PI_AGENT_CONTAINER_NAME=ai-proxy-hub-pi-agent
-PI_AGENT_INTERNAL_TOKEN=prod-pi-token
-EOF
-
-  printf 'preview-must-survive\n' > "$preview/marker.txt"
-  python3 - "$preview/server/data/hub.db" <<'PY'
-import sqlite3, sys
-db = sqlite3.connect(sys.argv[1])
-db.execute("CREATE TABLE service_config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)")
-db.executemany("INSERT INTO service_config VALUES (?, ?, ?)", [
-    ("azureSpeechRegion", "eastus", 1),
-    ("azureSpeechKey", "preview-speech-key", 1),
-])
-db.commit()
-db.close()
-PY
-
-  # Exercise the legacy agent entrypoint too: it must delegate without
-  # consuming preview, even when callers still pass the obsolete flags.
-  "$REPO_ROOT/deploy/scripts/promote-preview-to-prod.sh" \
-    --service-root "$service_root" \
-    --prod-dir-name ai-proxy-hub-prod \
-    --preview-dir-name ai-proxy-hub-preview \
-    --repo-url "$source" \
-    --release-tag v9.9.9 \
-    --from 20260702.0 \
-    --to 20260702.0 \
-    --tts-source-data-dir "$preview/server/data" \
-    --port-prod 4002 \
-    --prod-container ai-proxy-hub-prod \
-    --prod-domain ai.example.invalid \
-    --skip-docker
-
-  [[ -d "$prod" ]]
-  [[ -d "$preview" ]]
-  [[ "$(cat "$preview/marker.txt")" == "preview-must-survive" ]]
-  [[ "$(cat "$prod/release-marker.txt")" == "release-code" ]]
-  [[ "$(cat "$prod/server/data/value.txt")" == "prod-data" ]]
-  [[ "$(cat "$prod/.runtime/hardware-control/config.json")" == "prod-topology" ]]
-  [[ "$(cat "$prod/.runtime/hardware-control/tokens/rebecca.token")" == "prod-token" ]]
-  assert_file_contains "$prod/.env" "COMPOSE_PROJECT_NAME=ai-proxy-hub-prod"
-  assert_file_contains "$prod/.env" "CONTAINER_NAME=ai-proxy-hub-prod"
-  assert_file_contains "$prod/.env" "IMAGE_TAG=v9.9.9"
-  grep -Fxq 'COMPOSE_FILE=docker-compose.yml:docker-compose.searxng-bundle.yml' "$prod/.env"
-  grep -Fq '.agent-workspaces/compose.json' "$service_root"/ai-proxy-hub-prod.failed-*/.env
-  assert_file_contains "$prod/.env" "HOST_PORT=4002"
-  assert_file_contains "$prod/.env" "PUBLIC_DOMAIN=ai.example.invalid"
-  assert_file_contains "$prod/.env" "SESSION_SECRET=prod-only-secret"
-  assert_file_contains "$prod/.env" "PORT=4000"
-  assert_file_contains "$prod/.env" "TRUST_PROXY=1"
-  assert_file_contains "$prod/.env" "PI_AGENT_CONTAINER_NAME=ai-proxy-hub-pi-agent"
-  assert_file_contains "$prod/.env" "PI_AGENT_INTERNAL_TOKEN=prod-pi-token"
-  for retired in CHAT_MODELS COMFYUI_BASE_URL COMFYUI_OPS_BASE_URL COMFYUI_OPS_TOKEN \
-    FOUNDRY_IMAGE_DEPLOYMENT FOUNDRY_IMAGE_ENDPOINT FOUNDRY_IMAGE_KEY \
-    H3_COMFYUI_BASE_URL IMAGE_MODELS PI_AGENT_BASE_URL \
-    PI_AGENT_DEFAULT_MODE_ENABLED PI_AGENT_ENABLED; do
-    if grep -q "^${retired}=" "$prod/.env"; then
-      echo "retired production .env key was not removed: $retired" >&2
-      exit 1
-    fi
-  done
-  python3 - "$prod/server/data/hub.db" <<'PY'
-import sqlite3, sys
-db = sqlite3.connect(sys.argv[1])
-values = dict(db.execute("SELECT key, value FROM service_config"))
-assert values["azureSpeechRegion"] == "eastus"
-assert values["azureSpeechKey"] == "preview-speech-key"
-db.close()
-PY
-  find "$service_root" -maxdepth 1 -type f -name 'ai-proxy-hub-prod-backup-*.tar.gz' | grep -q .
-  find "$service_root" -maxdepth 1 -type d -name 'ai-proxy-hub-prod.failed-*' | grep -q .
-}
-
 test_comfyui_deployment_hardening() {
   local compose="$REPO_ROOT/deploy/comfyui/docker-compose.yml"
   local agent="$REPO_ROOT/deploy/comfyui-ops-agent/agent.py"
@@ -836,7 +720,6 @@ PYASSERT
 
 test_hardware_control_deployment_check() {
   local verifier="$REPO_ROOT/deploy/scripts/verify-hardware-control.cjs"
-  local prod="$REPO_ROOT/deploy/scripts/deploy-release-to-prod.sh"
   local preview="$REPO_ROOT/deploy/scripts/deploy-preview.sh"
   local readme="$REPO_ROOT/deploy/hardware-control/README.md"
 
@@ -849,40 +732,18 @@ test_hardware_control_deployment_check() {
   assert_file_contains "$verifier" "predates the hardware runtime reader"
   assert_file_contains "$verifier" "No optional engine service control is configured"
 
-  # Production checks before and after switching, Preview after Hub startup.
-  assert_file_contains "$prod" '$SCRIPT_DIR/verify-hub-health.cjs'
-  assert_file_contains "$preview" 'deploy/scripts/verify-hub-health.cjs'
-  assert_file_contains "$prod" "check_hardware_control predeploy"
-  assert_file_contains "$prod" "check_hardware_control postdeploy"
-  assert_file_contains "$prod" "postdeploy hardware control verification failed; restoring previous production"
-  assert_file_contains "$prod" 'node --disable-warning=ExperimentalWarning - "${args[@]}"'
+  # The same preflight and postflight protect both targets.
+  assert_file_contains "$preview" 'verify-hub-health verify-hardware-control'
+  assert_file_contains "$preview" 'verify-hub-health.cjs'
   assert_file_contains "$preview" "timed_phase preview.hardware.control check_hardware_control"
   # A candidate that predates the check must not fail its own deploy for it.
   assert_file_contains "$preview" 'skipped, this checkout has no verifier'
-  # Production resolves the verifier next to itself, so the check always runs
-  # the same revision as the deploy script; the other paths run the instance
-  # checkout they just synced.
-  assert_file_contains "$prod" '$SCRIPT_DIR/verify-hardware-control.cjs'
-  assert_file_contains "$preview" "deploy/scripts/verify-hardware-control.cjs"
+  assert_file_contains "$preview" "verify-hardware-control.cjs"
 
   # The instance-owned runtime and optional service controls are documented.
   assert_file_contains "$readme" "deploy/scripts/verify-hardware-control.cjs"
   assert_file_contains "$readme" "--allow-missing-control"
 
-  # A stopped production Hub or failed infrastructure probe cannot become a
-  # per-device warning, even on the legacy compatibility flag.
-  local fixture="$TMP_ROOT/control-gate"
-  mkdir -p "$fixture"
-  printf 'CONTAINER_NAME=test-hub\n' > "$fixture/.env"
-  sed -n '/^check_hardware_control()/,/^}/p' "$prod" > "$fixture/gate.sh"
-  (
-    PROD_DIR="$fixture" SCRIPT_DIR="$REPO_ROOT/deploy/scripts" SKIP_DOCKER=0 ALLOW_MISSING_CONTROL=1
-    source "$fixture/gate.sh"
-    docker() { if [[ $1 == inspect ]]; then echo false; else return 0; fi; }
-    if check_hardware_control predeploy; then exit 1; fi
-    docker() { if [[ $1 == inspect ]]; then echo true; else return 1; fi; }
-    if check_hardware_control postdeploy; then exit 1; fi
-  )
 }
 
 test_hardware_monitor_agent_uninstall() {
@@ -1190,14 +1051,97 @@ deploy_preview_prod_fp() { # $1 = dir; sha256 over its sorted file tree
 import hashlib, os, sys
 root = sys.argv[1]
 digest = hashlib.sha256()
-for dirpath, _, filenames in os.walk(root):
+for dirpath, dirs, filenames in os.walk(root):
+    dirs[:] = sorted(d for d in dirs if d != '.git')
     for name in sorted(filenames):
         path = os.path.join(dirpath, name)
         digest.update(os.path.relpath(path, root).encode() + b"\0")
+        if os.path.islink(path):
+            digest.update(os.readlink(path).encode())
+            continue
         with open(path, "rb") as f:
             digest.update(f.read())
 print(digest.hexdigest())
 PY
+}
+
+test_shared_prod_plan() {
+  local root="$TMP_ROOT/shared-prod" script="$REPO_ROOT/deploy/scripts/deploy-preview.sh"
+  seed_deploy_preview_env "$root"
+  local ws="$root/ws" live="$root/svc/ai-proxy-hub" preview="$root/svc/ai-proxy-hub-preview"
+  git -C "$ws" checkout -q main
+  git -C "$ws" merge -q --ff-only origin/main
+  mkdir -p "$ws/deploy/migrations/data"
+  printf '20260702.0\n' > "$ws/deploy/migrations/data/VERSION"
+  printf '{"version":"0.3.0"}\n' > "$ws/app-metadata.json"
+  git -C "$ws" add app-metadata.json deploy/migrations/data/VERSION
+  git -C "$ws" commit -qm release
+  git -C "$ws" tag -a v0.3.0 -m release
+  git -C "$ws" push -q origin main --tags
+  DP_SHA_C=$(git -C "$ws" rev-parse HEAD)
+  git clone -q "$root/origin.git" "$root/live-repo"
+  mv "$root/live-repo/.git" "$live/.git"
+  git -C "$live" checkout -q --detach -f "$DP_SHA_A"
+  printf 'COMPOSE_PROJECT_NAME=ai-proxy-hub\nPI_AGENT_CONTAINER_NAME=ai-proxy-hub-pi-agent\n' >> "$live/.env"
+  local args=(--repo-dir "$ws" --dry-run --service-root "$root/svc" --ssh-bin "$root/bin/fakessh" --prod-domain ai.example.invalid)
+  local before other out
+  before=$(deploy_preview_prod_fp "$live"); other=$(deploy_preview_prod_fp "$preview")
+  out=$(DEPLOY_ENV=prod "$script" "${args[@]}" --candidate-version 0.3.0)
+  grep -Fq 'FLOW B' <<<"$out"
+  grep -Fq "$live (public: https://ai.example.invalid)" <<<"$out"
+  grep -Fq "$DP_SHA_A" <<<"$out"
+  if DEPLOY_ENV=prod "$script" "${args[@]}" --candidate-version 0.2.5 >/dev/null 2>&1; then exit 1; fi
+  if DEPLOY_ENV=prod "$script" "${args[@]}" --candidate-version 0.3.0 --data-refresh auto >/dev/null 2>&1; then exit 1; fi
+  if DEPLOY_ENV=prod "$script" "${args[@]}" --candidate-version 0.3.0 --prod-domain ai-preview.example.invalid >/dev/null 2>&1; then exit 1; fi
+  if DEPLOY_ENV=typo "$script" "${args[@]}" --branch main >/dev/null 2>&1; then exit 1; fi
+  [[ $(deploy_preview_prod_fp "$live") == "$before" && $(deploy_preview_prod_fp "$preview") == "$other" ]]
+}
+
+test_shared_prod_switch() {
+  local root="$TMP_ROOT/switch" src="$REPO_ROOT/deploy/scripts" outcome work live prev
+  mkdir -p "$root/bin"
+  # Exercise the transmitted function (including its EXIT trap) in a subprocess.
+  awk '/^production_switch\(\) \{/{p=1} p{print} /^}$/{if(p)exit}' "$src/deploy-preview.sh" > "$root/fn"
+  ( source "$root/fn"; declare -f production_switch; echo production_switch ) > "$root/run"
+  printf '#!/bin/sh\nexit 0\n' > "$root/bin/flock"
+  cat > "$root/bin/docker" <<'SH'
+#!/bin/sh
+case "$*" in
+  *Config.Image*) echo old-image ;;
+  *.Mounts*) echo "${work%/*}/ai-proxy-hub/server/data" ;;
+  *State.Health*) echo healthy ;;
+  *inspect*) echo old-id ;;
+  'compose config --images') printf 'hub:v1\npi:v1\n' ;;
+  'compose stop '*|'compose up '*) echo "$*" >> "$work/actions" ;;
+  'exec '*) exit 0 ;;
+esac
+SH
+  chmod +x "$root/bin/"*
+  for outcome in success startup-failure; do
+    local site="$root/$outcome"
+    work="$site/work"; live="$site/ai-proxy-hub"; prev="$site/ai-proxy-hub-preview"
+    mkdir -p "$work/tools" "$prev"
+    git clone -q "$TMP_ROOT/shared-prod/origin.git" "$live"
+    git clone -q "$TMP_ROOT/shared-prod/origin.git" "$work/candidate"
+    mkdir -p "$live/server/data" "$work/candidate/server"
+    echo before > "$live/server/data/hub.db"; echo 1 > "$live/server/data/DATA_VERSION"
+    printf 'PUBLIC_DOMAIN=prod.invalid\nIMAGE_TAG=v0\n' > "$live/.env"; echo untouched > "$prev/sentinel"
+    cp "$src/backup-prod.sh" "$src/prune-snapshots.py" "$src/verify-hub-health.cjs" "$src/verify-hardware-control.cjs" "$work/tools/"
+    echo 'exit 0' > "$work/tools/verify-online-deployment.sh"
+    echo 'echo after > "$work/candidate/server/data/hub.db"' > "$work/data.sh"
+    echo '[[ $outcome == success ]]' > "$work/up.sh"
+    local rc=0
+    PATH="$root/bin:$PATH" before="$DP_SHA_C" sha="$DP_SHA_C" root="$site" work="$work" stamp=test from=1 \
+      outcome="$outcome" url=https://prod.invalid version=1 old_version=0 old_image=old-image hub_image=hub:v1 pi_image=pi:v1 \
+      bash "$root/run" || rc=$?
+    [[ $(<"$prev/sentinel") == untouched ]] || exit 1
+    if [[ $outcome == success ]]; then
+      [[ $rc == 0 && $(<"$live/server/data/hub.db") == after && $(<"$live.failed-test/server/data/hub.db") == before ]] || exit 1
+    else
+      [[ $rc != 0 && $(<"$live/server/data/hub.db") == before ]] || exit 1
+      grep -q '^compose up .*--no-deps' "$work/actions"
+    fi
+  done
 }
 
 test_deploy_preview_script() {
@@ -1225,9 +1169,9 @@ SH
   compose_args="$compose_root/args"
   compose_output="$(
     { printf 'cat <<PAYLOAD\n'; cat "$up_payload"; printf 'PAYLOAD\n'; } |
-      PREVIEW_DIR="$compose_root" SERVICE_ROOT="$compose_root" DEPLOY_ID=test \
+      DEPLOY_DIR="$compose_root" DEPLOY_ENV=preview TOOLS=deploy/scripts SERVICE_ROOT="$compose_root" DEPLOY_ID=test \
       DEPLOY_BUNDLE_FLAG=1 CANDIDATE_VERSION=test LIGHT_HUB_ONLY=0 \
-      ALLOW_MISSING_CONTROL=0 ENGINE_LINK=0 ENGINE_BEFORE='' PREVIEW_URL=https://preview.example.test PI_CHECK_SNIPPET=: bash -eu |
+      ALLOW_MISSING_CONTROL=0 ENGINE_LINK=0 ENGINE_BEFORE='' DEPLOY_URL=https://preview.example.test PI_CHECK_SNIPPET=: bash -eu |
       PATH="$compose_root/bin:$PATH" COMPOSE_TEST_ARGS="$compose_args" bash 2>&1
   )" || compose_status=$?
   if [[ $compose_status -ne 23 ]]; then
@@ -1811,120 +1755,6 @@ test_backup_prod_archive_integrity() {
 }
 
 
-test_deploy_release_to_prod_postdeploy_gate_and_hygiene() {
-  local script="$REPO_ROOT/deploy/scripts/deploy-release-to-prod.sh"
-  bash -n "$script"
-
-  local fn_release_version="$TMP_ROOT/release-version.sh"
-  sed -n '/^release_version_from_tag()/,/^}/p' "$script" > "$fn_release_version"
-  [[ -s "$fn_release_version" ]]
-  [[ "$(bash -c "source '$fn_release_version'; release_version_from_tag v0.8.14")" == "0.8.14" ]]
-  [[ "$(bash -c "source '$fn_release_version'; release_version_from_tag 0.8.14")" == "0.8.14" ]]
-
-  assert_file_contains "$script" "deploy_postdeploy_gate()"
-  assert_file_contains "$script" "check_disk_space"
-  assert_file_contains "$script" "prune_failed_dirs"
-  assert_file_contains "$script" "postdeploy verification failed; restoring previous production"
-
-  local root="$TMP_ROOT/postgate"
-  mkdir -p "$root/data" && rm -rf "$root/data"
-  local good_ver="$root/good.sh"
-  local bad_ver="$root/bad.sh"
-  printf '#!/usr/bin/env bash\nexit 0\n' > "$good_ver"
-  printf '#!/usr/bin/env bash\nexit 1\n' > "$bad_ver"
-  chmod +x "$good_ver" "$bad_ver"
-  local fn_gate="$root/gate.sh"
-  sed -n '/^deploy_postdeploy_gate()/,/^}/p' "$script" > "$fn_gate"
-  [[ -s "$fn_gate" ]]
-
-  # Unreachable health URL -> gate must fail (no false success). The test pins
-  # fast poll settings so the negative path does not wait out the production
-  # defaults (36 x 5s).
-  local rc=0
-  DEPLOY_VERIFY_SCRIPT="$good_ver" DEPLOY_POSTDEPLOY_POLLS=2 DEPLOY_POSTDEPLOY_SLEEP=0 \
-    bash -c "source '$fn_gate'; deploy_postdeploy_gate http://127.0.0.1:1/health 0.8.13" \
-    || rc=$?
-  [[ $rc -ne 0 ]]
-
-  # Health ok + correct version + verifier pass -> gate passes.
-  local server_pid
-  mkdir -p "$root/stub"
-  printf '%s' '{"ok":true,"version":"0.8.13"}' > "$root/stub/health"
-  port="$(python3 - <<'PY'
-import socket
-s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()
-PY
-)"
-  ( cd "$root/stub" && exec python3 -m http.server "$port" --bind 127.0.0.1 ) &
-  server_pid=$!
-  sleep 1
-  # When the optional verifier override is absent, derive the public URL from
-  # the production .env instead of aborting under `set -u`.
-  mkdir -p "$root/prod"
-  printf 'PUBLIC_DOMAIN=127.0.0.1:%s\n' "$port" > "$root/prod/.env"
-  rc=0
-  PROD_DIR="$root/prod" DEPLOY_VERIFY_SCRIPT="$good_ver" \
-    DEPLOY_POSTDEPLOY_POLLS=2 DEPLOY_POSTDEPLOY_SLEEP=0 \
-    bash -c "set -u; PROD_DIR='$root/prod'; source '$fn_gate'; unset DEPLOY_VERIFY_BASE_URL; deploy_postdeploy_gate http://127.0.0.1:$port/health 0.8.13" \
-    || rc=$?
-  [[ $rc -eq 0 ]]
-  rc=0
-  DEPLOY_VERIFY_SCRIPT="$good_ver" DEPLOY_VERIFY_BASE_URL="http://127.0.0.1:$port" \
-    DEPLOY_POSTDEPLOY_POLLS=2 DEPLOY_POSTDEPLOY_SLEEP=0 \
-    bash -c "source '$fn_gate'; deploy_postdeploy_gate http://127.0.0.1:$port/health 0.8.13" \
-    || rc=$?
-  [[ $rc -eq 0 ]]
-  # correct URL but version mismatch -> fails even with a passing verifier.
-  rc=0
-  DEPLOY_VERIFY_SCRIPT="$good_ver" DEPLOY_POSTDEPLOY_POLLS=3 DEPLOY_POSTDEPLOY_SLEEP=0 \
-    bash -c "source '$fn_gate'; deploy_postdeploy_gate http://127.0.0.1:$port/health 0.8.12" \
-    || rc=$?
-  [[ $rc -ne 0 ]]
-  # correct version but verifier fails -> fails.
-  rc=0
-  DEPLOY_VERIFY_SCRIPT="$bad_ver" DEPLOY_VERIFY_BASE_URL="http://127.0.0.1:$port" \
-    DEPLOY_POSTDEPLOY_POLLS=2 DEPLOY_POSTDEPLOY_SLEEP=0 \
-    bash -c "source '$fn_gate'; deploy_postdeploy_gate http://127.0.0.1:$port/health 0.8.13" \
-    || rc=$?
-  [[ $rc -ne 0 ]]
-  kill "$server_pid" 2>/dev/null || true
-  wait "$server_pid" 2>/dev/null || true
-
-  # prune_failed_dirs keeps only the newest failed-* roots.
-  local fn_prune="$root/prune.sh"
-  sed -n '/^prune_failed_dirs()/,/^}/p' "$script" > "$fn_prune"
-  [[ -s "$fn_prune" ]]
-  local pdir="$root/prune"
-  mkdir -p "$pdir"
-  mkdir -p "$pdir/ai-proxy-hub-prod.failed-20260101-000000" "$pdir/ai-proxy-hub-prod.failed-20260102-000000" "$pdir/ai-proxy-hub-prod.failed-20260103-000000"
-  bash -c "source '$fn_prune'; prune_failed_dirs '$pdir' ai-proxy-hub-prod 1"
-  [[ -d "$pdir/ai-proxy-hub-prod.failed-20260103-000000" ]]
-  local kept
-  kept="$(find "$pdir" -maxdepth 1 -type d -name 'ai-proxy-hub-prod.failed-*' | wc -l | tr -d ' ')"
-  [[ "$kept" -eq 1 ]]
-
-  # check_disk_space: honors the injected minimum and names the cleanup targets.
-  # check_disk_space depends on the single-line human_bytes helper, so source
-  # both from the script.
-  local fn_disk="$root/disk.sh"
-  sed -n '/^check_disk_space()/,/^}/p' "$script" > "$fn_disk"
-  grep '^human_bytes() ' "$script" >> "$fn_disk"
-  [[ -s "$fn_disk" ]]
-  grep -q 'human_bytes' "$fn_disk"
-  local disk_root="$root/disk"
-  mkdir -p "$disk_root"
-  local out rc
-  out=""
-  rc=0
-  out="$(bash -c "source '$fn_disk'; SERVICE_ROOT='$disk_root'; PROD_DIR='$disk_root'; PROD_DIR_NAME=ai-proxy-hub-prod; DEPLOY_PRECHECK_MIN_BYTES=1000000000000; check_disk_space" 2>&1)" || rc=1
-  [[ $rc -ne 0 ]]
-  # The over-min failure message must name the failed-production cleanup targets.
-  grep -q "failed-" <<< "$out"
-  out=""
-  rc=0
-  out="$(bash -c "source '$fn_disk'; SERVICE_ROOT='$disk_root'; PROD_DIR='$disk_root'; PROD_DIR_NAME=ai-proxy-hub-prod; DEPLOY_PRECHECK_MIN_BYTES=1; check_disk_space" 2>&1)" || rc=1
-  [[ $rc -eq 0 ]]
-}
 test_caddy_request_body_budget() {
   local config="$REPO_ROOT/deploy/caddy/Caddyfile.example"
   assert_file_contains "$config" "max_size 100MB"
@@ -1972,14 +1802,14 @@ test_hardware_legacy_layout_migration
 python3 "$REPO_ROOT/deploy/tests/preview-artifacts.test.py"
 python3 "$REPO_ROOT/deploy/tests/publication-scan.test.py"
 test_deploy_preview_script
+test_shared_prod_plan
+test_shared_prod_switch
 test_pi_agent_compose_service
 test_headscale_compose_service
 test_migrate_data_chains_steps
 test_unversioned_migrates_legacy_storage
 test_backup_and_restore_prod
-test_deploy_release_to_prod_keeps_preview
 test_verify_online_deployment_version_gate
-test_deploy_release_to_prod_postdeploy_gate_and_hygiene
 test_backup_prod_archive_integrity
 test_comfyui_deployment_hardening
 test_rebecca_backup_assets

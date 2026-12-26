@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Flow A: deploy a candidate commit to the preview instance (ai-preview).
-# Scripted implementation of the "Flow A (preview candidate)" section of
-# deploy/SPEC.md. Production is read-only: only allowlisted catalog settings
-# are read; the production database, .env and containers are never modified.
+# Shared public deployment. Preview is the default and keeps production
+# read-only. DEPLOY_ENV=prod selects a confirmed release tag, never a branch.
+DEPLOY_ENV=${DEPLOY_ENV-preview}
 #
 # Preview version selection is automatic. Print the plan and recheck the
 # final Preview pre-state after candidate preparation before making changes.
@@ -63,9 +62,14 @@ UP_FILE=""
 
 usage() {
   cat <<'USAGE'
-deploy-preview.sh — scripted Flow A deployment to the ai-preview instance.
+deploy-preview.sh — shared public deployment (DEPLOY_ENV=preview by default).
 
-Implements deploy/SPEC.md "Flow A (preview candidate)" with explicit gates.
+Production: DEPLOY_ENV=prod bash deploy/scripts/deploy-preview.sh \
+  --candidate-version X.Y.Z --prod-domain HOST [--dry-run]
+Uses the merged annotated vX.Y.Z release tag. Keep production data; no light,
+refresh, rollback, branch, version injection or Docker-free mode.
+
+Preview:
 
 Modes:
   (default)        deploy a candidate end to end
@@ -125,7 +129,7 @@ Rollback mode:
 Environment:
   PROD_HEALTH_URL=...      production health URL (test hook)
 
-Never modifies production. Exit codes: 0 ok, 1 operational failure,
+Preview never modifies production. Exit codes: 0 ok, 1 operational failure,
 2 usage/gate failure.
 USAGE
 }
@@ -183,7 +187,7 @@ while [[ $# -gt 0 ]]; do
     --up-to) UP_TO="${2:-}"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     --data-refresh) DATA_REFRESH="${2:-}"; shift 2 ;;
-    --no-prod-wal-checkpoint) shift ;; # Accepted for compatibility; production is always read-only.
+    --no-prod-wal-checkpoint) shift ;; # Compatibility: Preview never writes production.
     --no-integrity-check) shift ;; # Compatibility only; snapshots are always validated.
     --pi-agent-token) PI_AGENT_TOKEN="${2:-}"; shift 2 ;;
     --pi-searxng-bundle) PI_SEARXNG_BUNDLE="${2:-}"; shift 2 ;;
@@ -209,6 +213,17 @@ while [[ $# -gt 0 ]]; do
 done
 
 # ---------------------------------------------------------------- argument checks
+case "$DEPLOY_ENV" in
+  preview) ;;
+  prod)
+    [[ $CANDIDATE_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'prod requires --candidate-version X.Y.Z'
+    [[ -z $BRANCH && -z $CANDIDATE_COMMIT && -z $BUILD_VERSION && $VERSION_BUMP == auto ]] || die 'prod only accepts a stable release tag'
+    [[ $ROLLBACK == 0 && $LIGHT == 0 && $SKIP_DOCKER == 0 && $DATA_REFRESH == keep ]] || die 'prod requires a full deployment with Docker and --data-refresh keep'
+    [[ $PROD_DIR_NAME == ai-proxy-hub && $PREVIEW_DIR_NAME == ai-proxy-hub-preview && $PROD_DOMAIN =~ ^[A-Za-z0-9.-]+$ && $PROD_DOMAIN != "$PREVIEW_DOMAIN" ]] || die 'invalid production target'
+    [[ -z $PI_AGENT_TOKEN && -z $PI_SEARXNG_URL && $PI_SEARXNG_BUNDLE == auto ]] || die 'prod keeps the installed Pi configuration'
+    ;;
+  *) die 'DEPLOY_ENV must be preview or prod' ;;
+esac
 case "$UP_TO" in plan|candidate|deploy) ;; *) die "--up-to must be plan|candidate|deploy" ;; esac
 case "$DATA_REFRESH" in auto|keep) ;; *) die "--data-refresh must be auto|keep" ;; esac
 case "$VERSION_BUMP" in auto|major|minor|patch) ;; *) die "--version-bump must be auto|major|minor|patch" ;; esac
@@ -223,7 +238,7 @@ fi
 if [[ $ROLLBACK -eq 1 && $LIGHT -eq 1 ]]; then
   die "--light cannot be combined with --rollback"
 fi
-if [[ $ROLLBACK -eq 0 && -z "$BRANCH" && -z "$CANDIDATE_COMMIT" ]]; then
+if [[ $DEPLOY_ENV == preview && $ROLLBACK -eq 0 && -z "$BRANCH" && -z "$CANDIDATE_COMMIT" ]]; then
   die "one of --branch <branch> or --candidate-commit <sha> is required (or --rollback)"
 fi
 if [[ -n "$BRANCH" && -n "$CANDIDATE_COMMIT" ]]; then
@@ -260,6 +275,17 @@ PREVIEW_DIR="$SERVICE_ROOT/$PREVIEW_DIR_NAME"
 PROD_DIR="$SERVICE_ROOT/$PROD_DIR_NAME"
 BACKUP_ROOT="$SERVICE_ROOT/$BACKUP_SUBDIR"
 PREVIEW_URL="https://$PREVIEW_DOMAIN"
+DEPLOY_DIR=$PREVIEW_DIR
+DEPLOY_URL=$PREVIEW_URL
+PEER_DIR=$PROD_DIR
+if [[ $DEPLOY_ENV == prod ]]; then
+  [[ $SERVICE_ROOT =~ ^/[A-Za-z0-9_./-]+$ && $SERVICE_ROOT != *..* ]] || die 'invalid service root'
+  DEPLOY_DIR=$PROD_DIR
+  DEPLOY_URL="https://$PROD_DOMAIN"
+  PEER_DIR=$PREVIEW_DIR
+  BACKUP_ROOT=$SERVICE_ROOT
+fi
+[[ $DEPLOY_DIR != "$PEER_DIR" && $PREVIEW_DIR_NAME == *preview* && $PREVIEW_DIR_NAME != */* ]] || die 'invalid or overlapping instance directories'
 
 # ---------------------------------------------------------------- helpers
 tmp_payload() { mktemp "${TMPDIR:-/tmp}/deploy-preview.XXXXXX"; }
@@ -273,14 +299,22 @@ probe_remote() { # prints the read-only state snapshot of both instances
   file="$(tmp_payload)"
   cat > "$file" <<PROBE
 set -euo pipefail
-PREVIEW_DIR='$PREVIEW_DIR'
-PROD_DIR='$PROD_DIR'
-cd "\$PREVIEW_DIR"
-echo "== preview checkout =="
+INSTANCE='$DEPLOY_DIR'
+PEER='$PEER_DIR'
+cd "\$INSTANCE"
+[[ ! -L \$INSTANCE && ! \$INSTANCE -ef \$PEER ]] || exit 1
+if [[ '$DEPLOY_ENV' == prod ]]; then
+  for key in CONTAINER_NAME=ai-proxy-hub COMPOSE_PROJECT_NAME=ai-proxy-hub PI_AGENT_CONTAINER_NAME=ai-proxy-hub-pi-agent PUBLIC_DOMAIN='$PROD_DOMAIN'; do
+    [[ \$(grep -c "^\${key%%=*}=" .env) == 1 ]] && grep -Fxq "\$key" .env || { echo 'Production identity mismatch' >&2; exit 1; }
+  done
+  [[ ! -L .env && ! -L server && ! -L server/data && -f server/data/hub.db && ! server/data -ef \$PEER/server/data ]] || exit 1
+  grep -q '^DEVICE_COMPAT_HEADSCALE_' .env && echo '@LEGACY_HEADSCALE 1'
+fi
+echo "== $DEPLOY_ENV checkout =="
 echo "@HEAD \$(git rev-parse HEAD)"
 if git status --porcelain --untracked-files=no | grep -q .; then echo "@DIRTY 1"; else echo "@DIRTY 0"; fi
-echo "== preview env (masked) =="
-grep -E '^(IMAGE_TAG|HOST_PORT|PUBLIC_DOMAIN|CONTAINER_NAME|COMPOSE_PROJECT_NAME|PI_)' .env 2>/dev/null | sed -E 's/(TOKEN=).{8}.*/\1***/' || true
+echo "== $DEPLOY_ENV instance =="
+grep -E '^(IMAGE_TAG|HOST_PORT|PUBLIC_DOMAIN|CONTAINER_NAME|COMPOSE_PROJECT_NAME|PI_AGENT_IMAGE_TAG|PI_AGENT_CONTAINER_NAME)=' .env || true
 echo "== hub container =="
 HUB_NAME="\$(grep -E '^CONTAINER_NAME=' .env 2>/dev/null | head -1 | cut -d= -f2 || true)"
 HUB_IMAGE="\$(docker inspect --format '{{.Config.Image}}' "\$HUB_NAME" 2>/dev/null || true)"
@@ -291,9 +325,9 @@ echo "@BUNDLE \${HUB_BUNDLE:-0}"
 echo "== containers =="
 docker ps -a --format '{{.Names}}\t{{.Status}}' 2>/dev/null | grep -E 'ai-proxy-hub|pi-agent' || true
 echo "== data sizes =="
-du -sh server/data 2>/dev/null || echo 'no preview server/data'
-du -sh "\$PROD_DIR/server/data" 2>/dev/null || echo 'no prod server/data'
-echo "@PROD_NAME \$(grep -E '^CONTAINER_NAME=' "\$PROD_DIR/.env" 2>/dev/null | head -1 | cut -d= -f2 || true)"
+du -sh server/data 2>/dev/null || echo 'no instance server/data'
+echo "@PEER_NAME \$(grep -E '^CONTAINER_NAME=' "\$PEER/.env" 2>/dev/null | head -1 | cut -d= -f2 || true)"
+echo "@DATA_VERSION \$(cat server/data/DATA_VERSION 2>/dev/null || echo unversioned)"
 PROBE
   run_remote "$file"
   rm -f "$file"
@@ -353,7 +387,7 @@ print(json.load(sys.stdin)["version"])' 2>/dev/null || true
 
 # ---------------------------------------------------------------- common preflight
 log "repo: $REPO_DIR"
-log "remote: $SSH_TARGET (preview: $PREVIEW_DIR | prod: $PROD_DIR — read-only)"
+log "remote: $SSH_TARGET (target: $DEPLOY_DIR | read-only peer: $PEER_DIR)"
 timed git.fetch_origin git -C "$REPO_DIR" fetch origin --prune --quiet
 
 
@@ -361,7 +395,13 @@ PROD_HEALTH_BEFORE="$(prod_health)"
 log "prod /health now: ${PROD_HEALTH_BEFORE:-(unreachable)}"
 PROD_VERSION="$(prod_ver "$PROD_HEALTH_BEFORE")"
 
-if [[ $ROLLBACK -eq 0 ]]; then
+if [[ $DEPLOY_ENV == prod ]]; then
+  release_ref="refs/tags/v$CANDIDATE_VERSION"
+  CANDIDATE_SHA=$(git -C "$REPO_DIR" ls-remote origin "$release_ref^{}" | awk '{print $1}')
+  [[ $CANDIDATE_SHA =~ ^[0-9a-f]{40}$ ]] || die 'prod requires a published annotated release tag'
+  git -C "$REPO_DIR" merge-base --is-ancestor "$CANDIDATE_SHA" origin/main || die 'release is not on origin/main'
+  [[ $(read_app_version "$REPO_DIR" "$CANDIDATE_SHA") == "$CANDIDATE_VERSION" ]] || die 'release tag and metadata differ'
+elif [[ $ROLLBACK -eq 0 ]]; then
   if [[ -n "$CANDIDATE_COMMIT" ]]; then
     CANDIDATE_SHA="$(resolve_commit "$CANDIDATE_COMMIT" --candidate-commit)"
     git -C "$REPO_DIR" merge-base --is-ancestor "$CANDIDATE_SHA" origin/main \
@@ -394,7 +434,7 @@ PREVIEW_HEAD="$(probe_get '@HEAD')"
 PREVIEW_DIRTY="$(probe_get '@DIRTY')"
 PREVIEW_HUB_IMAGE="$(probe_get '@HUB_IMAGE')"
 PREVIEW_HUB_BUNDLE="$(probe_get '@BUNDLE')"
-PROD_CONTAINER_NAME="$(probe_get '@PROD_NAME')"
+PEER_CONTAINER_NAME="$(probe_get '@PEER_NAME')"
 PLANNED_PREVIEW_HEAD="$PREVIEW_HEAD"
 PLANNED_PREVIEW_HUB_IMAGE="$PREVIEW_HUB_IMAGE"
 PLANNED_PREVIEW_HUB_BUNDLE="$PREVIEW_HUB_BUNDLE"
@@ -413,7 +453,7 @@ if [[ $LIGHT -eq 1 ]]; then
 fi
 
 if [[ "$PREVIEW_DIRTY" == "1" ]]; then
-  log "warning: preview checkout has tracked-file modifications"
+  log "warning: $DEPLOY_ENV checkout has tracked-file modifications"
 fi
 
 # SearXNG bundle default: keep what the running preview hub image is.
@@ -430,7 +470,7 @@ else
   PI_SVC_URL="$PI_SEARXNG_URL"
 fi
 PI_TOKEN="${PI_AGENT_TOKEN:-$(openssl rand -hex 32)}"
-if [[ $ROLLBACK -eq 0 && $BUNDLE -eq 0 && -z "$PI_SEARXNG_URL" ]]; then
+if [[ $DEPLOY_ENV == preview && $ROLLBACK -eq 0 && $BUNDLE -eq 0 && -z "$PI_SEARXNG_URL" ]]; then
   die "required Pi capability needs --pi-searxng-url when --pi-searxng-bundle 0"
 fi
 
@@ -452,7 +492,7 @@ if [[ "$PI_STATE" == "restarting" ]]; then
   sleep 10
   PI_STATE="$(docker inspect --format "{{.State.Status}}" "$PI_CONTAINER" 2>/dev/null || echo absent)"
 fi
-if [[ "$PI_STATE" == "restarting" || "$PI_STATE" == "absent" ]]; then
+if [[ "$PI_STATE" != running ]]; then
   echo "required pi container $PI_CONTAINER is unavailable (state: $PI_STATE)"; exit 1
 fi
 echo "pi container: $PI_CONTAINER ($PI_STATE)"
@@ -616,9 +656,17 @@ fi
 # ---------------------------------------------------------------- print plan
 PLAN=""
 add() { PLAN+="$*"$'\n'; }
-add "===================== FLOW A — ai-preview deployment plan ====================="
+if [[ $DEPLOY_ENV == prod ]]; then
+  add '===================== FLOW B — production release ====================='
+  target_data=$(git -C "$REPO_DIR" show "$CANDIDATE_SHA:deploy/migrations/data/VERSION") || die 'release has no migration target'
+  [[ $target_data =~ ^[0-9]{8}\.[0-9]+$ ]] || die 'invalid release migration version'
+  add "  migration            : $(probe_get '@DATA_VERSION') -> $target_data"
+  if [[ $(probe_get '@LEGACY_HEADSCALE') == 1 ]]; then add '  BLOCKED              : legacy Headscale needs one-time migration first'; fi
+else
+  add "===================== FLOW A — ai-preview deployment plan ====================="
+fi
 add "  deploy host          : $SSH_TARGET (service root: $SERVICE_ROOT)"
-add "  preview instance     : $PREVIEW_DIR (public: $PREVIEW_URL)"
+add "  $DEPLOY_ENV instance     : $DEPLOY_DIR (public: $DEPLOY_URL)"
 if [[ -n "$VERSION_STABLE_ESTIMATE" ]]; then
   add "  version estimate     : $VERSION_BASE_TAG + $VERSION_BUMP_INFERRED -> $VERSION_STABLE_ESTIMATE ($VERSION_EVIDENCE)"
 fi
@@ -636,15 +684,19 @@ add "  candidate commit     : $CANDIDATE_SHA"
 add "  git operations       : no commit or push (merged main history only)"
 add "  build source         : GitHub Actions build.yml (${ARTIFACT_RUN:-reuse or dispatch}); GHCR by digest; no host builds"
 add "  tests                : rely on PR merge; no pre-deployment test run or CI status check"
-add "  preview checkout     : ${PREVIEW_HEAD:-(unprobed)} -> $CANDIDATE_SHA"
+add "  $DEPLOY_ENV checkout     : ${PREVIEW_HEAD:-(unprobed)} -> $CANDIDATE_SHA"
 add "  .env                 : IMAGE_TAG=v$CANDIDATE_VERSION (backup: .env.<utc-ts>.bak)"
-if [[ -n "$PI_AGENT_TOKEN" ]]; then
+if [[ $DEPLOY_ENV == prod ]]; then
+  add '  pi-agent             : keep production settings; pin both release images'
+elif [[ -n "$PI_AGENT_TOKEN" ]]; then
   add "  pi-agent             : required capability (token: provided, base http://pi-agent:4317)"
 else
   add "  pi-agent             : required capability (token: auto-generated unless already set, base http://pi-agent:4317)"
 fi
 add "  searxng              : $SEARXNG_DESC"
-if [[ $DATA_REFRESH == auto ]]; then
+if [[ $DEPLOY_ENV == prod ]]; then
+  add "  backup               : verified frozen production archive under $BACKUP_ROOT"
+elif [[ $DATA_REFRESH == auto ]]; then
   add "  data refresh         : backup -> $BACKUP_ROOT/pre-refresh-<ts>; import allowlisted production catalog keys only; preserve Preview database, identity, Fleet and local files; migrate-data.sh"
 else
   add "  data refresh         : keep current preview server/data (full deploy backs up and migrates if needed)"
@@ -654,9 +706,13 @@ HUB_IMAGE=ai-proxy-hub
 if [[ $BUNDLE -eq 1 ]]; then TARGET=searxng-runtime; HUB_IMAGE=ai-proxy-hub-searxng; fi
 add "  image                : $HUB_IMAGE:v$CANDIDATE_VERSION (linux/amd64)"
 add "  data snapshots       : retain at most 5 after verification"
-add "  deploy logs          : $SERVICE_ROOT/ai-proxy-hub-preview-deploy-logs (0600 files, keep newest 20)"
-add "  verification         : hub healthy + pi never restarting; local /health == candidate version; verify-online-deployment.sh $PREVIEW_URL; prod version unchanged (now: ${PROD_VERSION:-(unknown)})"
-add "  rollback point       : deploy-preview.sh --rollback --preview-commit ${PREVIEW_HEAD:-(unknown)}"
+add "  deploy logs          : $SERVICE_ROOT/ai-proxy-hub-$DEPLOY_ENV-deploy-logs (0600 files, keep newest 20)"
+add "  verification         : hub healthy + pi running; verify-online-deployment.sh $DEPLOY_URL"
+if [[ $DEPLOY_ENV == prod ]]; then
+  add "  rollback point       : previous production directory and images ($PROD_VERSION)"
+else
+  add "  rollback point       : deploy-preview.sh --rollback --preview-commit ${PREVIEW_HEAD:-(unknown)}"
+fi
 add "=============================================================================="
 echo ""
 printf '%s' "$PLAN"
@@ -664,6 +720,11 @@ echo ""
 if [[ $UP_TO == "plan" ]]; then
   log "plan only (--up-to plan / --dry-run); nothing was changed"
   exit 0
+fi
+if [[ $DEPLOY_ENV == prod && $UP_TO == deploy ]]; then
+  [[ -n $PROD_VERSION && -z ${PROD_HEALTH_URL:-} && $PREVIEW_DIRTY == 0 ]] || die 'prod requires clean checkout and live production health'
+  [[ $PROD_VERSION != "$CANDIDATE_VERSION" ]] || die 'production already reports the requested version'
+  [[ $(probe_get '@LEGACY_HEADSCALE') != 1 ]] || die 'legacy Headscale requires an explicit migration before an application rollout'
 fi
 if [[ -n "$APPROVE_GATE1" && "$APPROVE_GATE1" != "$CANDIDATE_VERSION" ]]; then
   die "--approve-gate1 value '$APPROVE_GATE1' does not match Preview version '$CANDIDATE_VERSION'"
@@ -705,7 +766,7 @@ FINAL_PREVIEW_DIRTY="$(printf '%s\n' "$FINAL_PROBE_OUT" | sed -n 's/^@DIRTY //p'
 FINAL_PREVIEW_HUB_IMAGE="$(printf '%s\n' "$FINAL_PROBE_OUT" | sed -n 's/^@HUB_IMAGE //p' | head -1)"
 FINAL_PREVIEW_HUB_BUNDLE="$(printf '%s\n' "$FINAL_PROBE_OUT" | sed -n 's/^@BUNDLE //p' | head -1)"
 if [[ "$FINAL_PREVIEW_HEAD" != "$PLANNED_PREVIEW_HEAD" ]]; then
-  die "preview checkout changed after planning: expected $PLANNED_PREVIEW_HEAD, found $FINAL_PREVIEW_HEAD"
+  die "$DEPLOY_ENV checkout changed after planning: expected $PLANNED_PREVIEW_HEAD, found $FINAL_PREVIEW_HEAD"
 fi
 if [[ "$FINAL_PREVIEW_HUB_IMAGE" != "$PLANNED_PREVIEW_HUB_IMAGE" ]]; then
   die "preview hub image changed after planning: expected $PLANNED_PREVIEW_HUB_IMAGE, found $FINAL_PREVIEW_HUB_IMAGE"
@@ -713,20 +774,30 @@ fi
 if [[ "$FINAL_PREVIEW_HUB_BUNDLE" != "$PLANNED_PREVIEW_HUB_BUNDLE" ]]; then
   die "preview SearXNG bundle mode changed after planning: expected $PLANNED_PREVIEW_HUB_BUNDLE, found $FINAL_PREVIEW_HUB_BUNDLE"
 fi
+if [[ $DEPLOY_ENV == prod && ( $(probe_get '@DATA_VERSION') != "$(awk '/^@DATA_VERSION /{print $2}' <<<"$FINAL_PROBE_OUT")" || $FINAL_PREVIEW_HUB_IMAGE == '(none)' ) ]]; then
+  die 'production state changed or Hub is missing'
+fi
 if [[ "$FINAL_PREVIEW_DIRTY" == "1" ]]; then
-  die "preview checkout is dirty immediately before deploy"
+  die "$DEPLOY_ENV checkout is dirty immediately before deploy"
 fi
 echo "  will: git checkout $CANDIDATE_SHA; .env IMAGE_TAG=$CANDIDATE_TAG"
 if [[ $DATA_REFRESH == auto ]]; then
   echo "  will: refresh only allowlisted catalog settings; preserve Preview identity, Fleet and local files"
 fi
 echo "  will: start staged images only (docker compose up -d --no-build --pull never)"
-echo "  deploy logs          : $SERVICE_ROOT/ai-proxy-hub-preview-deploy-logs (0600 files, keep newest 20)"
+echo "  deploy logs          : $SERVICE_ROOT/ai-proxy-hub-$DEPLOY_ENV-deploy-logs (0600 files, keep newest 20)"
 echo "======================================================================="
 
 # ---------------------------------------------------------------- remote deploy
 DEPLOY_TS="$(date -u +%Y%m%dT%H%M%SZ)"
 DEPLOY_ID="$DEPLOY_TS-$$"
+WORK_DIR=$DEPLOY_DIR
+TOOLS=deploy/scripts
+if [[ $DEPLOY_ENV == prod ]]; then
+  RELEASE_WORK="$SERVICE_ROOT/.prod-release-$DEPLOY_ID"
+  WORK_DIR="$RELEASE_WORK/candidate"
+  TOOLS="$RELEASE_WORK/tools"
+fi
 ENGINE_INSTALLER_STAGE=".engine-installers.$DEPLOY_ID"
 ENGINE_LINK=0
 ENGINE_BEFORE=''
@@ -736,7 +807,7 @@ if [[ $SKIP_DOCKER -eq 0 ]]; then
   if [[ $FINAL_PREVIEW_HUB_IMAGE != '(none)' ]]; then
     existing_hub="$(awk '/^@HUB_NAME /{print $2}' <<<"$FINAL_PROBE_OUT")"
     [[ $existing_hub =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $existing_hub == "$(probe_get '@HUB_NAME')" &&
-       $existing_hub != "$PROD_CONTAINER_NAME" && $PROD_CONTAINER_NAME == "$(awk '/^@PROD_NAME /{print $2}' <<<"$FINAL_PROBE_OUT")" ]] || die 'invalid or changed Preview Hub identity'
+       $existing_hub != "$PEER_CONTAINER_NAME" && $PEER_CONTAINER_NAME == "$(awk '/^@PEER_NAME /{print $2}' <<<"$FINAL_PROBE_OUT")" ]] || die 'invalid or changed Hub identity'
     for check in verify-hub-health verify-hardware-control; do
       "$SSH_BIN" "$SSH_TARGET" docker exec -i "$existing_hub" node --disable-warning=ExperimentalWarning - predeploy \
         < "$SCRIPT_DIR/$check.cjs" || die "Preview preflight failed: $check"
@@ -744,9 +815,13 @@ if [[ $SKIP_DOCKER -eq 0 ]]; then
   fi
   ENGINE_FILE="$(tmp_payload)"
   {
-    printf 'cd %q || exit 1\n' "$PREVIEW_DIR"
-    printf 'set -- preflight %q\n' "$PREVIEW_URL"
-    git -C "$REPO_DIR" show "$CANDIDATE_SHA:deploy/scripts/preview-engine-tailnet.sh" 2>/dev/null || printf 'echo "@ENGINE_LINK 0"\n'
+    printf 'cd %q || exit 1\n' "$DEPLOY_DIR"
+    printf 'export DEPLOY_ENV=%q\nset -- preflight %q\n' "$DEPLOY_ENV" "$DEPLOY_URL"
+    if [[ $DEPLOY_ENV == prod ]]; then
+      cat "$SCRIPT_DIR/preview-engine-tailnet.sh"
+    else
+      git -C "$REPO_DIR" show "$CANDIDATE_SHA:deploy/scripts/preview-engine-tailnet.sh" 2>/dev/null || printf 'echo "@ENGINE_LINK 0"\n'
+    fi
   } > "$ENGINE_FILE"
   ENGINE_PROBE="$(run_remote "$ENGINE_FILE")" || die 'Preview engine-daemon preflight failed before deployment'
   rm -f "$ENGINE_FILE"
@@ -755,10 +830,18 @@ if [[ $SKIP_DOCKER -eq 0 ]]; then
   [[ $ENGINE_LINK == 0 || $ENGINE_LINK == 1 ]] || die 'invalid Preview engine-daemon preflight result'
   ENGINE_BEFORE=$(awk '/^@INGRESS /{print $2}' <<< "$ENGINE_PROBE")
   [[ -z $ENGINE_BEFORE || $ENGINE_BEFORE =~ ^[0-9a-f]{64}$ ]] || die 'invalid Preview ingress fingerprint'
+  if [[ $DEPLOY_ENV == prod ]]; then
+    # Keep release files immutable and use the reviewed tools for both checks.
+    [[ ${repo%.git} =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die 'invalid GitHub release source'
+    COPYFILE_DISABLE=1 tar -C "$SCRIPT_DIR" -cf - backup-prod.sh prune-snapshots.py preview-engine-tailnet.sh verify-{hardware-control,hub-health}.cjs verify-online-deployment.sh | \
+      "$SSH_BIN" "$SSH_TARGET" "set -eu; umask 077; mkdir '$RELEASE_WORK'; mkdir '$TOOLS'; tar -xf - -C '$TOOLS';
+        git clone -q --single-branch --depth 1 --branch '$CANDIDATE_TAG' 'git@github.com:${repo%.git}.git' '$WORK_DIR';
+        test \"\$(git -C '$WORK_DIR' rev-parse HEAD)\" = '$CANDIDATE_SHA'"
+  fi
   if [[ $ENGINE_LINK == 1 ]]; then
     (cd "$ARTIFACTS" && COPYFILE_DISABLE=1 tar -cf - SHA256SUMS RAW_SHA256SUMS revision manifest.json \
       hub-engine-daemon-{linux,darwin}-{amd64,arm64}.gz hub-engine-daemon-windows-{amd64,arm64}.exe.gz) \
-      | "$SSH_BIN" "$SSH_TARGET" "set -eo pipefail; umask 077; cd '$PREVIEW_DIR'; mkdir '$ENGINE_INSTALLER_STAGE';
+      | "$SSH_BIN" "$SSH_TARGET" "set -eo pipefail; umask 077; cd '$WORK_DIR'; mkdir '$ENGINE_INSTALLER_STAGE';
         cd '$ENGINE_INSTALLER_STAGE'; tar -xf -; sha256sum --strict -c SHA256SUMS;
         for f in *.gz; do gzip -dc -- \"\$f\" > \"\${f%.gz}\"; done; sha256sum --strict -c RAW_SHA256SUMS"
   fi
@@ -766,7 +849,8 @@ fi
 DEPLOY_FILE="$(tmp_payload)"
 cat > "$DEPLOY_FILE" <<DEPLO
 set -euo pipefail
-PREVIEW_DIR='$PREVIEW_DIR'
+export DEPLOY_ENV='$DEPLOY_ENV'
+INSTANCE='$WORK_DIR'
 PROD_DIR='$PROD_DIR'
 SHA='$CANDIDATE_SHA'
 IMAGE_TAG='$CANDIDATE_TAG'
@@ -782,17 +866,17 @@ SKIP_DOCKER='$SKIP_DOCKER'
 BACKUP_ROOT='$BACKUP_ROOT'
 ENGINE_LINK='$ENGINE_LINK'
 ENGINE_INSTALLER_STAGE='$ENGINE_INSTALLER_STAGE'
-PREVIEW_URL='$PREVIEW_URL'
-LOG_DIR="\$SERVICE_ROOT/ai-proxy-hub-preview-deploy-logs"
+INSTANCE_URL='$DEPLOY_URL'
+LOG_DIR="\$SERVICE_ROOT/ai-proxy-hub-$DEPLOY_ENV-deploy-logs"
 umask 077
 mkdir -p "\$LOG_DIR"
 chmod 700 "\$LOG_DIR"
-DEPLOY_LOG="\$LOG_DIR/preview-deploy-\$DEPLOY_ID.log"
+DEPLOY_LOG="\$LOG_DIR/$DEPLOY_ENV-deploy-\$DEPLOY_ID.log"
 ( set -o noclobber; : > "\$DEPLOY_LOG" ) 2>/dev/null || { echo "deploy log already exists: \$DEPLOY_LOG"; exit 1; }
 chmod 600 "\$DEPLOY_LOG"
 exec > >(tee -a "\$DEPLOY_LOG") 2>&1
 echo "deploy log: \$DEPLOY_LOG"
-old_logs="\$(ls -1t "\$LOG_DIR"/preview-deploy-*.log 2>/dev/null | tail -n +21 || true)"
+old_logs="\$(ls -1t "\$LOG_DIR"/$DEPLOY_ENV-deploy-*.log 2>/dev/null | tail -n +21 || true)"
 while IFS= read -r old_log; do
   [[ -n "\$old_log" ]] && rm -f -- "\$old_log"
 done <<< "\$old_logs"
@@ -817,9 +901,10 @@ report_remote_total() {
   exit "\$status"
 }
 trap report_remote_total EXIT
-cd "\$PREVIEW_DIR"
+cd "\$INSTANCE"
 
 echo "== checkout \$SHA =="
+if [[ \$DEPLOY_ENV == preview ]]; then
 # A deliberately replaced stable tag (for example the approved v0.9.0
 # retag) may already exist in this checkout. Remove only the image's matching
 # local tag so the following fetch can install the server-approved tag object.
@@ -833,6 +918,9 @@ else
 fi
 git status --porcelain --untracked-files=no | grep . && { echo 'preview checkout dirty (tracked files); refusing deploy'; exit 1; } || true
 timed_phase git.checkout git checkout "\$SHA"
+else
+  [[ \$(git rev-parse HEAD) == "\$SHA" ]] || exit 1
+fi
 ${NORMALIZE_MODES_SNIPPET}
 timed_phase git.normalize_modes normalize_tracked_modes
 git log --oneline -1
@@ -871,10 +959,13 @@ remove_env_key() {
 }
 set_env_key IMAGE_TAG "\$IMAGE_TAG"
 if [[ \$SKIP_DOCKER == 0 ]]; then
-  set_env_key PREVIEW_REVISION "\$SHA"
-  set_env_key PREVIEW_TARGET '$TARGET'
+  if [[ \$DEPLOY_ENV == preview ]]; then
+    set_env_key PREVIEW_REVISION "\$SHA"
+    set_env_key PREVIEW_TARGET '$TARGET'
+  fi
   if [[ \$LIGHT_HUB_ONLY == 0 ]]; then set_env_key PI_AGENT_IMAGE_TAG "\$IMAGE_TAG"; fi
 fi
+if [[ \$DEPLOY_ENV == preview ]]; then
 # Preserve instance identity and secrets, but drop retired Hub/bridge settings
 # from the existing Preview environment. The original file is backed up above.
 for retired_key in \
@@ -902,8 +993,8 @@ else
 fi
 set_env_key PI_SEARXNG_BASE_URL "\$PI_SVC_URL"
 echo 'pi capability: configured'
-grep -E '^(IMAGE_TAG|PI_)' .env \
-  | sed -E 's/(TOKEN=).{8}.*/\1***/; s/^(PI_SEARXNG_BASE_URL=).*/\1<redacted>/' || true
+fi
+grep -E '^(IMAGE_TAG|PI_AGENT_IMAGE_TAG|PI_AGENT_CONTAINER_NAME)=' .env || true
 
 backup_preview_data() {
   mkdir -p "\$BACKUP_ROOT" || return \$?
@@ -913,28 +1004,116 @@ if [[ -f server/data/hub.db ]]; then
   current_version="\$(cat server/data/DATA_VERSION 2>/dev/null || echo unversioned)"
   target_version="\$(cat deploy/migrations/data/VERSION)"
   HUB_STOPPED=0
-  if [[ "\$current_version" != "\$target_version" && "\$SKIP_DOCKER" == 0 ]]; then
+  if [[ \$DEPLOY_ENV == preview && "\$current_version" != "\$target_version" && "\$SKIP_DOCKER" == 0 ]]; then
     HUB_CONTAINER="\$(grep -E '^CONTAINER_NAME=' .env | head -1 | cut -d= -f2)"
     [[ -n "\$HUB_CONTAINER" && "\$HUB_CONTAINER" != "\$(grep -E '^CONTAINER_NAME=' "\$PROD_DIR/.env" | head -1 | cut -d= -f2)" ]] || exit 1
     timed_phase preview.data.stop_hub docker stop "\$HUB_CONTAINER"
     HUB_STOPPED=1
   fi
-  if [[ "\$current_version" != "\$target_version" || "\$DATA_REFRESH" == auto ]]; then
+  if [[ \$DEPLOY_ENV == preview && ( "\$current_version" != "\$target_version" || "\$DATA_REFRESH" == auto ) ]]; then
     if ! timed_phase preview.data.backup_existing backup_preview_data; then
       if [[ "\$HUB_STOPPED" == 1 ]]; then docker start "\$HUB_CONTAINER"; fi
       exit 1
     fi
   fi
-  timed_phase preview.data.migrate bash deploy/scripts/migrate-data.sh --data-dir "\$PREVIEW_DIR/server/data"
+  timed_phase preview.data.migrate bash deploy/scripts/migrate-data.sh --data-dir "\$INSTANCE/server/data"
   if [[ "\$DATA_REFRESH" == auto ]]; then
     timed_phase preview.data.refresh_allowlist python3 deploy/scripts/preview-data.py refresh server/data/hub.db "\$PROD_DIR/server/data/hub.db"
   fi
 fi
 if [[ "\$ENGINE_LINK" == 1 ]]; then
-  timed_phase preview.engine.prepare bash deploy/scripts/preview-engine-tailnet.sh prepare "\$PREVIEW_URL" "\$ENGINE_INSTALLER_STAGE" "\$SHA" '$ENGINE_BEFORE'
+  timed_phase preview.engine.prepare bash '$TOOLS/preview-engine-tailnet.sh' prepare "\$INSTANCE_URL" "\$ENGINE_INSTALLER_STAGE" "\$SHA" '$ENGINE_BEFORE'
 fi
 DEPLO
-timed remote.data_refresh run_remote "$DEPLOY_FILE"
+if [[ $DEPLOY_ENV == preview ]]; then timed remote.data_refresh run_remote "$DEPLOY_FILE"; fi
+
+# A production switch wraps the same data and Compose payloads in one remote
+# transaction. Keep the previous checkout intact until online acceptance.
+production_switch() {
+  set -euo pipefail
+  umask 077
+  local live="$root/ai-proxy-hub" candidate="$work/candidate" tools="$work/tools"
+  local previous="$root/ai-proxy-hub.failed-$stamp" service image backup
+  exec 9>"$root/.prod-deploy.lock"
+  flock -n 9 || { echo 'Another production switch is active' >&2; exit 1; }
+  cd "$live"
+  [[ ! -e $previous && ! -L $live && ! -L .env && ! -L server/data && -f server/data/hub.db ]]
+  [[ $(git rev-parse HEAD) == "$before" && -z $(git status --porcelain --untracked-files=no) ]]
+  [[ $(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/server/data"}}{{.Source}}{{end}}{{end}}' ai-proxy-hub) == "$live/server/data" ]] || { echo 'Unexpected production data mount' >&2; exit 1; }
+  grep -Fxq "PUBLIC_DOMAIN=${url#https://}" .env
+  [[ $(grep -c '^IMAGE_TAG=' .env) == 1 && ! -L .runtime && ! -L headscale ]] || exit 1
+  [[ $(git -C "$candidate" rev-parse HEAD) == "$sha" && $(cat server/data/DATA_VERSION) == "$from" ]]
+  [[ $(docker inspect --format '{{.Config.Image}}' ai-proxy-hub) == "$old_image" ]]
+  [[ $(df -Pk . | awk 'NR==2{print $4}') -gt $(( $(du -sk . | awk '{print $1}') * 3 + 4194304 )) ]] || { echo 'Insufficient production backup space' >&2; exit 1; }
+  for service in ai-proxy-hub ai-proxy-hub-pi-agent; do
+    image=$(docker inspect -f '{{.Config.Image}}' "$service")
+    [[ $(docker image inspect -f '{{.Id}}' "$image") == "$(docker inspect -f '{{.Image}}' "$service")" ]] || { echo "Missing rollback image for $service" >&2; exit 1; }
+  done
+  for check in verify-hub-health verify-hardware-control; do
+    docker exec -i ai-proxy-hub node - predeploy < "$tools/$check.cjs"
+  done
+  cp -p .env "$candidate/"
+  if [[ -d .runtime ]]; then cp -a .runtime "$candidate/"; fi
+  if [[ -f compose.sailor-data.yml ]]; then cp -p compose.sailor-data.yml "$candidate/"; fi
+  (cd "$candidate" && docker compose config --quiet)
+  rollback() {
+    local rc=$?
+    trap - EXIT
+    if [[ -d $previous ]]; then
+      if [[ -d $live ]]; then
+        (cd "$live" && docker compose stop ai-proxy-hub pi-agent) || echo 'Failed to stop candidate' >&2
+        mv "$live" "$work/rejected"
+        if [[ -d $work/rejected/headscale ]]; then mv "$work/rejected/headscale" "$previous/"; fi
+      fi
+      mv "$previous" "$live"
+    fi
+    cd "$live"
+    docker compose up -d --no-build --pull never --no-deps --force-recreate ai-proxy-hub pi-agent
+    for i in {1..60}; do
+      [[ $(docker inspect --format '{{.State.Health.Status}}' ai-proxy-hub) == healthy ]] && break
+      sleep 2
+    done
+    bash "$tools/verify-online-deployment.sh" --base-url "$url" --expect-version "$old_version" || echo 'Check restored production immediately' >&2
+    exit "$rc"
+  }
+  trap rollback EXIT
+  docker compose stop ai-proxy-hub pi-agent
+  # Avoid archiving a live Headscale WAL. The control plane remains running.
+  local source="$root"
+  if [[ -d headscale ]]; then
+    source="$work/frozen"
+    python3 - "$source/ai-proxy-hub" <<'SNAP'
+from pathlib import Path
+import shutil, sqlite3, sys
+out = Path(sys.argv[1])
+def exclude(path, names):
+    if Path(path) == Path('headscale/data'): return [n for n in names if n.startswith('db.sqlite')]
+    if Path(path) == Path('headscale/run'): return names
+    return []
+shutil.copytree('.', out, symlinks=True, ignore=exclude)
+with sqlite3.connect('file:headscale/data/db.sqlite?mode=ro', uri=True) as src, sqlite3.connect(out/'headscale/data/db.sqlite') as dst:
+    src.backup(dst)
+    if dst.execute('pragma integrity_check').fetchone() != ('ok',): raise SystemExit('Invalid Headscale snapshot')
+SNAP
+  fi
+  backup=$(bash "$tools/backup-prod.sh" --service-root "$source" --prod-dir-name ai-proxy-hub --backup-dir "$root")
+  [[ -s $backup ]] && echo "Verified rollback archive: $backup" || exit 1
+  [[ ! -e $candidate/server/data && ! -L $candidate/server/data && ! -L $candidate/server ]] || exit 1
+  cp -a server/data "$candidate/server/"
+  bash "$work/data.sh"
+  (cd "$candidate" && docker compose config --images) > "$work/images"
+  grep -Fxq "$hub_image" "$work/images"
+  grep -Fxq "$pi_image" "$work/images"
+  cd "$root"
+  mv "$live" "$previous"
+  mv "$candidate" "$live"
+  if [[ -d $previous/headscale ]]; then mv "$previous/headscale" "$live/"; fi
+  bash "$work/up.sh"
+  bash "$tools/verify-online-deployment.sh" --base-url "$url" --expect-version "$version"
+  trap - EXIT
+  echo "Previous production: $previous"
+  rm -rf -- "$work/frozen" || echo 'Review temporary frozen backup retention' >&2
+}
 
 # ---------------------------------------------------------------- recreate containers
 if [[ $SKIP_DOCKER -eq 0 ]]; then
@@ -943,7 +1122,8 @@ if [[ $SKIP_DOCKER -eq 0 ]]; then
   UP_FILE="$(tmp_payload)"
   cat > "$UP_FILE" <<UPLO
 set -euo pipefail
-cd '$PREVIEW_DIR'
+cd '$DEPLOY_DIR'
+export DEPLOY_ENV='$DEPLOY_ENV'
 DEPLOY_ID='$DEPLOY_ID'
 SERVICE_ROOT='$SERVICE_ROOT'
 BUNDLE='$DEPLOY_BUNDLE_FLAG'
@@ -951,9 +1131,9 @@ EXPECTED_VERSION='$CANDIDATE_VERSION'
 LIGHT_HUB_ONLY='$LIGHT_HUB_ONLY'
 ALLOW_MISSING_CONTROL='$ALLOW_MISSING_CONTROL'
 ENGINE_LINK='$ENGINE_LINK'
-PREVIEW_URL='$PREVIEW_URL'
-LOG_DIR="\$SERVICE_ROOT/ai-proxy-hub-preview-deploy-logs"
-DEPLOY_LOG="\$LOG_DIR/preview-deploy-\$DEPLOY_ID.log"
+INSTANCE_URL='$DEPLOY_URL'
+LOG_DIR="\$SERVICE_ROOT/ai-proxy-hub-$DEPLOY_ENV-deploy-logs"
+DEPLOY_LOG="\$LOG_DIR/$DEPLOY_ENV-deploy-\$DEPLOY_ID.log"
 [[ -f "\$DEPLOY_LOG" ]] || { echo "deploy log not found: \$DEPLOY_LOG"; exit 1; }
 exec > >(tee -a "\$DEPLOY_LOG") 2>&1
 timed_phase() {
@@ -979,6 +1159,7 @@ report_remote_compose_total() {
 trap report_remote_compose_total EXIT
 CF=(-f docker-compose.yml)
 if [[ "\$BUNDLE" == "1" ]]; then CF+=(-f docker-compose.searxng-bundle.yml); fi
+if [[ \$DEPLOY_ENV == prod ]]; then CF=(--project-name ai-proxy-hub); fi # honor production's COMPOSE_FILE and overlays
 echo "== compose up -d =="
 if [[ "\$LIGHT_HUB_ONLY" == "1" ]]; then
   timed_phase preview.compose.up.hub-only docker compose "\${CF[@]}" up -d --no-build --pull never --no-deps ai-proxy-hub
@@ -1015,27 +1196,44 @@ timed_phase preview.health.local check_local_health
 check_hardware_control() {
   # Validate the local configuration, not whether every device is connected.
   # Older candidate checkouts have only the original ingress checks.
-  if [[ -f deploy/scripts/verify-hub-health.cjs ]]; then
+  if [[ -f '$TOOLS/verify-hub-health.cjs' || \$DEPLOY_ENV == prod ]]; then
     docker exec -i "\$HUB_CONTAINER" node --disable-warning=ExperimentalWarning - postdeploy \
-      < deploy/scripts/verify-hub-health.cjs || return 1
+      < '$TOOLS/verify-hub-health.cjs' || return 1
   fi
   # A candidate that predates this check has no verifier to pipe; skipping is
   # correct there, because the release being deployed cannot have changed the
   # runtime contract.
-  if [[ ! -f deploy/scripts/verify-hardware-control.cjs ]]; then
+  if [[ \$DEPLOY_ENV == preview && ! -f '$TOOLS/verify-hardware-control.cjs' ]]; then
     echo "hardware control: skipped, this checkout has no verifier"
     return 0
   fi
   ALLOW_ARGS=(postdeploy)
   if [[ "\$ALLOW_MISSING_CONTROL" == "1" ]]; then ALLOW_ARGS+=(--allow-missing-control); fi
   docker exec -i "\$HUB_CONTAINER" node --disable-warning=ExperimentalWarning - "\${ALLOW_ARGS[@]}" \
-    < deploy/scripts/verify-hardware-control.cjs
+    < '$TOOLS/verify-hardware-control.cjs'
 }
 timed_phase preview.hardware.control check_hardware_control
 if [[ "\$ENGINE_LINK" == 1 ]]; then
-  timed_phase preview.engine.verify bash deploy/scripts/preview-engine-tailnet.sh verify "\$PREVIEW_URL" '$ENGINE_BEFORE'
+  timed_phase preview.engine.verify bash '$TOOLS/preview-engine-tailnet.sh' verify "\$INSTANCE_URL" '$ENGINE_BEFORE'
 fi
 UPLO
+  if [[ $DEPLOY_ENV == prod ]]; then
+    PROBE_FILE=$(tmp_payload)
+    {
+      printf 'set -euo pipefail\numask 077\nroot=%q\nwork=%q\nstamp=%q\nsha=%q\nversion=%q\nurl=%q\n' "$SERVICE_ROOT" "$RELEASE_WORK" "$DEPLOY_TS" "$CANDIDATE_SHA" "$CANDIDATE_VERSION" "$DEPLOY_URL"
+      printf 'before=%q\nfrom=%q\nold_version=%q\nold_image=%q\nhub_image=%q\npi_image=%q\n' "$PREVIEW_HEAD" "$(probe_get '@DATA_VERSION')" "$PROD_VERSION" "$PREVIEW_HUB_IMAGE" "$HUB_IMAGE:$CANDIDATE_TAG" "ai-proxy-hub-pi-agent:$CANDIDATE_TAG"
+      printf '%s\n' 'cat > "$work/data.sh" <<"DATA_PAYLOAD"'
+      cat "$DEPLOY_FILE"
+      printf '%s\n' DATA_PAYLOAD 'cat > "$work/up.sh" <<"UP_PAYLOAD"'
+      cat "$UP_FILE"
+      printf 'UP_PAYLOAD\n'
+      declare -f production_switch
+      printf 'production_switch\n'
+    } > "$PROBE_FILE"
+    timed production.switch run_remote "$PROBE_FILE"
+    log "Production verified: $CANDIDATE_TAG ($CANDIDATE_SHA)"
+    exit 0
+  fi
   timed remote.compose_start run_remote "$UP_FILE"
   log "verifying online ($PREVIEW_URL)"
   timed verification.online bash "$REPO_DIR/deploy/scripts/verify-online-deployment.sh" --base-url "$PREVIEW_URL" --expect-version "$CANDIDATE_VERSION"

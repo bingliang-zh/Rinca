@@ -22,9 +22,9 @@ This spec uses deployment variables instead of hard-coded hostnames or ports.
 | `<preview-commit>` | Exact pushed Git commit selected for a non-release preview deployment. |
 | `<preview-version>` | Prerelease identifier derived from the requested candidate version, for example `0.7.3-preview.20260820.a1b2c3`. |
 | `<from-version>` | Current data-compatibility version of a data directory, read from `server/data/DATA_VERSION`. Form `YYYYMMDD.N`, for example `20260702.0`. **Not an app version** — passing `vX.Y.Z` makes `migrate-data.sh` fail with `invalid data version`. |
-| `<to-version>` | Data-compatibility version the release requires, read from `deploy/migrations/data/VERSION`. The deploy scripts auto-detect both versions when `--from`/`--to` are omitted (recommended). |
+| `<to-version>` | Data-compatibility version the release requires, read from `deploy/migrations/data/VERSION`. Pass both data versions explicitly to `migrate-data.sh`. |
 | `<prod-dir>` | Production instance directory: `<service-root>/ai-proxy-hub` on the live host. |
-| `<prod-dir-name>` | Basename of `<prod-dir>`: `ai-proxy-hub`. The production scripts default to `ai-proxy-hub-prod`, so pass `--prod-dir-name ai-proxy-hub`. |
+| `<prod-dir-name>` | Basename of `<prod-dir>`: `ai-proxy-hub`. The backup and restore scripts default to `ai-proxy-hub-prod`, so pass `--prod-dir-name ai-proxy-hub`. |
 | `<preview-dir>` | Preview instance directory, usually `<service-root>/ai-proxy-hub-preview`. |
 | `<backup-dir>` | Backup directory, defaults to `<service-root>` so backups are visible with a direct `ls <service-root>`. |
 | `<preview-data-backup-root>` | Preview data-refresh backup root, defaults to `<service-root>/ai-proxy-hub-preview-data-backups`. |
@@ -123,7 +123,7 @@ than a migration in progress. Two consequences are intentional and must not be
 
 - `backup-prod.sh` names archives `ai-proxy-hub-prod-backup-*` regardless of
   `<prod-dir-name>`, because its retention glob matches that prefix.
-- The production scripts keep `ai-proxy-hub-prod` as their default
+- Backup and restore keep `ai-proxy-hub-prod` as their default
   `--prod-dir-name`, so a production invocation always passes the real name
   explicitly instead of relying on a default.
 
@@ -178,7 +178,7 @@ project and directory defaults. `--plan` reports the selected instance,
 authentication, data version, backup and artifact request without contacting
 Docker or writing state. A different name is not a rename or adoption: a
 colliding project or existing unmarked data must stop the operation. The
-public Preview and production release gates stay in their existing entry points.
+public Preview and production release gates use the shared `deploy-preview.sh` entry point.
 First install needs explicit `--auth-mode`
 (`off` only on an access-controlled LAN, `on` requires managed Headscale).
 Preserve the decision on upgrade. Generate independent Pi and (only for on)
@@ -590,7 +590,7 @@ purging or refreshing instance `server/data`. Ordinary feature commits to
    go when the user requested confirmation or a material decision needs input:
    - flow B: the tagged Preview results or the operator's explicit skip,
      the production backup plan and path, the migration `<from-version>` /
-     `<to-version>`, and the exact `deploy-release-to-prod.sh` invocation
+     `<to-version>`, and the exact production switch and rollback commands
 
 If a user-facing gate is required, a non-explicit or negative response stops
 that flow. A failed internal review or automatic pre-state check also stops
@@ -800,14 +800,9 @@ Only when the user explicitly requests production deployment or a formal release
 4. **Gate 2 — go review**, immediately before stopping production. Review it
    internally under the explicit deployment request; ask only when required
    by the authorization rules above.
-5. Deploy production: run `deploy-release-to-prod.sh --service-root
-   <service-root> --prod-dir-name ai-proxy-hub --release-tag vX.Y.Z`
-   (Scenario 3). The directory name is required, not defaulted. `--from <from-version> --to <to-version>` are optional
-   data-compatibility versions and are auto-detected from
-   `server/data/DATA_VERSION` and `deploy/migrations/data/VERSION` when
-   omitted; never pass app versions here. Preserve production `.runtime` and
-   retire the legacy hosted Agent Compose overlay as described in Scenario 3.
-   Never deploy production by moving the preview checkout.
+5. Use [Scenario 3](#scenario-3-deploy-release-to-production) with the shared
+   deployment pipeline, the reviewed tag and production-owned configuration.
+   Never deploy production by moving the Preview checkout.
 6. Verify and report: production smoke gates, preview still healthy, and
    the acceptance record (instance, image, version, production backup
    path, verification results, `TRUSTED_LAN_MODE` state, operator).
@@ -839,7 +834,7 @@ remain mandatory. Failed production postchecks require rollback.
 ## Deployment Scenarios
 
 Preview can validate a release but is not a production staging directory.
-The production script never promotes, moves or stops Preview. Production uses
+Never promote, move or stop Preview during a production release. Production uses
 a temporary independent checkout of the immutable release tag.
 
 ```mermaid
@@ -856,11 +851,11 @@ flowchart TD
     F -- Yes --> T2[Review production Gate 2]
     T --> T2
     T2 --> H[Create independent production candidate checkout]
-    H --> I[Copy production env and set release image tag]
-    I --> J[Build candidate]
-    J --> K[Stop production to freeze writes]
-    K --> L[Copy and migrate frozen production data in candidate]
-    L --> M[Back up frozen production directory]
+    H --> I[Copy production-owned configuration]
+    I --> J[Verify staged Hub and Pi images]
+    J --> K[Stop Hub and Pi to freeze writes]
+    K --> L[Back up frozen production directory]
+    L --> M[Copy and migrate data in candidate]
     M --> N[Switch production directory and start production]
     N --> O[Smoke test production domain]
     O --> P{Production passed?}
@@ -926,51 +921,40 @@ Use this after Gate 2 records either successful tagged Preview validation or
 an explicit skip. The production backup, migration, rollback and verification
 requirements apply in both cases.
 
-This scenario is owned by `deploy/scripts/deploy-release-to-prod.sh`. It must
-perform the risky mechanical steps while leaving `<preview-dir>` and
-`<preview-container>` untouched.
+`deploy/scripts/deploy-preview.sh` is shared. `DEPLOY_ENV` defaults to
+`preview`; only `prod` selects production. Reject other values. For production
+supply `--candidate-version X.Y.Z` and `--prod-domain <prod-domain>`. Resolve
+the remote annotated tag `vX.Y.Z` on merged main and require exact metadata.
+Run `--dry-run` first and review Gate 2 before the rollout. Never infer a
+production release from a branch, inject a version, refresh from another
+instance or use Preview's light, rollback or Docker-free modes.
 
-The script operates on local directories only — it does not shell out over
-SSH — so it must run on the deploy host itself (the machine hosting
-`<service-root>`), not from a workstation checkout.
+Both targets use the same Actions artifacts, digest checks, installer staging,
+Hub/Pi-only Compose start and health checks. Production additionally requires
+a verified full backup and an independent tagged checkout. Stop if the host
+needs a one-time legacy network migration; do not reset the control plane.
 
-```bash
-deploy/scripts/deploy-release-to-prod.sh \
-  --service-root <service-root> \
-  --prod-dir-name ai-proxy-hub \
-  --release-tag <release-tag>
-# --from/--to optional data-compatibility versions; auto-detected when omitted.
-```
-
-`--prod-dir-name` must name the real production checkout. The current
-production directory is `ai-proxy-hub`; the script's legacy default
-`ai-proxy-hub-prod` no longer exists on the deploy host, and an incorrect
-value fails immediately with `production directory not found` before any
-mutation.
-
-1. Clone `<release-tag>` from the production checkout's origin into a temporary
-   candidate under `<service-root>`. `--repo-url` may supply an explicit source.
-2. Copy the current production `.env` into the candidate, change
-   `IMAGE_TAG=<release-tag>`, and remove only the explicitly retired provider
-   overrides listed in `deploy/scripts/deploy-release-to-prod.sh`. Preserve
+1. Clone `<release-tag>` into a temporary independent candidate under
+   `<service-root>` and verify its commit against the reviewed release.
+2. Copy the current production `.env` into the candidate and pin both
+   `IMAGE_TAG` and `PI_AGENT_IMAGE_TAG` to `<release-tag>`. Preserve
    production identity, networking, secrets, and runtime settings.
 3. If production has an existing `.runtime/` directory (Hardware Monitor
    topology plus per-target tokens), copy it into the candidate unchanged
    (`cp -a`). The candidate never takes runtime configuration from preview.
-4. Remove only the retired `.agent-workspaces/compose.json` entry from the
-   candidate's `COMPOSE_FILE`. Other Compose files, including the SearXNG
-   bundle override, remain in order. Keep the original production checkout
-   and its legacy configuration intact for backup and rollback.
-5. Build the candidate image while production and preview remain online.
-6. Stop only production using its original Compose configuration to freeze
-   production writes and stop the retired hosted Agent services.
+4. Preserve the installed Compose file order and Sailor data overlay.
+   Resolve missing or retired overlays before stopping production. Keep the
+   original production checkout intact for rollback.
+5. Stage the verified Hub and Pi image digests and matching installers while
+   production and Preview remain online. Never build on the deploy host.
+6. Stop only the production Hub and Pi, then verify the full rollback
+   archive before migration. Keep Headscale running and use the SQLite
+   backup API for an instance-owned Headscale database.
 7. Copy only frozen `<prod-dir>/server/data` into the candidate's independent
    `server/data`.
 8. Run the data migration orchestrator against that candidate data copy.
-   `deploy-release-to-prod.sh` substitutes the detected
-   `<from-version>`/`<to-version>` (production `DATA_VERSION` -> release
-   `deploy/migrations/data/VERSION`). When you invoke `migrate-data.sh`
-   directly, pass those data-compatibility versions explicitly:
+   Read the data versions from production `server/data/DATA_VERSION` and
+   the release's `deploy/migrations/data/VERSION`, respectively:
 
    ```bash
    deploy/scripts/migrate-data.sh \
@@ -979,28 +963,23 @@ mutation.
      --to <to-version>
    ```
 
-   Preview data is never copied wholesale. When a release explicitly requires
-   promoting an approved service setting, the production deploy may be given
-   `--tts-source-data-dir <preview-dir>/server/data`; it reads only the
-   `azureSpeechRegion` and `azureSpeechKey` rows from Preview's `hub.db` and
-   upserts those two rows into the migrated production candidate. All other
-   production rows remain sourced from production. The source DB is opened
-   read-only, and missing/incomplete settings fail before the backup/swap.
+   Source production data only from production. Never use Preview as a
+   replacement database or source of runtime credentials.
 
-9. Back up the frozen production directory using the Production Backup Plan.
+9. Confirm both release images are selected by the candidate's Compose configuration.
 10. Move the old production directory aside after confirming the backup exists,
    then move the independent candidate into `<prod-dir>`.
 11. Start production:
 
     ```bash
     cd <prod-dir>
-    docker compose up -d
+    docker compose up -d --no-build --pull never --no-deps ai-proxy-hub pi-agent
     docker compose ps
-    docker compose logs --tail 100
     ```
 
-11. Smoke test `https://<prod-domain>`.
-12. Confirm preview is still healthy at `https://<preview-domain>`.
+12. Repeat the instance checks and smoke test `https://<prod-domain>`.
+    On startup or verification failure, follow the rollback procedure.
+13. Confirm Preview is still healthy at `https://<preview-domain>`.
 
 Preview smoke tests should include:
 
@@ -1101,18 +1080,17 @@ Backup rules:
 - Keep backup files readable only by the deploy user because they include
   secrets.
 
-`deploy-release-to-prod.sh` runs `backup-prod.sh` before switching directories.
+The shared deployment calls `backup-prod.sh` with `--prod-dir-name ai-proxy-hub`
+before switching directories.
 See [Backup and Disk Hygiene](#backup-and-disk-hygiene) for archive retention.
 
-`deploy-release-to-prod.sh` also runs a disk-space precheck before touching
-production: it requires at least the live `server/data` size plus 4&nbsp;GiB
-headroom free on the filesystem hosting `<service-root>`, and aborts with a
-clear message otherwise.
+Before touching production, verify free space on the filesystem hosting
+`<service-root>`. Stop if less than the live `server/data` size plus 4&nbsp;GiB
+headroom is available.
 
 ## Deploy Host Repository Access
 
-`deploy-release-to-prod.sh` and `promote-preview-to-prod.sh` clone the
-release tag directly from the repository origin on the deploy host, so the
+Clone the release tag from the verified origin on the deploy host. The
 deploy account needs a Git pull path with read access. Use public read-only
 access or an instance-owned read-only deploy key. After rotation, verify access
 (`git ls-remote` against the repository URL) before the next release. A local
@@ -1139,9 +1117,8 @@ Retention rules that keep disk usage bounded:
   for example `ai-proxy-hub.failed-20260903-195051`): each deploy moves the
   previous production aside into one of these (~2&nbsp;GiB of data plus repo).
   Only the most recent one is the rollback point; it is kept until the next
-  deploy. `deploy-release-to-prod.sh` prunes older `failed-*` directories
-  automatically after every production swap (newest `DEPLOY_FAILED_KEEP`,
-  default `1`, kept), so manual cleanup is no longer expected.
+  deploy. Review and prune older `failed-*` directories only after the
+  new production deployment has passed verification.
 - **Preview data snapshots**: at most **5 total** under the Preview backup
   root. Count timestamped `pre-refresh-*` snapshots and the known historical
   `pre-cleanup-*`, `pre-fleet-recovery-*`, and `pre-riko-restore-*` snapshots
@@ -1152,9 +1129,7 @@ Retention rules that keep disk usage bounded:
   without undoing an otherwise healthy Preview. Dry-run and rollback do not
   prune. Symlinks, unrelated names, and other backup types are excluded from
   both environments' snapshot rotation.
-- The deploy script refuses to run when free space would be insufficient (see
-  Production Backup Plan / disk precheck), so clean up before rerunning rather
-  than letting the swap fail.
+- If the disk precheck fails, free space before retrying the release.
 
 ## Config-Only Artifacts To Add
 
@@ -1170,11 +1145,11 @@ deploy/
     preview.env.example
   scripts/
     backup-prod.sh
-    deploy-release-to-prod.sh
     migrate-data.sh
-    promote-preview-to-prod.sh
     restore-prod.sh
-    smoke.sh
+    verify-hub-health.cjs
+    verify-hardware-control.cjs
+    verify-online-deployment.sh
 ```
 
 Script rules:
@@ -1184,25 +1159,9 @@ Script rules:
 - Scripts may create or edit the real instance `.env` files. They must only
   change values allowed by the `.env` migration rules and should fail if a
   required replacement is missing or ambiguous.
-- `deploy-release-to-prod.sh` owns the stateful production operations:
-  creating an independent tagged checkout, copying production-owned config
-  and runtime (`.runtime/` when present),
-  migrating data, creating the production backup, switching directories, and
-  starting production. It must not inspect or mutate preview.
-- Production deployment inputs should be explicit variables or flags:
-  `<service-root>`, `<prod-dir-name>`, `<backup-dir>`, `<release-tag>`, data
-  versions, and optional `<repo-url>`.
-- The production deployment script must fail before stopping production if the
-  immutable release tag cannot be checked out or the production `.env` does not
-  contain exactly one `IMAGE_TAG` entry. It must fail before the directory
-  switch if the production backup cannot be created.
-- `promote-preview-to-prod.sh` remains only as a compatibility wrapper. It
-  delegates to the independent production deployment and ignores obsolete
-  preview/identity flags; it must never restore the old preview-consuming
-  behavior.
-- Restore and backup scripts are also useful because they reduce command drift,
-  but the independent production deployment is the highest priority to script
-  first.
+- Stop before taking production offline if the immutable tag cannot be
+  checked out or the production `.env` does not contain exactly one
+  `IMAGE_TAG` entry. Never switch directories without a verified backup.
 
 ## Codex standalone search runtime
 
