@@ -1,6 +1,17 @@
 {
-  "version": "0.19.1",
+  "version": "0.19.2",
   "changelog": [
+    {
+      "version": "0.19.2",
+      "date": "2026-12-28",
+      "title": "Fleet re-enrollment fixes and network diagnostics",
+      "changes": [
+        "Fixed a macOS re-enrollment failure by waiting for the previous Gateway service to stop before loading its replacement.",
+        "Fixed Linux devices staying offline after enrollment. The installer now restarts the Gateway so it loads the updated program and all saved Hub connections.",
+        "Added the request stage, elapsed time and sanitized network error to Fleet enrollment failures in the terminal and the local enrollment.log file.",
+        "Fixed a timing issue that could briefly show a manually entered enrollment token or Pi API key in the terminal."
+      ]
+    },
     {
       "version": "0.19.1",
       "date": "2026-12-27",
