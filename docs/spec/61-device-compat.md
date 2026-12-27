@@ -72,7 +72,7 @@ flowchart LR
 
 ## Operator-triggered Engine updates
 
-Run the same trusted Hub's `/enroll.sh` (Linux/macOS) or `/enroll.ps1`
+Run the same trusted Hub's `/engine/enroll.sh` (Linux/macOS) or `/engine/enroll.ps1`
 (Windows) as the installing user with `--check` or `--update`, without TOKEN.
 No argument retains enrollment. Both modes require the unified installation,
 never enroll or change pairings, service configuration or login policy, and use

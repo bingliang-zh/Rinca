@@ -95,14 +95,13 @@ function mockAdmin(authenticated: boolean, manual?: HardwareControlStatus['panel
     if (path === '/admin/api/engine/enrollments') {
       if (init?.method !== 'POST') return Response.json(enrollments);
       const id = 'story-enrollment';
-      // Fixed length and no hyphens inside the random part, so its wrapping is stable before masking.
-      const token = Array.from(crypto.getRandomValues(new Uint8Array(22)), byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 43);
+      const token = 'a'.repeat(22);
       enrollments.enrollments = [{ id, nameHint: '', deviceName: null, profile: null,
         createdAt: Date.UTC(2025, 11, 1, 12), expiresAt: Date.now() + 86_400_000, usedAt: null }];
       publish();
-      const installer = `https://hub.example.test/engine/enroll.sh?token=${token}`;
-      return Response.json({ id, command: `curl -fsSL '${installer}' | bash`,
-        windowsCommand: `powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-RestMethod '${installer}&shell=powershell')))"` });
+      const installer = 'https://hub.example.test/engine/enroll';
+      return Response.json({ id, command: `curl -fsSL ${installer}.sh | TOKEN=${token} bash`,
+        windowsCommand: `$env:TOKEN='${token}'; irm ${installer}.ps1 | iex` });
     }
     if (path === '/admin/api/engine/enrollments/story-enrollment' && init?.method === 'DELETE') {
       enrollments.enrollments = [];

@@ -43,9 +43,16 @@ For an installed Engine, use the [token-free check and update modes](61-device-c
    owning surface's enrollment table;
    `owner_key_id` comes from the authenticated session, never from a device
    request body.
+   Fleet only requests a token on **Create enrollment token**, not on open or
+   platform changes. Until creation succeeds, hide the command; on failure
+   show an error and allow retry. Both platforms share the same single-use
+   24 h token. Pass it to `/fleet/enroll.sh` or `/fleet/enroll.ps1` as `TOKEN`
+   (Bash environment assignment or PowerShell `$env:TOKEN`), never in the download URL.
+   The connector clears the variable before launching child processes.
 2. The UI renders one install/enroll command embedding Hub URL + token
-   (engine: `curl -fsSL <origin>/enroll.sh | TOKEN=<secret> bash` or
-   `$env:TOKEN='<secret>'; irm <origin>/enroll.ps1 | iex`). Engine enrollment
+   (engine: `curl -fsSL <origin>/engine/enroll.sh | TOKEN=<secret> bash` or
+   `$env:TOKEN='<secret>'; irm <origin>/engine/enroll.ps1 | iex`). The Hub
+   continues to serve `/enroll.{sh,ps1}` for older Engine commands. Engine enrollment
    tokens are 16 random bytes (22 base64url characters), valid once for up to
    24 h. Never put them in a download URL or persist them in agent settings.
    Only device registration and admission may present the token. Treat shell

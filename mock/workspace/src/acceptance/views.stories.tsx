@@ -61,11 +61,9 @@ export const EmptyStatesCenter = {
     await waitFor(() => expect(document.querySelector('[data-device-connect]')).toBeTruthy());
     await waitFor(() => expect(document.querySelector('[data-device-body][data-empty-state] > p')).toBeTruthy());
 
-    // Connect explains itself per platform, so the command follows the choice.
+    // Dismissing enrollment without creating a token returns to the empty pane.
     one<HTMLButtonElement>('[data-device-connect]').click();
     await waitFor(() => expect(document.querySelector('[data-modal]')).toBeTruthy());
-    all<HTMLButtonElement>('[data-modal] [role="group"] button').find(button => button.textContent === 'Windows')?.click();
-    await waitFor(() => expect(one<HTMLTextAreaElement>('[data-modal] textarea').value).toContain('connect.ps1'));
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await waitFor(() => expect(document.querySelector('[data-modal]')).toBeNull());
     await settle();

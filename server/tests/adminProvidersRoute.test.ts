@@ -612,12 +612,16 @@ describe('admin session boundary', () => {
     const { command, windowsCommand } = await result.json();
     const token = command.match(/ TOKEN=([A-Za-z0-9_-]{22}) bash$/)?.[1];
     expect(token).toBeDefined();
-    expect(command).toBe(`curl -fsSL ${baseUrl}/enroll.sh | TOKEN=${token} bash`);
-    expect(windowsCommand).toBe(`$env:TOKEN='${token}'; irm ${baseUrl}/enroll.ps1 | iex`);
+    expect(command).toBe(`curl -fsSL ${baseUrl}/engine/enroll.sh | TOKEN=${token} bash`);
+    expect(windowsCommand).toBe(`$env:TOKEN='${token}'; irm ${baseUrl}/engine/enroll.ps1 | iex`);
     for (const path of ['/enroll.sh', '/enroll.ps1']) {
-      const script = await realFetch(baseUrl + path);
+      const script = await realFetch(`${baseUrl}/engine${path}`);
+      const legacy = await realFetch(baseUrl + path);
       expect(script.status).toBe(200);
-      expect(await script.text()).not.toContain(token);
+      expect(legacy.status).toBe(200);
+      const body = await script.text();
+      expect(body).not.toContain(token);
+      expect(body).toBe(await legacy.text());
     }
   });
 

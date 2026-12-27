@@ -11,6 +11,16 @@ function preview(mode: 'enroll' | 'upgrade') {
   </LangProvider>;
 }
 
+export const CreateToken = {
+  render: () => preview('enroll'),
+  tags: ['test'],
+  play: async () => {
+    await within(document.body).findByRole('dialog');
+    await captureInRunner('[data-modal]', 'fleet-create-token');
+    await capturePage('viewport');
+  },
+};
+
 export const Enroll = {
   render: () => {
     // The enrollment dialog mints a one-time token; stub the mint so the
@@ -25,7 +35,8 @@ export const Enroll = {
   tags: ['test'],
   play: async () => {
     await within(document.body).findByRole('dialog');
-    await within(document.body).findByDisplayValue(/token=/);
+    await userEvent.click(await within(document.body).findByRole('button', { name: 'Create enrollment token' }));
+    await within(document.body).findByDisplayValue(/\| TOKEN=/);
     await captureInRunner('[data-modal]', 'fleet-enroll-command');
     await capturePage('viewport');
   },

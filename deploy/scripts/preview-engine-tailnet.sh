@@ -208,7 +208,7 @@ const https = new URL(process.argv[2]);
   try {
     const get=(p,method='GET',headers={})=>fetch(`http://127.0.0.1:4000/${p}`,{
       method, headers:{Host:https.host,'X-Forwarded-Proto':'https',...headers},redirect:'error',signal:AbortSignal.timeout(6000)});
-    const result=await get('enroll.sh');
+    const result=await get('engine/enroll.sh');
     assert.equal(result.status,200);
     const script=await result.text();
     assert(!script.includes(token) && script.includes('runtime-stage'));

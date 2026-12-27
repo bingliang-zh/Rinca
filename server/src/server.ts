@@ -208,7 +208,7 @@ const adminSessionMiddleware = session({
 app.use(adminSessionMiddleware);
 
 app.post(paths.engineEnroll, engineEnrollHandler);
-app.get([paths.engineEnrollSh, paths.engineEnrollPs], engineEnrollScriptHandler);
+app.get([paths.engineEnrollSh, paths.engineEnrollPs, paths.legacyEngineEnrollSh, paths.legacyEngineEnrollPs], engineEnrollScriptHandler);
 app.post(paths.engineContext, engineContextHandler);
 app.get(paths.engineServicesDocs, engineServicesDocsHandler);
 app.get(paths.engineBinary, engineBinaryHandler);
@@ -528,8 +528,8 @@ const connectInstaller = (file: string, type: string, prefix: (origin: string, t
     res.type(type).send(prefix(encoded, token) + script);
   } catch { res.sendStatus(503); }
 };
-app.get(paths.connectSh, connectInstaller('connect.sh', 'text/x-shellscript', (encoded, token) => `#!/usr/bin/env bash\nHUB_FLEET_GATEWAY_ORIGIN_B64='${encoded}'\n${token ? `HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
-app.get(paths.connectPs1, connectInstaller('connect.ps1', 'text/plain', (encoded, token) => `$HubFleetGatewayOriginBase64='${encoded}'\n${token ? `$HubFleetGatewayEnrollmentTokenBase64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
+app.get([paths.fleetEnrollSh, paths.legacyFleetEnrollSh, paths.connectSh], connectInstaller('connect.sh', 'text/x-shellscript', (encoded, token) => `#!/usr/bin/env bash\nHUB_FLEET_GATEWAY_ORIGIN_B64='${encoded}'\n${token ? `HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
+app.get([paths.fleetEnrollPs, paths.legacyFleetEnrollPs, paths.connectPs1], connectInstaller('connect.ps1', 'text/plain', (encoded, token) => `$HubFleetGatewayOriginBase64='${encoded}'\n${token ? `$HubFleetGatewayEnrollmentTokenBase64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
 // One Gateway download set: the manifest that describes the published layout and
 // one gzip tar archive of the whole program. Everything else stays unlisted and
 // unreachable; see internal/fleetgateway/release.go for the inventory.

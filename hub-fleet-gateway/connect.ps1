@@ -1,6 +1,9 @@
 & {
     param([string]$OriginBase64, [string[]]$InstallerArguments, [string]$EnrollmentTokenBase64)
     $ErrorActionPreference = 'Stop'
+    # Keep the one-time credential out of installer subprocess environments.
+    $enrollmentToken = $env:TOKEN
+    $env:TOKEN = $null
     # Native Windows connector for the Go gateway (spec 63).
     #
     # The Gateway program is not downloaded file by file. The Hub publishes a
@@ -458,17 +461,12 @@ try {
                 if ($workingDirectory -notmatch '^(?:[a-zA-Z]:[\\/]|\\\\[^\\]+\\[^\\]+)') { throw 'Working directory must be an absolute path.' }
                 $workingDirectory = (Get-Item -LiteralPath $workingDirectory).FullName
                 if (!(Test-Path -LiteralPath $workingDirectory -PathType Container)) { throw 'Working directory does not exist.' }
-                # The enrollment token is one-time and password-class (spec 63). The
-                # Hub embeds it in the served script when it can; otherwise it is
-                # prompted. Empty reuses a saved device credential or joins auth-off.
-                $enrollmentToken = ''
-                if ($EnrollmentTokenBase64 -and $EnrollmentTokenBase64.Trim()) {
-                    $candidate = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($EnrollmentTokenBase64.Trim()))
-                    if ($candidate -match '^[A-Za-z0-9_-]{43}$') {
-                        $enrollmentToken = $candidate
-                        Write-Host 'Using the enrollment token supplied by the Hub.'
-                    }
+                # Older Hub commands embedded the token in the served script.
+                if (!$enrollmentToken -and $EnrollmentTokenBase64) {
+                    $enrollmentToken = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($EnrollmentTokenBase64.Trim()))
                 }
+                if ($enrollmentToken -notmatch '^[A-Za-z0-9_-]{43}$') { $enrollmentToken = '' }
+                if ($enrollmentToken) { Write-Host 'Using the enrollment token supplied by the Hub.' }
                 if (!$enrollmentToken) { $enrollmentToken = Read-Host "Enrollment token for $hubUrl (empty reuses a valid device credential or joins an auth-off Hub)" }
                 $configurePi = Read-Host 'Configure this Hub for local Pi? [y/N]'
                 $piKey = ''

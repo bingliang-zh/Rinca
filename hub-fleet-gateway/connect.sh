@@ -14,8 +14,9 @@ set -euo pipefail
 # needs no Node runtime, and there is no `node_modules` to install for it.
 #
 # HUB_FLEET_GATEWAY_ORIGIN_B64 is supplied by the Hub that serves this script.
-# HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64 optionally embeds the one-time
-# enrollment token (spec 63) so the terminal never has to echo it back.
+# Keep the one-time credential out of installer subprocess environments.
+enrollment_token="${TOKEN:-}"
+unset TOKEN
 
 gateway_dir="$HOME/.hub-fleet-gateway"
 launchd_label='com.ai-proxy-hub.fleet-gateway'
@@ -167,7 +168,7 @@ fi
 # upgrades through `hub-fleet-gateway upgrade`.
 upgrading_only=0
 if [[ "${1:-}" == '--upgrade-fleet-gateway' ]]; then upgrading_only=1; fi
-[[ ( $# -eq 0 || ( $# -eq 1 && "${1:-}" == '--upgrade-fleet-gateway' ) ) && -n "${HUB_FLEET_GATEWAY_ORIGIN_B64:-}" ]] || { echo 'Use the connect.sh command supplied by the Hub.' >&2; exit 1; }
+[[ ( $# -eq 0 || ( $# -eq 1 && "${1:-}" == '--upgrade-fleet-gateway' ) ) && -n "${HUB_FLEET_GATEWAY_ORIGIN_B64:-}" ]] || { echo 'Use the /fleet/enroll.sh command supplied by the Hub.' >&2; exit 1; }
 case "$(uname -s)" in Darwin|Linux) ;; *) echo 'macOS or Linux is required.' >&2; exit 1 ;; esac
 # Preflight probes run before any download, install or service change and
 # report every unmet prerequisite at once, each with the original error and a
@@ -530,15 +531,12 @@ NODE
   IFS= read -r working_directory < /dev/tty
   working_directory="${working_directory:-$HOME}"
   [[ "$working_directory" == /* ]] || { echo 'Working directory must be an absolute path.' >&2; exit 1; }
-  # The enrollment token is one-time and password-class (spec 63). The Hub
-  # embeds it in the served script when it can; otherwise it is prompted
-  # without echo. Empty reuses a saved device credential or joins auth-off.
-  enrollment_token=''
-  if [[ -n "${HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64:-}" ]]; then
+  # Older Hub commands embedded the token in the served script.
+  if [[ -z "$enrollment_token" && -n "${HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64:-}" ]]; then
     enrollment_token="$(node -e 'process.stdout.write(Buffer.from(process.argv[1], "base64").toString())' "$HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64")"
-    [[ "$enrollment_token" =~ ^[A-Za-z0-9_-]{43}$ ]] || enrollment_token=''
-    [[ -n "$enrollment_token" ]] && printf 'Using the enrollment token supplied by the Hub.\n'
   fi
+  [[ "$enrollment_token" =~ ^[A-Za-z0-9_-]{43}$ ]] || enrollment_token=''
+  [[ -n "$enrollment_token" ]] && printf 'Using the enrollment token supplied by the Hub.\n'
   if [[ -z "$enrollment_token" ]]; then
     printf 'Enrollment token for %s (empty reuses a valid device credential or joins an auth-off Hub): ' "$hub_url" > /dev/tty
     IFS= read -r -s enrollment_token < /dev/tty
@@ -612,7 +610,7 @@ service_commands() {
   esac
   echo "  Logs:     tail -f $gateway_dir/gateway.log"
   echo "  Upgrade:  $global_command upgrade"
-  echo "  Uninstall: curl -fsSL '$hub_url/connect.sh' | bash -s -- --uninstall"
+  echo "  Uninstall: curl -fsSL '$hub_url/fleet/enroll.sh' | bash -s -- --uninstall"
 }
 printf '\nGateway commands:\n'
 service_commands

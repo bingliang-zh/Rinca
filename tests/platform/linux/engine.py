@@ -108,7 +108,7 @@ def lifecycle(lab):
     lab.step('pending-engine-token')
     created = lab.request(ENROLL, {}, status=(200, 201))
     command = created['command']
-    token = re.fullmatch(r'curl -fsSL ' + re.escape(ORIGIN) + r'/enroll\.sh \| TOKEN=([\w-]{22}) bash', command)[1]
+    token = re.fullmatch(r'curl -fsSL ' + re.escape(ORIGIN) + r'/engine/enroll\.sh \| TOKEN=([\w-]{22}) bash', command)[1]
     def rows():
         return lab.request(ENROLL)['enrollments']
     pending, = rows()

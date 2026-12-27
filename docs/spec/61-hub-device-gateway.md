@@ -466,8 +466,9 @@ network.
 ## Optional local Pi provider setup
 
 The Fleet Connect dialog offers one enrollment command per shell: the root
-`/connect.sh` script in macOS/Linux terminals and `/connect.ps1` in Windows
-PowerShell. There is no standalone Pi-only switch in either installer.
+`/fleet/enroll.sh` script in macOS/Linux terminals and `/fleet/enroll.ps1` in Windows
+PowerShell. `/connect.{sh,ps1}` and `/fleet-enroll.{sh,ps1}` remain compatible aliases.
+There is no standalone Pi-only switch in either installer.
 
 After successful interactive enrollment, the standard
 installer asks whether to configure local Pi; pressing Enter selects No.
@@ -504,7 +505,7 @@ writing. Pi setup failure is reported separately and does not undo enrollment.
 
 ## Installation and uninstallation
 
-The Hub serves `GET /connect.sh` for macOS and Linux. It installs Gateway and
+The Hub serves `GET /fleet/enroll.sh` for macOS and Linux. It installs Gateway and
 its configuration, credentials, logs and process state under `~/.hub-fleet-gateway`.
 The Gateway itself is a single Go program and needs no Node.js runtime.
 Pi and Pi extensions are installed outside the Gateway directory and remain
@@ -585,7 +586,7 @@ fails it restores and restarts the previous release. A manually
 managed install retains the previous tree and prints the restart instruction.
 The gateway revision covers every published file.
 
-`curl -fsSL '<hub>/connect.sh' | bash -s -- --uninstall` stops the Gateway,
+`curl -fsSL '<hub>/fleet/enroll.sh' | bash -s -- --uninstall` stops the Gateway,
 attempts to unregister its device from every Hub in the credentials file, and
 then deletes `~/.hub-fleet-gateway`. The installed copy can also run `--uninstall`
 when a Hub cannot serve the script. Unreachable or failed Hubs are reported but do
@@ -596,7 +597,7 @@ reported as unsuccessful if its device token is no longer valid.
 
 ### Native Windows installer
 
-Run `irm '<hub>/connect.ps1' | iex` in an interactive Windows PowerShell
+Run `irm '<hub>/fleet/enroll.ps1' | iex` in an interactive Windows PowerShell
 terminal with Node.js 22+ and npm available — prerequisites for Pi, which the
 installer installs like the Unix installer does; the Gateway binary itself
 needs no runtime. It uses the originating Hub and

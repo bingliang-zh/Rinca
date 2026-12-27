@@ -117,7 +117,8 @@ export const EnrollDeviceModal = {
   play: async () => {
     const dialog = await within(document.body).findByRole('dialog');
     await captureInRunner(dialog, 'devices-connect-modal-default');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Windows' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create enrollment token' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Windows' }));
     await captureInRunner(dialog, 'devices-connect-modal-windows');
     await capturePage('viewport');
   },

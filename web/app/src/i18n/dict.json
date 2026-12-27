@@ -3697,9 +3697,25 @@
     "en": "Device operating system",
     "zh": "设备操作系统"
   },
+  "fleet.token_instructions": {
+    "en": "1 · Create a single-use token. It expires after 24 hours.",
+    "zh": "1 · 创建一次性注册令牌，有效期为 24 小时。"
+  },
+  "fleet.create_token": {
+    "en": "Create enrollment token",
+    "zh": "创建注册令牌"
+  },
+  "fleet.token_failed": {
+    "en": "Could not create the enrollment token. Try again.",
+    "zh": "无法创建注册令牌，请重试。"
+  },
+  "fleet.token_quota": {
+    "en": "Too many unused tokens. Use an existing token or wait for one to expire.",
+    "zh": "未使用的令牌已达上限。请使用已有令牌或等待令牌过期。"
+  },
   "fleet.enroll_instructions": {
-    "en": "Run the command below on the device to enroll it. It carries a one-time enrollment token; if the token expired, open this dialog again.",
-    "zh": "在设备上运行下方命令完成注册。命令内嵌一次性注册令牌；令牌过期后请重新打开本对话框。"
+    "en": "2 · Choose the device’s operating system and run the command on that device. Both commands use the same token.",
+    "zh": "2 · 选择设备的操作系统，在该设备上运行命令。两条命令共用同一个令牌。"
   },
   "fleet.enrollment_command": {
     "en": "Enrollment command",

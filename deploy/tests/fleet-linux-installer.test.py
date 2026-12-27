@@ -25,6 +25,7 @@ PROGRAM = b'''#!/bin/bash
 set -eu
 case $1 in
   enroll)
+    test -z "${TOKEN+x}" || exit 2
     test "$(cat)" = "$EXPECTED" || exit 2
     if [[ ${REFUSE:-} == 1 ]]; then echo 'Enrollment refused' >&2; exit 1; fi
     echo '{}' > "$HOME/.hub-fleet-gateway/credentials.json" ;;
@@ -126,7 +127,8 @@ esac''',
         os.environ['REFUSE'] = '1'
         interact(CONNECT, self.prompts() + [('[y/N] ', 'N'), ('Enrollment refused', None)], exit_code=1)
         self.assertFalse(self.unit.exists())
-        del os.environ['REFUSE']
+        del os.environ['REFUSE'], os.environ['HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64']
+        os.environ['TOKEN'] = TOKEN
         self.install()
 
     def test_manual_token_and_optional_provider(self):

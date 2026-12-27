@@ -365,8 +365,16 @@ describe('Gateway program downloads', () => {
     // Nothing that is not a Gateway asset leaks through the download surface.
     expect((await realFetch(`${baseUrl}/downloads/fleet-gateway/../../etc/passwd`)).status).not.toBe(200);
     // The installers stay served at the Hub origin, not under the download route.
-    expect((await realFetch(`${baseUrl}/connect.sh`)).status).toBe(200);
-    expect((await realFetch(`${baseUrl}/connect.ps1`)).status).toBe(200);
+    for (const ext of ['sh', 'ps1']) {
+      const script = await realFetch(`${baseUrl}/fleet/enroll.${ext}`);
+      expect(script.status).toBe(200);
+      const body = await script.text();
+      for (const alias of ['connect', 'fleet-enroll']) {
+        const legacy = await realFetch(`${baseUrl}/${alias}.${ext}`);
+        expect(legacy.status).toBe(200);
+        expect(await legacy.text()).toBe(body);
+      }
+    }
   });
 });
 

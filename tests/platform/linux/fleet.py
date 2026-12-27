@@ -78,7 +78,7 @@ def connect(lab):
     builder = (lab.public / 'connectCommand.ts').as_uri()
     program = "import {connectCommand} from '" + builder + "'; import fs from 'node:fs'; console.log(connectCommand(process.argv[1],fs.readFileSync(0,'utf8'),false))"
     command = run('node', '--experimental-strip-types', '--input-type=module', '-e', program, ORIGIN, input=token)
-    assert command == f"curl -fsSL '{ORIGIN}/connect.sh?token={token}' | bash"
+    assert command == f"curl -fsSL '{ORIGIN}/fleet/enroll.sh' | TOKEN='{token}' bash"
     lab.step('terminal:verify-exa-no-working-directory-skip-provider')
     steps = [('Node.js ', None), ('Pi ', None), ('Downloading Gateway for linux-', None),
              ('Verified the Gateway release ', None), ('Configure pi-web-access to use Exa for web search? [Y/n] ', 'N'),
@@ -150,7 +150,7 @@ def onboard(lab):
     with MODELS.open('x') as out:
         json.dump({'providers': {'fixture': config}}, out)
     original = MODELS.read_bytes()
-    uninstall = f"curl -fsSL '{ORIGIN}/connect.sh' | bash -s -- --uninstall"
+    uninstall = f"curl -fsSL '{ORIGIN}/fleet/enroll.sh' | bash -s -- --uninstall"
     try:
         device, pid = connect(lab)
         chat(lab, model, device)

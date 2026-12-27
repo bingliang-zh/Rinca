@@ -280,7 +280,7 @@ enroll_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"
 enroll_token=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "$work/enrollment.json")
 
 # THE device under test: this host runs the served connector exactly like a
-# user does — the script text arrives over HTTPS with the token embedded, and
+# user does — the script arrives over HTTPS, TOKEN supplies the token, and
 # a console answers the two remaining prompts (default working directory,
 # skip local Pi setup). The tty probe is satisfied by the documented
 # automation hook; everything else (downloads, digests, ACLs, the embedded
@@ -289,8 +289,8 @@ begin_stage connector
 connect_out="$work/connect.log"; connect_in="$work/connect.stdin"
 printf '\nN\n' > "$connect_in"
 curl --fail --silent --show-error --max-time 60 \
-  "https://compat-hub.test:4443/connect.ps1?token=$enroll_token" --output "$work/connect-served.ps1"
-HUB_FLEET_GATEWAY_ASSUME_CONSOLE=1 powershell -NoProfile -ExecutionPolicy Bypass \
+  "https://compat-hub.test:4443/fleet/enroll.ps1" --output "$work/connect-served.ps1"
+TOKEN="$enroll_token" HUB_FLEET_GATEWAY_ASSUME_CONSOLE=1 powershell -NoProfile -ExecutionPolicy Bypass \
   -File "$(cygpath -w "$work/connect-served.ps1")" < "$connect_in" > "$connect_out" 2>&1 \
   || { echo 'connect.ps1 failed on the Windows host:' >&2; tail -40 "$connect_out" >&2; exit 1; }
 grep -q 'Gateway task started' "$connect_out" \
@@ -344,7 +344,7 @@ begin_stage uninstall
 # Uninstall: the task is gone, the Hub retires the device row, and the
 # Headscale node logs out — the same lifecycle the POSIX suites assert.
 curl --fail --silent --show-error --max-time 60 \
-  "https://compat-hub.test:4443/connect.ps1" --output "$work/connect-uninstall.ps1"
+  "https://compat-hub.test:4443/fleet/enroll.ps1" --output "$work/connect-uninstall.ps1"
 powershell -NoProfile -ExecutionPolicy Bypass \
   -File "$(cygpath -w "$work/connect-uninstall.ps1")" --uninstall > "$work/uninstall.log" 2>&1 \
   || { echo 'connect.ps1 --uninstall failed:' >&2; tail -20 "$work/uninstall.log" >&2; exit 1; }

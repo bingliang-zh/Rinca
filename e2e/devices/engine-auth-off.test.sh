@@ -98,7 +98,7 @@ grep -qiE 'tailnet|headscale|tailscale' <<<"$command" \
 # The served installer is the LAN installer: it must not invoke the system
 # Tailscale client anywhere (spec 63: installers no longer install, start,
 # or query it).
-act_as_device curl -fsS https://compat-hub.test:4443/enroll.sh > "$work/installer.sh"
+act_as_device curl -fsS https://compat-hub.test:4443/engine/enroll.sh > "$work/installer.sh"
 grep -q 'runtime-stage' "$work/installer.sh" \
   || { echo 'auth-off Hub served a non-LAN installer' >&2; head -5 "$work/installer.sh" >&2; exit 1; }
 grep -qE '(^|[^a-z])tailscale([^a-z]|$)' "$work/installer.sh" \

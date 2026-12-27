@@ -127,14 +127,14 @@ Run as the installing user **on the Engine host**. Replace `https://hub.example`
 Linux / macOS:
 
 ```bash
-curl -fsSL https://hub.example/enroll.sh | bash -s -- --check
-curl -fsSL https://hub.example/enroll.sh | bash -s -- --update
+curl -fsSL https://hub.example/engine/enroll.sh | bash -s -- --check
+curl -fsSL https://hub.example/engine/enroll.sh | bash -s -- --update
 ```
 
 Windows (PowerShell):
 
 ```powershell
-$installer = [scriptblock]::Create((Invoke-RestMethod https://hub.example/enroll.ps1))
+$installer = [scriptblock]::Create((Invoke-RestMethod https://hub.example/engine/enroll.ps1))
 & $installer --check
 & $installer --update
 ```
