@@ -18,7 +18,7 @@ if [[ -z $login && -z $api && -z $manage ]]; then
   if [[ $phase == preflight ]]; then echo '@ENGINE_LINK 0'; fi
   exit 0
 fi
-[[ $login =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ && -n $api && -n $manage && $hub =~ ^[a-zA-Z0-9_.-]+$ && $hub == *preview* ]] \
+[[ $login =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ && -n $api && -n $manage && $hub =~ ^[a-zA-Z0-9_.-]+$ ]] \
   || fail 'missing or invalid Preview-only Headscale dependencies'
 port=$(value HUB_ENGINE_LINK_PORT)
 port=${port:-9193}
@@ -28,10 +28,18 @@ key="$runtime/hub-link.join-key"
 ingress_key="$runtime/hub-ingress.join-key"
 data=server/data/hub-engine-daemon
 ingress_state=$data/hub-ingress-state
-headscale=$(value HUB_HEADSCALE_PREVIEW_CONTAINER)
-headscale=${headscale:-"$hub-headscale"}
-[[ $headscale =~ ^[a-zA-Z0-9_.-]+$ && $headscale == *preview* && $headscale != "$hub" ]] \
-  || fail 'a Preview-only Headscale container is required for first admission'
+case ${DEPLOY_ENV-preview} in
+  preview)
+    headscale=$(value HUB_HEADSCALE_PREVIEW_CONTAINER)
+    headscale=${headscale:-"$hub-headscale"}
+    [[ $hub == *preview* && $headscale == *preview* ]] || fail 'expected Preview containers' ;;
+  prod)
+    headscale=$(value HEADSCALE_CONTAINER_NAME)
+    [[ $hub == ai-proxy-hub && $headscale != *preview* && -n $(value HUB_DEVICE_LISTEN_PORT) && -n $(value HUB_HEADSCALE_HUB_TAG) ]] || fail 'expected an existing production ingress'
+    [[ $phase == preflight || ( $phase == prepare && -n ${5:-} ) || ( $phase == verify && -n ${3:-} ) ]] || fail 'production requires a verified ingress fingerprint' ;;
+  *) fail 'unknown deployment target' ;;
+esac
+[[ $headscale =~ ^[a-zA-Z0-9_.-]+$ && $headscale != "$hub" ]] || fail 'invalid Headscale container'
 
 ingress_fingerprint() {
   [[ -s $data/hub-instance-id && -s $ingress_state/tailscaled.state ]] ||
