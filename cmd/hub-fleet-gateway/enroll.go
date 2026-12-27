@@ -152,7 +152,7 @@ func Enroll(target EnrollTarget) (*Pairing, error) {
 	pairing := &Pairing{BootstrapURL: hubURL}
 	var tailnetAddress string
 	if enrollmentToken != "" {
-		admission, err := requestAdmission(client, hubURL, enrollmentToken)
+		admission, err := requestAdmission(target.State, client, hubURL, enrollmentToken)
 		if err != nil {
 			return nil, err
 		}
@@ -192,9 +192,9 @@ func Enroll(target EnrollTarget) (*Pairing, error) {
 	if enrollmentToken != "" {
 		request.Header.Set("Authorization", "Bearer "+enrollmentToken)
 	}
-	response, err := client.Do(request)
+	response, err := enrollmentPost(target.State, client, request, "device registration")
 	if err != nil {
-		return nil, errors.New("could not reach the Hub")
+		return nil, err
 	}
 	defer response.Body.Close()
 	contents, err := io.ReadAll(io.LimitReader(response.Body, 16*1024))
@@ -259,9 +259,9 @@ func confirmEnrollment(target EnrollTarget, client *http.Client, pairing *Pairin
 	}
 	request.Header.Set("Authorization", "Bearer "+pairing.DeviceToken)
 	request.Header.Set("Content-Type", "application/json")
-	response, err := client.Do(request)
+	response, err := enrollmentPost(target.State, client, request, "enrollment confirmation")
 	if err != nil {
-		return 0, errors.New("could not confirm enrollment with the Hub; retry the same enrollment command")
+		return 0, fmt.Errorf("%w; retry the same enrollment command", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusNoContent {
@@ -313,15 +313,15 @@ func enrollFailure(status int, body []byte) error {
 
 // requestAdmission asks for the pairing's tailnet admission. A 404 means the
 // Hub manages no Headscale: enrollment continues plain.
-func requestAdmission(client *http.Client, hubURL, enrollmentToken string) (*tailnetAdmission, error) {
+func requestAdmission(state *State, client *http.Client, hubURL, enrollmentToken string) (*tailnetAdmission, error) {
 	request, err := http.NewRequest(http.MethodPost, hubURL+"/api/fleet/enroll/tailnet-key", nil)
 	if err != nil {
 		return nil, err
 	}
 	request.Header.Set("Authorization", "Bearer "+enrollmentToken)
-	response, err := client.Do(request)
+	response, err := enrollmentPost(state, client, request, "tailnet admission")
 	if err != nil {
-		return nil, errors.New("could not reach the Hub")
+		return nil, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusNotFound {

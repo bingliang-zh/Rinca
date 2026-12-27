@@ -2,7 +2,7 @@
 # template helper without installing anything or touching Task Scheduler.
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot '../..'
-$source = Get-Content -Raw -LiteralPath (Join-Path $repo 'hub-fleet-gateway/connect.ps1')
+$source = Get-Content -Raw -LiteralPath (Join-Path $repo 'hub-fleet-gateway/enroll.ps1')
 $prefix = @'
 $HubFleetGatewayOriginBase64='aHR0cHM6Ly9odWIuZXhhbXBsZQ=='
 $HubFleetGatewayEnrollmentTokenBase64='Zml4dHVyZQ=='

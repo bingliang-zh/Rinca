@@ -8,7 +8,7 @@ mkdir -p "$dest/bin" "$dest/app"
 for program in pi-images.js pi-native-worker.mjs pi-path.mjs pi-provider.js pi-reply.js pi-transcript-sync.js pi-ui-component.js pi-ui-dialogs.js; do
   cp "$root/hub-fleet-gateway/$program" "$dest/app/"
 done
-cp "$root/hub-fleet-gateway/connect.sh" "$root/hub-fleet-gateway/connect.ps1" "$dest/"
+for ext in sh ps1; do cp "$root/hub-fleet-gateway/enroll.$ext" "$dest/connect.$ext"; done
 # Keep the device upgradable even when its binaries match the Hub byte for byte.
 printf '\n# Fleet lab device revision\n' >> "$dest/connect.sh"
 

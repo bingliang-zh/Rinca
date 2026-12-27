@@ -522,6 +522,21 @@ sudo or changes to npm configuration. Use `~/.local/bin` on the installer and
 service PATH without overriding an existing Pi on PATH. Register the
 `hub-fleet-gateway` launcher in `~/.local/bin` without elevation; the Gateway
 binary itself never depends on the npm layout. Report any launcher PATH addition needed in a new shell.
+After successful Linux enrollment, reload the systemd user units, enable the
+Gateway and explicitly restart it. This starts a new installation and ensures
+an already running Gateway reads the new executable and all saved pairings.
+A rejected enrollment must not restart the service.
+
+When replacing a macOS LaunchAgent, wait for the previous label to disappear
+before bootstrapping. Retry transient launchctl error 5 only within a bounded
+window and report persistent failures without requesting another enrollment.
+
+If an enrollment POST fails at the transport layer, report the stage, endpoint,
+elapsed time and sanitized network cause on stderr and append a UTC timestamped
+entry to `enrollment.log` in the Gateway home (private to the user). Never log
+credentials, request bodies or headers. Log failures must not hide the network
+error. Do not automatically replay the enrollment POST.
+
 The installer configures the working directory,
 displays the originating Hub URL before requesting its enrollment token,
 enrolls that Hub without retaining the token in Gateway storage, registers and starts its user service, confirms its connection, and reports incomplete steps. Re-running preserves
@@ -563,7 +578,10 @@ authoritative inventory — the cross-compiled `hub-fleet-gateway` program per
 supported platform (`bin/hub-fleet-gateway-<goos>-<goarch>[.exe]`), the unchanged
 Node Pi worker sidecar files (`app/`), and the installer/launcher scripts
 (`connect.sh`, `connect.ps1`) — and `server/src/fleetGatewayDownload.ts` mirrors
-those lists. The Hub builds the archive and the gateway revision digest from that
+those lists. The Hub serves the sources `hub-fleet-gateway/enroll.sh` and
+`hub-fleet-gateway/enroll.ps1` and maps them to the existing `connect.*` names
+only in the installed layout so older updaters can still verify the archive.
+The Hub builds the archive and the gateway revision digest from that
 inventory, and the Gateway installs, digests and rolls back the same layout, so a
 source file that is not in the inventory neither downloads nor digests and nothing
 outside it is reachable as a download. Both Hub container targets build and
@@ -627,7 +645,7 @@ installation before replacing or removing its files. The installer hides the tas
 Hub connections. The downloaded Windows installer is kept with the installation;
 its local `--uninstall` stops and removes the task, attempts to unregister
 and removes Gateway state without removing Pi. Gateway-only upgrades on Windows
-re-run the Hub's `connect.ps1`, which drives the same packaged updater and the
+re-run the Hub's `/fleet/enroll.ps1`, which drives the same packaged updater and the
 same published layout as every other platform; the Unix CLI commands do not
 apply to Windows.
 

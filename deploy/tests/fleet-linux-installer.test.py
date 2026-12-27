@@ -20,7 +20,8 @@ from terminal import interact
 
 ORIGIN = 'https://hub.test'
 TOKEN = 'x' * 43
-CONNECT = 'bash ' + shlex.quote(str(REPO / 'hub-fleet-gateway/connect.sh'))
+INSTALLER = REPO / 'hub-fleet-gateway/enroll.sh'
+CONNECT = 'bash ' + shlex.quote(str(INSTALLER))
 PROGRAM = b'''#!/bin/bash
 set -eu
 case $1 in
@@ -99,6 +100,13 @@ esac''',
         self.assertNotIn(TOKEN, self.unit.read_text())
         self.assertTrue((self.bin / 'hub-fleet-gateway').is_symlink())
 
+    def test_reenrollment_restarts_the_existing_user_service(self):
+        self.install()
+        events = self.home / 'events'
+        events.write_text('')
+        self.install()
+        self.assertIn('--user enable hub-fleet-gateway.service\n--user restart hub-fleet-gateway.service\n', events.read_text())
+
     def test_upgrade_rejection_and_uninstall_preserve_user_files(self):
         self.install()
         config = (self.root / 'config.json').read_bytes()
@@ -106,6 +114,7 @@ esac''',
         session = self.home / '.pi/agent/sessions/demo.jsonl'
         session.parent.mkdir(parents=True, exist_ok=True)
         session.write_text('untouched')
+        (self.home / 'events').write_text('')
         self.release('two')
         (self.home / 'archive').write_bytes(b'broken')
         upgrade = CONNECT + ' --upgrade-fleet-gateway'
@@ -141,8 +150,28 @@ esac''',
         self.assertEqual(json.loads((self.root / 'config.json').read_text())['defaultWorkingDirectory'], cwd)
         self.assertEqual(json.loads((self.home / '.pi/agent/web-search.json').read_text())['searchProvider'], 'exa')
 
+    def test_launchd_waits_for_bootout_and_retries_transient_bootstrap(self):
+        # Exercise the real service functions without changing the host's launchd domain.
+        functions = INSTALLER.read_text().split('remove_global_command()')[0]
+        subprocess.run(['bash', '-c', functions + '''
+uname() { echo Darwin; }
+sleep() { :; }
+launchctl() {
+  case "$1" in
+    bootout) retiring=1 ;;
+    print) if (( retiring )); then retiring=0; return 0; fi; return 113 ;;
+    bootstrap) (( retiring == 0 )) || return 1
+               if [[ ! -e $HOME/first ]]; then touch "$HOME/first"; return 5; fi ;;
+    kickstart) test -f "$HOME/first" && touch "$HOME/started" ;;
+    *) return 1 ;;
+  esac
+}
+register_service /tmp/test-gateway
+[[ -f $HOME/started ]]
+'''], check=True, timeout=5)
+
     def test_preflight_and_invalid_cwd(self):
-        result = subprocess.run(['bash', str(REPO / 'hub-fleet-gateway/connect.sh')], capture_output=True, start_new_session=True)
+        result = subprocess.run(['bash', str(INSTALLER)], capture_output=True, start_new_session=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b'interactive terminal', result.stderr)
         self.assertFalse(self.root.exists())

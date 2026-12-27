@@ -84,6 +84,35 @@ remove_service_definition() {
         "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$systemd_unit"
 }
 
+bootstrap_launch_agent() {
+  local agent="$1" domain="gui/$(id -u)" attempt=0 status output
+  local service="$domain/$launchd_label"
+  # bootout returns before launchd removes the old label. A stopping job is
+  # still registered even though it is no longer in the running state.
+  while launchctl print "$service" >/dev/null 2>&1; do
+    if (( attempt >= 60 )); then
+      echo "Timed out waiting for launchd to remove $service after bootout." >&2
+      return 1
+    fi
+    sleep 0.2
+    attempt=$((attempt + 1))
+  done
+  # A final cleanup race can surface as EIO even after print reports absence.
+  for attempt in 1 2 3 4 5; do
+    if output=$(launchctl bootstrap "$domain" "$agent" 2>&1); then
+      launchctl kickstart "$service" >/dev/null
+      return $?
+    else
+      status=$?
+    fi
+    if [[ $status != 5 || $attempt == 5 ]]; then
+      printf 'launchctl bootstrap %s failed (%s): %s\n' "$service" "$status" "$output" >&2
+      return "$status"
+    fi
+    sleep 0.2
+  done
+}
+
 register_service() {
   local program_file="$1"
   program="$program_file"
@@ -94,15 +123,16 @@ register_service() {
       mkdir -p "$(dirname "$agent")"
       launchd_plist >"$agent"
       service_stop
-      launchctl bootstrap "gui/$(id -u)" "$agent" >/dev/null
-      launchctl kickstart "gui/$(id -u)/$launchd_label" >/dev/null ;;
+      bootstrap_launch_agent "$agent" ;;
     Linux)
       local unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
       local unit="$unit_dir/$systemd_unit"
       mkdir -p "$unit_dir"
       systemd_unit_file >"$unit"
       systemctl --user daemon-reload
-      systemctl --user enable --now "$systemd_unit" ;;
+      systemctl --user enable "$systemd_unit"
+      # enable --now leaves an active process on the old binary and pairing list.
+      systemctl --user restart "$systemd_unit" ;;
   esac
 }
 
@@ -538,8 +568,7 @@ NODE
   [[ "$enrollment_token" =~ ^[A-Za-z0-9_-]{43}$ ]] || enrollment_token=''
   [[ -n "$enrollment_token" ]] && printf 'Using the enrollment token supplied by the Hub.\n'
   if [[ -z "$enrollment_token" ]]; then
-    printf 'Enrollment token for %s (empty reuses a valid device credential or joins an auth-off Hub): ' "$hub_url" > /dev/tty
-    IFS= read -r -s enrollment_token < /dev/tty
+    IFS= read -r -s -p "Enrollment token for $hub_url (empty reuses a valid device credential or joins an auth-off Hub): " enrollment_token < /dev/tty 2>/dev/tty
     printf '\n' > /dev/tty
   fi
   printf 'Configure this Hub for local Pi? [y/N] ' > /dev/tty
@@ -547,8 +576,7 @@ NODE
   pi_key=''
   case "$configure_pi" in
     [yY]*)
-      printf 'Hub API key for %s (Pi model access only, not the enrollment token): ' "$hub_url" > /dev/tty
-      IFS= read -r -s pi_key < /dev/tty
+      IFS= read -r -s -p "Hub API key for $hub_url (Pi model access only, not the enrollment token): " pi_key < /dev/tty 2>/dev/tty
       printf '\n' > /dev/tty ;;
   esac
 

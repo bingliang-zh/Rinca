@@ -1782,7 +1782,7 @@ test_fleet_lab_bundle() {
   diff -r "$bundle" "$lab/bin"
   [[ -x "$lab/bin/hub-fleet-gateway-linux-amd64" ]]
   [[ -s $lab/connect.sh ]]
-  if cmp -s "$lab/connect.sh" "$REPO_ROOT/hub-fleet-gateway/connect.sh"; then return 1; fi
+  if cmp -s "$lab/connect.sh" "$REPO_ROOT/hub-fleet-gateway/enroll.sh"; then return 1; fi
   : > "$bundle/hub-fleet-gateway-windows-amd64.exe"
   if COMPAT_LAB_GATEWAY_BIN_DIR="$bundle" bash "$stage" "$lab" 2>/dev/null; then return 1; fi
 }

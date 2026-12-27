@@ -2,7 +2,7 @@
 
 The fleet device gateway is a single Go program (`cmd/hub-fleet-gateway`):
 it holds the per-Hub tsnet node, the Hub WebSocket, the terminal/PTY relay,
-and its own transactional self-upgrade. `connect.sh` / `connect.ps1` in this
+and its own transactional self-upgrade. `enroll.sh` / `enroll.ps1` in this
 directory are the device installers: they download the Hub's published
 release (`/downloads/fleet-gateway/manifest.json`), verify the archive
 sha256 and every member digest, and install
@@ -23,8 +23,10 @@ layout and follow-ups.
 On macOS or Linux, install and enroll from a Hub with an interactive terminal:
 
 ```sh
-curl -fsSL 'https://hub.example.com/connect.sh' | bash
+curl -fsSL 'https://hub.example.com/fleet/enroll.sh' | bash
 ```
+
+If enrollment fails before the service starts, inspect `~/.hub-fleet-gateway/enrollment.log` for the UTC time, request stage, endpoint, elapsed time and sanitized network error. `gateway.log` is the running service's log. The installed script copies retain their `connect.sh` and `connect.ps1` filenames for compatibility with existing updaters.
 
 The installer uses `~/.hub-fleet-gateway` for Gateway files. It uses Pi from the
 user's PATH, or installs a missing Pi using the normal global npm prefix; Pi
@@ -59,7 +61,7 @@ hub-fleet-gateway unenroll https://hub.example.com
 On Windows, install and enroll with Node.js 22+ and npm from an interactive PowerShell terminal:
 
 ```powershell
-irm 'https://hub.example.com/connect.ps1' | iex
+irm 'https://hub.example.com/fleet/enroll.ps1' | iex
 ```
 
 Windows uses `%USERPROFILE%\.hub-fleet-gateway` and a current-user logon task.
@@ -93,13 +95,13 @@ never as a command-line argument.
 To unenroll this device from configured Hubs and remove the Gateway directory:
 
 ```sh
-curl -fsSL 'https://hub.example.com/connect.sh' | bash -s -- --uninstall
+curl -fsSL 'https://hub.example.com/fleet/enroll.sh' | bash -s -- --uninstall
 ```
 
 If the Hub is unreachable, uninstall using the installed copy:
 
 ```sh
-bash ~/.hub-fleet-gateway/app/connect.sh --uninstall
+bash ~/.hub-fleet-gateway/connect.sh --uninstall
 ```
 
 Failed remote unenrollments are reported without blocking local cleanup. Pi,

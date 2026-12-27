@@ -204,9 +204,9 @@ describe('Gateway program downloads', () => {
       expect(fs.readFileSync(join(target, 'app', nodeProgram), 'utf8'))
         .toBe(readFileSync(join(__dirname, '..', '..', 'hub-fleet-gateway', nodeProgram), 'utf8'));
     }
-    for (const installer of ['connect.sh', 'connect.ps1']) {
-      expect(fs.readFileSync(join(target, installer), 'utf8'))
-        .toBe(readFileSync(join(__dirname, '..', '..', 'hub-fleet-gateway', installer), 'utf8'));
+    for (const ext of ['sh', 'ps1']) {
+      expect(fs.readFileSync(join(target, `connect.${ext}`), 'utf8'))
+        .toBe(readFileSync(join(__dirname, '..', '..', 'hub-fleet-gateway', `enroll.${ext}`), 'utf8'));
     }
     for (const name of publishedBinaryNames()) {
       expect(fs.readFileSync(join(target, 'bin', name), 'utf8'))

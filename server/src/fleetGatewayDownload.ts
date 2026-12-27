@@ -29,8 +29,11 @@ const gatewayAssets = path.resolve(__dirname, '../../hub-fleet-gateway');
 /** Node Pi worker sidecar files: the only Node program files the Go gateway ships. */
 const SIDECAR_PROGRAM_FILES = ['pi-images.js', 'pi-native-worker.mjs', 'pi-path.mjs', 'pi-reply.js',
   'pi-transcript-sync.js', 'pi-ui-component.js', 'pi-ui-dialogs.js'];
-/** Installer scripts, served at the Hub origin and kept at the Gateway root. */
-const INSTALLER_FILES = ['connect.ps1', 'connect.sh'];
+/** Existing updaters require the original installed names in sha256-layout-v1. */
+const INSTALLER_FILES = [
+  { source: 'enroll.ps1', installed: 'connect.ps1' },
+  { source: 'enroll.sh', installed: 'connect.sh' },
+];
 /**
  * Node Pi setup programs: the installer runs these after pairing to import the
  * Hub catalog into the user's Pi configuration. They ship in `app/` like the
@@ -85,7 +88,7 @@ function archiveMembers(): FleetGatewayLayoutMember[] {
       const name = binaryReleaseName(goos, goarch);
       return { name, kind: 'binary' as const, installedDirectory: 'bin', tar: `bin/${name}` };
     }),
-    ...INSTALLER_FILES.map(name => ({ name, kind: 'installer' as const, installedDirectory: '', tar: name })),
+    ...INSTALLER_FILES.map(({ installed: name }) => ({ name, kind: 'installer' as const, installedDirectory: '', tar: name })),
   ].sort((left, right) => (left.tar < right.tar ? -1 : left.tar > right.tar ? 1 : 0));
 }
 
@@ -98,7 +101,9 @@ function gatewayBinarySourceDir(): string {
 
 /** Where the Hub keeps one published member's bytes. */
 function memberSourceFile(member: FleetGatewayLayoutMember): string {
-  return member.kind === 'binary' ? path.join(gatewayBinarySourceDir(), member.name) : path.join(gatewayAssets, member.name);
+  if (member.kind === 'binary') return path.join(gatewayBinarySourceDir(), member.name);
+  const installer = INSTALLER_FILES.find(file => file.installed === member.name);
+  return path.join(gatewayAssets, installer?.source ?? member.name);
 }
 
 /**

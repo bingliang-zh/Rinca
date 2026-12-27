@@ -516,7 +516,7 @@ const ENROLLMENT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 // A Hub-issued enrollment token may ride the connector URL so the device
 // never has to type it (spec 63); the served script stays no-store because it
 // then carries a password-class secret.
-const connectInstaller = (file: string, type: string, prefix: (origin: string, token: string | null) => string) => (req: Request, res: Response) => {
+const fleetEnrollInstaller = (file: 'enroll.sh' | 'enroll.ps1', type: string, prefix: (origin: string, token: string | null) => string) => (req: Request, res: Response) => {
   try {
     const origin = new URL(`${req.protocol}://${req.get('host')}`);
     if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw Error('Invalid origin');
@@ -528,8 +528,8 @@ const connectInstaller = (file: string, type: string, prefix: (origin: string, t
     res.type(type).send(prefix(encoded, token) + script);
   } catch { res.sendStatus(503); }
 };
-app.get([paths.fleetEnrollSh, paths.legacyFleetEnrollSh, paths.connectSh], connectInstaller('connect.sh', 'text/x-shellscript', (encoded, token) => `#!/usr/bin/env bash\nHUB_FLEET_GATEWAY_ORIGIN_B64='${encoded}'\n${token ? `HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
-app.get([paths.fleetEnrollPs, paths.legacyFleetEnrollPs, paths.connectPs1], connectInstaller('connect.ps1', 'text/plain', (encoded, token) => `$HubFleetGatewayOriginBase64='${encoded}'\n${token ? `$HubFleetGatewayEnrollmentTokenBase64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
+app.get([paths.fleetEnrollSh, paths.legacyFleetEnrollSh, paths.connectSh], fleetEnrollInstaller('enroll.sh', 'text/x-shellscript', (encoded, token) => `#!/usr/bin/env bash\nHUB_FLEET_GATEWAY_ORIGIN_B64='${encoded}'\n${token ? `HUB_FLEET_GATEWAY_ENROLLMENT_TOKEN_B64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
+app.get([paths.fleetEnrollPs, paths.legacyFleetEnrollPs, paths.connectPs1], fleetEnrollInstaller('enroll.ps1', 'text/plain', (encoded, token) => `$HubFleetGatewayOriginBase64='${encoded}'\n${token ? `$HubFleetGatewayEnrollmentTokenBase64='${Buffer.from(token).toString('base64')}'\n` : ''}`));
 // One Gateway download set: the manifest that describes the published layout and
 // one gzip tar archive of the whole program. Everything else stays unlisted and
 // unreachable; see internal/fleetgateway/release.go for the inventory.

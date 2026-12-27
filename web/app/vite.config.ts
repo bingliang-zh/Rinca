@@ -17,6 +17,8 @@ export default defineConfig({
     proxy: {
       '/api':    { target: process.env.HUB_DEBUG_ORIGIN || 'http://localhost:4000', ws: true },
       '/health': process.env.HUB_DEBUG_ORIGIN || 'http://localhost:4000',
+      '/fleet/enroll.sh': { target: process.env.HUB_DEBUG_ORIGIN || 'http://localhost:4000', changeOrigin: false },
+      '/fleet/enroll.ps1': { target: process.env.HUB_DEBUG_ORIGIN || 'http://localhost:4000', changeOrigin: false },
       '/connect.sh': { target: process.env.HUB_DEBUG_ORIGIN || 'http://localhost:4000', changeOrigin: false },
       '/downloads/fleet-gateway': process.env.HUB_DEBUG_ORIGIN || 'http://localhost:4000',
     },
