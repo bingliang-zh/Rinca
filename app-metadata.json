@@ -1,6 +1,16 @@
 {
-  "version": "0.19.0",
+  "version": "0.19.1",
   "changelog": [
+    {
+      "version": "0.19.1",
+      "date": "2026-12-27",
+      "title": "Fleet enrollment, device installer URLs and deployment health checks",
+      "changes": [
+        "Made Fleet enrollment a two-step process. Create a single-use token, then copy the command for your device. Opening the dialog no longer uses a token, and failed requests can be retried.",
+        "Moved installer downloads to /engine/enroll.sh and /fleet/enroll.sh, with matching .ps1 scripts for Windows. Existing links still work, and new Fleet commands keep the token out of the download URL.",
+        "Unified Preview and production deployments. Health checks now verify the Hub and its network connection without requiring external devices to be online."
+      ]
+    },
     {
       "version": "0.19.0",
       "date": "2026-12-26",
