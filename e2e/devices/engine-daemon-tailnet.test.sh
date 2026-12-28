@@ -38,6 +38,9 @@ headscale_image=headscale/headscale:0.29.7
 runner_image=node:22-bookworm
 for image in "$headscale_image" "$runner_image"; do docker image inspect "$image" >/dev/null; done
 mkdir "$work/input"
+# deploy-engine also verifies the Windows daemon release independently of Fleet.
+(cd "$ROOT" && GOOS=windows GOARCH=amd64 sh internal/wintray/build.sh "$work/engine.exe" hub-engine-daemon)
+python3 "$ROOT/e2e/devices/check-windows-tray.py" "$ROOT/server/engine/enroll.ps1" "$work/engine.exe"
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go test -c -o "$work/input/tailnet.test" ./internal/enginetailnet)
 start_seconds=$SECONDS
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Engine Tailnet Lab CA' \

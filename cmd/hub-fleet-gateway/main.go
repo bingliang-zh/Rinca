@@ -36,8 +36,10 @@ Commands:
 
 State directory: $HUB_FLEET_GATEWAY_HOME, else ~/.hub-fleet-gateway.`
 
+var entrypoint = run
+
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := entrypoint(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "hub-fleet-gateway:", err)
 		os.Exit(1)
 	}

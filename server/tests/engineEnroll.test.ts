@@ -117,6 +117,12 @@ it('serves the services skill, schema, and example without an enrollment token, 
       expect.objectContaining({ id: 'basalt-qwen38-flash-next', isLlm: true }),
       expect.objectContaining({ id: 'comfyui', commands: expect.objectContaining({ start: 'docker start comfyui' }) }),
     ]) });
+    const strata = 'config.windows-strata.example.json';
+    expect(instructions).toContain(`(${strata})`);
+    expect(await (await fetch(`${base}/${strata}`)).json()).toMatchObject({ version: 1, services: [{
+      id: 'strata', name: 'Strata NemoChonk 95B (Windows)', isLlm: true, endpoint: 'http://127.0.0.1:47831',
+      commands: { status: expect.stringContaining("-contains 'nemochonk-compact'") },
+    }] });
     expect((await fetch(`${base}/engine-services.json`)).status).toBe(404);
     expect((await fetch(`${base}/..%2Fenroll.sh`)).status).toBe(404);
   });

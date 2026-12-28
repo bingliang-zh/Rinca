@@ -38,6 +38,9 @@ case "$(docker info --format '{{.Architecture}}')" in aarch64|arm64) arch=arm64 
 mkdir "$work/public" "$work/hub" "$work/hub-data" "$work/dev"
 chmod 0777 "$work/dev"
 bash "$ROOT/deploy/tests/stage-fleet-gateway.sh" "$work/gateway"
+# deploy-fleet runs on Linux. Check the Windows release in the same device
+# inventory here; the Windows fleet-device lab exercises the actual menu.
+python3 "$ROOT/e2e/devices/check-windows-tray.py" "$work/gateway/connect.ps1" "$work/gateway/bin/hub-fleet-gateway-windows-amd64.exe"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Fleet Device Auth-Off Lab CA' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/public/ca.pem" >/dev/null 2>&1

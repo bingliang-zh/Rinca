@@ -19,8 +19,7 @@ for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64; d
     [[ -f $bundle/$name && -s $bundle/$name ]] || { echo "Missing or empty: $bundle/$name" >&2; exit 1; }
     cp "$bundle/$name" "$dest/bin/$name"
   else
-    (cd "$root" && CGO_ENABLED=0 GOOS="${target%-*}" GOARCH="${target#*-}" go build -trimpath \
-      -o "$dest/bin/$name" ./cmd/hub-fleet-gateway)
+    (cd "$root" && GOOS="${target%-*}" GOARCH="${target#*-}" sh internal/wintray/build.sh "$dest/bin/$name")
   fi
   chmod 0755 "$dest/bin/$name"
 done

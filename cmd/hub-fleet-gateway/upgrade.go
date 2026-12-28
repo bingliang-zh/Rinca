@@ -46,6 +46,8 @@ import (
 	"github.com/bingliang-zh/Rinca/internal/fleetgateway"
 )
 
+const trayName = "hub-fleet-gateway-tray.exe"
+
 const (
 	upgradeFetchTimeout = 5 * time.Minute
 	maxArchiveBytes     = 128 * 1024 * 1024
@@ -230,6 +232,22 @@ func applyUpgradeWithService(state *State, origin string, service upgradeService
 	}
 	if err := swapIn(state, staged, &undo); err != nil {
 		return rollback(err, false)
+	}
+	if runtime.GOOS == "windows" {
+		tray := filepath.Join(state.BinaryDirectory(), trayName)
+		// Older installations keep their original task until Connect migrates it.
+		if _, err := os.Stat(tray); err == nil {
+			if err := undo.rename(tray, filepath.Join(state.Home, "previous", "bin", trayName)); err != nil {
+				return rollback(err, false)
+			}
+			cli := filepath.Join(state.BinaryDirectory(), installedBinaryName())
+			if out, err := exec.Command(cli, "install-tray").CombinedOutput(); err != nil {
+				return rollback(fmt.Errorf("update Gateway tray: %w: %s", err, out), false)
+			}
+			undo = append(undo, func() error { return os.Remove(tray) })
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return rollback(err, false)
+		}
 	}
 	if published != "" && len(manifest.Archive.Members) != 0 {
 		marker := filepath.Join(state.Home, "release-revision")

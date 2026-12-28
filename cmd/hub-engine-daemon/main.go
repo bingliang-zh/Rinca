@@ -172,7 +172,18 @@ func (a *monitorService) GetSnapshot(ctx context.Context, req *connect.Request[m
 	return connect.NewResponse(&monitorv1.GetSnapshotResponse{Snapshot: message}), nil
 }
 
+// The Windows GUI build runs the same pairing runtime under a tray message loop.
+var hostRuntime = func(serve func(context.Context) error) error { return serve(context.Background()) }
+
+var installTray func() error
+
 func main() {
+	if installTray != nil && len(os.Args) == 2 && os.Args[1] == "install-tray" {
+		if err := installTray(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "runtime-run", "runtime-check", "runtime-stage", "runtime-enroll":
@@ -237,8 +248,13 @@ func main() {
 	lan := newLANRuntime(root, primary, monitorOnly)
 	if pairingsDir != "" {
 		// No LAN socket exists unless the operator explicitly attaches a LAN Hub.
-		go lan.watch(context.Background(), surfaces, validator)
-		log.Fatal(servePairingDirectory(context.Background(), pairingsDir, surfaces, validator))
+		if err := hostRuntime(func(ctx context.Context) error {
+			go lan.watch(ctx, surfaces, validator)
+			return servePairingDirectory(ctx, pairingsDir, surfaces, validator)
+		}); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if privateDir(root) && os.Getenv("HUB_ENGINE_HUB_URL") != "" {
 		managed := filepath.Join(root, "pairings")

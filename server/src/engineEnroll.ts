@@ -513,7 +513,8 @@ export async function engineEnrollmentStatusHandler(req: Request, res: Response)
 export function engineServicesDocsHandler(req: Request, res: Response) {
   // Public static instructions only. Never read or serve a host's actual config.
   const file = req.params.file;
-  if (file !== 'SKILL.md' && file !== 'config.schema.json' && file !== 'config.systemd-docker.example.json') {
+  const allowed = ['SKILL.md', 'config.schema.json', 'config.systemd-docker.example.json', 'config.windows-strata.example.json'];
+  if (typeof file !== 'string' || !allowed.includes(file)) {
     res.sendStatus(404);
     return;
   }

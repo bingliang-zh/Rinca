@@ -99,16 +99,35 @@ func (d devicePlaneDial) transport() *http.Transport {
 	return &http.Transport{DialContext: d}
 }
 
+// The desktop host observes only transport state. Pairing credentials and
+// retirement remain owned by dialHub, including across manual reconnects.
+type dialObserver interface {
+	begin(string, string, context.CancelFunc)
+	online(string, bool)
+	remove(string)
+}
+type observerKey struct{}
+
 // dialHub keeps one device-initiated connection to hubURL alive and answers
 // Hub requests from surfaces. It returns only when ctx is cancelled or the
 // Hub authoritatively retired the credential (spec 63).
 func dialHub(ctx context.Context, hubURL, stateFile string, surfaces hardwareSurfaces, validator protovalidate.Validator, route devicePlaneDial) error {
+	observer, _ := ctx.Value(observerKey{}).(dialObserver)
+	if observer != nil {
+		defer observer.remove(stateFile)
+	}
 	for attempt := 0; ; attempt++ {
-		err := runDialSession(ctx, hubURL, stateFile, surfaces, validator, route)
+		current, cancel := context.WithCancel(ctx)
+		if observer != nil {
+			observer.begin(stateFile, hubURL, cancel)
+		}
+		err := runDialSession(current, hubURL, stateFile, surfaces, validator, route)
 		if ctx.Err() != nil {
+			cancel()
 			return ctx.Err()
 		}
 		if errors.Is(err, errCredentialRetired) {
+			cancel()
 			// Authoritative invalidation retires the stored device token locally
 			// and the daemon stops dialing this Hub (spec 63). For a managed
 			// pairing this clears only that pairing's enrollment.json; the
@@ -117,13 +136,17 @@ func dialHub(ctx context.Context, hubURL, stateFile string, surfaces hardwareSur
 			log.Printf("hub %s: %v", hubURL, err)
 			return err
 		}
-		if attempt%3 == 0 {
+		if current.Err() == nil && attempt%3 == 0 {
 			log.Printf("hub %s dial unavailable: %v (retry scheduled)", hubURL, err)
 		}
 		select {
-		case <-ctx.Done():
-			return ctx.Err()
+		case <-current.Done():
+			attempt = -1
 		case <-time.After(time.Duration(1+attempt%30) * time.Second):
+		}
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 	}
 }
@@ -201,6 +224,10 @@ func runDialSession(ctx context.Context, hubURL, stateFile string, surfaces hard
 		"v": 1, "type": "event", "op": "gateway.revision", "revision": fleetGatewayRevision(),
 	}); err != nil {
 		return err
+	}
+	if observer, _ := ctx.Value(observerKey{}).(dialObserver); observer != nil {
+		observer.online(stateFile, true)
+		defer observer.online(stateFile, false)
 	}
 	if changed != nil {
 		go func(changed <-chan struct{}) {

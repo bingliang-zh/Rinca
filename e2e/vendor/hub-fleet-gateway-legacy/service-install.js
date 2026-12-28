@@ -96,13 +96,13 @@ function windowsRegisterScript(dir) {
   ].map(line => `  ${quote(line)}`).join(',\n');
   return `$ErrorActionPreference = 'Stop'
 ${windowsTaskNameScript}
-$user = [Security.Principal.WindowsIdentity]::GetCurrent()
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 Set-Content -LiteralPath ${quote(launcher)} -Encoding ASCII -Value @(
 ${launcherContent}
 )
 $action = New-ScheduledTaskAction -Execute ${quote(wscript)} -Argument ('//B //Nologo "{0}" "{1}" "{2}" "{3}"' -f ${quote(launcher)}, ${quote(process.execPath)}, ${quote(path.join(dir, 'service.js'))}, ${quote(path.dirname(process.execPath))}) -WorkingDirectory ${quote(dir)}
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user.Name
-$principal = New-ScheduledTaskPrincipal -UserId $user.Name -LogonType Interactive -RunLevel Limited
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
+$principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -Hidden
 $existing = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
 if ($existing -and $existing.State -eq 'Running') { Stop-ScheduledTask -TaskName $task }

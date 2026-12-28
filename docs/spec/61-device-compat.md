@@ -18,7 +18,13 @@ on Windows). `/engine/binary` accepts `os` (default `linux`) and `arch`.
 Admin returns Bash (Linux/macOS) and PowerShell (Windows) commands sharing
 one enrollment. Desktop installers verify the artifact SHA-256, keep private
 state under `~/.rinca/engine`, and run at user login via a
-LaunchAgent or scheduled task. Both support auth-on pairings and auth-off LAN
+LaunchAgent or scheduled task. On Windows a limited, interactive task scoped to
+the installing user's logon starts the native Engine tray directly. Its engine-shaped
+status icon, per-Hub connections, reconnect and exit are independent of Fleet's
+three-ship formation. Exit succeeds; failures use the existing task restart policy. The
+verified console CLI contains the GUI image, with both installed under the
+artifact digest to retain update rollback. No Windows Service is required.
+Both support auth-on pairings and auth-off LAN
 without storing the install token. Report `macOS` or `Windows`. Linux, Windows
 and macOS start inference-capable but idle unless explicitly monitor-only.
 Never infer a backend from a port, hostname or device family. Only configured

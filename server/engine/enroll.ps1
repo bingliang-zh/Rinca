@@ -57,7 +57,7 @@ if ($mode) {
         !(Test-Path -LiteralPath (Join-Path $root 'runtime.json') -PathType Leaf) -or
         !(Test-Path -LiteralPath (Join-Path $root 'pairings') -PathType Container) -or
         !(Test-Path -LiteralPath $oldAction.Execute -PathType Leaf) -or
-        (Split-Path $oldAction.Execute -Leaf) -notmatch '^hub-engine-daemon-([a-f0-9]{64})\.exe$') {
+        (Split-Path $oldAction.Execute -Leaf) -notmatch '^hub-engine-daemon-([a-f0-9]{64})(?:-tray)?\.exe$') {
         throw 'Expected an installed Rinca Engine task.'
     }
     $installed = $Matches[1]
@@ -70,7 +70,7 @@ if ($mode) {
         $expected = $response.Headers['X-Engine-Artifact-SHA256']
         if ($response.StatusCode -ne 200 -or !$expected -or $expected -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid Hub artifact response.' }
     } finally { $response.Dispose() }
-    if ($expected -eq $installed) { Write-Host 'Rinca Engine is up to date.'; return }
+    if ($expected -eq $installed -and $oldAction.Execute -like '*-tray.exe') { Write-Host 'Rinca Engine is up to date.'; return }
     if ($mode -eq '--check') { Write-Host 'Rinca Engine differs from this Hub.'; return }
 }
 $download = Join-Path $root ([IO.Path]::GetRandomFileName())
@@ -97,7 +97,11 @@ try {
     $client.Dispose()
     Remove-Item -Force -LiteralPath $download,$tmp -ErrorAction SilentlyContinue
 }
-$action = New-ScheduledTaskAction -Execute $binary -Argument 'runtime-run' -WorkingDirectory $root
+# Keep runtime-check/stage/enroll on the synchronous console executable.
+$tray = Join-Path $root "hub-engine-daemon-$digest-tray.exe"
+& $binary install-tray
+if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $tray -PathType Leaf)) { throw 'Could not install Engine tray.' }
+$action = New-ScheduledTaskAction -Execute $tray -Argument 'runtime-run' -WorkingDirectory $root
 if (!$mode) {
     Invoke-Registration runtime-check
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name

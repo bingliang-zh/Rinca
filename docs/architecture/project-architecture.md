@@ -163,7 +163,7 @@ flowchart TB
   subgraph monitored_hosts["Monitored hosts / private network"]
     hw_agents["Hardware agent(s)<br/>monitor + control, systemd unit or unprivileged Docker sidecar<br/>/:/host ro bind + HARDWARE_AGENT_ROOTFS<br/>per-host token, Connect-only contract routes"]
     hw_control_agents["Hardware Control agents<br/>separate least-privilege service-control boundary<br/>Rebecca, Spark worker, Spark 2 head<br/>token-authenticated status + fixed mode operations"]
-    compat_agent["hub-engine-daemon (Linux, macOS, Windows)<br/>systemd user service, LaunchAgent or login task<br/>tailnet or LAN :8192 inference only<br/>device token + per-pairing provider API key"]
+    compat_agent["hub-engine-daemon (Linux, macOS, Windows)<br/>systemd user service, LaunchAgent or Windows per-user Engine tray task<br/>independent of Fleet tray<br/>tailnet or LAN :8192 inference only<br/>device token + per-pairing provider API key"]
     compat_engine["Local LLM endpoints<br/>Strata, Basalt, TensorFold, vLLM, SGLang, llama.cpp or Unknown"]
     host_services["Optional host config.json<br/>service commands + memoryBudget estimates"] --> compat_agent
     compat_agent -->|manual service ID + start or stop| local_services["Host-managed workloads"]
@@ -611,7 +611,9 @@ process launch and PTY contract).
 ```mermaid
 flowchart LR
     HUB["Hub 设备面 (auth-on: tailnet dial address / auth-off: LAN URL)"]
-    subgraph GOM["hub-fleet-gateway: 单个 Go 二进制"]
+    LOGIN["Windows 当前用户登录任务<br/>普通权限，失败重启"] --> TRAY
+    subgraph GOM["hub-fleet-gateway: 单个 Go 运行进程"]
+        TRAY["Windows 原生托盘入口<br/>CLI 内嵌分发，独立 GUI 子系统"] -->|"状态 / 重连"| TR
         TS["tsnet 内嵌节点 (每 auth-on Hub 配对)"]
         TR["WebSocket 传输, 证书身份 = 拨号身份"]
         OPS["Fleet ops / session / 终端中继 / 升级"]

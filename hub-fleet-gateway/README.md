@@ -65,8 +65,13 @@ irm 'https://hub.example.com/fleet/enroll.ps1' | iex
 ```
 
 Windows uses `%USERPROFILE%\.hub-fleet-gateway` and a current-user logon task.
-The task starts the Gateway hidden through `run-hidden.ps1`, independently of
-any open terminal. To uninstall from PowerShell, run
+The task starts `bin\hub-fleet-gateway-tray.exe` directly, without a terminal or
+administrator rights. Click the tray icon for per-Hub status, Reconnect or Exit.
+Exit stops the Gateway until the task is started again or the user logs back in.
+Re-run Connect once to migrate a legacy PowerShell task. The console executable
+still supports foreground `run`, enrollment and upgrades. Build Windows releases
+with `GOOS=windows GOARCH=amd64 sh internal/wintray/build.sh gateway.exe`
+from the repository root to include both entry points. To uninstall from PowerShell, run
 `& ([scriptblock]::Create((Get-Content -Raw
 -LiteralPath "$env:USERPROFILE\.hub-fleet-gateway\connect.ps1"))) '--uninstall'`
 as one line. To inspect errors, check `gateway.log` in the Gateway directory

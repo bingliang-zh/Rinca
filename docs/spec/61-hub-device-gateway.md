@@ -637,13 +637,14 @@ Administrators. Apply the same checks to an existing credentials file before
 reading it. Credentials are created inside that directory and inherit its ACL.
 Run the Gateway as an interactive-user scheduled task at logon, and start and
 verify the originating Hub connection during installation. The task stores
-no login password. The task runs the generated `run-hidden.ps1` through
-Windows PowerShell. The launcher starts the Gateway executable hidden with
-`Start-Process -Wait -PassThru` and propagates its exit code. This avoids
-Windows Script Host's failure to wait for a child on some hosts. The hidden
-launch keeps task Running state and restart-on-failure semantics. After stopping
-the task, the installer must also stop any surviving `run` child from this
-installation before replacing or removing its files. The installer hides the task and removes the launcher on uninstall. Re-running Connect preserves the installation and other
+no login password. Scope both trigger and limited interactive principal to the
+current user. Start the native GUI-subsystem tray directly without a console,
+script host, elevation or Windows Service. The signed-in user can view each
+Hub's connection, reconnect or exit successfully until next logon. Restart on
+failure up to three times at one-minute intervals. The verified console CLI
+contains the tray image; replace and roll back both together on upgrades.
+During migration stop orphaned legacy `run` children before replacing files
+and remove the obsolete launcher after task registration. Re-running Connect preserves the installation and other
 Hub connections. The downloaded Windows installer is kept with the installation;
 its local `--uninstall` stops and removes the task, attempts to unregister
 and removes Gateway state without removing Pi. Gateway-only upgrades on Windows
