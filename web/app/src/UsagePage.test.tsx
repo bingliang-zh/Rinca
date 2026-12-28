@@ -243,21 +243,23 @@ describe('Usage request performance (shared-layer parity with the admin)', () =>
       ? jsonResponse({ models: ['shared/model'], providerModels: pairs })
       : original(input, init)));
     const view = renderPage();
-    await view.findByText('Request performance');
+    await vi.waitFor(() => {
+      expect(view.container.querySelector('.usage-filter-model [role="combobox"]')).not.toBeNull();
+      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/models'))).toBe(true);
+    }, { interval: 5 });
     const combo = view.container.querySelector('.usage-filter-model [role="combobox"]')!;
     const selectModel = async (name: string) => {
       fireEvent.mouseDown(combo);
       // Scope option lookup to the menu, not the whole chart-heavy page.
-      const menu = await waitFor(() => {
+      const option = await vi.waitFor(() => {
         const listbox = document.querySelector<HTMLElement>('[role="listbox"]');
         expect(listbox).not.toBeNull();
-        return listbox!;
-      });
-      const option = within(menu).getByText(name, { exact: true });
+        return within(listbox!).getByText(name, { exact: true });
+      }, { interval: 5 });
       expect(option.getAttribute('role')).toBe('option');
       fireEvent.click(option);
     };
-    const assertScope = async (pair: typeof pairs[number]) => waitFor(() => {
+    const assertScope = async (pair: typeof pairs[number]) => vi.waitFor(() => {
       for (const endpoint of ['daily', 'recent', 'perf']) {
         const call = vi.mocked(fetch).mock.calls.map(([url]) => String(url)).filter((url) => url.includes(`/${endpoint}?`)).at(-1)!;
         const params = new URL(call, 'http://localhost').searchParams;
@@ -265,7 +267,7 @@ describe('Usage request performance (shared-layer parity with the admin)', () =>
         expect(params.get('provider')).toBe(pair.provider);
         expect(params.get('providerIsNull')).toBe(pair.provider === null ? '1' : null);
       }
-    });
+    }, { interval: 5 });
     return { selectModel, assertScope };
   }
   it.each(pairs)('selects duplicate model ids for provider $provider and resets the filter', async (pair) => {
@@ -273,11 +275,11 @@ describe('Usage request performance (shared-layer parity with the admin)', () =>
     await selectModel(`${pair.provider ?? 'Unknown provider'} / ${pair.model}`);
     await assertScope(pair);
     await selectModel('All models');
-    await waitFor(() => {
+    await vi.waitFor(() => {
       const call = vi.mocked(fetch).mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/daily?')).at(-1)!;
       expect(new URL(call, 'http://localhost').searchParams.has('providerIsNull')).toBe(false);
       expect(new URL(call, 'http://localhost').searchParams.has('model')).toBe(false);
-    });
+    }, { interval: 5 });
   });
   it.each([
     { from: pairs[0], to: pairs[1] },

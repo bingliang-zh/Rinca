@@ -1,5 +1,5 @@
 import styles from './ChartFrame.module.css';
-import type { ReactElement } from 'react';
+import { memo, type ReactElement } from 'react';
 import { ChartTipLayer, useChartTip } from './ChartTip';
 import { niceIntScale } from './chartScale';
 
@@ -73,7 +73,7 @@ interface DailyChartProps {
   emptyLabel?: string;
 }
 
-export function DailyChart({
+export const DailyChart = memo(function DailyChart({
   series,
   byKey,
   byModel,
@@ -278,4 +278,4 @@ export function DailyChart({
       <ChartTipLayer tip={tip} />
     </div>
   );
-}
+});
