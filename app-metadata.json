@@ -1,6 +1,17 @@
 {
-  "version": "0.19.2",
+  "version": "0.19.3",
   "changelog": [
+    {
+      "version": "0.19.3",
+      "date": "2026-12-28",
+      "title": "Fleet Gateway stability, reconnect backoff reset, and session caching",
+      "changes": [
+        "Dispatched incoming Fleet Gateway Hub requests off the WebSocket read loop with bounded concurrency so slow worker or disk operations cannot starve Ping/Pong heartbeats or head-of-line block unrelated sessions.",
+        "Reset the Fleet Gateway Fibonacci reconnect backoff after a stable connection instead of permanently clamping reconnect delays at 120 seconds.",
+        "Added incremental (mtime, size) in-memory caching and streaming line scanning for Pi session discovery, reducing warm session listing on large histories from seconds to sub-millisecond latency.",
+        "Added structured Hub-side warning logs for Fleet WebSocket heartbeat timeouts, abnormal closures, and RPC timeouts, and updated the macOS LaunchAgent service label to com.rinca.fleet-gateway."
+      ]
+    },
     {
       "version": "0.19.2",
       "date": "2026-12-28",
