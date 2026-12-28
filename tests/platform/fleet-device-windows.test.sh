@@ -302,7 +302,7 @@ curl --fail --silent --show-error --max-time 60 \
   "https://compat-hub.test:4443/fleet/enroll.ps1" --output "$work/connect-served.ps1"
 TOKEN="$enroll_token" HUB_FLEET_GATEWAY_ASSUME_CONSOLE=1 powershell -NoProfile -ExecutionPolicy Bypass \
   -File "$(cygpath -w "$work/connect-served.ps1")" < "$connect_in" > "$connect_out" 2>&1 \
-  || { echo 'connect.ps1 failed on the Windows host:' >&2; tail -40 "$connect_out" >&2; exit 1; }
+  || { echo 'connect.ps1 failed on the Windows host:' >&2; tail -40 "$connect_out" >&2; cat "$HOME/.hub-fleet-gateway/enrollment.log" >&2 2>/dev/null || true; docker logs "$hub" 2>&1 | tail -30 >&2 || true; exit 1; }
 grep -q 'Gateway task started' "$connect_out" \
   || { echo 'connect.ps1 exited without starting the Gateway task:' >&2; tail -40 "$connect_out" >&2; exit 1; }
 
@@ -364,6 +364,13 @@ hub_request /admin/api/engine/enrollments -H 'Content-Type: application/json' -d
 engine_token=$(python3 -c 'import json,re,sys; print(re.search(r"TOKEN=([A-Za-z0-9_-]{22}) ",json.load(open(sys.argv[1]))["command"])[1])' "$work/engine.json")
 curl -fsS --max-time 60 'https://compat-hub.test:4443/engine/enroll.ps1' -o "$work/engine.ps1"
 TOKEN="$engine_token" HUB_ENGINE_MONITOR_ONLY=1 powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/engine.ps1")"
+engine_online() {
+  headscale nodes list -o json | python3 -c 'import json,sys
+nodes = json.load(sys.stdin)
+engine = [n for n in nodes if "tag:engine" in (n.get("tags") or [])]
+assert len(engine) == 1 and engine[0].get("online"), [(n.get("name"), n.get("tags"), n.get("online")) for n in nodes]' 2>/dev/null
+}
+retry 60 engine_online || { echo 'Windows Engine device never came online on the tailnet' >&2; exit 1; }
 powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(cygpath -w "$ROOT/tests/platform/fleet-device-tray.ps1")" -Engine
 begin_stage tray-controls
 powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(cygpath -w "$ROOT/tests/platform/fleet-device-tray.ps1")"
@@ -372,6 +379,12 @@ retry 40 task_running && retry 90 device_online || { echo 'Gateway did not recov
 begin_stage uninstall
 engine_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/engine.json")
 hub_request "/admin/api/engine/enrollments/$engine_id" -X DELETE >/dev/null
+engine_retired() {
+  headscale nodes list -o json | python3 -c 'import json,sys
+nodes = json.load(sys.stdin)
+assert not [n for n in nodes if "tag:engine" in (n.get("tags") or [])]' 2>/dev/null
+}
+retry 30 engine_retired || { echo 'the retired Windows Engine node still holds a tailnet registration' >&2; exit 1; }
 # Uninstall: the task is gone, the Hub retires the device row, and the
 # Headscale node logs out — the same lifecycle the POSIX suites assert.
 curl --fail --silent --show-error --max-time 60 \

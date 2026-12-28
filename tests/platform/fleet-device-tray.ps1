@@ -39,10 +39,18 @@ public static class GatewayWindow {
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
 }
 '@
-$window = [GatewayWindow]::FindWindow($class, $null)
 $other = if ($Engine) { 'RincaGatewayTray' } else { 'RincaEngineTray' }
-$peer = [GatewayWindow]::FindWindow($other, $null)
-if ($peer -eq [IntPtr]::Zero -or $window -eq $peer) { throw 'Expected two independent tray windows' }
+$window = [IntPtr]::Zero
+$peer = [IntPtr]::Zero
+for ($i=0; $i -lt 30; $i++) {
+    $window = [GatewayWindow]::FindWindow($class, $null)
+    $peer = [GatewayWindow]::FindWindow($other, $null)
+    if ($window -ne [IntPtr]::Zero -and $peer -ne [IntPtr]::Zero) { break }
+    Start-Sleep 1
+}
+if ($window -eq [IntPtr]::Zero -or $peer -eq [IntPtr]::Zero -or $window -eq $peer) {
+    throw "Expected two independent tray windows ($class=$window, $other=$peer)"
+}
 [uint32]$owner = 0
 $null = [GatewayWindow]::GetWindowThreadProcessId($window, [ref]$owner)
 $process = Get-Process -Id $owner
