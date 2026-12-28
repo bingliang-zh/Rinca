@@ -384,7 +384,11 @@ if an image is unavailable.
 
 Chat handles scrolling, editing, and slash completion in the browser.
 Completion uses the command catalog discovered from the selected Pi session
-and omits hidden commands.
+and omits hidden commands. On both new and resumed sessions, the managed
+worker supplies the built-ins of its own installed Pi package at startup.
+Fleet merges these with discovered extensions, prompts and skills, preserving
+built-in precedence. If Pi does not expose a catalog, keep the session usable
+and report the catalog-unavailable diagnostic rather than inventing commands.
 Pi owns command execution, selection rules, and extension side effects.
 Fleet sends commands and their arguments to Pi, including commands unknown
 to Hub, and renders the returned interaction data. It retains local scroll

@@ -105,6 +105,7 @@ type Worker struct {
 	conn      net.Conn
 	writer    *bufio.Writer
 	ready     chan error
+	builtins  []BuiltinCommand
 	events    []func(WorkerEvent)
 	terminal  []func()
 	pending   map[string]chan workerReply
@@ -401,18 +402,25 @@ func (w *Worker) readLoop(reader *bufio.Reader) {
 			return
 		}
 		var message struct {
-			ID     string          `json:"id"`
-			Ready  bool            `json:"ready"`
-			Result json.RawMessage `json:"result"`
-			Error  string          `json:"error"`
-			Event  json.RawMessage `json:"event"`
+			ID       string          `json:"id"`
+			Ready    bool            `json:"ready"`
+			Builtins json.RawMessage `json:"builtinCommands"`
+			Result   json.RawMessage `json:"result"`
+			Error    string          `json:"error"`
+			Event    json.RawMessage `json:"event"`
 		}
 		if json.Unmarshal(line, &message) != nil {
 			continue
 		}
 		switch {
 		case message.Ready:
+			// Optional Pi metadata must never invalidate the ready handshake.
+			var builtins []BuiltinCommand
+			if json.Unmarshal(message.Builtins, &builtins) != nil {
+				builtins = nil
+			}
 			w.mu.Lock()
+			w.builtins = builtins
 			ready := w.ready
 			w.ready = nil
 			w.mu.Unlock()
@@ -529,6 +537,14 @@ func (w *Worker) Messages(before *int) (*transcriptWindow, error) {
 		return nil, ErrInvalidCursor
 	}
 	return window, err
+}
+
+// BuiltinCommands returns the installed Pi catalog from startup. A missing
+// catalog (nil) is distinct from a supported but empty one.
+func (w *Worker) BuiltinCommands() []BuiltinCommand {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.builtins
 }
 
 // Commands requests the discoverable skill/prompt/extension catalog.

@@ -56,6 +56,7 @@ type PiWorker interface {
 	Exited() bool
 	State() (*WorkerState, error)
 	Messages(before *int) (*transcriptWindow, error)
+	BuiltinCommands() []BuiltinCommand
 	Commands() ([]map[string]any, error)
 	Models() ([]map[string]string, error)
 	SetModel(provider, model string) error
@@ -90,11 +91,6 @@ type OpsOptions struct {
 	OnSessionsChanged func()
 	// OnReplyCompleted forwards one completed Pi reply.
 	OnReplyCompleted func(session, completionID string)
-	// BuiltinCommands is the Pi installation's own slash-command catalog, as
-	// the worker's Pi package publishes it. An unavailable catalog is reported
-	// as a bounded diagnostic rather than an empty list, exactly as the Node
-	// gateway did.
-	BuiltinCommands func() ([]BuiltinCommand, error)
 	// LeaseMsOverride and GraceMsOverride exist for focused tests.
 	LeaseMsOverride time.Duration
 	GraceMsOverride time.Duration
@@ -223,22 +219,6 @@ func (o *Ops) Handle(raw []byte, scope string, send SendReply) {
 	default:
 		fail(CodeUnsupported, "Unsupported operation")
 	}
-}
-
-// initialCommandCatalog is the session's command catalog before the worker
-// reports its own: the installed Pi package's built-in slash commands. The
-// second result says whether that catalog was readable: an installation that
-// does not expose it gets the bounded "catalog unavailable" diagnostic instead
-// (spec 62: capability, not package version, decides compatibility).
-func (o *Ops) initialCommandCatalog() ([]map[string]any, bool) {
-	if o.options.BuiltinCommands == nil {
-		return emptyCommandCatalog(), false
-	}
-	commands, err := o.options.BuiltinCommands()
-	if err != nil {
-		return emptyCommandCatalog(), false
-	}
-	return projectBuiltinCommands(commands), true
 }
 
 // sessionsList returns one bounded page of persisted session summaries plus the

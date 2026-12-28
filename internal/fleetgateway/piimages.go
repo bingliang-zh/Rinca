@@ -24,10 +24,7 @@ const (
 // reference the worker advertises. It never carries a path.
 var ImageID = regexp.MustCompile(`^(0|[1-9][0-9]{0,9})-(?:0|[1-9][0-9]{0,9})-[0-9a-f]{64}$`)
 
-// builtinCommandCatalog returns the installed Pi package's own slash-command
-// catalog, filtered of the experimental entries the gateway never advertises.
-// A Pi installation that does not expose it yields an error, and the session
-// then carries the bounded "catalog unavailable" diagnostic instead.
+// BuiltinCommand is one entry in the installed Pi worker's startup catalog.
 type BuiltinCommand struct {
 	Name         string
 	Description  string
@@ -63,10 +60,6 @@ func projectBuiltinCommands(commands []BuiltinCommand) []map[string]any {
 	}
 	return rows
 }
-
-// emptyCommandCatalog is the catalog of a session whose Pi built-in list was
-// unavailable; the bounded diagnostic is the only difference.
-func emptyCommandCatalog() []map[string]any { return []map[string]any{} }
 
 // runTrashCommand moves one session file to the user's trash with the system
 // `trash` command, the same tool Pi's own delete uses. Any failure means the

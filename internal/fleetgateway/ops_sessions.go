@@ -729,7 +729,6 @@ func (o *Ops) openWorker(cwd, sessionFile string, temporary bool) (*sessionItem,
 	if err != nil {
 		return nil, err
 	}
-	commands, catalogReady := o.initialCommandCatalog()
 	item := &sessionItem{
 		ops:        o,
 		worker:     worker,
@@ -737,11 +736,6 @@ func (o *Ops) openWorker(cwd, sessionFile string, temporary bool) (*sessionItem,
 		references: map[string]map[string]int64{},
 		streams:    map[*subscription]bool{},
 		changes:    map[*sessionChange]bool{},
-		commands:   commands,
-	}
-	if !catalogReady {
-		// The session is still usable; only its command catalog is unknown.
-		item.events.push("Pi native command catalog unavailable.")
 	}
 	if !temporary {
 		item.references = nil
@@ -755,6 +749,11 @@ func (o *Ops) openWorker(cwd, sessionFile string, temporary bool) (*sessionItem,
 	if err := worker.Start(context.Background()); err != nil {
 		worker.Stop()
 		return nil, err
+	}
+	if builtins := worker.BuiltinCommands(); builtins != nil {
+		item.commands = projectBuiltinCommands(builtins)
+	} else {
+		item.pushEvent("Pi native command catalog unavailable.")
 	}
 	return item, nil
 }
