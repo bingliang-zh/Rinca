@@ -252,12 +252,12 @@ docker run -d --name "$hub" --network win-fleet --network-alias compat-hub.test 
   -v "$win_work\\dev:/lab-work" \
   -v "$(cygpath -w "$fixtures"):/lab-fixtures:ro" \
   -e AI_PROXY_HUB_DATA_DIR=/lab-state/data \
-  -e HUB_DEVICE_LISTEN_PORT=4100 -e HUB_ENGINE_INSTANCE_ID_FILE=/lab-hub/hub-id \
+  -e HUB_DEVICE_LISTEN_PORT=4100 -e HUB_ENGINE_INSTANCE_ID_FILE=/tmp/hub-id \
   -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443 \
   -e HUB_HEADSCALE_API_URL=https://hs:8443 -e HUB_HEADSCALE_TOKEN_FILE=/lab-hub/api-token \
   -e HUB_HEADSCALE_USER_ID=1 -e HUB_HEADSCALE_TAG=tag:engine \
   -e NODE_EXTRA_CA_CERTS=/lab-public/ca.pem -e SSL_CERT_FILE=/lab-public/ca.pem \
-  --entrypoint bash "$hub_image" -ec 'mkdir -p /lab-state/data/hub-engine-daemon; ln -sf /lab-public/hub-engine-daemon-* /lab-state/data/hub-engine-daemon/; node /lab-fixtures/tls-proxy.cjs & exec node --disable-warning=ExperimentalWarning dist/server.js' >/dev/null
+  --entrypoint bash "$hub_image" -ec 'install -m 0600 /lab-hub/hub-id /tmp/hub-id; mkdir -p /lab-state/data/hub-engine-daemon; ln -sf /lab-public/hub-engine-daemon-* /lab-state/data/hub-engine-daemon/; node /lab-fixtures/tls-proxy.cjs & exec node --disable-warning=ExperimentalWarning dist/server.js' >/dev/null
 docker exec -d "$hub" node -e '
   const crl = require("fs").readFileSync("/lab-public/lab.crl");
   require("http").createServer((req, res) => {
@@ -266,7 +266,7 @@ docker exec -d "$hub" node -e '
   }).listen(18087, "0.0.0.0");'
 retry 10 curl -fsS --max-time 3 "$crl_url" -o "$work/fetched.crl"
 cmp "$work/public/lab.crl" "$work/fetched.crl"
-docker exec -d -e HUB_ENGINE_INSTANCE_ID_FILE=/lab-hub/hub-id \
+docker exec -d -e HUB_ENGINE_INSTANCE_ID_FILE=/tmp/hub-id \
   -e HUB_INGRESS_STATE_DIR=/lab-state/ingress -e HUB_HEADSCALE_LOGIN_URL=https://compat-headscale.test:8443 \
   -e HUB_INGRESS_JOIN_KEY_FILE=/lab-hub/ingress-key -e HUB_INGRESS_UPSTREAM=127.0.0.1:4100 \
   "$hub" bash -ec 'exec /lab-public/hub-engine-daemon-linux-amd64 hub-ingress'
