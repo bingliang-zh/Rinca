@@ -253,11 +253,9 @@ or goldens for test-tagged stories and unavailable AI also fail the run.
 The separate pixel check does not call the model. The final
 summary reports elapsed time, Responses calls and reported token usage.
 
-The default Hub is `https://ai.example.invalid`; set `STORYBOOK_AI_ENDPOINT` to
-change it. For the default Hub, the script reads `~/.codex/bl.token` when
-`STORYBOOK_AI_API_KEY` is not set; a custom endpoint only receives an explicitly
-provided `STORYBOOK_AI_API_KEY`. The default AI and full commands pin
-GLM-5.3-Flash-EXL3 at `high`. To use a different model, invoke the runner directly from the repository root:
+Set `STORYBOOK_AI_ENDPOINT` and `STORYBOOK_AI_API_KEY` to point at your Hub.
+The default AI and full commands send the reserved `default` model selector at
+`high` effort so requests follow the Hub's configured default LLM model. To use a different model, invoke the runner directly from the repository root:
 
 ```sh
 node mock/workspace/scripts/storybook-ai-test.mjs --ai-only --model <id> --effort <level>

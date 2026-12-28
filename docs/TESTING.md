@@ -164,7 +164,7 @@ pnpm --filter agent-workspace-mock exec playwright install --only-shell chromium
 The Admin suite can use its installed Chromium or system Chrome. The Storybook
 AI review needs access to its review endpoint and credentials
 (`STORYBOOK_AI_MODEL` / `STORYBOOK_AI_EFFORT` switch the reviewer; the default
-is `GLM-5.3-Flash-EXL3` at `high` effort). The pixel suite installs its own
+is the Hub's reserved `default` model selector at `high` effort). The pixel suite installs its own
 browser and uses the same `linux/amd64` image and goldens on Linux and macOS.
 See the [workspace setup](../mock/workspace/README.md). Docker configuration
 lint (`lint:docker`) and live deployment verification remain separate gates.
