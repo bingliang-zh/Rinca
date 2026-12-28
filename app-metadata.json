@@ -1,6 +1,16 @@
 {
-  "version": "0.19.3",
+  "version": "0.19.4",
   "changelog": [
+    {
+      "version": "0.19.4",
+      "date": "2026-12-28",
+      "title": "Mobile layout, touch controls, and Fleet session titles",
+      "changes": [
+        "Fixed the mobile layout to fit the visible screen as browser controls appear and disappear.",
+        "Added a compact row of touch controls for dialogs and enabled horizontal swiping on the controls and bottom tabs.",
+        "Fixed Fleet so Pi session titles refresh without resuming the session."
+      ]
+    },
     {
       "version": "0.19.3",
       "date": "2026-12-28",
