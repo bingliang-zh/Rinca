@@ -35,7 +35,7 @@ import { preflightViewFromSnapshot } from '../preflightView';
 import { useApiKeyNameVisibility } from '../apiKeyNameVisibility';
 import { EXTRA_PROVIDER, EXTRA_DISPLAY_ORDER, type Provider, type ExtraProvider } from '../../../../server/src/providerTypes';
 import type { PreflightProfile } from '../api';
-import { useRefreshTask, useVisiblePolling } from '../useRefreshTask';
+import { useRefreshTask } from '../useRefreshTask';
 import { useRuntime } from '../runtime';
 import { confirmDiscardChanges, useUnsavedChanges } from '../unsavedChanges';
 import { diffSettings, isSettingsPatchEmpty } from '../../../../server/src/settingsPatch';
@@ -128,7 +128,26 @@ export function Dashboard() {
       load('services', api.services, setServicesConfig),
     ]);
   });
-  useVisiblePolling(refresh, 30_000);
+  const pollLive = useRefreshTask('dashboard-live', async isCurrent => {
+    const load = async <T,>(name: string, read: () => Promise<T>, accept: (data: T) => void) => {
+      try {
+        const value = await read();
+        if (isCurrent()) { accept(value); setReadStates(previous => ({ ...previous, [name]: readSucceeded() })); }
+      } catch (error) { if (isCurrent()) setReadStates(previous => ({ ...previous, [name]: readFailed(previous[name] ?? {}, error) })); }
+    };
+    await Promise.all([
+      load('providers', api.providers, rows => { setProviders(rows); writeProviderDiagnosticsCache(rows); }),
+      load('stats', api.stats, data => setStats(withDevReasoningMockData(data, import.meta.env.DEV))),
+      load('comfyui', api.comfyuiStatus, setComfyUIStatus),
+    ]);
+  });
+  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    const run = () => { if (document.visibilityState !== 'hidden') void pollLive().catch(() => {}); };
+    const timer = window.setInterval(run, 30_000);
+    document.addEventListener('visibilitychange', run);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', run); };
+  }, [pollLive]);
   useEffect(() => watchCatalogChanges(refresh, { periodic: false }), [refresh]);
   useEffect(() => {
     let disposed = false;
