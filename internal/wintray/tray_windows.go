@@ -18,7 +18,7 @@ type Hub struct {
 
 type App struct {
 	Class, Title string
-	Icon         Sprite
+	Icon         IconSet
 	Status       func() []Hub
 	Reconnect    func()
 	Serve        func(context.Context) error
@@ -92,9 +92,23 @@ const (
 
 func text(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
 
-func makeIcon(instance uintptr, color uint32, sprite Sprite) uintptr {
-	mask, pixels := sprite.bitmap(color)
-	h, _, _ := user32.NewProc("CreateIcon").Call(instance, 16, 16, 1, 32, uintptr(unsafe.Pointer(&mask)), uintptr(unsafe.Pointer(&pixels)))
+func makeIcon(pngData []byte) uintptr {
+	if len(pngData) == 0 {
+		return 0
+	}
+	metrics := user32.NewProc("GetSystemMetrics")
+	cx, _, _ := metrics.Call(49) // SM_CXSMICON
+	cy, _, _ := metrics.Call(50) // SM_CYSMICON
+	h, _, _ := user32.NewProc("CreateIconFromResourceEx").Call(
+		uintptr(unsafe.Pointer(&pngData[0])),
+		uintptr(len(pngData)),
+		1,          // TRUE: icon, not cursor
+		0x00030000, // Windows icon resource format version
+		cx,
+		cy,
+		0, // LR_DEFAULTCOLOR
+	)
+	runtime.KeepAlive(pngData)
 	return h
 }
 
@@ -114,8 +128,8 @@ func (t *tray) run() error {
 	}
 	defer user32.NewProc("DestroyWindow").Call(hwnd)
 	t.icon = iconData{size: uint32(unsafe.Sizeof(t.icon)), hwnd: hwnd, id: 1, flags: 7, callback: trayEvent}
-	for i, color := range []uint32{0xff9ca3af, 0xfffbbf24, 0xff34d399} {
-		t.icons[i] = makeIcon(instance, color, t.Icon)
+	for i, raw := range t.Icon {
+		t.icons[i] = makeIcon(raw)
 		if t.icons[i] != 0 {
 			defer user32.NewProc("DestroyIcon").Call(t.icons[i])
 		} else {

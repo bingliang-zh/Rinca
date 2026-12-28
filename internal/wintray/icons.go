@@ -1,59 +1,30 @@
 package wintray
 
-// Sprite is drawn at native small-icon size. # follows connection state,
-// + highlights the superstructure, and - outlines details on light taskbars.
-type Sprite [16]string
+import _ "embed"
 
-var Fleet = Sprite{
-	".......--.......",
-	".......++.......",
-	".....------.....",
-	".....-++++-.....",
-	"..+..-#--#-..+..",
-	".+++-++++++-+++.",
-	".---.------.---.",
-	".##--..##..--##.",
-	"####-######-####",
-	".##-########-##.",
-	".##-###-####-##.",
-	"....-##-###-....",
-	".++.--####--.++.",
-	"+..++..##..++..+",
-	".....++..++.....",
-	"................",
-}
+// IconSet holds 64x64 RGBA PNG tray icons indexed by connection state:
+// 0 = offline, 1 = partially online, 2 = all online.
+type IconSet [3][]byte
 
-var Engine = Sprite{
-	"................",
-	".....------.....",
-	".....######.....",
-	".......##.......",
-	"....########....",
-	"...##########..-",
-	".#.#####--###-##",
-	".#.####--#######",
-	".#####----######",
-	".#######-#######",
-	".#.####-#####-##",
-	".#.##########..-",
-	".....#######....",
-	"......#####.....",
-	"................",
-	"................",
-}
+//go:embed icons/fleet-offline.png
+var fleetOfflinePNG []byte
 
-func (s Sprite) bitmap(color uint32) (mask [32]byte, pixels [256]uint32) {
-	for i := range pixels {
-		switch s[i/16][i%16] {
-		case '#':
-			pixels[i] = color
-		case '+':
-			pixels[i] = 0xffb7d5ef
-		case '-':
-			pixels[i] = 0xff172235
-		default:
-			mask[i/8] |= 0x80 >> (i % 8)
-		}
-	}
-	return mask, pixels
-}
+//go:embed icons/fleet-partial.png
+var fleetPartialPNG []byte
+
+//go:embed icons/fleet-online.png
+var fleetOnlinePNG []byte
+
+//go:embed icons/engine-offline.png
+var engineOfflinePNG []byte
+
+//go:embed icons/engine-partial.png
+var enginePartialPNG []byte
+
+//go:embed icons/engine-online.png
+var engineOnlinePNG []byte
+
+var (
+	Fleet  = IconSet{fleetOfflinePNG, fleetPartialPNG, fleetOnlinePNG}
+	Engine = IconSet{engineOfflinePNG, enginePartialPNG, engineOnlinePNG}
+)
