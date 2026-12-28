@@ -54,27 +54,32 @@ export function SessionsProvider({ children, onRemoved, runtime = '', selectRunt
   useEffect(() => {
     const api = agentApi(authToken(), runtimeId());
     let cancelled = false, revision = 0;
+    let controller: AbortController | null = null;
     const load = () => {
       const current = ++revision;
-      return api.sessions()
-        .then(next => {
-          if (cancelled || current !== revision) return;
-          const key = (id: string) => `${runtime || 'legacy-default'}|${id}`;
-          const visible = next.filter(item => !removed.current.has(key(item.id))).map(item => {
-            const id = key(item.id);
-            // List rows omit selection; keep it from the latest session snapshot.
-            const selection = item.selection ?? knownSessions?.get(id)?.selection;
-            const summary = selection ? { ...item, selection } : item;
-            knownSessions?.set(id, summary);
-            return summary;
-          });
-          setSessionsOwner(runtime); setSessions(visible); setError(''); setConnected(true); setLoaded(true);
-        })
+      controller?.abort();
+      const active = new AbortController();
+      controller = active;
+      const apply = (next: AgentState[]) => {
+        if (cancelled || current !== revision) return;
+        const key = (id: string) => `${runtime || 'legacy-default'}|${id}`;
+        const visible = next.filter(item => !removed.current.has(key(item.id))).map(item => {
+          const id = key(item.id);
+          // List rows omit selection; keep it from the latest session snapshot.
+          const selection = item.selection ?? knownSessions?.get(id)?.selection;
+          const summary = selection ? { ...item, selection } : item;
+          knownSessions?.set(id, summary);
+          return summary;
+        });
+        setSessionsOwner(runtime); setSessions(visible); setError(''); setConnected(true); setLoaded(true);
+      };
+      return api.sessions({ signal: active.signal, onPage: apply })
+        .then(apply)
         // No runtime is bound to this key. That is the empty state, not a
         // failure: the workspace opens on the devices page instead of a list
         // that can only ever be empty.
         .catch((cause: Error & { code?: string }) => {
-          if (cancelled || current !== revision) return;
+          if (cancelled || current !== revision || active.signal.aborted) return;
           setError(cause.message);
           setConnected(cause.code !== 'harness_not_configured');
           setLoaded(true);
@@ -84,6 +89,7 @@ export function SessionsProvider({ children, onRemoved, runtime = '', selectRunt
     const unwatch = runtime ? watchWorkspace(load, undefined, undefined, { kind: 'sessions', device: runtime }) : () => {};
     return () => {
       cancelled = true;
+      controller?.abort();
       unwatch();
     };
   }, [attempt, runtime, knownSessions]);

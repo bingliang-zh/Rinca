@@ -34,6 +34,7 @@ import (
 // per configured Hub pairing.
 type Gateway struct {
 	state     *State
+	catalog   *fleetgateway.PiSessions
 	ops       *fleetgateway.Ops
 	node      *tailnetService
 	publisher *fleetgateway.SessionChangePublisher
@@ -53,6 +54,7 @@ func NewGateway(state *State, config Config) (*Gateway, error) {
 	catalog := fleetgateway.NewPiSessions(agentDir)
 	gateway := &Gateway{
 		state:       state,
+		catalog:     catalog,
 		node:        newStateNode(state),
 		connections: map[string]*fleetgateway.Connection{},
 	}
@@ -166,6 +168,11 @@ func (g *Gateway) Serve(ctx context.Context) error {
 			}
 		}(hub.URL, hubURL, connection, pairing)
 	}
+	go func() {
+		if g.catalog != nil {
+			_, _ = g.catalog.ListAll()
+		}
+	}()
 	go func() { _ = g.publisher.Run(ctx) }()
 	<-ctx.Done()
 	g.ops.Stop()

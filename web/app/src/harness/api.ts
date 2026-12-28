@@ -113,10 +113,11 @@ export function agentApi(token: string, deviceId?: string, fleet = false) {
       ...(data.queued ? { queued: data.queued } : {}), pi: data.pi, context: null };
   };
   return {
-    sessions: async () => {
+    sessions: async (options?: { signal?: AbortSignal; onPage?: (sessions: AgentState[]) => void }) => {
       const result: AgentState[] = []; let cursor: string | null = null;
       do {
-        const page: { sessions: Array<{ id: string; name?: string; modified: string; status?: string; position?: number }>; nextCursor: string | null } = await request(`/sessions${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
+        const query = cursor ? `?limit=100&cursor=${encodeURIComponent(cursor)}` : '?limit=100';
+        const page: { sessions: Array<{ id: string; name?: string; modified: string; status?: string; position?: number }>; nextCursor: string | null } = await request(`/sessions${query}`, 'GET', undefined, options?.signal);
         result.push(...page.sessions.map((item): AgentState => {
           const { status, position } = item;
           return { ...state(item.id, item.name), updatedAt: Date.parse(item.modified),
@@ -124,6 +125,7 @@ export function agentApi(token: string, deviceId?: string, fleet = false) {
             ...(Number.isInteger(position) ? { position } : {}) };
         }));
         cursor = page.nextCursor;
+        if (cursor && options?.onPage) options.onPage([...result]);
       } while (cursor);
       return result;
     },
