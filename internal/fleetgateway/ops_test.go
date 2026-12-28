@@ -344,6 +344,8 @@ func (w *fakeWorker) Messages(*int) (*transcriptWindow, error) {
 	return &transcriptWindow{Messages: []map[string]any{}}, nil
 }
 
+func (w *fakeWorker) BuiltinCommands() []BuiltinCommand { return nil }
+
 func (w *fakeWorker) Commands() ([]map[string]any, error) { return nil, nil }
 
 func (w *fakeWorker) Models() ([]map[string]string, error) {

@@ -102,7 +102,7 @@ observeSession(runtime.session);
 // Busy sessions and unfinished writes are checked again on the next tick.
 setInterval(() => { void syncTranscript().catch(() => {}); }, 1000).unref();
 void ui.run().catch(() => process.exit(1));
-send({ ready: true });
+send({ ready: true, builtinCommands: pi.builtinCommands });
 readline.createInterface({ input: socket }).on('line', async line => {
   let request;
   try {

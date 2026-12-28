@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startTuiWheelEnvironment, waitFor, type TuiWheelEnvironment } from './harness/tui-wheel.js';
 import type { Page } from 'playwright';
+import { createStoryFixture } from '../mock/workspace/src/storybookFixtures.js';
 // Hermetic regression for wheel scrolling in the Fleet TUI pane. The device
 // is the REAL Go hub-fleet-gateway; the container runs the real hub (serving
 // the real built /app SPA), the real gateway and a REAL Pi worker whose
@@ -54,7 +55,7 @@ async function ensureWorkspace(): Promise<string> {
   return created.name;
 }
 
-it('scrolls the native TUI transcript with the mouse wheel', async () => {
+async function openFixture() {
   const workspaceName = await ensureWorkspace();
   await waitFor(async () => {
     if ((await env.exec('test -f /tmp/expected.json')).exitCode === 0) return;
@@ -74,6 +75,39 @@ it('scrolls the native TUI transcript with the mouse wheel', async () => {
     throw Error(`worker not attached yet; gateway log tail: ${(await env.exec('tail -3 /tmp/gateway.log 2>&1')).output}`);
   }, 'session snapshot (gateway spawns its Pi worker on first use)', 180_000);
 
+  return { workspaceName, device, session, detail };
+}
+
+it('completes installed Pi built-ins in Fleet Chat and opens the model selector', async () => {
+  const { workspaceName, detail } = await openFixture();
+  const { commands } = (await detail()).pi;
+  // Storybook may abbreviate descriptions but must advertise real capabilities.
+  const story = createStoryFixture({ view: 'chat', sessionCount: 1, modelCount: 48 });
+  try {
+    const { root } = await (await story.fetch('/api/fleet/workspaces/story-preview/pane-tree')).json();
+    const snapshot = await story.fetch(`/__mock/gateway/sessions/${root.session}`, { headers: { 'X-Runtime-Id': root.runtime } });
+    const advertised = (await snapshot.json()).pi.commands;
+    expect(advertised).toContainEqual(expect.objectContaining({ name: 'model', source: 'builtin' }));
+    for (const { name, source, status } of advertised) {
+      expect(commands).toContainEqual(expect.objectContaining({ name, source, status }));
+    }
+  } finally { story.dispose(); }
+  expect(commands).toContainEqual(expect.objectContaining({ name: 'login', source: 'builtin' }));
+  const page = await openChat(workspaceName);
+  const editor = page.locator('[data-chat-composer] textarea');
+  await editor.fill('/mo');
+  await page.getByRole('option', { name: /^\/model\b/ }).waitFor({ timeout: 15_000 });
+  await editor.press('Enter');
+  const picker = page.getByRole('group', { name: 'Choose a model' });
+  await picker.waitFor({ timeout: 15_000 });
+  await page.keyboard.press('Escape');
+  await picker.waitFor({ state: 'hidden', timeout: 15_000 });
+  await page.close();
+  pages.pop();
+});
+
+it('scrolls the native TUI transcript with the mouse wheel', async () => {
+  const { workspaceName, device, session } = await openFixture();
   // Flood the terminal past the ring's trim budget: swinging the viewport
   // between tiny and huge forces the full-screen TUI to repaint the whole
   // transcript viewport (tens of KB a frame); 20 swings pass the MiB budget.
@@ -87,11 +121,14 @@ it('scrolls the native TUI transcript with the mouse wheel', async () => {
   }
   await new Promise(resolve => setTimeout(resolve, 3000));
 
+  const page = await openChat(workspaceName);
+  await page.click('[data-pane-mode]');
+  await checkWheel(page);
+}, 600_000);
+
+async function openChat(workspaceName: string) {
   const page = await env.browser.newPage({ viewport: { width: 1600, height: 1000 } });
   pages.push(page);
-
-  // Open the fabricated session like an owner would and switch the pane to
-  // the native Pi terminal; gate on painted transcript rows (the TUI boot).
   await page.goto(`${env.base}/app/fleet`);
   await page.getByRole('button', { name: workspaceName, exact: true }).first().click();
   await page.waitForSelector('[data-pane-view-trigger]', { timeout: 60_000 });
@@ -99,7 +136,10 @@ it('scrolls the native TUI transcript with the mouse wheel', async () => {
   await page.getByRole('option', { name: 'Sessions' }).click();
   await page.waitForSelector('[data-session-open]', { timeout: 60_000 });
   await page.click('[data-session-open]');
-  await page.click('[data-pane-mode]');
+  return page;
+}
+
+async function checkWheel(page: Page) {
   await page.waitForSelector('[data-pi-terminal]', { timeout: 60_000 });
   await page.waitForFunction(() => [...document.querySelectorAll('[data-pi-terminal] .xterm-rows > div')]
     .some(row => /MSG\d\d\d/.test(row.textContent ?? '')), undefined, { timeout: 180_000 })
@@ -155,4 +195,4 @@ it('scrolls the native TUI transcript with the mouse wheel', async () => {
 
   await page.close();
   pages.pop();
-}, 600_000);
+}
