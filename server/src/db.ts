@@ -244,10 +244,12 @@ function ensureRequestSchema(): void {
   }
 
   db!.exec(`
-    CREATE INDEX IF NOT EXISTS idx_requests_ts       ON requests(timestamp);
-    CREATE INDEX IF NOT EXISTS idx_requests_key      ON requests(api_key_id);
-    CREATE INDEX IF NOT EXISTS idx_requests_model    ON requests(model);
-    CREATE INDEX IF NOT EXISTS idx_requests_provider ON requests(provider);
+    CREATE INDEX IF NOT EXISTS idx_requests_ts        ON requests(timestamp);
+    CREATE INDEX IF NOT EXISTS idx_requests_key       ON requests(api_key_id);
+    CREATE INDEX IF NOT EXISTS idx_requests_key_ts    ON requests(api_key_id, timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_requests_status_ts ON requests(status, timestamp);
+    CREATE INDEX IF NOT EXISTS idx_requests_model     ON requests(model);
+    CREATE INDEX IF NOT EXISTS idx_requests_provider  ON requests(provider);
   `);
 }
 

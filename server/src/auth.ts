@@ -533,14 +533,72 @@ export function isProviderEnabledForKey(apiKeyId: string, provider: Provider): b
 }
 
 export function listKeys(): ApiKeyPublic[] {
-  const rows = getDb().prepare(`
+  const db = getDb();
+  const rows = db.prepare(`
     SELECT id, name, key_hash, key_prefix, created_at, last_used_at, enabled
     FROM api_keys
     WHERE id NOT LIKE '__ai_proxy_hub_%'
     ORDER BY created_at DESC
   `).all() as any[];
+  if (rows.length === 0) return [];
+
+  const activeProviders = getActiveProviders();
+  const providersByKey = new Map<string, Map<string, boolean>>();
+  for (const r of db.prepare(`
+    SELECT api_key_id AS apiKeyId, provider_id AS providerId, enabled
+    FROM api_key_providers
+  `).all() as Array<{ apiKeyId: string; providerId: string; enabled: number }>) {
+    let map = providersByKey.get(r.apiKeyId);
+    if (!map) { map = new Map(); providersByKey.set(r.apiKeyId, map); }
+    map.set(r.providerId, !!r.enabled);
+  }
+
+  const extraByKey = new Map<string, Map<string, boolean>>();
+  for (const r of db.prepare(`
+    SELECT api_key_id AS apiKeyId, provider_id AS providerId, enabled
+    FROM api_key_extra_providers
+  `).all() as Array<{ apiKeyId: string; providerId: string; enabled: number }>) {
+    let map = extraByKey.get(r.apiKeyId);
+    if (!map) { map = new Map(); extraByKey.set(r.apiKeyId, map); }
+    map.set(r.providerId, !!r.enabled);
+  }
+
+  const capsByKey = new Map<string, Map<string, boolean>>();
+  for (const r of db.prepare(`
+    SELECT api_key_id AS apiKeyId, capability, enabled
+    FROM api_key_capabilities
+  `).all() as Array<{ apiKeyId: string; capability: string; enabled: number }>) {
+    let map = capsByKey.get(r.apiKeyId);
+    if (!map) { map = new Map(); capsByKey.set(r.apiKeyId, map); }
+    map.set(r.capability, !!r.enabled);
+  }
+
   return rows.map((row) => {
-    const { keyHash: _keyHash, ...publicKey } = rowToKey(row);
-    return publicKey;
+    const id = String(row.id);
+    const pMap = providersByKey.get(id);
+    const providers: ProviderSwitches = {};
+    for (const provider of activeProviders) {
+      providers[provider] = pMap?.get(provider) ?? true;
+    }
+    const eMap = extraByKey.get(id);
+    const extraProviders = Object.fromEntries(
+      EXTRA_PROVIDERS.map((provider) => [provider, eMap?.get(provider) ?? true]),
+    ) as ExtraProviderSwitches;
+    const cMap = capsByKey.get(id);
+    const capabilities = Object.fromEntries(
+      API_KEY_CAPABILITIES.map((capability) => [capability, cMap?.get(capability) ?? false]),
+    ) as CapabilitySwitches;
+
+    return {
+      id,
+      name: String(row.name),
+      keyPrefix: String(row.key_prefix),
+      createdAt: Number(row.created_at),
+      lastUsedAt: typeof row.last_used_at === 'number' ? row.last_used_at : null,
+      enabled: !!row.enabled,
+      providers,
+      extraProviders,
+      capabilities,
+    };
   });
 }

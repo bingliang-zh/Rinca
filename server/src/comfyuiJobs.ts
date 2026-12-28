@@ -349,9 +349,9 @@ export async function getComfyUINativeHistory(apiKeyId: string, visiblePromptId?
     }
     return result;
   }
-  for (const row of rows) {
+  await Promise.all(rows.map(async (row) => {
     const visibleId = visiblePromptId ?? row.promptId ?? row.id;
-    if (!row.promptId) continue;
+    if (!row.promptId) return;
     try {
       const upstream = await requestJson(`/history/${encodeURIComponent(row.promptId)}`);
       const entry = isRecord(upstream) ? upstream[row.promptId] : undefined;
@@ -360,7 +360,7 @@ export async function getComfyUINativeHistory(apiKeyId: string, visiblePromptId?
       // A temporarily unavailable history endpoint is represented as absent;
       // the durable Hub job remains available through /api/comfyui/jobs.
     }
-  }
+  }));
   return result;
 }
 
@@ -381,8 +381,8 @@ export function getOwnedComfyUIOutput(
 ): ComfyUIOutputFile | null {
   const rows = getDb().prepare(`
     SELECT outputs FROM comfyui_jobs
-    WHERE api_key_id = ? AND status = 'completed'
-  `).all(apiKeyId) as Array<{ outputs: string }>;
+    WHERE api_key_id = ? AND status = 'completed' AND instr(outputs, ?) > 0
+  `).all(apiKeyId, filename) as Array<{ outputs: string }>;
   for (const row of rows) {
     const match = parseOutputs(row.outputs).find((file) => (
       file.filename === filename &&

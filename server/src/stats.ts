@@ -245,26 +245,99 @@ export interface ReasoningBreakdown extends SummaryRow {
   effort: string;
 }
 
-export function byModel(f: StatsFilter = {}): ModelBreakdown[] {
-  const w = buildWhere(f);
-  const grouped = new Map<string, { summary: SummaryRow; reasoning: Map<string, SummaryRow> }>();
-  for (const row of rawRows(w.sql, w.params)) {
-    const key = JSON.stringify([row.provider, row.model]);
-    const current = grouped.get(key) ?? { summary: { ...ZERO_SUMMARY }, reasoning: new Map<string, SummaryRow>() };
-    addSummary(current.summary, row);
-    const effort = reasoningEffortForRow(row);
-    const reasoningCurrent = current.reasoning.get(effort) ?? { ...ZERO_SUMMARY };
-    addSummary(reasoningCurrent, row);
-    current.reasoning.set(effort, reasoningCurrent);
+interface ModelGroupAcc {
+  provider: string | null;
+  model: string;
+  summary: SummaryRow;
+  reasoning: Map<string, SummaryRow>;
+}
+
+function accumulateModelRow(
+  grouped: Map<string, ModelGroupAcc>,
+  row: RawUsageRow,
+  costUsd: number,
+  effort: string,
+): void {
+  const key = `${row.provider ?? '\0'}\x01${row.model}`;
+  let current = grouped.get(key);
+  if (!current) {
+    current = { provider: row.provider, model: row.model, summary: { ...ZERO_SUMMARY }, reasoning: new Map<string, SummaryRow>() };
     grouped.set(key, current);
   }
-  return [...grouped.entries()].map(([key, row]) => ({
-    provider: (JSON.parse(key) as [string | null, string])[0],
-    model: (JSON.parse(key) as [string | null, string])[1],
-    ...row.summary,
-    pricing: getPricing((JSON.parse(key) as [string | null, string])[1], (JSON.parse(key) as [string | null, string])[0]),
-    reasoning: reasoningBreakdowns(row.reasoning),
-  }));
+  addSummaryWithCost(current.summary, row, costUsd);
+  let reasoningCurrent = current.reasoning.get(effort);
+  if (!reasoningCurrent) {
+    reasoningCurrent = { ...ZERO_SUMMARY };
+    current.reasoning.set(effort, reasoningCurrent);
+  }
+  addSummaryWithCost(reasoningCurrent, row, costUsd);
+}
+
+function finalizeModelGroups(grouped: Map<string, ModelGroupAcc>): ModelBreakdown[] {
+  const out: ModelBreakdown[] = [];
+  for (const row of grouped.values()) {
+    out.push({
+      provider: row.provider,
+      model: row.model,
+      ...row.summary,
+      pricing: getPricing(row.model, row.provider),
+      reasoning: reasoningBreakdowns(row.reasoning),
+    });
+  }
+  return out;
+}
+
+export function byModel(f: StatsFilter = {}): ModelBreakdown[] {
+  const w = buildWhere(f);
+  const grouped = new Map<string, ModelGroupAcc>();
+  for (const row of rawRows(w.sql, w.params)) {
+    const costUsd = rowCost(row);
+    const effort = reasoningEffortForRow(row);
+    accumulateModelRow(grouped, row, costUsd, effort);
+  }
+  return finalizeModelGroups(grouped);
+}
+
+/**
+ * Single-pass overview projection for GET /admin/api/stats.
+ * Replaces separate full-table scans for byModel(), summary(), and N per-key
+ * byModel({ apiKeyId }) calls with one read and one metadata/cost pass.
+ */
+export function adminOverviewStats(): {
+  models: ModelBreakdown[];
+  grandTotal: SummaryTotals;
+  modelsByKeyId: Map<string, ModelBreakdown[]>;
+} {
+  const w = buildWhere({});
+  const globalGrouped = new Map<string, ModelGroupAcc>();
+  const keyGrouped = new Map<string, Map<string, ModelGroupAcc>>();
+  const grandSummary: SummaryRow = { ...ZERO_SUMMARY };
+
+  for (const row of rawRows(w.sql, w.params)) {
+    const costUsd = rowCost(row);
+    const effort = reasoningEffortForRow(row);
+    addSummaryWithCost(grandSummary, row, costUsd);
+    accumulateModelRow(globalGrouped, row, costUsd, effort);
+    if (row.apiKeyId) {
+      let byKey = keyGrouped.get(row.apiKeyId);
+      if (!byKey) {
+        byKey = new Map<string, ModelGroupAcc>();
+        keyGrouped.set(row.apiKeyId, byKey);
+      }
+      accumulateModelRow(byKey, row, costUsd, effort);
+    }
+  }
+
+  const modelsByKeyId = new Map<string, ModelBreakdown[]>();
+  for (const [keyId, grouped] of keyGrouped.entries()) {
+    modelsByKeyId.set(keyId, finalizeModelGroups(grouped));
+  }
+
+  return {
+    models: finalizeModelGroups(globalGrouped),
+    grandTotal: { ...grandSummary, ...requestHealth({}) },
+    modelsByKeyId,
+  };
 }
 
 export interface DailyRow extends SummaryRow {
