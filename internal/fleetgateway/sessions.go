@@ -18,9 +18,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -52,10 +55,18 @@ type SessionCatalog interface {
 }
 
 type cachedSession struct {
-	modTime int64
-	size    int64
-	valid   bool
-	info    SessionInfo
+	modTime      int64
+	size         int64
+	lastActivity int64
+	headerLine   []byte
+	valid        bool
+	info         SessionInfo
+}
+
+type listFlight struct {
+	done     chan struct{}
+	sessions []SessionInfo
+	err      error
 }
 
 // PiSessions is the Pi-layout session catalog over the local disk, backed by
@@ -66,9 +77,10 @@ type PiSessions struct {
 	// trash runs the system trash command when it exists ("" disables it).
 	trash func(path string) error
 
-	mu      sync.Mutex
-	cache   map[string]cachedSession
-	onParse func(path string) // optional test hook invoked on disk parse
+	mu       sync.Mutex
+	cache    map[string]cachedSession
+	inFlight *listFlight
+	onParse  func(path string) // optional test hook invoked on disk parse
 }
 
 // NewPiSessions binds the catalog to one Pi agent directory
@@ -102,7 +114,42 @@ type sessionHeader struct {
 }
 
 // ListAll walks the session tree newest-first, the order Pi publishes.
+// Concurrent callers coalesce onto one in-flight scan so cold or burst reads
+// never parse the same transcripts redundantly.
 func (s *PiSessions) ListAll() ([]SessionInfo, error) {
+	s.mu.Lock()
+	if flight := s.inFlight; flight != nil {
+		s.mu.Unlock()
+		<-flight.done
+		if flight.err != nil {
+			return nil, flight.err
+		}
+		out := make([]SessionInfo, len(flight.sessions))
+		copy(out, flight.sessions)
+		return out, nil
+	}
+	flight := &listFlight{done: make(chan struct{})}
+	s.inFlight = flight
+	s.mu.Unlock()
+
+	sessions, err := s.listAllUncoalesced()
+
+	s.mu.Lock()
+	flight.sessions = sessions
+	flight.err = err
+	s.inFlight = nil
+	close(flight.done)
+	s.mu.Unlock()
+
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SessionInfo, len(sessions))
+	copy(out, sessions)
+	return out, nil
+}
+
+func (s *PiSessions) listAllUncoalesced() ([]SessionInfo, error) {
 	root := s.SessionsDir()
 	if root == "" {
 		return nil, nil
@@ -154,28 +201,84 @@ func (s *PiSessions) ListAll() ([]SessionInfo, error) {
 	onParse := s.onParse
 	s.mu.Unlock()
 
+	type missItem struct {
+		candidate candidate
+		prev      cachedSession
+		hasPrev   bool
+	}
 	nextCache := make(map[string]cachedSession, len(candidates))
 	sessions := make([]SessionInfo, 0, len(candidates))
+	var misses []missItem
 	for _, item := range candidates {
-		if cached, hit := prevCache[item.path]; hit && cached.modTime == item.modTime && cached.size == item.size {
-			nextCache[item.path] = cached
-			if cached.valid {
-				sessions = append(sessions, cached.info)
+		if cached, hit := prevCache[item.path]; hit {
+			if cached.modTime == item.modTime && cached.size == item.size {
+				nextCache[item.path] = cached
+				if cached.valid {
+					sessions = append(sessions, cached.info)
+				}
+				continue
 			}
+			misses = append(misses, missItem{candidate: item, prev: cached, hasPrev: true})
 			continue
 		}
-		if onParse != nil {
-			onParse(item.path)
+		misses = append(misses, missItem{candidate: item})
+	}
+
+	if len(misses) > 0 {
+		parsed := make([]cachedSession, len(misses))
+		parseOne := func(i int) {
+			miss := misses[i]
+			if onParse != nil {
+				onParse(miss.candidate.path)
+			}
+			if miss.hasPrev && miss.prev.valid && miss.candidate.size > miss.prev.size && miss.prev.size > 0 && len(miss.prev.headerLine) > 0 {
+				if updated, ok := readSessionInfoIncremental(miss.candidate.path, miss.prev); ok {
+					updated.modTime = miss.candidate.modTime
+					updated.size = miss.candidate.size
+					parsed[i] = updated
+					return
+				}
+			}
+			entry := readSessionInfoEntry(miss.candidate.path)
+			entry.modTime = miss.candidate.modTime
+			entry.size = miss.candidate.size
+			parsed[i] = entry
 		}
-		info, ok := readSessionInfo(item.path)
-		nextCache[item.path] = cachedSession{
-			modTime: item.modTime,
-			size:    item.size,
-			valid:   ok,
-			info:    info,
+		workers := runtime.GOMAXPROCS(0)
+		if workers < 1 {
+			workers = 1
 		}
-		if ok {
-			sessions = append(sessions, info)
+		if workers > len(misses) {
+			workers = len(misses)
+		}
+		if workers == 1 {
+			for i := range misses {
+				parseOne(i)
+			}
+		} else {
+			var nextIdx atomic.Int64
+			var wg sync.WaitGroup
+			wg.Add(workers)
+			for w := 0; w < workers; w++ {
+				go func() {
+					defer wg.Done()
+					for {
+						idx := int(nextIdx.Add(1) - 1)
+						if idx >= len(misses) {
+							return
+						}
+						parseOne(idx)
+					}
+				}()
+			}
+			wg.Wait()
+		}
+		for i, miss := range misses {
+			entry := parsed[i]
+			nextCache[miss.candidate.path] = entry
+			if entry.valid {
+				sessions = append(sessions, entry.info)
+			}
 		}
 	}
 
@@ -193,57 +296,120 @@ func (s *PiSessions) ListAll() ([]SessionInfo, error) {
 
 // sessionEntry is one transcript line: the header, a message, or metadata.
 type sessionEntry struct {
-	Type      string          `json:"type"`
-	Name      string          `json:"name"`
-	Message   json.RawMessage `json:"message"`
-	Timestamp any             `json:"timestamp"`
+	Type      string `json:"type"`
+	Name      string `json:"name"`
+	Timestamp any    `json:"timestamp"`
+	Message   struct {
+		Timestamp any `json:"timestamp"`
+	} `json:"message"`
+}
+
+var (
+	prefixMessage     = []byte(`{"type":"message",`)
+	suffixDoubleBrace = []byte(`}}`)
+	keyTimestamp      = []byte(`,"timestamp":`)
+	tokenMessage      = []byte(`"message"`)
+	tokenSessionInfo  = []byte(`"session_info"`)
+)
+
+// extractMessageFast handles standard compact Pi message lines without
+// json.Unmarshal over megabytes of tool output or base64 image payloads.
+// Because double quotes inside JSON strings are always escaped as \", an
+// unescaped ,"timestamp":<digits>(,|}) near the end of the line is a real
+// JSON property key.
+func extractMessageFast(line []byte) (stamp int64, hasStamp bool, matched bool) {
+	if !bytes.HasPrefix(line, prefixMessage) || !bytes.HasSuffix(line, suffixDoubleBrace) {
+		return 0, false, false
+	}
+	tailStart := len(line) - 512
+	if tailStart < 0 {
+		tailStart = 0
+	}
+	tail := line[tailStart : len(line)-2]
+	if idx := bytes.LastIndex(tail, keyTimestamp); idx >= 0 {
+		rest := tail[idx+len(keyTimestamp):]
+		end := 0
+		for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
+			end++
+		}
+		if end > 0 && end <= 20 && (end == len(rest) || rest[end] == ',' || rest[end] == '}') {
+			if n, err := strconv.ParseInt(string(rest[:end]), 10, 64); err == nil {
+				return n, true, true
+			}
+		}
+	}
+	return 0, false, false
+}
+
+func applyTranscriptLine(line []byte, session *SessionInfo, lastActivity *int64) {
+	if stamp, hasStamp, matched := extractMessageFast(line); matched {
+		session.MessageCount++
+		if hasStamp && stamp > *lastActivity {
+			*lastActivity = stamp
+		}
+		return
+	}
+	// Lines that contain neither "message" nor "session_info" cannot affect
+	// SessionInfo metadata (Name, MessageCount, or Modified).
+	if !bytes.Contains(line, tokenMessage) && !bytes.Contains(line, tokenSessionInfo) {
+		return
+	}
+	var entry sessionEntry
+	if json.Unmarshal(line, &entry) != nil {
+		return
+	}
+	if entry.Type == "session_info" {
+		session.Name = strings.TrimSpace(entry.Name)
+		return
+	}
+	if entry.Type != "message" {
+		return
+	}
+	session.MessageCount++
+	if stamp, ok := messageActivityTime(entry); ok && stamp > *lastActivity {
+		*lastActivity = stamp
+	}
 }
 
 // readSessionInfo reads one transcript's header and message count. Discovery
 // is bounded: a file whose header is not the first entry is not a session.
 func readSessionInfo(path string) (SessionInfo, bool) {
+	entry := readSessionInfoEntry(path)
+	return entry.info, entry.valid
+}
+
+func readSessionInfoEntry(path string) cachedSession {
 	file, err := os.Open(path)
 	if err != nil {
-		return SessionInfo{}, false
+		return cachedSession{}
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		return SessionInfo{}, false
+		return cachedSession{}
 	}
 	var header *sessionHeader
+	var headerLine []byte
 	session := SessionInfo{Path: path}
 	lastActivity := int64(0)
 	err = scanLines(file, func(line []byte) error {
-		var entry sessionEntry
-		if json.Unmarshal(line, &entry) != nil {
-			return nil
-		}
 		if header == nil {
 			var candidate sessionHeader
 			if json.Unmarshal(line, &candidate) != nil || candidate.Type != "session" || candidate.ID == "" {
 				return errStopScan
 			}
 			header = &candidate
+			headerLine = append([]byte(nil), line...)
 			return nil
 		}
-		if entry.Type == "session_info" {
-			session.Name = strings.TrimSpace(entry.Name)
-		}
-		if entry.Type != "message" {
-			return nil
-		}
-		session.MessageCount++
-		if stamp, ok := messageActivityTime(entry); ok && stamp > lastActivity {
-			lastActivity = stamp
-		}
+		applyTranscriptLine(line, &session, &lastActivity)
 		return nil
 	})
 	if err != nil && !errors.Is(err, errStopScan) {
-		return SessionInfo{}, false
+		return cachedSession{}
 	}
 	if header == nil {
-		return SessionInfo{}, false
+		return cachedSession{}
 	}
 	created, parseErr := time.Parse(time.RFC3339Nano, header.Timestamp)
 	session.ID = header.ID
@@ -262,19 +428,72 @@ func readSessionInfo(path string) (SessionInfo, bool) {
 	if session.Modified.IsZero() {
 		session.Modified = info.ModTime()
 	}
-	return session, true
+	return cachedSession{
+		lastActivity: lastActivity,
+		headerLine:   headerLine,
+		valid:        true,
+		info:         session,
+	}
+}
+
+// readSessionInfoIncremental scans only the bytes appended after prev.size when
+// the file's header line and previous line boundary are intact.
+func readSessionInfoIncremental(path string, prev cachedSession) (cachedSession, bool) {
+	file, err := os.Open(path)
+	if err != nil {
+		return cachedSession{}, false
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= prev.size {
+		return cachedSession{}, false
+	}
+	// Confirm the previous scan ended on a newline boundary.
+	var boundary [1]byte
+	if _, err := file.ReadAt(boundary[:], prev.size-1); err != nil || boundary[0] != '\n' {
+		return cachedSession{}, false
+	}
+	// Confirm the session header line has not been rewritten.
+	headerBuf := make([]byte, len(prev.headerLine)+2)
+	n, err := file.ReadAt(headerBuf, 0)
+	if (err != nil && !errors.Is(err, io.EOF)) || n < len(prev.headerLine) {
+		return cachedSession{}, false
+	}
+	firstLine := headerBuf[:n]
+	if nl := bytes.IndexByte(firstLine, '\n'); nl >= 0 {
+		firstLine = firstLine[:nl]
+	}
+	if !bytes.Equal(bytes.TrimSpace(firstLine), prev.headerLine) {
+		return cachedSession{}, false
+	}
+	if _, err := file.Seek(prev.size, io.SeekStart); err != nil {
+		return cachedSession{}, false
+	}
+	session := prev.info
+	lastActivity := prev.lastActivity
+	err = scanLines(file, func(line []byte) error {
+		applyTranscriptLine(line, &session, &lastActivity)
+		return nil
+	})
+	if err != nil {
+		return cachedSession{}, false
+	}
+	if lastActivity > 0 {
+		session.Modified = time.UnixMilli(lastActivity)
+	}
+	return cachedSession{
+		lastActivity: lastActivity,
+		headerLine:   prev.headerLine,
+		valid:        true,
+		info:         session,
+	}, true
 }
 
 // messageActivityTime mirrors Pi's activity clock: a numeric message timestamp,
 // else the entry's own numeric timestamp.
 func messageActivityTime(entry sessionEntry) (int64, bool) {
-	var message struct {
-		Timestamp any `json:"timestamp"`
-	}
-	if json.Unmarshal(entry.Message, &message) == nil {
-		if stamp, ok := numericStamp(message.Timestamp); ok {
-			return stamp, true
-		}
+	if stamp, ok := numericStamp(entry.Message.Timestamp); ok {
+		return stamp, true
 	}
 	return numericStamp(entry.Timestamp)
 }
