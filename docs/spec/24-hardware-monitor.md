@@ -87,6 +87,7 @@ ComfyUI-specific concepts from leaking back into Hardware Monitor.
 ## Hardware Control Panel
 
 The Admin route remains `/admin/hardware`, with Realtime and History views.
+Device card headers reserve the same height with or without the service-settings gear.
 Cards and list rows show the service-settings gear only for targets reporting a
 service panel. The browser refreshes service state with Realtime telemetry and
 after each service action; it does not run a separate polling clock.
