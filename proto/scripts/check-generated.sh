@@ -50,5 +50,6 @@ if ! diff -r -q gen "$scratch/gen"; then
   exit 1
 fi
 
-# The agents must still build and pass their own contract tests.
-( cd .. && go build ./... && go vet ./... && go test ./... )
+# The Go binaries and packages must still build and vet against the generated contracts.
+# Full Go unit tests run separately in Unit: Go.
+( cd .. && go build ./... && go vet ./... )

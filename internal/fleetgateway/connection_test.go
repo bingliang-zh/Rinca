@@ -142,12 +142,12 @@ func (h *fakeHub) serve(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
 		h.authority = append(h.authority, r.Header.Get("Authorization"))
 		h.upgrades++
-		if len(h.staged) > 1 {
-			h.staged = h.staged[1:]
-		}
 		stage := hubStage{}
 		if len(h.staged) > 0 {
 			stage = h.staged[0]
+			if len(h.staged) > 1 {
+				h.staged = h.staged[1:]
+			}
 		}
 		h.mu.Unlock()
 		if stage.upgradeCode != 0 {
@@ -172,12 +172,6 @@ func (h *fakeHub) accept(r *http.Request, w http.ResponseWriter, stage hubStage)
 	h.mu.Lock()
 	h.sockets = append(h.sockets, socket)
 	h.mu.Unlock()
-	if stage.hangUpAfter > 0 {
-		timer := time.AfterFunc(stage.hangUpAfter, func() {
-			_ = socket.Close(websocket.StatusTryAgainLater, "hub rotating")
-		})
-		defer timer.Stop()
-	}
 	// The HTTP handler returns once the upgrade completes and the
 	// request context dies with it; the socket lifetime is the test's.
 	go h.serveSocket(context.WithoutCancel(r.Context()), socket, stage)
@@ -194,6 +188,12 @@ func (h *fakeHub) serveSocket(ctx context.Context, socket *websocket.Conn, stage
 		// tailnet node may be gone before any later HTTP 401 could arrive.
 		_ = socket.Close(websocket.StatusPolicyViolation, "Unauthorized")
 		return
+	}
+	if stage.hangUpAfter > 0 {
+		timer := time.AfterFunc(stage.hangUpAfter, func() {
+			_ = socket.Close(websocket.StatusTryAgainLater, "hub rotating")
+		})
+		defer timer.Stop()
 	}
 	idle := time.AfterFunc(2*time.Minute, func() {
 		_ = socket.Close(websocket.StatusTryAgainLater, "test socket idle")
