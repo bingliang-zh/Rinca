@@ -69,3 +69,17 @@ export const UnifiedMemory = {
   play: () => captureInRunner('[role="dialog"]', 'unified-budget'),
 };
 export const HardwarePage = { tags: ['!test'], render: () => <MockAdminEngineDevice manual={dedicated} /> };
+
+export const MixedDeviceHeaders = {
+  tags: ['test'],
+  render: () => {
+    const target = previewTarget(probes.basalt, false, Date.now());
+    return <main className={hardwareStyles.root}>
+      <div data-device-headers style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 360px)', gap: 12, padding: 16, width: 'max-content' }}>
+        <InferenceDeviceCard target={target} headStatus={<ServiceControls panel={dedicated} onToggle={async () => {}} />} />
+        <InferenceDeviceCard target={{ ...target, id: 'secondary', label: 'Secondary' }} />
+      </div>
+    </main>;
+  },
+  play: () => captureInRunner('[data-device-headers]', 'with-and-without-settings'),
+};

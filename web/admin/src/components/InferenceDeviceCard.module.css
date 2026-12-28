@@ -24,7 +24,8 @@
 .surface .device-head { padding: 14px; border-bottom: 1px solid var(--border); }
 .surface .device-head-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .surface .device-head-id :global(.hardware-state-dot) { flex-shrink: 0; margin: 0 2px; }
-.surface .device-head-status { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+/* Match the small settings button (1.25rem icon + 5px padding per side) even when empty. */
+.surface .device-head-status { display: flex; align-items: center; gap: 6px; flex-shrink: 0; min-height: calc(1.25rem + 10px); }
 .surface .device-name { font-size: var(--font-ui); min-width: 0; }
 .surface .device-sensors { padding: 14px; display: grid; gap: 10px; }
 .surface .device-activity { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
