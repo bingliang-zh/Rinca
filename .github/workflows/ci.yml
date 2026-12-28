@@ -95,10 +95,14 @@ jobs:
           - name: storybook
             suites: 'Storybook pixel regression;Storybook browser regression;Admin browser regression'
             timeout: 45
-          # Deploy and device E2E use the same local images on this runner.
-          - name: deploy
-            label: deploy + device e2e
-            suites: 'Deployment: engine installer;Deployment: scripts;Deployment: network mode;Device E2E: engine;Device E2E: fleet'
+          # Deploy and device E2E split into parallel engine / fleet shards.
+          - name: deploy-engine
+            label: deploy + engine e2e
+            suites: 'Device E2E: engine'
+            timeout: 90
+          - name: deploy-fleet
+            label: deploy + fleet e2e
+            suites: 'Deployment: engine installer;Deployment: scripts;Deployment: network mode;Device E2E: fleet'
             timeout: 90
     name: test (${{ matrix.shard.label || matrix.shard.name }})
     timeout-minutes: ${{ matrix.shard.timeout }}
@@ -117,7 +121,7 @@ jobs:
           cache: pnpm
       # Leave room for the peak during the Docker builds, not just the test run.
       - name: Free disk before building the deployment lab
-        if: ${{ matrix.shard.name == 'deploy' }}
+        if: ${{ startsWith(matrix.shard.name, 'deploy-') }}
         run: |
           df -h / /var/lib/docker
           if (( $(df -Pk /var/lib/docker | awk 'NR==2 {print $4}') < 30 * 1024 * 1024 )); then
@@ -155,16 +159,16 @@ jobs:
       # isolated tailnet suite requires both tags to exist in the Docker
       # daemon; a Dockerfile base layer does not create a local image tag.
       - name: Pull deployment lab runtime images
-        if: ${{ matrix.shard.name == 'deploy' }}
+        if: ${{ startsWith(matrix.shard.name, 'deploy-') }}
         run: |
           docker pull headscale/headscale:0.29.7
           docker pull node:22-bookworm
       # Load the results into Docker for the isolated labs. Only trusted main
       # runs populate the cache; a missing cache always permits a cold build.
       - uses: docker/setup-buildx-action@v3
-        if: ${{ matrix.shard.name == 'deploy' }}
+        if: ${{ startsWith(matrix.shard.name, 'deploy-') }}
       - name: Build compat-lab Hub
-        if: ${{ matrix.shard.name == 'deploy' }}
+        if: ${{ startsWith(matrix.shard.name, 'deploy-') }}
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -172,9 +176,9 @@ jobs:
           tags: compat-lab-hub:runtime
           load: true
           cache-from: type=gha,scope=compat-lab-hub
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=compat-lab-hub,mode=max,ignore-error=true' || '' }}
+          cache-to: ${{ github.ref == 'refs/heads/main' && matrix.shard.name == 'deploy-fleet' && 'type=gha,scope=compat-lab-hub,mode=max,ignore-error=true' || '' }}
       - name: Build Engine fixture
-        if: ${{ matrix.shard.name == 'deploy' }}
+        if: ${{ matrix.shard.name == 'deploy-engine' }}
         uses: docker/build-push-action@v6
         with:
           context: deploy/tests/fixtures/compat-lab
@@ -184,7 +188,7 @@ jobs:
           cache-from: type=gha,scope=compat-lab-device
           cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=compat-lab-device,mode=max,ignore-error=true' || '' }}
       - name: Build Fleet fixture
-        if: ${{ matrix.shard.name == 'deploy' }}
+        if: ${{ matrix.shard.name == 'deploy-fleet' }}
         uses: docker/build-push-action@v6
         with:
           context: deploy/tests/fixtures/compat-lab
@@ -194,7 +198,7 @@ jobs:
           cache-from: type=gha,scope=compat-lab-fleet-device
           cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=compat-lab-fleet-device,mode=max,ignore-error=true' || '' }}
       - name: Reclaim deploy runner disk
-        if: ${{ matrix.shard.name == 'deploy' }}
+        if: ${{ startsWith(matrix.shard.name, 'deploy-') }}
         run: |
           df -h / /var/lib/docker
           if (( $(df -Pk /var/lib/docker | awk 'NR==2 {print $4}') < 30 * 1024 * 1024 )); then
@@ -203,7 +207,7 @@ jobs:
             df -h / /var/lib/docker
           fi
       - name: Extract the compiled server and Fleet Gateway from the tested runtime
-        if: ${{ matrix.shard.name == 'deploy' }}
+        if: ${{ startsWith(matrix.shard.name, 'deploy-') }}
         run: |
           bundle=$(mktemp -d "$RUNNER_TEMP/fleet-bin.XXXXXXXX")
           cid=$(docker create compat-lab-hub:runtime)
@@ -214,10 +218,10 @@ jobs:
           docker cp "$cid:/app/fleet-gateway-binaries/." "$bundle/"
           echo "COMPAT_LAB_GATEWAY_BIN_DIR=$bundle" >> "$GITHUB_ENV"
       - name: Share the tested runtime with native onboarding
-        if: ${{ matrix.shard.name == 'deploy' && github.event_name != 'pull_request' }}
+        if: ${{ matrix.shard.name == 'deploy-fleet' && github.event_name != 'pull_request' }}
         run: docker save compat-lab-hub:runtime | gzip -1 > "$RUNNER_TEMP/irl-hub.tar.gz"
       - uses: actions/upload-artifact@v4
-        if: ${{ matrix.shard.name == 'deploy' && github.event_name != 'pull_request' }}
+        if: ${{ matrix.shard.name == 'deploy-fleet' && github.event_name != 'pull_request' }}
         with:
           name: tested-hub-runtime
           path: ${{ runner.temp }}/irl-hub.tar.gz
