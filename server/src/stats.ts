@@ -1,4 +1,4 @@
-import { getDb } from './db';
+import { getDb, getRequestsLogGeneration } from './db';
 import { calcCost, getPricing, MODEL_PRICING } from './auth';
 import type { RequestMetadata } from './requestMetadata';
 import { computeRequestMetrics, type RequestMetrics } from './requestMetrics';
@@ -298,16 +298,40 @@ export function byModel(f: StatsFilter = {}): ModelBreakdown[] {
   return finalizeModelGroups(grouped);
 }
 
-/**
- * Single-pass overview projection for GET /admin/api/stats.
- * Replaces separate full-table scans for byModel(), summary(), and N per-key
- * byModel({ apiKeyId }) calls with one read and one metadata/cost pass.
- */
-export function adminOverviewStats(): {
+interface AdminOverviewResult {
   models: ModelBreakdown[];
   grandTotal: SummaryTotals;
   modelsByKeyId: Map<string, ModelBreakdown[]>;
-} {
+}
+
+let adminOverviewCache: {
+  db: ReturnType<typeof getDb>;
+  generation: number;
+  count: number;
+  maxId: number;
+  result: AdminOverviewResult;
+} | null = null;
+
+/**
+ * Single-pass overview projection for GET /admin/api/stats.
+ * Replaces separate full-table scans for byModel(), summary(), and N per-key
+ * byModel({ apiKeyId }) calls with one read and one metadata/cost pass, and
+ * caches the result across polls while the requests table is unchanged.
+ */
+export function adminOverviewStats(): AdminOverviewResult {
+  const db = getDb();
+  const generation = getRequestsLogGeneration();
+  const sig = db.prepare('SELECT COUNT(*) AS count, COALESCE(MAX(id), 0) AS maxId FROM requests').get() as { count: number; maxId: number };
+  if (
+    adminOverviewCache
+    && adminOverviewCache.db === db
+    && adminOverviewCache.generation === generation
+    && adminOverviewCache.count === sig.count
+    && adminOverviewCache.maxId === sig.maxId
+  ) {
+    return adminOverviewCache.result;
+  }
+
   const w = buildWhere({});
   const globalGrouped = new Map<string, ModelGroupAcc>();
   const keyGrouped = new Map<string, Map<string, ModelGroupAcc>>();
@@ -333,11 +357,13 @@ export function adminOverviewStats(): {
     modelsByKeyId.set(keyId, finalizeModelGroups(grouped));
   }
 
-  return {
+  const result: AdminOverviewResult = {
     models: finalizeModelGroups(globalGrouped),
     grandTotal: { ...grandSummary, ...requestHealth({}) },
     modelsByKeyId,
   };
+  adminOverviewCache = { db, generation, count: sig.count, maxId: sig.maxId, result };
+  return result;
 }
 
 export interface DailyRow extends SummaryRow {

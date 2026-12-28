@@ -969,6 +969,12 @@ const INSERT_SQL = `
      @endTsMs, @firstTokenTsMs, @lastTokenTsMs)
 `;
 
+let requestsLogGeneration = 0;
+
+export function getRequestsLogGeneration(): number {
+  return requestsLogGeneration;
+}
+
 export function logRequest(row: RequestRow): void {
   try {
     const metadata = row.metadata ? JSON.stringify(row.metadata) : null;
@@ -997,6 +1003,7 @@ export function logRequest(row: RequestRow): void {
       firstTokenTsMs: row.firstTokenTsMs ?? null,
       lastTokenTsMs: row.lastTokenTsMs ?? null,
     });
+    requestsLogGeneration += 1;
     if (row.provider === 'deepseek' && row.model && !Object.hasOwn(DEEPSEEK_OFFICIAL_PRICING, row.model)
       && row.status >= 200 && row.status < 300 && !row.error
       && [row.inputTokens, row.outputTokens, row.cacheReadTokens, row.cacheWriteTokens].some(value => value != null && value > 0)) {
