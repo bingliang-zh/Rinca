@@ -19,7 +19,7 @@ enrollment_token="${TOKEN:-}"
 unset TOKEN
 
 gateway_dir="$HOME/.hub-fleet-gateway"
-launchd_label='com.ai-proxy-hub.fleet-gateway'
+launchd_label='com.rinca.fleet-gateway'
 systemd_unit='hub-fleet-gateway.service'
 hub_url=''
 # Set once the release is verified and installed: this platform's Gateway program

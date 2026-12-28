@@ -44,7 +44,9 @@ export function registerFleetWebSocketUpgrade(server: HttpServer): void {
   });
 
   function accept(client: WebSocket, auth: { kind: 'fleet' | 'engine'; deviceId: string; ownerId: string }, token: string): void {
+    const connectedAt = Date.now();
     let alive = true;
+    let terminatedByHeartbeat = false;
     const device = attachDeviceConnection(auth, token, message => {
       if (client.readyState !== client.OPEN) throw Error('Device disconnected');
       client.send(message);
@@ -53,15 +55,23 @@ export function registerFleetWebSocketUpgrade(server: HttpServer): void {
     client.on('error', error => console.error('[hub] Fleet WebSocket error:', error instanceof Error ? error.message : error));
     client.on('pong', () => { alive = true; });
     const heartbeat = setInterval(() => {
-      if (!alive) { client.terminate(); return; }
+      if (!alive) {
+        terminatedByHeartbeat = true;
+        console.warn(`[hub] Fleet WebSocket heartbeat timeout: device=${auth.deviceId} kind=${auth.kind} afterMs=${Date.now() - connectedAt}`);
+        client.terminate();
+        return;
+      }
       alive = false;
       client.ping();
     }, HEARTBEAT_INTERVAL_MS);
     heartbeat.unref();
-    client.on('close', () => {
+    client.on('close', (code) => {
       activeClients.delete(client);
       clearInterval(heartbeat);
       device.detach();
+      if (!terminatedByHeartbeat && code !== 1000 && code !== 1001) {
+        console.warn(`[hub] Fleet WebSocket closed: device=${auth.deviceId} kind=${auth.kind} code=${code} afterMs=${Date.now() - connectedAt}`);
+      }
     });
     client.on('message', data => device.receive(data.toString()));
   }

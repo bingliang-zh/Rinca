@@ -11,12 +11,16 @@
 package fleetgateway
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -47,17 +51,34 @@ type SessionCatalog interface {
 	Delete(sessionPath string) error
 }
 
-// PiSessions is the Pi-layout session catalog over the local disk.
+type cachedSession struct {
+	modTime int64
+	size    int64
+	valid   bool
+	info    SessionInfo
+}
+
+// PiSessions is the Pi-layout session catalog over the local disk, backed by
+// an incremental (mtime, size) in-memory cache so ListAll and FindByID never
+// re-read unchanged transcripts.
 type PiSessions struct {
 	agentDir string
 	// trash runs the system trash command when it exists ("" disables it).
 	trash func(path string) error
+
+	mu      sync.Mutex
+	cache   map[string]cachedSession
+	onParse func(path string) // optional test hook invoked on disk parse
 }
 
 // NewPiSessions binds the catalog to one Pi agent directory
 // (PI_CODING_AGENT_DIR or ~/.pi/agent).
 func NewPiSessions(agentDir string) *PiSessions {
-	return &PiSessions{agentDir: agentDir, trash: runTrashCommand}
+	return &PiSessions{
+		agentDir: agentDir,
+		trash:    runTrashCommand,
+		cache:    map[string]cachedSession{},
+	}
 }
 
 // SessionsDir is `<agent dir>/sessions`.
@@ -93,12 +114,18 @@ func (s *PiSessions) ListAll() ([]SessionInfo, error) {
 		}
 		return nil, err
 	}
-	var candidates []string
+	type candidate struct {
+		path    string
+		modTime int64
+		size    int64
+	}
+	var candidates []candidate
 	for _, entry := range entries {
 		if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
 			continue
 		}
-		files, err := os.ReadDir(filepath.Join(root, entry.Name()))
+		dirPath := filepath.Join(root, entry.Name())
+		files, err := os.ReadDir(dirPath)
 		if err != nil {
 			continue
 		}
@@ -106,16 +133,55 @@ func (s *PiSessions) ListAll() ([]SessionInfo, error) {
 			if file.IsDir() || !strings.HasSuffix(file.Name(), ".jsonl") {
 				continue
 			}
-			candidates = append(candidates, filepath.Join(root, entry.Name(), file.Name()))
+			fullPath := filepath.Join(dirPath, file.Name())
+			stat, err := os.Stat(fullPath)
+			if err != nil || !stat.Mode().IsRegular() {
+				continue
+			}
+			candidates = append(candidates, candidate{
+				path:    fullPath,
+				modTime: stat.ModTime().UnixNano(),
+				size:    stat.Size(),
+			})
 		}
 	}
+
+	s.mu.Lock()
+	prevCache := make(map[string]cachedSession, len(s.cache))
+	for k, v := range s.cache {
+		prevCache[k] = v
+	}
+	onParse := s.onParse
+	s.mu.Unlock()
+
+	nextCache := make(map[string]cachedSession, len(candidates))
 	sessions := make([]SessionInfo, 0, len(candidates))
-	for _, path := range candidates {
-		info, ok := readSessionInfo(path)
+	for _, item := range candidates {
+		if cached, hit := prevCache[item.path]; hit && cached.modTime == item.modTime && cached.size == item.size {
+			nextCache[item.path] = cached
+			if cached.valid {
+				sessions = append(sessions, cached.info)
+			}
+			continue
+		}
+		if onParse != nil {
+			onParse(item.path)
+		}
+		info, ok := readSessionInfo(item.path)
+		nextCache[item.path] = cachedSession{
+			modTime: item.modTime,
+			size:    item.size,
+			valid:   ok,
+			info:    info,
+		}
 		if ok {
 			sessions = append(sessions, info)
 		}
 	}
+
+	s.mu.Lock()
+	s.cache = nextCache
+	s.mu.Unlock()
 	sort.SliceStable(sessions, func(i, j int) bool {
 		if !sessions[i].Modified.Equal(sessions[j].Modified) {
 			return sessions[i].Modified.After(sessions[j].Modified)
@@ -230,44 +296,38 @@ func numericStamp(value any) (int64, bool) {
 var errStopScan = errors.New("stop")
 
 // scanLines feeds each non-empty line to visit until the file ends or visit
-// returns errStopScan.
+// returns errStopScan, streaming without per-line slice re-copying or line
+// length limits.
 func scanLines(file *os.File, visit func(line []byte) error) error {
-	buffer := make([]byte, 0, 64*1024)
-	chunk := make([]byte, 64*1024)
+	reader := bufio.NewReaderSize(file, 64*1024)
+	var overflow bytes.Buffer
 	for {
-		read, err := file.Read(chunk)
-		if read > 0 {
-			buffer = append(buffer, chunk[:read]...)
-			for {
-				newline := indexOf(buffer, '\n')
-				if newline < 0 {
-					break
-				}
-				line := append([]byte{}, buffer[:newline]...)
-				buffer = append([]byte{}, buffer[newline+1:]...)
-				if len(strings.TrimSpace(string(line))) > 0 {
-					if err := visit(line); err != nil {
-						return err
-					}
-				}
+		fragment, err := reader.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			overflow.Write(fragment)
+			continue
+		}
+		var line []byte
+		if overflow.Len() > 0 {
+			overflow.Write(fragment)
+			line = overflow.Bytes()
+		} else {
+			line = fragment
+		}
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 {
+			if visitErr := visit(trimmed); visitErr != nil {
+				return visitErr
 			}
 		}
+		overflow.Reset()
 		if err != nil {
-			if len(strings.TrimSpace(string(buffer))) > 0 {
-				return visit(buffer)
+			if errors.Is(err, io.EOF) {
+				return nil
 			}
-			return nil
+			return err
 		}
 	}
-}
-
-func indexOf(values []byte, needle byte) int {
-	for index, value := range values {
-		if value == needle {
-			return index
-		}
-	}
-	return -1
 }
 
 // Delete resolves the session file and removes it the way Pi does: the system
@@ -279,12 +339,20 @@ func (s *PiSessions) Delete(sessionPath string) error {
 	}
 	if s.trash != nil {
 		if err := s.trash(sessionPath); err == nil {
+			s.mu.Lock()
+			delete(s.cache, sessionPath)
+			s.mu.Unlock()
 			return nil
 		}
 	}
 	err := os.Remove(sessionPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		err = nil
+	}
+	if err == nil {
+		s.mu.Lock()
+		delete(s.cache, sessionPath)
+		s.mu.Unlock()
 	}
 	return err
 }

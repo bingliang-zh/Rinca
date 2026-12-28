@@ -42,9 +42,9 @@ to the originating Hub before returning. To restart it:
 
 ```sh
 # macOS
-launchctl kickstart -k gui/$(id -u)/com.ai-proxy-hub.fleet-gateway
+launchctl kickstart -k gui/$(id -u)/com.rinca.fleet-gateway
 # Linux
-systemctl --user restart com.ai-proxy-hub.fleet-gateway
+systemctl --user restart hub-fleet-gateway.service
 ```
 
 The Gateway connects to every Hub over the standard WebSocket device

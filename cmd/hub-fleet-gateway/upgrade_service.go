@@ -31,7 +31,7 @@ func managedUpgradeService(state *State) upgradeService {
 		status = []string{"systemctl", "--user", "is-active", "hub-fleet-gateway.service"}
 		running = func(out string) bool { return strings.TrimSpace(out) == "active" }
 	case "darwin":
-		const label = "com.ai-proxy-hub.fleet-gateway"
+		const label = "com.rinca.fleet-gateway"
 		plist := filepath.Join(home, "Library", "LaunchAgents", label+".plist")
 		if !upgradeServiceFile(plist) {
 			return upgradeService{}

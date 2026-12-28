@@ -28,6 +28,7 @@ export function createFleetPiRpc(send: (message: string) => void) {
   function request(op: string, params: object, subscription?: string): Promise<unknown> {
     if (closed || pending.size >= 32) return Promise.reject(notForwarded());
     const id = randomUUID();
+    const timeoutMs = subscription || op === 'sessions.create' ? 45_000 : 15_000;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id);
@@ -37,8 +38,9 @@ export function createFleetPiRpc(send: (message: string) => void) {
           if (lateSubscriptions.size >= 128) lateSubscriptions.delete(lateSubscriptions.keys().next().value!);
           lateSubscriptions.set(id, subscription);
         }
+        console.warn(`[hub] Fleet RPC timeout: op=${op} timeoutMs=${timeoutMs}`);
         reject(new Error('Device timeout'));
-      }, subscription || op === 'sessions.create' ? 45_000 : 15_000);
+      }, timeoutMs);
       pending.set(id, { resolve, reject, timer });
       try { send(JSON.stringify({ v: 1, type: 'request', id, op, params })); }
       catch { clearTimeout(timer); pending.delete(id); reject(notForwarded()); }

@@ -43,6 +43,12 @@ const (
 	writeTimeout = 10 * time.Second
 	// maxDiscoveryBytes bounds the discovery reply body.
 	maxDiscoveryBytes = 8 * 1024
+	// defaultStableAfter is how long a live Hub connection must stay up before
+	// a subsequent disconnect resets the Fibonacci reconnect schedule back to 1s.
+	defaultStableAfter = 30 * time.Second
+	// maxConcurrentOps bounds simultaneous in-flight Hub requests per connection
+	// (aligned with the Hub RPC limit) so conn.Read never blocks on slow ops.
+	maxConcurrentOps = 32
 )
 
 // DeviceTokenPattern is the credential shape the Hub issues for both a device
@@ -103,6 +109,8 @@ type Connection struct {
 	Log func(string)
 	// OnConnect observes an accepted device connection after revision publication.
 	OnConnect func()
+	// StableAfter overrides defaultStableAfter for focused tests.
+	StableAfter time.Duration
 
 	ops       *Ops
 	closeOnce sync.Once
@@ -147,25 +155,42 @@ func (c *Connection) Close() {
 	})
 }
 
+func (c *Connection) stableAfter() time.Duration {
+	if c.StableAfter > 0 {
+		return c.StableAfter
+	}
+	return defaultStableAfter
+}
+
 // Serve keeps this pairing's device connection alive until ctx ends or the Hub
 // authoritatively retires the credential.
 func (c *Connection) Serve(ctx context.Context, deviceToken string) error {
 	schedule := newBackoff()
 	for {
-		err := c.runOnce(ctx, deviceToken)
+		connectedAt, err := c.runOnceTimed(ctx, deviceToken)
 		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 			return contextOr(ctx, err)
 		}
 		if errors.Is(err, errCredentialRetired) {
 			return err
 		}
+		if !connectedAt.IsZero() && time.Since(connectedAt) >= c.stableAfter() {
+			schedule = newBackoff()
+		}
+		delay := schedule.next()
 		if err != nil {
-			c.log(fmt.Sprintf("hub connection failed: %v", err))
+			if !connectedAt.IsZero() {
+				c.log(fmt.Sprintf("hub connection failed after %s (reconnecting in %s): %v",
+					time.Since(connectedAt).Round(time.Millisecond), delay.Round(time.Millisecond), err))
+			} else {
+				c.log(fmt.Sprintf("hub connection failed (reconnecting in %s): %v",
+					delay.Round(time.Millisecond), err))
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(schedule.next()):
+		case <-time.After(delay):
 		}
 	}
 }
@@ -195,19 +220,30 @@ func (c *Connection) Publish(op string, fields map[string]any) {
 	c.send(payload)
 }
 
-// send writes one frame under the connection's send budget.
+// send writes one frame on the currently active connection under its send budget.
 func (c *Connection) send(payload []byte) bool {
+	return c.sendOn(nil, payload)
+}
+
+// sendOn writes one frame under the connection's send budget. When target is
+// non-nil, the write only proceeds if target is still the active socket so a
+// slow op from a previous connection never writes onto a replacement socket.
+func (c *Connection) sendOn(target *websocket.Conn, payload []byte) bool {
 	if len(payload) == 0 {
 		return false
 	}
 	c.mu.Lock()
 	socket := c.socket
-	if socket == nil || c.queued+len(payload) > maxSendQueuedBytes {
+	if socket == nil || (target != nil && socket != target) {
+		c.mu.Unlock()
+		return false
+	}
+	if c.queued+len(payload) > maxSendQueuedBytes {
 		queued := c.queued
 		c.mu.Unlock()
-		if queued > maxSendQueuedBytes {
-			c.drop()
-		}
+		c.log(fmt.Sprintf("hub %s send queue overflow (%d + %d bytes > %d); dropping socket",
+			strings.TrimRight(c.HubURL, "/"), queued, len(payload), maxSendQueuedBytes))
+		c.dropSocket(socket, "send queue overflow")
 		return false
 	}
 	c.queued += len(payload)
@@ -220,29 +256,37 @@ func (c *Connection) send(payload []byte) bool {
 	call, cancel := context.WithTimeout(context.Background(), writeTimeout)
 	defer cancel()
 	if err := socket.Write(call, websocket.MessageText, payload); err != nil {
-		c.drop()
+		c.log(fmt.Sprintf("hub %s write failed (%d bytes): %v; dropping socket",
+			strings.TrimRight(c.HubURL, "/"), len(payload), err))
+		c.dropSocket(socket, "write failed")
 		return false
 	}
 	return true
 }
 
-// drop forces a reconnect when output outruns the peer.
-func (c *Connection) drop() {
-	c.mu.Lock()
-	socket := c.socket
-	c.mu.Unlock()
-	if socket != nil {
-		_ = socket.Close(websocket.StatusTryAgainLater, "send queue overflow")
+// dropSocket forces a reconnect when output outruns the peer or a write fails,
+// closing only the specific socket that failed.
+func (c *Connection) dropSocket(target *websocket.Conn, reason string) {
+	if target == nil {
+		return
 	}
+	_ = target.Close(websocket.StatusTryAgainLater, reason)
 }
 
-// runOnce performs one discovery + connect + serve cycle.
+// runOnce performs one discovery + connect + serve cycle. It returns the time
+// the connection became live (zero if it never completed handshake/revision)
+// alongside the terminal error.
 func (c *Connection) runOnce(ctx context.Context, deviceToken string) error {
+	_, err := c.runOnceTimed(ctx, deviceToken)
+	return err
+}
+
+func (c *Connection) runOnceTimed(ctx context.Context, deviceToken string) (connectedAt time.Time, err error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	if !ValidDeviceToken(deviceToken) {
-		return errors.New("no device credential for this Hub; run hub-fleet-gateway enroll first")
+		return time.Time{}, errors.New("no device credential for this Hub; run hub-fleet-gateway enroll first")
 	}
 	hubURL := strings.TrimRight(c.HubURL, "/")
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -255,22 +299,22 @@ func (c *Connection) runOnce(ctx context.Context, deviceToken string) error {
 	}
 	discovery, err := DiscoverTransports(ctx, client, hubURL, deviceToken)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	if discovery.ProtocolVersion != ProtocolVersion {
-		return fmt.Errorf("%w: hub reports %d; upgrade the agent and re-enroll", errProtocolMismatch, discovery.ProtocolVersion)
+		return time.Time{}, fmt.Errorf("%w: hub reports %d; upgrade the agent and re-enroll", errProtocolMismatch, discovery.ProtocolVersion)
 	}
 	if !containsString(discovery.Transports, "websocket") {
-		return errors.New("hub advertises no WebSocket device transport")
+		return time.Time{}, errors.New("hub advertises no WebSocket device transport")
 	}
 	if c.Protocol != "" && c.Protocol != "websocket" {
 		// A stale config from a retired transport fails honestly instead of
 		// pretending to speak it.
-		return fmt.Errorf("selected %s transport unavailable", strings.ToUpper(c.Protocol))
+		return time.Time{}, fmt.Errorf("selected %s transport unavailable", strings.ToUpper(c.Protocol))
 	}
 	websocketURL, err := ConnectURL(hubURL)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	dialCtx, cancelDial := context.WithTimeout(ctx, dialTimeout)
 	conn, response, err := websocket.Dial(dialCtx, websocketURL, &websocket.DialOptions{
@@ -284,9 +328,9 @@ func (c *Connection) runOnce(ctx context.Context, deviceToken string) error {
 	}
 	if err != nil {
 		if response != nil && response.StatusCode == http.StatusUnauthorized {
-			return fmt.Errorf("%w: %s", errCredentialRetired, hubURL)
+			return time.Time{}, fmt.Errorf("%w: %s", errCredentialRetired, hubURL)
 		}
-		return fmt.Errorf("connect %s: %w", websocketURL, err)
+		return time.Time{}, fmt.Errorf("connect %s: %w", websocketURL, err)
 	}
 	sessionCtx, cancelSession := context.WithCancel(ctx)
 	defer cancelSession()
@@ -305,33 +349,50 @@ func (c *Connection) runOnce(ctx context.Context, deviceToken string) error {
 		c.ops.ReleaseScope(scope)
 		_ = conn.Close(websocket.StatusNormalClosure, "gateway reconnecting")
 	}()
-	if !c.send(mustMarshal(EventFrame("gateway.revision", map[string]any{"revision": c.reportedRevision()}))) {
-		return errors.New("hub rejected the revision event")
+	if !c.sendOn(conn, mustMarshal(EventFrame("gateway.revision", map[string]any{"revision": c.reportedRevision()}))) {
+		return time.Time{}, errors.New("hub rejected the revision event")
 	}
+	connectedAt = time.Now()
 	c.log("hub connected")
 	if c.OnConnect != nil {
 		c.OnConnect()
+	}
+	// Dispatch each request off the read loop with a bounded concurrency cap so
+	// slow disk/worker operations can never starve WebSocket Ping/Pong control
+	// frames or head-of-line block unrelated sessions.
+	sem := make(chan struct{}, maxConcurrentOps)
+	sendReply := func(frame map[string]any) bool {
+		return c.sendOn(conn, mustMarshal(frame))
 	}
 	for {
 		_, raw, err := conn.Read(sessionCtx)
 		if err != nil {
 			if sessionCtx.Err() != nil {
-				return sessionCtx.Err()
+				return connectedAt, sessionCtx.Err()
 			}
 			if isHubUnauthorizedClosure(err) {
 				// The Hub confirmed the credential is gone by closing the live
 				// connection; the node may already be off the tailnet, so a
 				// later 401 is not guaranteed to arrive.
-				return fmt.Errorf("%w: the Hub closed this device connection as unauthorized", errCredentialRetired)
+				return connectedAt, fmt.Errorf("%w: the Hub closed this device connection as unauthorized", errCredentialRetired)
 			}
-			return fmt.Errorf("read from %s: %w", hubURL, err)
+			return connectedAt, fmt.Errorf("read from %s: %w", hubURL, err)
 		}
 		if len(raw) > MaxFrameBytes {
-			return errors.New("hub frame exceeded the transport limit")
+			return connectedAt, errors.New("hub frame exceeded the transport limit")
 		}
-		c.ops.Handle(raw, scope, func(frame map[string]any) bool {
-			return c.send(mustMarshal(frame))
-		})
+		frame := append([]byte(nil), raw...)
+		select {
+		case sem <- struct{}{}:
+			go func() {
+				defer func() { <-sem }()
+				c.ops.Handle(frame, scope, sendReply)
+			}()
+		default:
+			if req, decErr := DecodeRequest(frame); decErr == nil {
+				go sendReply(FailureFrame(req.ID, CodeUnavailable, "Device busy"))
+			}
+		}
 	}
 }
 

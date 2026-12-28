@@ -53,3 +53,22 @@ it('preserves the ordered terminal replay boundary from the gateway', async () =
   expect(event).toHaveBeenCalledExactlyOnceWith(boundary);
   rpc.close();
 });
+
+it('logs bounded timeout diagnostics without leaking session parameters', async () => {
+  vi.useFakeTimers();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const rpc = createFleetPiRpc(() => {});
+    const pending = rpc.promptSession('secret-session-id', 'top-secret-prompt-text');
+    const rejection = expect(pending).rejects.toThrow('Device timeout');
+    vi.advanceTimersByTime(15_000);
+    await rejection;
+    expect(warn).toHaveBeenCalledWith('[hub] Fleet RPC timeout: op=session.prompt timeoutMs=15000');
+    const logged = warn.mock.calls.flat().join(' ');
+    expect(logged).not.toContain('secret-session-id');
+    expect(logged).not.toContain('top-secret-prompt-text');
+  } finally {
+    warn.mockRestore();
+    vi.useRealTimers();
+  }
+});
