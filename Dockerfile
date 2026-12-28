@@ -6,12 +6,15 @@ COPY cmd/hub-fleet-gateway ./cmd/hub-fleet-gateway
 COPY internal ./internal
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     set -eu; mkdir -p /fleet-gateway-binaries; \
+    pids=""; \
     for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64 windows/amd64; do \
       os=${target%/*}; arch=${target#*/}; suffix=; \
       if [ "$os" = windows ]; then suffix=.exe; fi; \
-      CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags='-s -w' \
-        -o "/fleet-gateway-binaries/hub-fleet-gateway-$os-$arch$suffix" ./cmd/hub-fleet-gateway; \
-    done
+      (CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags='-s -w' \
+        -o "/fleet-gateway-binaries/hub-fleet-gateway-$os-$arch$suffix" ./cmd/hub-fleet-gateway) & \
+      pids="$pids $!"; \
+    done; \
+    for pid in $pids; do wait "$pid"; done
 
 FROM node:22-slim AS build
 
