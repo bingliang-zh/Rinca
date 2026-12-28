@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "services": [
+    {
+      "id": "strata",
+      "name": "Strata NemoChonk 95B (Windows)",
+      "isLlm": true,
+      "endpoint": "http://127.0.0.1:47831",
+      "commands": {
+        "start": "echo Managed by Strata Desktop & exit /b 1",
+        "stop": "echo Managed by Strata Desktop & exit /b 1",
+        "status": "powershell.exe -NoProfile -NonInteractive -Command \"try { $m=Invoke-RestMethod http://127.0.0.1:47831/v1/models -TimeoutSec 5; if ($m.data.id -contains 'nemochonk-compact') {exit 0}; exit 3 } catch { exit 1 }\""
+      }
+    }
+  ]
+}
