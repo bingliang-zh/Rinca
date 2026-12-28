@@ -18,7 +18,7 @@ type Hub struct {
 
 type App struct {
 	Class, Title string
-	Square       bool
+	Icon         Sprite
 	Status       func() []Hub
 	Reconnect    func()
 	Serve        func(context.Context) error
@@ -92,25 +92,8 @@ const (
 
 func text(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
 
-// A high-contrast connection ring remains legible on light and dark taskbars.
-func ringIcon(instance uintptr, color uint32, square bool) uintptr {
-	var mask [32]byte
-	var pixels [16 * 16]uint32
-	for i := range pixels {
-		x, y := 2*(i%16)-15, 2*(i/16)-15
-		r := x*x + y*y
-		if square {
-			r = max(x*x, y*y)
-		}
-		switch {
-		case r > 225:
-			mask[i/8] |= 0x80 >> (i % 8)
-		case r < 36 || r > 180:
-			pixels[i] = 0xff172235
-		default:
-			pixels[i] = color
-		}
-	}
+func makeIcon(instance uintptr, color uint32, sprite Sprite) uintptr {
+	mask, pixels := sprite.bitmap(color)
 	h, _, _ := user32.NewProc("CreateIcon").Call(instance, 16, 16, 1, 32, uintptr(unsafe.Pointer(&mask)), uintptr(unsafe.Pointer(&pixels)))
 	return h
 }
@@ -132,7 +115,7 @@ func (t *tray) run() error {
 	defer user32.NewProc("DestroyWindow").Call(hwnd)
 	t.icon = iconData{size: uint32(unsafe.Sizeof(t.icon)), hwnd: hwnd, id: 1, flags: 7, callback: trayEvent}
 	for i, color := range []uint32{0xff9ca3af, 0xfffbbf24, 0xff34d399} {
-		t.icons[i] = ringIcon(instance, color, t.Square)
+		t.icons[i] = makeIcon(instance, color, t.Icon)
 		if t.icons[i] != 0 {
 			defer user32.NewProc("DestroyIcon").Call(t.icons[i])
 		} else {

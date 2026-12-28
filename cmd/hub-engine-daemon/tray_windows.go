@@ -23,7 +23,7 @@ func init() {
 		log.SetOutput(file)
 		status := &engineStatus{dials: make(map[string]*engineDial)}
 		err = wintray.Run(wintray.App{
-			Class: "RincaEngineTray", Title: "Rinca Engine", Square: true,
+			Class: "RincaEngineTray", Title: "Rinca Engine", Icon: wintray.Engine,
 			Status: status.snapshot, Reconnect: status.reconnect,
 			Serve: func(ctx context.Context) error { return serve(context.WithValue(ctx, observerKey{}, status)) },
 		})

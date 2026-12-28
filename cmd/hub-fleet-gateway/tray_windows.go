@@ -33,7 +33,7 @@ func trayMain(_ []string) error {
 		return err
 	}
 	err = wintray.Run(wintray.App{
-		Class: "RincaGatewayTray", Title: "Rinca Gateway", Serve: g.Serve,
+		Class: "RincaGatewayTray", Title: "Rinca Gateway", Icon: wintray.Fleet, Serve: g.Serve,
 		Status: func() []wintray.Hub {
 			g.mu.Lock()
 			defer g.mu.Unlock()
