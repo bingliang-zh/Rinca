@@ -100,7 +100,9 @@ unexpected Gateway crashes and residual processes remains to be designed.
 
 Fleet and terminal Pi (including over SSH) resume the same persisted session
 as native Pi would. After an external turn, an idle worker refreshes open
-Chat views and resumes before accepting a new turn. Pi owns the active path:
+Chat views and resumes before accepting a new turn. External title updates
+(`session_info` only) refresh the session name without resuming extensions
+or moving an unsaved tree selection. Pi owns the active path:
 `/tree` stays in the same file; `/fork` creates a separate session. Unsaved
 navigation and simultaneous writers are not synchronized. Do not interrupt
 an active turn or start a new one on stale context if resume fails. When a

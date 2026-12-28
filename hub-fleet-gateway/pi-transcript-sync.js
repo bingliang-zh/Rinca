@@ -34,7 +34,22 @@ function createTranscriptSync(runtime, pi, cwd) {
     if (runtime.session !== session || session.sessionFile !== file) throw Error('Pi session changed');
     if (busy()) return;
     // Local turns (including unsaved /tree navigation) need no resume.
-    if (entries.some(entry => !session.sessionManager.getEntry(entry.id))) {
+    const manager = session.sessionManager;
+    const external = entries.filter(entry => !manager.getEntry(entry.id));
+    if (external.length && external.every(entry => entry.type === 'session_info')) {
+      // Reload Pi's title index without firing session_start(resume). Only let
+      // the leaf advance when the new titles extend the current selection.
+      const leaf = manager.getLeafId();
+      let tip = leaf;
+      for (const entry of external) {
+        if (entry.parentId === tip) tip = entry.id;
+      }
+      manager.setSessionFile(file);
+      if (manager.getLeafId() !== tip) {
+        if (tip === null) manager.resetLeaf();
+        else manager.branch(tip);
+      }
+    } else if (external.length) {
       const result = await runtime.switchSession(file, { cwdOverride: cwd });
       if (result.cancelled) throw Error('Pi cancelled resume');
     }
