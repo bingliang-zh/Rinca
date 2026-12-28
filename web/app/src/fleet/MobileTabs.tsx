@@ -84,9 +84,10 @@ export default function MobileTabs({ panes, activeId, label, select, reorder }: 
     const current: TabPress = { id, button: target, pointerId: event.pointerId,
       x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, active: false };
     press.current = current;
-    target.setPointerCapture(event.pointerId);
     timer.current = setTimeout(() => {
+      if (press.current !== current) return;
       current.active = true; suppressClick.current = true;
+      try { target.setPointerCapture(event.pointerId); } catch { /* pointer ended or browser claimed pan */ }
       frame.current = requestAnimationFrame(tick);
     }, 350);
   };
@@ -95,7 +96,8 @@ export default function MobileTabs({ panes, activeId, label, select, reorder }: 
     if (!current || current.pointerId !== event.pointerId) return;
     current.x = event.clientX; current.y = event.clientY;
     if (!current.active && Math.hypot(current.x - current.startX, current.y - current.startY) > 8) {
-      if (timer.current) clearTimeout(timer.current); suppressClick.current = true;
+      suppressClick.current = true;
+      clear();
     }
   };
   const finish = (event: ReactPointerEvent<HTMLElement>, commit: boolean) => {

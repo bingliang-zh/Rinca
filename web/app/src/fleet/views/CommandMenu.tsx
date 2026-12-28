@@ -1,14 +1,17 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import useCoarsePointer from '../useCoarsePointer';
 import styles from '../styles/chatRich.module.css';
+import dialogStyles from '../styles/piLocalDialog.module.css';
 
 /* Secondary command choices reuse the slash-command palette, including its
    keyboard model. The menu owns focus so Arrow keys work after a command
    response replaces the composer's draft with a chooser. */
 export type CommandMenuOption = { id: string; title: string; description?: string; onSelect: () => void };
 
-type CommandMenuProps = { items: CommandMenuOption[]; label: string; onClose: () => void };
+type CommandMenuProps = { items: CommandMenuOption[]; label: string; cancelLabel?: string; onClose: () => void };
 
-export default function CommandMenu({ items, label, onClose }: CommandMenuProps) {
+export default function CommandMenu({ items, label, cancelLabel = 'Cancel', onClose }: CommandMenuProps) {
+  const coarse = useCoarsePointer();
   const id = useId(), listRef = useRef<HTMLDivElement | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const [index, setIndex] = useState(0);
@@ -45,5 +48,10 @@ export default function CommandMenu({ items, label, onClose }: CommandMenuProps)
       className={styles.cmd} tabIndex={-1} onClick={() => item.onSelect()}>
       <code>{item.title}</code>{item.description && <span>{item.description}</span>}
     </div>)}
+    {coarse && <div className={dialogStyles.touchControls} data-touch-controls>
+      <div className={dialogStyles.touchStrip}>
+        <button type="button" className={`${dialogStyles.touchKey} ${dialogStyles.touchKeyFull}`} onClick={onClose}>{cancelLabel}</button>
+      </div>
+    </div>}
   </div>;
 }

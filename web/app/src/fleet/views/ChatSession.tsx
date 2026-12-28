@@ -260,7 +260,7 @@ export default function ChatPane({ paneId, session, runtime, mode, disabled = fa
     : dialog
       ? <PiLocalDialog key={dialog.id} prompt={dialog} respond={replyToDialog} error={dialogError} />
       : mode === 'rich' && menu
-        ? <CommandMenu {...menu} onClose={closeMenu} />
+        ? <CommandMenu {...menu} cancelLabel={t('common.cancel')} onClose={closeMenu} />
         : null;
   return <div data-chat-area ref={area} className={styles.chatArea} onKeyDownCapture={event => {
     if (mode !== 'rich' || dialog || !menu || event.nativeEvent.isComposing || event.key !== 'Escape') return;

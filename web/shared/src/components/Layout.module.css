@@ -1,9 +1,9 @@
-.layout { display: flex; height: 100vh; overflow: hidden; }.sidebar {
+.layout { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }.sidebar {
   width: 220px; flex-shrink: 0;
   background: var(--panel);
   border-right: 1px solid var(--border);
   display: flex; flex-direction: column;
-  position: sticky; top: 0; height: 100vh;
+  position: sticky; top: 0; height: 100vh; height: 100dvh;
   transition: width 0.18s ease;
 }.layout.collapsed .sidebar { width: 56px; }.brand {
   flex-shrink: 0;
@@ -118,16 +118,16 @@
   font-size: 16px; line-height: 1; cursor: pointer;
   align-items: center; justify-content: center;
   font-family: var(--mono);
-}.topbarBurger:hover { border-color: var(--border-hi); }@media (max-width: 768px) {.layout.mobile { display: block; height: auto; min-height: 100vh; overflow: visible; }.layout.mobile .sidebar {
+}.topbarBurger:hover { border-color: var(--border-hi); }@media (max-width: 768px) {.layout.mobile { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }.layout.mobile .sidebar {
     position: fixed; top: 0; left: 0; bottom: 0;
-    width: 240px; height: 100vh;
+    width: 240px; height: auto;
     transform: translateX(-100%);
     transition: transform 0.2s ease;
     z-index: 200;
   }.layout.mobile.mobileOpen .sidebar { transform: translateX(0); }.layout.mobile .sidebarBackdrop {
     position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6);
     z-index: 150;
-  }.layout.mobile .content { width: 100%; height: 100vh; }.topbarBurger { display: inline-flex; }.topbarTag { display: none; }.topbarModeTag { display: inline-flex; }.topbar {
+  }.layout.mobile .content { width: 100%; flex: 1; min-height: 0; height: 100%; }.topbarBurger { display: inline-flex; }.topbarTag { display: none; }.topbarModeTag { display: inline-flex; }.topbar {
     padding: 8px 12px;
     flex-wrap: wrap; gap: 8px;
   }.topbarTitle { gap: 8px; flex: 1 1 auto; min-width: 0; }.topbarTitle h1 { font-size: var(--font-title); letter-spacing: 0.12em; overflow: hidden; text-overflow: ellipsis; }

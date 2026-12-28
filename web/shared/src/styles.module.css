@@ -49,6 +49,7 @@
   font-family: var(--sans);
   font-size: var(--font-body); line-height: var(--lh-body);
   min-height: 100vh;
+  min-height: 100dvh;
   -webkit-font-smoothing: antialiased;
 }:global(button) { font-family: inherit; }:global(::selection) { background: var(--accent); color: var(--on-accent); }:global(form) {
   background: var(--panel); padding: 18px;

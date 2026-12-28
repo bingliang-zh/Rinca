@@ -4,3 +4,42 @@
 .panel [aria-disabled='true'] { cursor: default; }
 .waiting { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; padding: 2px 4px; color: var(--muted); background: var(--panel); pointer-events: none; }
 .componentText { max-height: min(26vh, 200px); overflow: auto; margin: 0 0 8px; white-space: pre; }
+.touchControls { margin: 8px -8px -8px; border-top: 1px solid var(--border); background: var(--panel-hi); }
+.touchStrip { display: flex; align-items: stretch; overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.touchStrip::-webkit-scrollbar { display: none; }
+.touchKey {
+  flex: 0 0 auto;
+  height: 32px;
+  min-width: 38px;
+  padding: 0 12px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  cursor: pointer;
+}
+.touchKey:active:not(:disabled) { background: var(--selection); }
+.touchKey:disabled { opacity: 0.45; cursor: default; }
+.touchKeyPrimary { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.touchKeyActive { background: var(--selection); color: var(--accent); }
+.touchKeyFull { flex: 1 1 auto; border-right: 0; color: var(--text-dim); }
+.touchInputRow { display: flex; align-items: stretch; border-bottom: 1px solid var(--border); background: var(--bg); }
+.touchInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  margin: 0 !important;
+  padding: 0 10px;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.touchInputSubmit { border-right: 0; border-left: 1px solid var(--border); color: var(--accent); font-weight: 700; }

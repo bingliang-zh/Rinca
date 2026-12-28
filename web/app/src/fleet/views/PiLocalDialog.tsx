@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PiDialog } from '../../harness/api';
 import { useT } from '../../i18n/i18n';
+import useCoarsePointer from '../useCoarsePointer';
 import styles from '../styles/piLocalDialog.module.css';
 
 export default function PiLocalDialog({ prompt, respond, error }: { prompt: PiDialog; respond: (value: string | boolean | null) => Promise<void>; error?: boolean }) {
   const t = useT();
+  const coarse = useCoarsePointer();
   const [index, setIndex] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
@@ -37,6 +39,11 @@ export default function PiLocalDialog({ prompt, respond, error }: { prompt: PiDi
         onMouseEnter={() => { if (!waiting) setIndex(i); }}
         onClick={() => commit(prompt.kind === 'confirm' ? i === 0 : option)}>{i === index ? '❯ ' : '  '}{option}</div>)}</div>}
     {(prompt.kind === 'input' || prompt.kind === 'editor') && <p>{t('fleet.pi_dialog_use_tui')}</p>}
+    {coarse && <div className={styles.touchControls} data-touch-controls>
+      <div className={styles.touchStrip}>
+        <button type="button" className={`${styles.touchKey} ${styles.touchKeyFull}`} disabled={waiting} onClick={() => commit(null)}>{t('common.cancel')}</button>
+      </div>
+    </div>}
     {waiting && <span role="status" className={styles.waiting}>{t('common.waiting')}</span>}
     {error && <span role="alert">{t('fleet.pi_dialog_failed')}</span>}
   </div>;

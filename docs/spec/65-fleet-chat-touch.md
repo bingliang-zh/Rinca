@@ -41,6 +41,23 @@ Boundaries:
   renders the existing `PiLocalDialog` / `PiComponentDialog` as an
   overlay above the terminal. Options are tapped, not arrowed. A failed
   response keeps the dialog open with the existing error text.
+- On coarse-pointer devices (`pointer: coarse`), every Pi dialog or
+  component prompt works without a hardware keyboard:
+  - Option-list dialogs (`PiLocalDialog`, `CommandMenu`, and
+    `PiComponentDialog` with `options`) keep direct tap selection and
+    add a Cancel (`Escape`) button.
+  - Raw-text `PiComponentDialog` prompts (no `options`, non-auth — e.g.
+    `/model`, `/thinking`, `/settings`, `/tree`, `/session`, and custom
+    extension TUI components) render a thin single-row horizontally
+    scrollable terminal accessory strip (`32px` height) with Confirm
+    (`Enter`), Up (`ArrowUp`), Down (`ArrowDown`), Cancel (`Escape`),
+    Input toggle, `Tab`, Left (`ArrowLeft`), Right (`ArrowRight`), and
+    Backspace (`Del`).
+  - Toggling Input reveals a single-line borderless text input right
+    above the strip (submitting `query:` for search components or
+    `text:` for generic components).
+  - Fine-pointer devices do not render these touch controls and keep
+    their existing keyboard-only minimal surface.
 - The terminal stays the transcript of record: Pi no longer renders the
   selector inside the terminal once `ui.enable` is active, and the pane
   must not block terminal input while a dialog is open.

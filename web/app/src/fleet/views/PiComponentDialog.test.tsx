@@ -5,7 +5,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { LangProvider } from '../../i18n/i18n';
 import PiComponentDialog from './PiComponentDialog';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  delete (globalThis as { __fleetCoarsePointer?: unknown }).__fleetCoarsePointer;
+});
 
 it('operates a native thinking prompt by keyboard without adding form controls', async () => {
   const respond = vi.fn().mockResolvedValue(undefined);
@@ -83,4 +86,40 @@ it('does not replay queued navigation after a stale response fails', async () =>
   ui.rerender(view('other-client'));
   reject(new Error('stale'));
   await waitFor(() => expect(respond).toHaveBeenCalledTimes(1));
+});
+
+it('renders universal touch controls on coarse pointers for any raw Pi component', async () => {
+  (globalThis as { __fleetCoarsePointer?: unknown }).__fleetCoarsePointer = true;
+  const respond = vi.fn().mockResolvedValue(undefined);
+  const prompt = { componentId: 'tree', kind: 'component' as const, title: 'Pi interaction', lines: ['Session tree', '❯ root', '  child'] };
+  const view = (id: string) => <LangProvider><PiComponentDialog prompt={{ ...prompt, id }} respond={respond} error={false} /></LangProvider>;
+  const ui = render(view('1'));
+  fireEvent.click(ui.getByRole('button', { name: 'Move down' }));
+  expect(respond).toHaveBeenLastCalledWith('key:ArrowDown');
+  ui.rerender(view('2'));
+  await waitFor(() => expect(ui.queryByRole('status')).toBeNull());
+  fireEvent.click(ui.getByRole('button', { name: 'Confirm' }));
+  expect(respond).toHaveBeenLastCalledWith('key:Enter');
+  ui.rerender(view('3'));
+  await waitFor(() => expect(ui.queryByRole('status')).toBeNull());
+  fireEvent.click(ui.getByRole('button', { name: 'Input' }));
+  fireEvent.change(ui.getByPlaceholderText('Type text to send…'), { target: { value: 'hello' } });
+  fireEvent.click(ui.getByRole('button', { name: 'Send' }));
+  expect(respond).toHaveBeenLastCalledWith('text:hello');
+  ui.rerender(view('4'));
+  await waitFor(() => expect(ui.queryByRole('status')).toBeNull());
+  fireEvent.click(ui.getByRole('button', { name: 'Cancel' }));
+  expect(respond).toHaveBeenLastCalledWith(null);
+});
+
+it('toggles the touch filter input for searchable components', async () => {
+  (globalThis as { __fleetCoarsePointer?: unknown }).__fleetCoarsePointer = true;
+  const respond = vi.fn().mockResolvedValue(undefined);
+  const prompt = { id: 'm1', componentId: 'models', kind: 'component' as const, title: 'Choose a model', lines: ['> ', '❯ claude', '  gpt-5'], search: { query: '', canChangeScope: true } };
+  const ui = render(<LangProvider><PiComponentDialog prompt={prompt} respond={respond} error={false} /></LangProvider>);
+  fireEvent.click(ui.getByRole('button', { name: 'Input' }));
+  const input = ui.getByPlaceholderText('Filter…');
+  fireEvent.change(input, { target: { value: 'gpt' } });
+  fireEvent.click(ui.getByRole('button', { name: 'Apply' }));
+  expect(respond).toHaveBeenCalledExactlyOnceWith('query:gpt');
 });

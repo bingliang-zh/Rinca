@@ -324,6 +324,9 @@
   background:var(--panel);
   border-top:1px solid var(--border-hi);
   overflow-x:auto;
+  overscroll-behavior-x:contain;
+  touch-action:pan-x;
+  -webkit-overflow-scrolling:touch;
   scrollbar-width:none;
 }
 .mobileTabs {
@@ -412,7 +415,7 @@ button.controlButton:focus-visible, .divider:focus-visible {
 .overflowPortal { display: contents; }
 .paneHeaderPanel {
   position:fixed; z-index:1000; display:flex; align-items:center; flex-wrap:wrap; gap:6px;
-  width:max-content; min-width:0; max-width:min(300px, calc(100vw - 16px)); max-height:calc(100vh - 16px); overflow:auto;
+  width:max-content; min-width:0; max-width:min(300px, calc(100vw - 16px)); max-height:calc(100dvh - 16px); overflow:auto;
   padding:8px; box-sizing:border-box; background:var(--panel); color:var(--dim);
   border:1px solid var(--border-hi); border-radius:4px; box-shadow:0 4px 12px #0003;
 }
@@ -472,7 +475,7 @@ button.controlButton:focus-visible, .divider:focus-visible {
 .mobileTabs .tabLabel { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 :global(.ws).tipPortal { display:contents; }
 .paneFloatingTip { position:fixed; z-index:1800; pointer-events:none; width:max-content;
-  max-width:min(280px, calc(100vw - 16px)); max-height:calc(100vh - 16px); overflow:hidden;
+  max-width:min(280px, calc(100vw - 16px)); max-height:calc(100dvh - 16px); overflow:hidden;
   padding:4px 6px; border:1px solid var(--border-hi); border-radius:4px;
   background:var(--panel-hi); color:var(--text); font:11px/1.4 var(--sans); overflow-wrap:anywhere; }
 

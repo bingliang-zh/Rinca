@@ -71,12 +71,16 @@ literal CSS class. The component owns `PageBody.module.css` and exposes
   Wide screens must stay reasonable (distribute via flex-grow / grid tracks, do not
   center a fixed-width block).
 - Height chains must be deterministic: `height: 100%` children only resolve when
-  every ancestor has a determinate height. The mobile layout therefore enforces
-  `.content { height: 100vh }`.
+  every ancestor has a determinate height. The shell uses dynamic viewport height
+  (`height: 100vh; height: 100dvh; overflow: hidden`) on `.layout` (including
+  `.layout.mobile`) so mobile browser chrome never pushes the sidebar footer or
+  bottom chat composer off-screen, and `.layout.mobile .content` fills it via
+  `flex: 1; min-height: 0; height: 100%` while `.layout.mobile .sidebar` pins to
+  `top: 0; bottom: 0; height: auto`.
 - `min-height: 100vh` on a flex ancestor makes percent heights indefinite and
   collapses flex children to content height — never use it instead of `height`.
-- The viewport height exists exactly once, at `.layout { height: 100vh; overflow: hidden }`;
-  components never claim `100vh` themselves.
+- The viewport height exists exactly once, at `.layout { height: 100vh; height: 100dvh; overflow: hidden }`;
+  components never claim `100vh`/`100dvh` themselves.
 
 ## 3. Responsive rules
 
