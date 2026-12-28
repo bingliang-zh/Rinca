@@ -253,15 +253,23 @@ if (devProxyEnabled) {
 } else {
   const appDir   = path.join(__dirname, '..', '..', 'public', 'app');
   const adminDir = path.join(__dirname, '..', '..', 'public', 'admin');
-  app.use(paths.app._index, express.static(appDir));
-  app.get(paths.app._index,          (_req, res) => res.sendFile(path.join(appDir, 'index.html')));
-  app.get(paths.app.wildcardSplat,   (_req, res) => res.sendFile(path.join(appDir, 'index.html')));
+  const hashedAssetCache = (scope: 'public' | 'private') => (res: Response, filePath: string) => {
+    const normalized = filePath.split(path.sep).join('/');
+    if (normalized.includes('/assets/')) {
+      res.setHeader('Cache-Control', `${scope}, max-age=31536000, immutable`);
+    } else {
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+  };
+  app.use(paths.app._index, express.static(appDir, { setHeaders: hashedAssetCache('public') }));
+  app.get(paths.app._index,          (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(appDir, 'index.html')); });
+  app.get(paths.app.wildcardSplat,   (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(appDir, 'index.html')); });
 
   // /admin: gate every request (HTML, JS, CSS, images) on a valid session.
   // Unauthenticated visitors get bounced to the server-rendered login form
   // before they can even download the admin bundle.
-  app.use(paths.admin.page._index, requireAdminSession, express.static(adminDir, { index: 'index.html' }));
-  app.get(paths.admin.page.wildcardSplat, requireAdminSession, (_req, res) => res.sendFile(path.join(adminDir, 'index.html')));
+  app.use(paths.admin.page._index, requireAdminSession, express.static(adminDir, { index: 'index.html', setHeaders: hashedAssetCache('private') }));
+  app.get(paths.admin.page.wildcardSplat, requireAdminSession, (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(adminDir, 'index.html')); });
 }
 
 // Rate-limit keying: prefer the API key prefix (so authenticated traffic is
