@@ -15,8 +15,7 @@
     # launches the unchanged Pi worker sidecar through it; the Gateway program
     # itself needs no Node runtime and no node_modules. Gateway state is the Go
     # gateway's own home directory, `%USERPROFILE%\.hub-fleet-gateway`, and the
-    # Gateway runs as an interactive-user scheduled task at logon through a hidden
-    # launcher, so no console window appears and closing one cannot stop it. The
+    # Gateway runs as a native tray application at this user's logon. The
     # task stores no login password.
     if (!$env:USERPROFILE -or ![IO.Path]::IsPathRooted($env:USERPROFILE) -or $env:OS -ne 'Windows_NT') { throw 'Native Windows is required.' }
     $root = Join-Path $env:USERPROFILE '.hub-fleet-gateway'
@@ -113,28 +112,19 @@ if ($existing) {
 }
 Remove-Item -LiteralPath '__LAUNCHER__' -Force -ErrorAction SilentlyContinue
 '@
-    # The hidden launcher starts the Gateway with no window, waits for it to exit,
-    # and propagates its exit code, so the task keeps Running state and
-    # restart-on-failure semantics (spec 61).
+    # Track the GUI process directly so a failure reaches Task Scheduler.
     $registerTaskScript = @'
 $ErrorActionPreference = 'Stop'
-$launcherLines = @(
-  'param([Parameter(Mandatory=$true)][string]$Program)',
-  '$ErrorActionPreference = ''Stop''',
-  '$gateway = Start-Process -FilePath $Program -ArgumentList ''run'' -WindowStyle Hidden -Wait -PassThru',
-  'exit $gateway.ExitCode'
-)
-Set-Content -LiteralPath '__LAUNCHER__' -Encoding ASCII -Value $launcherLines
-$shell = Join-Path (Join-Path $env:SystemRoot 'System32') 'WindowsPowerShell\v1.0\powershell.exe'
-$action = New-ScheduledTaskAction -Execute $shell -Argument '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "__LAUNCHER__" "__PROGRAM__"' -WorkingDirectory '__ROOT__'
-$trigger = New-ScheduledTaskTrigger -AtLogOn
+$action = New-ScheduledTaskAction -Execute '__PROGRAM__' -WorkingDirectory '__ROOT__'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
 $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -Hidden
 $existing = Get-ScheduledTask -TaskName '__TASK__' -ErrorAction SilentlyContinue
 if ($existing -and $existing.State -eq 'Running') { Stop-ScheduledTask -TaskName '__TASK__' }
 $null = Register-ScheduledTask -TaskName '__TASK__' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force
 Start-ScheduledTask -TaskName '__TASK__'
+Remove-Item -LiteralPath '__LAUNCHER__' -Force -ErrorAction SilentlyContinue
 '@
     # Verifies the downloaded release and installs it: the archive digest and size
     # the manifest publishes, then every member digest inside it, then the whole
@@ -479,6 +469,9 @@ try {
             $null = Invoke-GatewayNode $installReleaseScript @($manifestFile, $archiveFile, $root, 'install')
             $program = Join-Path (Join-Path $root 'bin') $programName
             if (!(Test-Path -LiteralPath $program -PathType Leaf)) { throw "The installed Gateway program is missing: $program" }
+            $tray = Join-Path (Join-Path $root 'bin') 'hub-fleet-gateway-tray.exe'
+            & $program install-tray
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $tray -PathType Leaf)) { throw 'Could not install Gateway tray.' }
 
             if (!$upgradingOnly) {
                 Invoke-GatewayNode $writeConfigScript @((Join-Path $root 'config.json'), $workingDirectory) | Out-Null
@@ -491,7 +484,7 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw "Gateway enrollment with $hubUrl failed (exit $LASTEXITCODE)." }
             }
 
-            $null = Invoke-GatewayTask $registerTaskScript $program
+            $null = Invoke-GatewayTask $registerTaskScript $tray
             $resumePreviousTask = $false
 
             if (!$upgradingOnly -and $configurePi -match '^[yY]' -and $piKey) {

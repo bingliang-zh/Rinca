@@ -29,6 +29,6 @@ func canEditStrata(string) bool                            { return false }
 func trustedServiceConfig(path string, _ os.FileInfo) bool { return privatefs.PrivatePath(path) }
 func serviceCommand(ctx context.Context, command string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "cmd.exe")
-	cmd.SysProcAttr = &windows.SysProcAttr{HideWindow: true, CmdLine: `cmd.exe /d /s /c "` + command + `"`}
+	cmd.SysProcAttr = &windows.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW, CmdLine: `cmd.exe /d /s /c "` + command + `"`}
 	return cmd
 }

@@ -28,7 +28,7 @@ test('the Gateway scheduled task starts through a hidden wscript launcher', () =
 
 test('the scheduled task is a current-user interactive task with no stored password', () => {
   assert.match(registered, /-LogonType Interactive -RunLevel Limited/);
-  assert.match(registered, /New-ScheduledTaskTrigger -AtLogOn/);
+  assert.match(registered, /New-ScheduledTaskTrigger -AtLogOn -User \$identity\.Name/);
   assert.match(registered, /Register-ScheduledTask -TaskName \$task .*-Force/);
 });
 
@@ -37,17 +37,14 @@ test('uninstalling removes the task and its launcher', () => {
   assert.match(removed, /Remove-Item -LiteralPath '[^']*run-hidden\.vbs' -Force/);
 });
 
-test('the Windows connector installs the published layout through the packaged updater', () => {
+test('the legacy connector verifies the release and registers only for the interactive user', () => {
   const script = fs.readFileSync(path.join(__dirname, '..', 'connect.ps1'), 'utf8');
   // Only the manifest, the archive and the manifest's own tools are ever fetched.
   for (const match of script.matchAll(/downloads\/gateway\/([A-Za-z0-9._-]+)/g)) {
     assert.ok(['manifest.json', layout.FLEET_GATEWAY_ARCHIVE_NAME].includes(match[1]) || layout.FLEET_GATEWAY_TOOL_FILES.includes(match[1]),
       `connect.ps1 may only fetch the manifest, archive or a published tool, not ${match[1]}`);
   }
-  assert.match(script, /\$node \$updater fetch --hub/);
-  assert.match(script, /\$node \$updater update/);
-  // Service control and uninstall go through the packaged service tool, not an
-  // inline copy of the scheduled-task definition.
-  assert.match(script, /service-install\.js.* (install|remove|stop)/s);
-  assert.doesNotMatch(script, /Register-ScheduledTask/);
+  assert.match(script, /Invoke-GatewayNode \$installReleaseScript .*\$manifestFile, \$archiveFile/);
+  assert.match(script, /New-ScheduledTaskTrigger -AtLogOn -User \$identity\.Name/);
+  assert.match(script, /Invoke-GatewayTask \$registerTaskScript \$program/);
 });

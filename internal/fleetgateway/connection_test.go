@@ -393,7 +393,6 @@ func TestConnectionAuthenticatesAnswersByFrameIDAndPublishesItsRevision(t *testi
 // Serve keeps dialing until ctx ends.
 func TestConnectionReconnectsWhenTheHubDropsTheSocket(t *testing.T) {
 	hub := newFakeHub(t)
-	// A connection the Hub hangs up on, one refused upgrade, then steady.
 	hub.stage(
 		hubStage{hangUpAfter: 50 * time.Millisecond},
 		hubStage{hangUpAfter: 50 * time.Millisecond},
@@ -404,11 +403,12 @@ func TestConnectionReconnectsWhenTheHubDropsTheSocket(t *testing.T) {
 	connection := NewConnection(hub.origin(), "", nil, func() string { return testRevision }, ops)
 	serveInBackground(t, connection, testDeviceToken)
 
-	// The schedule of spec 62 grows fast on purpose; the third redial waits on
-	// the order of a minute. The stage list only has four entries, so reaching
-	// the fourth dial proves the whole drop/refuse/reconnect ceremony repeated.
-	waitFor(t, 3*time.Minute, "four Hub connection attempts (drop, drop, refusal, reconnect)", func() bool {
-		return hub.upgradeCount() >= 4
+	waitFor(t, 3*time.Minute, "automatic recovery after drops and refusal", func() bool {
+		return hub.upgradeCount() >= 4 && connection.Online()
+	})
+	connection.Reconnect()
+	waitFor(t, 5*time.Second, "manual reconnect", func() bool {
+		return hub.upgradeCount() == 5 && connection.Online()
 	})
 	if connection.Closed() {
 		t.Fatal("a Hub-side socket drop must not retire the pairing")

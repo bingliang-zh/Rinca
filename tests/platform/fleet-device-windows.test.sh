@@ -39,6 +39,14 @@ cleanup() {
   if [[ ${ca_thumbprint:-} =~ ^[A-Fa-f0-9]{40}$ ]]; then
     powershell -NoProfile -NonInteractive -Command "Remove-Item -LiteralPath '$ca_store\\$ca_thumbprint' -ErrorAction Stop" || echo 'Lab CA removal failed' >&2
   fi
+  if [[ -e $work/engine-lab ]]; then
+    powershell -NoProfile -Command '
+      $name = "Rinca-Engine-" + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+      Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+      Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
+      Remove-Item -Recurse -Force (Join-Path $HOME ".rinca\engine") -ErrorAction SilentlyContinue
+    ' || true
+  fi
   powershell -NoProfile -Command "
     \$task = Get-ScheduledTask -TaskName 'HubFleetGateway-*' -ErrorAction SilentlyContinue
     if (\$task) {
@@ -64,6 +72,8 @@ chmod 0777 "$work/dev" 2>/dev/null || true
 begin_stage ingress-build
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
   -o "$work/public/hub-engine-daemon-linux-amd64" ./cmd/hub-engine-daemon)
+
+(cd "$ROOT" && GOOS=windows GOARCH=amd64 sh internal/wintray/build.sh "$work/public/hub-engine-daemon-windows-amd64.exe" hub-engine-daemon)
 
 begin_stage lab-certificates
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Fleet Windows Lab CA' \
@@ -247,7 +257,7 @@ docker run -d --name "$hub" --network win-fleet --network-alias compat-hub.test 
   -e HUB_HEADSCALE_API_URL=https://hs:8443 -e HUB_HEADSCALE_TOKEN_FILE=/lab-hub/api-token \
   -e HUB_HEADSCALE_USER_ID=1 -e HUB_HEADSCALE_TAG=tag:engine \
   -e NODE_EXTRA_CA_CERTS=/lab-public/ca.pem -e SSL_CERT_FILE=/lab-public/ca.pem \
-  --entrypoint bash "$hub_image" -ec 'mkdir -p /lab-state/data/hub-engine-daemon; ln -sf /lab-public/hub-engine-daemon-linux-* /lab-state/data/hub-engine-daemon/; node /lab-fixtures/tls-proxy.cjs & exec node --disable-warning=ExperimentalWarning dist/server.js' >/dev/null
+  --entrypoint bash "$hub_image" -ec 'mkdir -p /lab-state/data/hub-engine-daemon; ln -sf /lab-public/hub-engine-daemon-* /lab-state/data/hub-engine-daemon/; node /lab-fixtures/tls-proxy.cjs & exec node --disable-warning=ExperimentalWarning dist/server.js' >/dev/null
 docker exec -d "$hub" node -e '
   const crl = require("fs").readFileSync("/lab-public/lab.crl");
   require("http").createServer((req, res) => {
@@ -306,7 +316,10 @@ begin_stage scheduled-task
 task_running() {
   powershell -NoProfile -Command "
     \$task = Get-ScheduledTask -TaskName 'HubFleetGateway-*' -ErrorAction Stop
-    if (\$task.State -notin @('Running','Ready')) { exit 1 }
+    if (\$task.State -ne 'Running') { exit 1 }
+    \$tray = Join-Path \$env:USERPROFILE '.hub-fleet-gateway\bin\hub-fleet-gateway-tray.exe'
+    if (\$task.Actions.Execute -ne \$tray -or !\$task.Triggers.UserId) { exit 1 }
+    if (!(Get-Process -Name 'hub-fleet-gateway-tray' | Where-Object Path -eq \$tray)) { exit 1 }
     \$info = \$task | Get-ScheduledTaskInfo
     # SCHED_S_TASK_RUNNING (0x41301) is valid only while the task is running.
     if (\$info.LastTaskResult -ne 0 -and !(\$task.State -eq 'Running' -and \$info.LastTaskResult -eq 0x41301)) { exit 1 }
@@ -340,7 +353,25 @@ device_surface_live() {
 }
 retry 20 device_surface_live || { echo 'no live device-surface session through the tailnet ingress' >&2; exit 1; }
 
+# Exercise Engine enrollment against the same real Hub while Fleet stays up.
+begin_stage engine-daemon-tray
+powershell -NoProfile -Command '
+  $name = "Rinca-Engine-" + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  if ((Test-Path (Join-Path $HOME ".rinca\engine")) -or (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)) { throw "Expected a fresh Engine lab" }
+  exit 0'
+touch "$work/engine-lab"
+hub_request /admin/api/engine/enrollments -H 'Content-Type: application/json' -d '{}' > "$work/engine.json"
+engine_token=$(python3 -c 'import json,re,sys; print(re.search(r"TOKEN=([A-Za-z0-9_-]{22}) ",json.load(open(sys.argv[1]))["command"])[1])' "$work/engine.json")
+curl -fsS --max-time 60 'https://compat-hub.test:4443/engine/enroll.ps1' -o "$work/engine.ps1"
+TOKEN="$engine_token" HUB_ENGINE_MONITOR_ONLY=1 powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/engine.ps1")"
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(cygpath -w "$ROOT/tests/platform/fleet-device-tray.ps1")" -Engine
+begin_stage tray-controls
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(cygpath -w "$ROOT/tests/platform/fleet-device-tray.ps1")"
+retry 40 task_running && retry 90 device_online || { echo 'Gateway did not recover after tray Exit and task start' >&2; exit 1; }
+
 begin_stage uninstall
+engine_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/engine.json")
+hub_request "/admin/api/engine/enrollments/$engine_id" -X DELETE >/dev/null
 # Uninstall: the task is gone, the Hub retires the device row, and the
 # Headscale node logs out — the same lifecycle the POSIX suites assert.
 curl --fail --silent --show-error --max-time 60 \

@@ -117,6 +117,8 @@ type Connection struct {
 	closed    chan struct{}
 	mu        sync.Mutex
 	socket    *websocket.Conn
+	retry     context.CancelFunc
+	online    bool
 	queued    int
 }
 
@@ -162,17 +164,44 @@ func (c *Connection) stableAfter() time.Duration {
 	return defaultStableAfter
 }
 
+// Online reports an accepted socket, not just a running dial loop.
+func (c *Connection) Online() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.online
+}
+
+// Reconnect interrupts the current dial, session or backoff, never the pairing.
+func (c *Connection) Reconnect() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.retry != nil {
+		c.retry()
+	}
+}
+
 // Serve keeps this pairing's device connection alive until ctx ends or the Hub
 // authoritatively retires the credential.
 func (c *Connection) Serve(ctx context.Context, deviceToken string) error {
 	schedule := newBackoff()
 	for {
-		connectedAt, err := c.runOnceTimed(ctx, deviceToken)
-		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		attempt, cancel := context.WithCancel(ctx)
+		c.mu.Lock()
+		c.retry = cancel
+		c.mu.Unlock()
+		connectedAt, err := c.runOnceTimed(attempt, deviceToken)
+		if ctx.Err() != nil || (attempt.Err() == nil && errors.Is(err, context.Canceled)) {
+			cancel()
 			return contextOr(ctx, err)
 		}
 		if errors.Is(err, errCredentialRetired) {
+			cancel()
 			return err
+		}
+		if attempt.Err() != nil {
+			cancel()
+			schedule = newBackoff()
+			continue
 		}
 		if !connectedAt.IsZero() && time.Since(connectedAt) >= c.stableAfter() {
 			schedule = newBackoff()
@@ -188,9 +217,13 @@ func (c *Connection) Serve(ctx context.Context, deviceToken string) error {
 			}
 		}
 		select {
-		case <-ctx.Done():
-			return ctx.Err()
+		case <-attempt.Done():
+			schedule = newBackoff()
 		case <-time.After(delay):
+		}
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 	}
 }
@@ -344,6 +377,7 @@ func (c *Connection) runOnceTimed(ctx context.Context, deviceToken string) (conn
 		c.mu.Lock()
 		if c.socket == conn {
 			c.socket = nil
+			c.online = false
 		}
 		c.mu.Unlock()
 		c.ops.ReleaseScope(scope)
@@ -353,6 +387,9 @@ func (c *Connection) runOnceTimed(ctx context.Context, deviceToken string) (conn
 		return time.Time{}, errors.New("hub rejected the revision event")
 	}
 	connectedAt = time.Now()
+	c.mu.Lock()
+	c.online = true
+	c.mu.Unlock()
 	c.log("hub connected")
 	if c.OnConnect != nil {
 		c.OnConnect()

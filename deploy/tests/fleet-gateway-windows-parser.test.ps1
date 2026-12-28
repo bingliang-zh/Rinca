@@ -83,7 +83,7 @@ function Invoke-GatewayPowerShell([string]$Script) { return $Script }
 $taskName = 'Test & Gateway'
 $root = "C:\Users\O'Neil & Co\Gateway"
 $launcherFile = "$root\launcher.ps1"
-$programPath = "$root\bin\hub-fleet-gateway.exe"
+$programPath = "$root\bin\hub-fleet-gateway-tray.exe"
 $registered = Invoke-GatewayTask @'
 @('__TASK__', '__LAUNCHER__', '__PROGRAM__', '__ROOT__')
 '@ $programPath
@@ -106,30 +106,13 @@ foreach ($name in @('stopTaskScript', 'startTaskScript', 'removeTaskScript', 're
     }, $true).Value
     if ($name -eq 'registerTaskScript') {
         $rendered = Invoke-GatewayTask $template $programPath
-        if ($rendered -notmatch 'powershell\.exe' -or $rendered -notmatch ' -Execute \$shell ' -or $rendered -match 'wscript\.exe') {
-            throw 'The task must launch hidden Windows PowerShell, not Windows Script Host.'
+        if (!$rendered.Contains("-Execute '$($programPath.Replace("'", "''"))'") -or $rendered -match 'powershell\.exe|wscript\.exe|Start-Process') {
+            throw 'The task must directly launch the native Gateway tray.'
         }
-        $launcherAssignment = (Get-ParsedScript $rendered).Find({ param($node)
-            $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
-                $node.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
-                $node.Left.VariablePath.UserPath -eq 'launcherLines'
-        }, $true)
-        $launcher = (& ([scriptblock]::Create($launcherAssignment.Right.Extent.Text))) -join "`n"
-        $null = Get-ParsedScript $launcher
-        if ($env:OS -eq 'Windows_NT') {
-            $work = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
-            $null = New-Item -ItemType Directory -Path $work
-            try {
-                $probe = Join-Path $work 'Gateway Probe.exe'
-                Add-Type -TypeDefinition 'public static class LauncherProbe { public static int Main(string[] args) { return args.Length == 1 && args[0] == "run" ? 37 : 38; } }' -OutputAssembly $probe -OutputType ConsoleApplication
-                $launcherPath = Join-Path $work 'launcher.ps1'
-                Set-Content -LiteralPath $launcherPath -Value $launcher -Encoding Ascii
-                $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-                & $windowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $launcherPath $probe
-                if ($LASTEXITCODE -ne 37) { throw "Hidden launcher did not wait or propagate code 37 (got $LASTEXITCODE)." }
-                # GitHub's PowerShell wrapper otherwise returns the expected probe code.
-                $global:LASTEXITCODE = 0
-            } finally { Remove-Item -LiteralPath $work -Recurse -Force }
+        if (!$rendered.Contains('New-ScheduledTaskTrigger -AtLogOn -User $identity.Name') -or
+            !$rendered.Contains('-UserId $identity.Name -LogonType Interactive -RunLevel Limited') -or
+            !$rendered.Contains('-RestartCount 3')) {
+            throw 'Expected a restartable limited task triggered only by the current user.'
         }
     } else {
         # Stop/start/remove do not supply an executable path.

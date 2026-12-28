@@ -74,8 +74,7 @@ jobs:
             for arch in amd64 arm64; do
               file="hub-engine-daemon-$os-$arch"
               if [[ $os == windows ]]; then file+=.exe; fi
-              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags='-s -w' \
-                -o "../bundle/$file" ./cmd/hub-engine-daemon
+              GOOS="$os" GOARCH="$arch" sh internal/wintray/build.sh "../bundle/$file" hub-engine-daemon
             done
           done
       - name: Check raw installers before building images

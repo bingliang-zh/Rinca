@@ -10,8 +10,8 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     for os in linux darwin windows; do \
       suffix=; if [ "$os" = windows ]; then suffix=.exe; fi; \
       for arch in amd64 arm64; do \
-        CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags='-s -w' \
-          -o "/out/hub-engine-daemon-$os-$arch$suffix" ./cmd/hub-engine-daemon; \
+        GOOS="$os" GOARCH="$arch" sh internal/wintray/build.sh \
+          "/out/hub-engine-daemon-$os-$arch$suffix" hub-engine-daemon; \
       done; \
     done
 

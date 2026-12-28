@@ -69,8 +69,8 @@ $launcherLines = @(
 )
 Set-Content -LiteralPath '__LAUNCHER__' -Encoding ASCII -Value $launcherLines
 $action = New-ScheduledTaskAction -Execute '__WSCRIPT__' -Argument '//B //Nologo "__LAUNCHER__" "__PROGRAM__" run' -WorkingDirectory '__ROOT__'
-$trigger = New-ScheduledTaskTrigger -AtLogOn
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
 $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -Hidden
 $existing = Get-ScheduledTask -TaskName '__TASK__' -ErrorAction SilentlyContinue

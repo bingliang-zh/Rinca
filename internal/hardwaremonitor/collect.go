@@ -533,6 +533,7 @@ func (c *Collector) Accelerators() ([]Accelerator, []Error) {
 // AcceleratorsContext bounds the driver query on the control request path.
 func (c *Collector) AcceleratorsContext(ctx context.Context) ([]Accelerator, []Error) {
 	cmd := exec.CommandContext(ctx, "nvidia-smi", nvidiaArgs()...)
+	configureProbe(cmd)
 	cmd.WaitDelay = 200 * time.Millisecond
 	out, err := cmd.Output()
 	if runtime.GOOS == "darwin" && cmd.Err != nil {
