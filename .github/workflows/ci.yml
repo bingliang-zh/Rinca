@@ -170,8 +170,6 @@ jobs:
           context: .
           target: runtime
           tags: compat-lab-hub:runtime
-          build-args: |
-            FLEET_GATEWAY_TARGETS=linux/amd64
           load: true
           cache-from: type=gha,scope=compat-lab-hub
           cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=compat-lab-hub,mode=max,ignore-error=true' || '' }}
