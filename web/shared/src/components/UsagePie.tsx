@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { fmtCompact } from '../usageFormat';
 import { ChartTipLayer, useChartTip } from './ChartTip';
 import styles from './UsagePie.module.css';
@@ -74,7 +75,7 @@ function wedgePath(startFrac: number, frac: number, r: number): string {
 }
 
 /** Pure-SVG pie of per-model share for one metric. */
-export function UsagePie({ rows, metric, colorFor, emptyLabel, ariaLabel, tip, showZeroSlices = false, format = fmtCompact, modelLabel = (model) => model }: UsagePieProps) {
+export const UsagePie = memo(function UsagePie({ rows, metric, colorFor, emptyLabel, ariaLabel, tip, showZeroSlices = false, format = fmtCompact, modelLabel = (model) => model }: UsagePieProps) {
   const { tip: chartTip, handlers } = useChartTip();
   const valueOf = (r: PieRow): number => {
     switch (metric) {
@@ -144,7 +145,7 @@ export function UsagePie({ rows, metric, colorFor, emptyLabel, ariaLabel, tip, s
       <ChartTipLayer tip={chartTip} />
     </div>
   );
-}
+});
 
 function viewValue(r: PieRow, metric: Exclude<PieMetric, 'cost' | 'requests'>): number {
   switch (metric) {

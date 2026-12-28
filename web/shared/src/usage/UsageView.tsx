@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { usePageLoading } from '../PageLoadingContext';
 import MenuItem from '@mui/material/MenuItem';
 import { DailyChart, fmtNum, type ChartMetric, type DailyByKeyRow } from '../components/Chart';
@@ -8,7 +8,7 @@ import { Pager } from '../components/Pager';
 import { compare, nextSort, SortableTh, type ModelUsageRow, type SortState } from '../components/SortableTable';
 import { SquareSelect } from '../components/SquareControls';
 import { KnobSwitch } from '../components/KnobSwitch';
-import { PIE_PALETTE, UsagePie } from '../components/UsagePie';
+import { PIE_PALETTE, UsagePie, type PieRow } from '../components/UsagePie';
 import { fmtCompact, fmtTps } from '../usageFormat';
 import styles from './UsageView.module.css';
 import type { UsageDailyBundle, UsageKeyOption, UsageLoaders, UsageModelOption, UsageRecentRow, UsageScope, UsageSurface, UsageSurfaceSpec, UsageStrings } from './types';
@@ -93,6 +93,17 @@ export interface UsageViewProps {
  * consumer strings/formatters. No per-consumer feature branching below —
  * see web/shared/DESIGN.md §9.
  */
+const EMPTY_SERIES: UsageDailyBundle['series'] = [];
+const formatRateTick = (v: number) => `${fmtNum(v)}/s`;
+const formatSecondsTick = (v: number) => (Number.isInteger(v) ? `${v}` : v.toFixed(1)) + ' s';
+
+const PERF_PANELS = [
+  { metric: 'prefill' as const, yFormat: formatRateTick },
+  { metric: 'decode' as const, yFormat: formatRateTick },
+  { metric: 'ttft' as const, yFormat: formatSecondsTick },
+  { metric: 'e2e' as const, yFormat: formatSecondsTick },
+];
+
 export function UsageView({
   surface,
   surfaceSpec,
@@ -162,10 +173,10 @@ export function UsageView({
 
   const scope: UsageScope = { days, model, keyId, surface, ...(pair ? pair.provider === null ? { providerIsNull: true } : { provider: pair.provider } : {}) };
   const scopeKey = JSON.stringify([days, selection, keyId, surface]);
-  const modelLabel = (identity: string): string => {
+  const modelLabel = useCallback((identity: string): string => {
     const [provider, id] = JSON.parse(identity) as [string | null, string];
     return `${provider ?? str.unknownProvider} / ${id}`;
-  };
+  }, [str.unknownProvider]);
 
   // Scope change: back to the first page, close details.
   useEffect(() => {
@@ -320,12 +331,23 @@ export function UsageView({
   // with the same scope and refetched on any selector change).
   const perf = str.perf;
   const perfPoints = useMemo(() => (perfData?.points ?? []).map((row) => ({ ...row, model: modelIdentity(row) })), [perfData]);
-  const visiblePerfModels = [...new Set(perfPoints.map((row) => row.model))].sort();
-  const keyLabel = (id: string | null): string => {
+  const visiblePerfModels = useMemo(() => {
+    const visiblePerfModels = [...new Set(perfPoints.map((row) => row.model))].sort();
+    return visiblePerfModels;
+  }, [perfPoints]);
+  const keyLabel = useCallback((id: string | null): string => {
     if (!id) return '–';
     const key = (keys ?? []).find((item) => item.id === id);
     return key ? key.label : id.slice(0, 8);
-  };
+  }, [keys]);
+  const pieTip = useCallback((row: PieRow) => [
+    modelLabel(row.model),
+    `${str.metrics.requests}: ${row.requests}`,
+    `${str.metrics.input}: ${fmtCompact(row.inputTokens)}`,
+    `${str.metrics.output}: ${fmtCompact(row.outputTokens)}`,
+    `${str.metrics.cacheRead}: ${fmtCompact(row.cacheReadTokens)}`,
+    `${str.metrics.cost}: ${fmtCostDetail(row.costUsd)}`,
+  ], [modelLabel, str.metrics]);
   const spec = surfaceSpec;
   const cards: { label: string; value: string; accent?: boolean; help?: string; successRate?: number | null }[] = [];
   if (sum) {
@@ -441,12 +463,12 @@ export function UsageView({
           </div>
           <div className="usage-panel-body">
           <DailyChart
-            series={bundle?.series ?? []}
+            series={bundle?.series ?? EMPTY_SERIES}
             byModel={dailyByModel && dailyByModel.length > 0 ? dailyByModel : null}
             byKey={dailyByKey && dailyByKey.length > 0 ? dailyByKey : null}
             metric={CHART_METRIC[effectiveDailyMetric]}
             modelLabel={modelLabel}
-            modelColor={(m) => colorFor(m)}
+            modelColor={colorFor}
             keyLabel={keyLabel}
             dateLabel={formatDay}
             emptyLabel={str.chartEmpty}
@@ -482,14 +504,7 @@ export function UsageView({
               showZeroSlices={effectivePieMetric === 'cost'}
               emptyLabel={str.empty}
               ariaLabel={str.sections.byModel}
-              tip={(row) => [
-                modelLabel(row.model),
-                `${str.metrics.requests}: ${row.requests}`,
-                `${str.metrics.input}: ${fmtCompact(row.inputTokens)}`,
-                `${str.metrics.output}: ${fmtCompact(row.outputTokens)}`,
-                `${str.metrics.cacheRead}: ${fmtCompact(row.cacheReadTokens)}`,
-                `${str.metrics.cost}: ${fmtCostDetail(row.costUsd)}`,
-              ]}
+              tip={pieTip}
             />
           </div>
           </div>
@@ -503,15 +518,9 @@ export function UsageView({
             <p className="usage-section-caption" data-tooltip={perfCaption}>{perfCaption}</p>
           </header>
           <div className="usage-perf-grid">
-            {([
-              // yFormat labels the AXIS ticks and the hover line; every
-              // rate dot draws at its literal measured value (spec 30:
-              // the former decode display cap was removed).
-              { metric: 'prefill' as const, meta: perf.prefill, yFormat: (v: number) => `${fmtNum(v)}/s` },
-              { metric: 'decode' as const, meta: perf.decode, yFormat: (v: number) => `${fmtNum(v)}/s` },
-              { metric: 'ttft' as const, meta: perf.ttft, yFormat: (v: number) => (Number.isInteger(v) ? `${v}` : v.toFixed(1)) + ' s' },
-              { metric: 'e2e' as const, meta: perf.e2e, yFormat: (v: number) => (Number.isInteger(v) ? `${v}` : v.toFixed(1)) + ' s' },
-            ]).map(({ metric, meta, yFormat }) => (
+            {PERF_PANELS.map(({ metric, yFormat }) => {
+              const meta = perf[metric];
+              return (
               <section className="usage-perf-panel" key={metric}>
                 <header className="usage-panel-header">
                   <h3>
@@ -559,7 +568,8 @@ export function UsageView({
                   ariaLabel={`${meta.title} per request and model`}
                 />
               </section>
-            ))}
+              );
+            })}
           </div>
         </>
       )}

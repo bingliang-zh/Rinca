@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import styles from './ChartFrame.module.css';
 import { ChartTipLayer, useChartTip } from './ChartTip';
 import { PERF_PAD_BOTTOM, PERF_PAD_TOP, PERF_TICKS, PerfChartLegend, usePerfPlotSize } from './PerfChartShared';
@@ -141,7 +142,7 @@ export interface PerfScatterProps {
 const DOT_R = 2.5;
 const HOVER_R = 8;
 
-export function PerfScatter({
+export const PerfScatter = memo(function PerfScatter({
   modelLabel = (model) => model,
   fromMs,
   toMs,
@@ -290,4 +291,4 @@ export function PerfScatter({
       <ChartTipLayer tip={tip} />
     </div>
   );
-}
+});
