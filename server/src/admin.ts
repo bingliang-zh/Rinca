@@ -8,7 +8,7 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import { createKey, deleteKey, updateKey, listKeys, MODEL_PRICING } from './auth';
 import { getPublicPricingCatalog } from './pricing';
-import { byModel, summary, dailyUsageBundle, dailyPerf, perfPoints, fromMsForDays, modelList, providerModelList, recent, type UsageSurface } from './stats';
+import { adminOverviewStats, dailyUsageBundle, dailyPerf, perfPoints, fromMsForDays, providerModelList, recent, type UsageSurface } from './stats';
 import { readUsageProvider } from './usageProviderFilter';
 import { verifyPassword, hashPassword, timingSafeEqualHex } from './security';
 import { clearProviderCatalogCache, clearSelfHostEndpointCatalog, getProviderDiagnosticStates, PROVIDER_RAW_MODEL_METADATA, type ProviderModel, type SelfHostDiscoveryState } from './providerCatalog';
@@ -90,8 +90,20 @@ interface StoredCredentials {
   sessionEpoch: number;
 }
 
+let cachedAdminCredentials: { file: string; mtimeMs: number; size: number; data: StoredCredentials } | null = null;
+
 function loadAdminCredentials(): StoredCredentials {
-  const raw = JSON.parse(fs.readFileSync(credentialsPath(), 'utf-8')) as Partial<StoredCredentials>;
+  const file = credentialsPath();
+  const stat = fs.statSync(file);
+  if (
+    cachedAdminCredentials
+    && cachedAdminCredentials.file === file
+    && cachedAdminCredentials.mtimeMs === stat.mtimeMs
+    && cachedAdminCredentials.size === stat.size
+  ) {
+    return { ...cachedAdminCredentials.data };
+  }
+  const raw = JSON.parse(fs.readFileSync(file, 'utf-8')) as Partial<StoredCredentials>;
   // Lazy migration: existing installs predate sessionEpoch. Initialize to 1
   // on first read and persist so the value is stable across restarts.
   if (typeof raw.sessionEpoch !== 'number') {
@@ -99,11 +111,20 @@ function loadAdminCredentials(): StoredCredentials {
     saveAdminCredentials(migrated);
     return migrated;
   }
-  return raw as StoredCredentials;
+  const data = raw as StoredCredentials;
+  cachedAdminCredentials = { file, mtimeMs: stat.mtimeMs, size: stat.size, data };
+  return { ...data };
 }
 
 function saveAdminCredentials(data: StoredCredentials): void {
-  fs.writeFileSync(credentialsPath(), JSON.stringify(data, null, 2), { mode: 0o600 });
+  const file = credentialsPath();
+  fs.writeFileSync(file, JSON.stringify(data, null, 2), { mode: 0o600 });
+  try {
+    const stat = fs.statSync(file);
+    cachedAdminCredentials = { file, mtimeMs: stat.mtimeMs, size: stat.size, data: { ...data } };
+  } catch {
+    cachedAdminCredentials = null;
+  }
 }
 
 function providerBaseUrl(provider: Provider): string | undefined {
@@ -459,7 +480,11 @@ router.post(paths.admin.preflight.cancel, adminAuth, csrfProtection, (req: Reque
 router.get(paths.admin.comfyui.status, adminAuth, async (_req: Request, res: Response, next: NextFunction) => {
   try {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ...(await getComfyUIAdminStatus()), service: await getComfyUIServiceStatus() });
+    const [adminStatus, service] = await Promise.all([
+      getComfyUIAdminStatus(),
+      getComfyUIServiceStatus(),
+    ]);
+    res.json({ ...adminStatus, service });
   } catch (error) {
     next(error);
   }
@@ -991,12 +1016,11 @@ router.patch(paths.admin.keys.byId, adminAuth, csrfProtection, (req: Request, re
 });
 
 router.get(paths.admin.stats._index, adminAuth, (_req: Request, res: Response) => {
-  const modelRows = byModel();
-  const grandRow = summary();
+  const overview = adminOverviewStats();
   const keys = listKeys();
 
   const keyStats = keys.map((k) => {
-    const models = byModel({ apiKeyId: k.id });
+    const models = overview.modelsByKeyId.get(k.id) ?? [];
     const keyCost = models.reduce((s, m) => s + m.costUsd, 0);
     return {
       id: k.id,
@@ -1011,8 +1035,8 @@ router.get(paths.admin.stats._index, adminAuth, (_req: Request, res: Response) =
   });
 
   res.json({
-    models: modelRows,
-    grandTotal: grandRow,
+    models: overview.models,
+    grandTotal: overview.grandTotal,
     keys: keyStats,
     pricingTable: MODEL_PRICING,
   });
@@ -1041,7 +1065,9 @@ router.get(paths.admin.stats.models, adminAuth, (req: Request, res: Response) =>
   const days = Math.min(Math.max(parseInt(String(req.query.days ?? '30'), 10) || 30, 1), 365);
   const apiKeyId = typeof req.query.keyId === 'string' ? req.query.keyId : undefined;
   const scope = { apiKeyId, surface, fromMs: fromMsForDays(days) };
-  res.json({ models: modelList(scope), providerModels: providerModelList(scope) });
+  const providerModels = providerModelList(scope);
+  const models = [...new Set(providerModels.map((row) => row.model))].sort();
+  res.json({ models, providerModels });
 });
 
 router.get(paths.admin.stats.daily, adminAuth, (req: Request, res: Response) => {

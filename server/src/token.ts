@@ -23,19 +23,36 @@ interface CopilotToken {
 let cachedToken: CopilotToken | null = null;
 let cachedBaseUrl: string | null = null;
 
+let cachedCredentials: { file: string; mtimeMs: number; size: number; data: Credentials } | null = null;
+
 export function clearCopilotTokenCache(): void {
   cachedToken = null;
   cachedBaseUrl = null;
+  cachedCredentials = null;
 }
 
 export function loadCredentials(): Credentials {
   const file = credentialsPath();
-  if (!fs.existsSync(file)) {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    cachedCredentials = null;
     throw new Error(
       'No GitHub token saved. Connect GitHub Copilot from the Admin dashboard.'
     );
   }
-  return JSON.parse(fs.readFileSync(file, 'utf-8'));
+  if (
+    cachedCredentials
+    && cachedCredentials.file === file
+    && cachedCredentials.mtimeMs === stat.mtimeMs
+    && cachedCredentials.size === stat.size
+  ) {
+    return cachedCredentials.data;
+  }
+  const data = JSON.parse(fs.readFileSync(file, 'utf-8')) as Credentials;
+  cachedCredentials = { file, mtimeMs: stat.mtimeMs, size: stat.size, data };
+  return data;
 }
 
 export function hasCopilotCredentials(): boolean {
