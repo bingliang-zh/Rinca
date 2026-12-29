@@ -7,31 +7,42 @@ import { type DeepPartial } from '../../../../server/src/settingsPatch';
 import { ConnectionTemplate, SETTINGS_TEMPLATE } from '../components/SettingsTemplates';
 import { ProviderPingResults } from '../components/ProviderPingResults';
 import { readFailed, readSucceeded, type ReadState } from '../components/common/ReadIndicator';
-import { api, type ProviderPingResult, type ServicesConfig, type ServiceSettings } from '../api';
+import { api, type EngineServiceRef, type ProviderPingResult, type ServicesConfig, type ServiceSettings } from '../api';
 
 function splitModels(value: string): string[] {
   return [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))].slice(0, 50);
 }
+const encodeEngineRef = (ref?: EngineServiceRef | null): string => (ref ? `${ref.deviceId}::${ref.serviceId}` : '');
+function decodeEngineRef(raw: string): EngineServiceRef | null {
+  const sep = raw.indexOf('::');
+  if (sep <= 0) return null;
+  const deviceId = raw.slice(0, sep);
+  const serviceId = raw.slice(sep + 2);
+  return deviceId && serviceId ? { deviceId, serviceId } : null;
+}
 type ExtraDraft = {
   azureEndpoint: string; azureKey: string; imageModels: string; ttsModels: string;
   ttsModelFamilies: Record<string, string>; azureSpeechRegion: string; azureSpeechKey: string;
-  breezeTtsBaseUrl: string; comfyuiBaseUrl: string; comfyuiOpsBaseUrl: string; comfyuiOpsToken: string | null;
+  breezeTtsBaseUrl: string; breezeTtsEngine: string; comfyuiBaseUrl: string; comfyuiEngine: string;
 };
 const emptyDraft = (): ExtraDraft => ({ azureEndpoint: '', azureKey: '', imageModels: '', ttsModels: '', ttsModelFamilies: {},
-  azureSpeechRegion: '', azureSpeechKey: '', breezeTtsBaseUrl: '', comfyuiBaseUrl: '', comfyuiOpsBaseUrl: '', comfyuiOpsToken: '' });
+  azureSpeechRegion: '', azureSpeechKey: '', breezeTtsBaseUrl: '', breezeTtsEngine: '', comfyuiBaseUrl: '', comfyuiEngine: '' });
 const fromConfig = (config: ServicesConfig): ExtraDraft => ({ ...emptyDraft(),
   azureEndpoint: config.azure.endpoint, azureKey: config.azure.apiKey ?? '', imageModels: config.azure.imageModels.join(', '), ttsModels: config.azure.ttsModels.join(', '),
   ttsModelFamilies: config.azure.ttsModelFamilies ?? {}, azureSpeechRegion: config.azureSpeech.region, azureSpeechKey: config.azureSpeech.apiKey ?? '',
-  breezeTtsBaseUrl: config.breezeTts?.baseUrl ?? '', comfyuiBaseUrl: config.comfyui.baseUrl, comfyuiOpsBaseUrl: config.comfyuiOps.baseUrl, comfyuiOpsToken: config.comfyuiOps.apiKey ?? '',
+  breezeTtsBaseUrl: config.breezeTts?.baseUrl ?? '', breezeTtsEngine: encodeEngineRef(config.breezeTts?.engine),
+  comfyuiBaseUrl: config.comfyui.baseUrl, comfyuiEngine: encodeEngineRef(config.comfyui.engine),
 });
 function serialize(changed: DeepPartial<ExtraDraft>): Partial<ServiceSettings> {
-  const { azureEndpoint, azureKey, imageModels, ttsModels, ttsModelFamilies, ...rest } = changed;
+  const { azureEndpoint, azureKey, imageModels, ttsModels, ttsModelFamilies, breezeTtsEngine, comfyuiEngine, ...rest } = changed;
   return { ...rest,
     ...(ttsModelFamilies !== undefined ? { ttsModelFamilies: Object.fromEntries(Object.entries(ttsModelFamilies).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) } : {}),
     ...(azureEndpoint !== undefined ? { foundryImageEndpoint: azureEndpoint } : {}),
     ...(azureKey !== undefined ? { foundryImageKey: azureKey } : {}),
     ...(imageModels !== undefined ? { imageModels: splitModels(imageModels) } : {}),
     ...(ttsModels !== undefined ? { ttsModels: splitModels(ttsModels) } : {}),
+    ...(breezeTtsEngine !== undefined ? { breezeTtsEngine: decodeEngineRef(breezeTtsEngine) } : {}),
+    ...(comfyuiEngine !== undefined ? { comfyuiEngine: decodeEngineRef(comfyuiEngine) } : {}),
   };
 }
 const EXTRA_SETTINGS = {
@@ -48,12 +59,16 @@ const EXTRA_SETTINGS = {
   [EXTRA_PROVIDER.breezeTts]: {
     template: SETTINGS_TEMPLATE.connection, description: 'Private native voice-design service. Research / non-commercial use only.',
     configured: (config: ServicesConfig) => config.breezeTts?.configured === true,
-    pingInput: (draft: ExtraDraft) => ({ breezeTtsBaseUrl: draft.breezeTtsBaseUrl }),
+    pingInput: (draft: ExtraDraft) => (draft.breezeTtsEngine
+      ? { breezeTtsEngine: decodeEngineRef(draft.breezeTtsEngine) }
+      : { breezeTtsEngine: null, breezeTtsBaseUrl: draft.breezeTtsBaseUrl }),
   },
   [EXTRA_PROVIDER.comfyui]: {
-    template: SETTINGS_TEMPLATE.connection, description: 'Workflow service and private model-store and plugin operations.',
+    template: SETTINGS_TEMPLATE.connection, description: 'Workflow service and Engine-backed model-store and plugin operations.',
     configured: (config: ServicesConfig) => config.comfyui.configured,
-    pingInput: (draft: ExtraDraft) => ({ comfyuiBaseUrl: draft.comfyuiBaseUrl, comfyuiOpsBaseUrl: draft.comfyuiOpsBaseUrl, comfyuiOpsToken: draft.comfyuiOpsToken }),
+    pingInput: (draft: ExtraDraft) => (draft.comfyuiEngine
+      ? { comfyuiEngine: decodeEngineRef(draft.comfyuiEngine) }
+      : { comfyuiEngine: null, comfyuiBaseUrl: draft.comfyuiBaseUrl }),
   },
 } satisfies Record<ExtraProvider, {
   template: typeof SETTINGS_TEMPLATE.connection;
@@ -65,17 +80,17 @@ const EXTRA_SETTINGS = {
 export function ServiceCatalog({ active = true }: { active?: boolean }) {
   const [config, setConfig] = useState<ServicesConfig | null>(null);
   const draft = useSettingsDraft(emptyDraft());
-  const { azureEndpoint, azureKey, azureSpeechRegion, azureSpeechKey, breezeTtsBaseUrl, imageModels, ttsModels, ttsModelFamilies,
-    comfyuiBaseUrl, comfyuiOpsBaseUrl, comfyuiOpsToken } = draft.current;
+  const { azureEndpoint, azureKey, azureSpeechRegion, azureSpeechKey, breezeTtsBaseUrl, breezeTtsEngine, imageModels, ttsModels, ttsModelFamilies,
+    comfyuiBaseUrl, comfyuiEngine } = draft.current;
   const [readState, setReadState] = useState<ReadState>({});
   const [retry, setRetry] = useState(0);
   const setField = <K extends keyof ExtraDraft>(key: K) => (value: ExtraDraft[K] | ((previous: ExtraDraft[K]) => ExtraDraft[K])) => {
     draft.update(current => ({ ...current, [key]: typeof value === 'function' ? value(current[key]) : value }));
   };
   const setAzureEndpoint = setField('azureEndpoint'), setAzureKey = setField('azureKey'), setAzureSpeechRegion = setField('azureSpeechRegion');
-  const setAzureSpeechKey = setField('azureSpeechKey'), setBreezeTtsBaseUrl = setField('breezeTtsBaseUrl');
+  const setAzureSpeechKey = setField('azureSpeechKey'), setBreezeTtsBaseUrl = setField('breezeTtsBaseUrl'), setBreezeTtsEngine = setField('breezeTtsEngine');
   const setImageModels = setField('imageModels'), setTtsModels = setField('ttsModels'), setTtsModelFamilies = setField('ttsModelFamilies');
-  const setComfyUIBaseUrl = setField('comfyuiBaseUrl'), setComfyUIOpsBaseUrl = setField('comfyuiOpsBaseUrl'), setComfyUIOpsToken = setField('comfyuiOpsToken');
+  const setComfyUIBaseUrl = setField('comfyuiBaseUrl'), setComfyUIEngine = setField('comfyuiEngine');
   const [busy, setBusy] = useState(false);
   const [pinging, setPinging] = useState<ExtraProvider | null>(null);
   const [pingResults, setPingResults] = useState<ProviderPingResult[]>([]);
@@ -121,7 +136,11 @@ export function ServiceCatalog({ active = true }: { active?: boolean }) {
     finally { pingOwner.current = false; setPinging(null); }
   }
   function clearPing() { pingRevision.current++; setPingResults([]); setMessage(''); }
-  const comfyuiOpsConfigured = config?.comfyuiOps.configured === true;
+  const engineMedia = config?.engineMediaServices ?? [];
+  const breezeOptions = engineMedia.filter((service) => service.kind === 'breeze-tts');
+  const comfyOptions = engineMedia.filter((service) => service.kind === 'comfyui');
+  const selectedComfyEngine = comfyOptions.find((service) => encodeEngineRef(service) === comfyuiEngine);
+  const comfyuiOpsAvailable = comfyuiEngine ? (selectedComfyEngine ? selectedComfyEngine.ops : config?.comfyuiOps.configured === true) : false;
   const sections: Record<ExtraProvider, ReactNode> = {
     [EXTRA_PROVIDER.azureFoundry]: <>
       <label>Foundry endpoint <span className={adminUI.mutedSmall}>shared by image and OpenAI-compatible TTS</span>
@@ -146,17 +165,43 @@ export function ServiceCatalog({ active = true }: { active?: boolean }) {
           onChange={(event) => { setAzureSpeechKey(event.target.value); clearPing(); }} /></label>
     </>,
     [EXTRA_PROVIDER.breezeTts]: <>
-      <label>Breeze TTS base URL<input disabled={!config} aria-label="Breeze TTS base URL" value={breezeTtsBaseUrl} onChange={(event) => { setBreezeTtsBaseUrl(event.target.value); clearPing(); }} placeholder="http://private-host:7860" /></label>
-      <p className={adminUI.mutedSmall}>Use an origin reachable from the Hub, not the browser. Apply takes effect without restarting. Clear the URL to disable. Private network tunnels must be provisioned separately.</p>
+      <label>Breeze TTS connection
+        <select disabled={!config} aria-label="Breeze TTS connection" value={breezeTtsEngine} onChange={(event) => { setBreezeTtsEngine(event.target.value); clearPing(); }}>
+          <option value="">Direct URL</option>
+          {breezeOptions.map((service) => <option key={encodeEngineRef(service)} value={encodeEngineRef(service)}>{service.deviceName} · {service.serviceName}</option>)}
+          {breezeTtsEngine && !breezeOptions.some((service) => encodeEngineRef(service) === breezeTtsEngine) && (
+            <option value={breezeTtsEngine}>Offline Engine ({decodeEngineRef(breezeTtsEngine)?.serviceId ?? breezeTtsEngine})</option>
+          )}
+        </select>
+      </label>
+      {breezeTtsEngine ? (
+        <p className={adminUI.mutedSmall}>Routed over the paired Engine data plane. If the Engine is offline, requests fail closed without falling back to a direct URL.</p>
+      ) : (
+        <>
+          <label>Breeze TTS base URL<input disabled={!config} aria-label="Breeze TTS base URL" value={breezeTtsBaseUrl} onChange={(event) => { setBreezeTtsBaseUrl(event.target.value); clearPing(); }} placeholder="http://private-host:7860" /></label>
+          <p className={adminUI.mutedSmall}>Use an origin reachable from the Hub, not the browser. Apply takes effect without restarting. Clear the URL to disable.</p>
+        </>
+      )}
     </>,
     [EXTRA_PROVIDER.comfyui]: <>
-      <label>ComfyUI base URL<input disabled={!config} aria-label="ComfyUI base URL" value={comfyuiBaseUrl} onChange={(event) => { setComfyUIBaseUrl(event.target.value); clearPing(); }} placeholder="http://127.0.0.1:8188" /></label>
-      <div className={adminUI.extraSectionHead}><div><h4>ComfyUI Ops agent</h4><p>Private model-store and plugin operations endpoint.</p></div>
-        <div className={adminUI.extraSectionTools}><span className={`${adminUI.extraState} ${adminUI.statusBadge} ${!config ? adminUI.statusBadgeWarning : comfyuiOpsConfigured ? adminUI.statusBadgeOk : adminUI.statusBadgeDisabled}`}>{!config ? 'Unknown' : comfyuiOpsConfigured ? 'Configured' : 'Not configured'}</span></div></div>
-      <label>Ops agent base URL<input disabled={!config} aria-label="Ops agent base URL" value={comfyuiOpsBaseUrl} onChange={(event) => { setComfyUIOpsBaseUrl(event.target.value); clearPing(); }} placeholder="http://ops.example.test:8190" /></label>
-      <label>Ops agent bearer token
-        <SecretInput label="Ops agent bearer token" value={comfyuiOpsToken ?? ''} disabled={!config}
-          onChange={(event) => { setComfyUIOpsToken(event.target.value); clearPing(); }} placeholder="Enter token" /></label>
+      <label>ComfyUI connection
+        <select disabled={!config} aria-label="ComfyUI connection" value={comfyuiEngine} onChange={(event) => { setComfyUIEngine(event.target.value); clearPing(); }}>
+          <option value="">Direct URL</option>
+          {comfyOptions.map((service) => <option key={encodeEngineRef(service)} value={encodeEngineRef(service)}>{service.deviceName} · {service.serviceName}{service.ops ? ' (Ops)' : ''}</option>)}
+          {comfyuiEngine && !comfyOptions.some((service) => encodeEngineRef(service) === comfyuiEngine) && (
+            <option value={comfyuiEngine}>Offline Engine ({decodeEngineRef(comfyuiEngine)?.serviceId ?? comfyuiEngine})</option>
+          )}
+        </select>
+      </label>
+      {comfyuiEngine ? (
+        <div className={adminUI.extraSectionHead}><div><h4>Built-in ComfyUI Ops</h4><p>Model store and plugin operations run inside the paired Engine daemon.</p></div>
+          <div className={adminUI.extraSectionTools}><span className={`${adminUI.extraState} ${adminUI.statusBadge} ${!config ? adminUI.statusBadgeWarning : comfyuiOpsAvailable ? adminUI.statusBadgeOk : adminUI.statusBadgeDisabled}`}>{!config ? 'Unknown' : comfyuiOpsAvailable ? 'Available' : 'Unavailable'}</span></div></div>
+      ) : (
+        <>
+          <label>ComfyUI base URL<input disabled={!config} aria-label="ComfyUI base URL" value={comfyuiBaseUrl} onChange={(event) => { setComfyUIBaseUrl(event.target.value); clearPing(); }} placeholder="http://127.0.0.1:8188" /></label>
+          <p className={adminUI.mutedSmall}>Direct URL provides workflow execution only. Model-store and plugin Ops require a paired Engine service.</p>
+        </>
+      )}
     </>,
   };
 

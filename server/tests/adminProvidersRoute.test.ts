@@ -487,8 +487,6 @@ describe('GET /admin/api/providers', () => {
         azureSpeechRegion: 'eastus',
         azureSpeechKey: 'speech-secret',
         comfyuiBaseUrl: 'http://127.0.0.1:8188',
-        comfyuiOpsBaseUrl: 'http://127.0.0.1:18191',
-        comfyuiOpsToken: 'ops-route-secret',
       }),
     });
     expect(services.status).toBe(200);
@@ -496,23 +494,22 @@ describe('GET /admin/api/providers', () => {
     expect(serviceBody).toMatchObject({
       azure: { configured: true, hasKey: true, imageModels: ['image-a'], ttsModels: ['tts-a', 'tts-b'] },
       azureSpeech: { configured: true, hasKey: true, region: 'eastus' },
-      comfyui: { configured: true, baseUrl: 'http://127.0.0.1:8188' },
-      comfyuiOps: { configured: true, hasToken: true, baseUrl: 'http://127.0.0.1:18191' },
+      comfyui: { configured: true, baseUrl: 'http://127.0.0.1:8188', engine: null },
+      comfyuiOps: { configured: false },
     });
     expect(JSON.stringify(serviceBody)).toContain('azure-secret');
     expect(JSON.stringify(serviceBody)).toContain('speech-secret');
-    expect(JSON.stringify(serviceBody)).toContain('ops-route-secret');
     const readServices = await realFetch(`${baseUrl}/admin/api/services`, { headers: { cookie } });
     expect(readServices.status).toBe(200);
-    expect(JSON.stringify(await readServices.json())).toContain('ops-route-secret');
+    expect(JSON.stringify(await readServices.json())).toContain('speech-secret');
     const withoutCsrf = await realFetch(`${baseUrl}/admin/api/services`, {
       method: 'PATCH',
       headers: { cookie, 'content-type': 'application/json' },
-      body: JSON.stringify({ comfyuiOpsToken: null }),
+      body: JSON.stringify({ azureSpeechKey: null }),
     });
     expect(withoutCsrf.status).toBe(403);
     const preserved = await realFetch(`${baseUrl}/admin/api/services`, { headers: { cookie } });
-    await expect(preserved.json()).resolves.toMatchObject({ comfyuiOps: { configured: true, hasToken: true } });
+    await expect(preserved.json()).resolves.toMatchObject({ azureSpeech: { configured: true, hasKey: true } });
 
     // The default LLM model is a free-form string (the Admin combobox allows
     // ids outside the current catalog); saving any non-reserved value works.

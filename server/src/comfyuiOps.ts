@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { getDb } from './db';
+import { resolveComfyUIOpsTarget, resolveComfyUITarget } from './engineMedia';
 import { getServiceConfig } from './serviceConfig';
 import { fetchWithUpstreamTimeout, readUpstreamFetchBody } from './upstream';
 
@@ -90,24 +91,21 @@ async function waitForActiveWorkerToDrain(): Promise<void> {
   }
 }
 
-function opsConfig(): { baseUrl: string; token: string } | null {
-  const { comfyuiOpsBaseUrl, comfyuiOpsToken } = getServiceConfig();
-  return comfyuiOpsBaseUrl && comfyuiOpsToken
-    ? { baseUrl: comfyuiOpsBaseUrl, token: comfyuiOpsToken }
-    : null;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 async function opsJson(path: string, init: RequestInit = {}, timeoutMs = OPS_TIMEOUT_MS): Promise<Record<string, unknown>> {
-  const config = opsConfig();
-  if (!config) throw new Error('ComfyUI operations agent is not configured');
-  const response = await fetchWithUpstreamTimeout(`${config.baseUrl}${path}`, {
+  const target = resolveComfyUIOpsTarget();
+  if (!target) {
+    throw new Error(getServiceConfig().comfyuiEngine
+      ? 'ComfyUI operations service is unavailable on the bound Engine'
+      : 'ComfyUI operations require a paired Engine service');
+  }
+  const response = await fetchWithUpstreamTimeout(`${target.baseUrl}${path}`, {
     ...init,
     headers: {
-      Authorization: `Bearer ${config.token}`,
+      ...target.headers,
       Accept: 'application/json',
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
       ...(init.headers ?? {}),
@@ -279,8 +277,19 @@ export function getAdminComfyUIJobDetail(jobId: string): Record<string, unknown>
 
 function sanitizeJobDetail(value: unknown): unknown {
   const config = getServiceConfig();
-  const privateValues = [config.comfyuiBaseUrl, config.comfyuiOpsBaseUrl, config.comfyuiOpsToken,
-    config.foundryImageEndpoint, config.foundryImageKey, config.azureSpeechKey].filter(Boolean);
+  const comfyTarget = resolveComfyUITarget();
+  const opsTarget = resolveComfyUIOpsTarget();
+  const bearerToken = (auth?: string) => (auth?.startsWith('Bearer ') ? auth.slice(7) : '');
+  const privateValues = [
+    config.comfyuiBaseUrl,
+    comfyTarget?.baseUrl,
+    opsTarget?.baseUrl,
+    bearerToken(comfyTarget?.headers.Authorization),
+    bearerToken(opsTarget?.headers.Authorization),
+    config.foundryImageEndpoint,
+    config.foundryImageKey,
+    config.azureSpeechKey,
+  ].filter((item): item is string => Boolean(item));
   const sensitive = /(?:authorization|cookie|password|passwd|secret|token|credential|api[-_]?key|private[-_]?key|client[-_]?id|headers)/i;
   function visit(input: unknown, depth: number): unknown {
     if (depth > 64) return '[REDACTED]';

@@ -13,7 +13,7 @@ import WebSocket from 'ws';
 import { verifyKeyDetailed, updateKey, canUseExtraProvider, onApiKeyChange } from './auth';
 import { EXTRA_PROVIDER } from './providerTypes';
 import { isTrustedLanMode, trustedLanApiKey } from './trustedLanMode';
-import { getServiceConfig } from './serviceConfig';
+import { isComfyUIConfigured, resolveComfyUITarget } from './engineMedia';
 import { trackUpgradedSocket } from './upgradedConnections';
 import {
   getComfyUIJob,
@@ -423,11 +423,12 @@ const feeds = new Map<
 >();
 function progressFeed(
   url: string,
+  headers: Record<string, string>,
   listener: (event: unknown) => Promise<void>,
 ) {
   let feed = feeds.get(url);
   if (!feed || feed.socket.readyState >= WebSocket.CLOSING) {
-    const socket = new WebSocket(url);
+    const socket = Object.keys(headers).length ? new WebSocket(url, { headers }) : new WebSocket(url);
     feed = { socket, listeners: new Set() };
     feeds.set(url, feed);
     const current = feed;
@@ -493,7 +494,7 @@ export function upgradeComfyUIAgent(
   const url = new URL(req.url!, 'http://hub.local');
   if (
     !owner ||
-    !getServiceConfig().comfyuiBaseUrl ||
+    !isComfyUIConfigured() ||
     [...url.searchParams.keys()].length ||
     req.method !== 'GET' ||
     req.headers.upgrade?.toLowerCase() !== 'websocket' ||
@@ -526,7 +527,7 @@ export function upgradeComfyUIAgent(
   >();
   let polling = false;
   const allowed = () => {
-    if (auth()?.id !== ownerId || !getServiceConfig().comfyuiBaseUrl) {
+    if (auth()?.id !== ownerId || !isComfyUIConfigured()) {
       socket.destroy();
       throw new InputError('access_revoked', 'Access revoked');
     }
@@ -565,11 +566,14 @@ export function upgradeComfyUIAgent(
           if (!s.upstream || s.upstream.readyState >= WebSocket.CLOSING) {
             s.release?.();
             const clientId = id;
-            const base = getServiceConfig()
-              .comfyuiBaseUrl!.replace(/^http/, 'ws')
+            const target = resolveComfyUITarget();
+            if (!target) continue;
+            const base = target.baseUrl
+              .replace(/^http/, 'ws')
               .replace(/\/+$/, '');
             const feed = progressFeed(
               `${base}/ws?clientId=${encodeURIComponent(clientId)}`,
+              target.headers,
               async (value) => {
                 try {
                   const event = value as {

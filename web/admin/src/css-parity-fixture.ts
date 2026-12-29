@@ -64,7 +64,7 @@ const dashboardServices = {
   azure: { endpoint: '', configured: false, hasKey: false, imageModels: [], ttsModels: [] },
   azureSpeech: { region: 'eastus', configured: false, hasKey: false },
   comfyui: { baseUrl: '', configured: false },
-  comfyuiOps: { baseUrl: '', hasToken: false, configured: false },
+  comfyuiOps: { configured: false },
 };
 const dashboardPreflight = {
   runId: null, phase: 'idle', profiles: {}, resultStatus: null, startedAt: null,

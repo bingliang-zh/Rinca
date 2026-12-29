@@ -129,6 +129,20 @@ export interface ProviderVerifyResult {
 export type { ProviderPingResult } from '../../../server/src/pingTypes';
 import type { ProviderPingResult } from '../../../server/src/pingTypes';
 
+export interface EngineServiceRef {
+  deviceId: string;
+  serviceId: string;
+}
+
+export interface AvailableEngineMediaService {
+  deviceId: string;
+  deviceName: string;
+  serviceId: string;
+  serviceName: string;
+  kind: 'breeze-tts' | 'comfyui';
+  ops: boolean;
+}
+
 export interface ServiceSettings {
   deepseekApiKey: string | null;
   defaultLlmModel: string;
@@ -145,9 +159,9 @@ export interface ServiceSettings {
   azureSpeechRegion: string;
   azureSpeechKey: string | null;
   breezeTtsBaseUrl: string;
+  breezeTtsEngine: EngineServiceRef | null;
   comfyuiBaseUrl: string;
-  comfyuiOpsBaseUrl: string;
-  comfyuiOpsToken: string | null;
+  comfyuiEngine: EngineServiceRef | null;
 }
 
 export interface ServicesConfig {
@@ -157,9 +171,10 @@ export interface ServicesConfig {
   azure: { endpoint: string; apiKey?: string; configured: boolean; hasKey: boolean; imageModels: string[]; ttsModels: string[]; ttsModelFamilies?: Record<string, string> };
   azureSpeech: { region: string; apiKey?: string; configured: boolean; hasKey: boolean };
   defaultLlmModel?: string;
-  breezeTts?: { baseUrl: string; configured: boolean };
-  comfyui: { baseUrl: string; configured: boolean };
-  comfyuiOps: { baseUrl: string; apiKey?: string; hasToken: boolean; configured: boolean };
+  breezeTts?: { baseUrl: string; engine?: EngineServiceRef | null; configured: boolean };
+  comfyui: { baseUrl: string; engine?: EngineServiceRef | null; configured: boolean };
+  comfyuiOps: { configured: boolean };
+  engineMediaServices?: AvailableEngineMediaService[];
 }
 
 export interface ServicePingResult {
@@ -735,7 +750,7 @@ export const api = {
   deleteSelfHostEndpoint: (id: string) => send<{ ok: true }>('DELETE', `/admin/api/providers/self-host/endpoints/${encodeURIComponent(id)}`),
   services: () => get<ServicesConfig>('/admin/api/services'),
   saveServices: (body: Partial<ServiceSettings>) => send<ServicesConfig>('PATCH', '/admin/api/services', body),
-  pingService: (service: 'azure' | 'azure-speech' | 'breeze' | 'comfyui' | 'comfyui-ops', body: { foundryImageEndpoint?: string; foundryImageKey?: string; azureSpeechRegion?: string; azureSpeechKey?: string; breezeTtsBaseUrl?: string; comfyuiBaseUrl?: string; comfyuiOpsBaseUrl?: string; comfyuiOpsToken?: string }) => send<ServicePingResult>('POST', '/admin/api/services/ping', { service, ...body }),
+  pingService: (service: 'azure' | 'azure-speech' | 'breeze' | 'comfyui' | 'comfyui-ops', body: { foundryImageEndpoint?: string; foundryImageKey?: string; azureSpeechRegion?: string; azureSpeechKey?: string; breezeTtsBaseUrl?: string; breezeTtsEngine?: EngineServiceRef | null; comfyuiBaseUrl?: string; comfyuiEngine?: EngineServiceRef | null }) => send<ServicePingResult>('POST', '/admin/api/services/ping', { service, ...body }),
   hardwareTopology: (signal?: AbortSignal) => get<HardwareTopologyResponse>('/admin/api/hardware/topology', signal),
   hardwareControl: (signal?: AbortSignal) => get<{ enabled: boolean; targets: HardwareControlStatus[] }>('/admin/api/hardware/control', signal),
   setHardwareService: (targetId: string, id: string, action: 'start' | 'stop') => send<{ operation: { state: string } }>(

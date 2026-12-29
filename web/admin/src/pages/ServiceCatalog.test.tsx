@@ -13,9 +13,13 @@ const initialConfig = {
     ttsModels: ['gpt-4o-mini-tts'],
   },
   azureSpeech: { region: 'eastus', configured: true, hasKey: true },
-  breezeTts: { baseUrl: 'http://private-breeze:17860', configured: true },
-  comfyui: { baseUrl: 'http://comfy.example.test:8188', configured: true },
-  comfyuiOps: { baseUrl: 'http://ops.example.test:18191', configured: true, hasToken: true },
+  breezeTts: { baseUrl: 'http://private-breeze:17860', engine: null, configured: true },
+  comfyui: { baseUrl: 'http://comfy.example.test:8188', engine: null, configured: true },
+  comfyuiOps: { configured: false },
+  engineMediaServices: [
+    { deviceId: 'dev-rebecca', deviceName: 'Rebecca', serviceId: 'breeze', serviceName: 'Breeze TTS 2', kind: 'breeze-tts' as const, ops: false },
+    { deviceId: 'dev-rebecca', deviceName: 'Rebecca', serviceId: 'comfyui', serviceName: 'ComfyUI', kind: 'comfyui' as const, ops: true },
+  ],
 };
 
 describe('Extra settings media catalogs', () => {
@@ -28,13 +32,13 @@ describe('Extra settings media catalogs', () => {
     ]);
     expect(screen.getByLabelText('Image model deployments')).toBeTruthy();
     expect(screen.getByLabelText('TTS model deployments')).toBeTruthy();
-    expect(screen.getByLabelText('Ops agent base URL')).toBeTruthy();
+    expect(screen.getByLabelText('ComfyUI connection')).toBeTruthy();
   });
 
   it('shows unknown rather than claiming providers are unconfigured while loading', () => {
     vi.mocked(api.services).mockReturnValue(new Promise(() => {}));
     render(<ServiceCatalog />);
-    expect(screen.getAllByText('Unknown')).toHaveLength(5);
+    expect(screen.getAllByText('Unknown')).toHaveLength(4);
     expect(screen.queryByText('Not configured')).toBeNull();
   });
 
@@ -46,7 +50,7 @@ describe('Extra settings media catalogs', () => {
     fireEvent.change(url, { target: { value: 'http://draft-breeze:17860' } });
     const card = screen.getByRole('heading', { name: 'Breeze TTS' }).closest('section')!;
     fireEvent.click(card.querySelector('button')!);
-    await waitFor(() => expect(api.pingProvider).toHaveBeenCalledWith('breeze-tts', { breezeTtsBaseUrl: 'http://draft-breeze:17860' }));
+    await waitFor(() => expect(api.pingProvider).toHaveBeenCalledWith('breeze-tts', { breezeTtsEngine: null, breezeTtsBaseUrl: 'http://draft-breeze:17860' }));
     expect(api.saveServices).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(api.saveServices).toHaveBeenCalledWith(expect.objectContaining({ breezeTtsBaseUrl: 'http://draft-breeze:17860' })));
@@ -121,20 +125,21 @@ describe('Extra settings media catalogs', () => {
     expect(screen.getByText(/separate from Azure OpenAI \/ Foundry/i)).toBeTruthy();
   });
 
-  it('preserves the stored Ops token unless explicitly replaced or cleared', async () => {
+  it('binds Breeze and ComfyUI to paired Engine services and surfaces built-in Ops', async () => {
     render(<ServiceCatalog />);
     await screen.findByDisplayValue(initialConfig.azure.endpoint);
-    expect((await screen.findByLabelText('Ops agent base URL') as HTMLInputElement).value).toBe('http://ops.example.test:18191');
-    expect((screen.getByLabelText('Ops agent bearer token') as HTMLInputElement).value).toBe('');
-    expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Ops agent base URL'), { target: { value: 'http://changed:18191' } });
+    fireEvent.change(screen.getByLabelText('ComfyUI connection'), { target: { value: 'dev-rebecca::comfyui' } });
+    expect(screen.getByText('Built-in ComfyUI Ops')).toBeTruthy();
+    expect(screen.getByText('Available')).toBeTruthy();
+    const card = screen.getByRole('heading', { name: 'ComfyUI' }).closest('section')!;
+    fireEvent.click(card.querySelector('button')!);
+    await waitFor(() => expect(api.pingProvider).toHaveBeenCalledWith('comfyui', {
+      comfyuiEngine: { deviceId: 'dev-rebecca', serviceId: 'comfyui' },
+    }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    await waitFor(() => expect(api.saveServices).toHaveBeenCalledWith({ comfyuiOpsBaseUrl: 'http://changed:18191' }));
-    expect(vi.mocked(api.saveServices).mock.calls[0][0]).not.toHaveProperty('comfyuiOpsToken');
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).textContent).toBe('Apply'));
-    fireEvent.change(screen.getByLabelText('Ops agent bearer token'), { target: { value: 'new-token' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    await waitFor(() => expect(api.saveServices).toHaveBeenCalledWith(expect.objectContaining({ comfyuiOpsToken: 'new-token' })));
+    await waitFor(() => expect(api.saveServices).toHaveBeenCalledWith({
+      comfyuiEngine: { deviceId: 'dev-rebecca', serviceId: 'comfyui' },
+    }));
   });
 
   it('keeps empty stored TTS deployments clean and presents defaults only as placeholders', async () => {
@@ -184,7 +189,7 @@ describe('Extra settings media catalogs', () => {
     fireEvent.change(input, { target: { value: 'http://submitted:7860' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     fireEvent.change(input, { target: { value: 'http://newer:7860' } });
-    resolve({ ...initialConfig, breezeTts: { baseUrl: 'http://submitted:7860', configured: true } });
+    resolve({ ...initialConfig, breezeTts: { baseUrl: 'http://submitted:7860', engine: null, configured: true } });
     await screen.findByText('Applied');
     expect((input as HTMLInputElement).value).toBe('http://newer:7860');
     expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(false);

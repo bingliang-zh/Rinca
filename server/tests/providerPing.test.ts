@@ -88,12 +88,23 @@ it('preserves untouched settings fields and rejects unknown or invalid nested pa
   expect(getServiceConfig().comfyuiBaseUrl).toBe('http://saved:8188');
 });
 
-it('honors an explicitly cleared draft Ops token without falling back to the stored secret', async () => {
+it('reports unavailable when a draft switches ComfyUI off Engine mode for Ops ping', async () => {
+  const { registerPairedEngineMedia } = await import('./helpers/engineMediaFixture');
+  const { closeAllEngineHardwareConnectionsForTests } = await import('../src/engineHardwareFrames');
   const { saveServiceConfig, getServiceConfig } = await import('../src/serviceConfig');
-  saveServiceConfig({ comfyuiOpsBaseUrl: 'http://ops.test:18191', comfyuiOpsToken: 'stored-secret' });
+  const engine = await registerPairedEngineMedia({
+    origin: 'http://ops.test:18191',
+    dataToken: 'stored-secret',
+    media: [{ id: 'comfyui', name: 'ComfyUI', kind: 'comfyui', ops: true }],
+  });
+  saveServiceConfig({ comfyuiEngine: { deviceId: engine.deviceId, serviceId: 'comfyui' } });
   const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
-  const checked = await (await import('../src/servicePing')).pingService('comfyui-ops', { comfyuiOpsToken: null });
-  expect(checked.ok).toBe(false);
-  expect(fetcher).not.toHaveBeenCalled();
-  expect(getServiceConfig().comfyuiOpsToken).toBe('stored-secret');
+  try {
+    const checked = await (await import('../src/servicePing')).pingService('comfyui-ops', { comfyuiEngine: null });
+    expect(checked.ok).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(getServiceConfig().comfyuiEngine).toEqual({ deviceId: engine.deviceId, serviceId: 'comfyui' });
+  } finally {
+    closeAllEngineHardwareConnectionsForTests();
+  }
 });

@@ -213,8 +213,18 @@ describe('preflight report summary', () => {
     ));
     vi.stubGlobal('fetch', fetchMock);
     try {
+      const { registerPairedEngineMedia } = await import('./helpers/engineMediaFixture');
+      const { closeAllEngineHardwareConnectionsForTests } = await import('../src/engineHardwareFrames');
       const { saveServiceConfig } = await import('../src/serviceConfig');
-      saveServiceConfig({ breezeTtsBaseUrl: 'http://breeze.test', comfyuiOpsBaseUrl: 'http://ops.test', comfyuiOpsToken: 'private-token' });
+      const engine = await registerPairedEngineMedia({
+        origin: 'http://ops.test',
+        dataToken: 'private-token',
+        media: [{ id: 'comfyui', name: 'ComfyUI', kind: 'comfyui', ops: true }],
+      });
+      saveServiceConfig({
+        breezeTtsBaseUrl: 'http://breeze.test',
+        comfyuiEngine: { deviceId: engine.deviceId, serviceId: 'comfyui' },
+      });
       for (const [id, label] of [['service.breeze.ping', 'Breeze TTS · Ping'], ['service.comfyui-ops.ping', 'ComfyUI Ops · Ping']]) {
         const result = await runAdminPreflightNode({ id, group: 'Extra services', label }, {
           hubBaseUrl: 'http://127.0.0.1:4000', profiles: { 'self-host': 'quick', 'openai-codex': 'quick' },
@@ -223,6 +233,7 @@ describe('preflight report summary', () => {
         expect(JSON.stringify(result)).not.toContain('private-token');
       }
       expect(fetchMock).toHaveBeenCalledTimes(2);
+      closeAllEngineHardwareConnectionsForTests();
     } finally {
       const db = await import('../src/db'); db.closeDbForTests(); vi.unstubAllGlobals();
       delete process.env.AI_PROXY_HUB_DATA_DIR; rmSync(dataDir, { recursive: true, force: true });

@@ -98,7 +98,7 @@ func hubLinkHandler(hubID string, dial func(context.Context, netip.AddrPort) (ne
 			out.Out.URL.RawPath = ""
 		},
 		ModifyResponse: func(response *http.Response) error {
-			if response.StatusCode >= 300 && response.StatusCode < 400 {
+			if response.StatusCode >= 300 && response.StatusCode < 400 && response.StatusCode != http.StatusNotModified {
 				return errors.New("managed engine redirects are disabled")
 			}
 			return nil
@@ -108,7 +108,9 @@ func hubLinkHandler(hubID string, dial func(context.Context, netip.AddrPort) (ne
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodPost && r.Method != http.MethodHead {
+		switch r.Method {
+		case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions:
+		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}

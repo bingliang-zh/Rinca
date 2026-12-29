@@ -309,18 +309,16 @@ test_backup_and_restore_prod() {
 
 test_comfyui_deployment_hardening() {
   local compose="$REPO_ROOT/deploy/comfyui/docker-compose.yml"
-  local agent="$REPO_ROOT/deploy/comfyui-ops-agent/agent.py"
+  local plugins="$REPO_ROOT/internal/comfyops/plugins.go"
 
   assert_file_contains "$compose" "./data/custom_nodes:/opt/ComfyUI/custom_nodes:ro"
   assert_file_contains "$compose" "./data/python-overlay:/opt/ComfyUI/python_overlay:ro"
-  assert_file_contains "$agent" '"docker", "run", "--rm"'
-  assert_file_contains "$agent" '"--network", INSTALLER_NETWORK'
-  if grep -Fq '"docker", "exec"' "$agent"; then
+  assert_file_contains "$plugins" '"docker", "run", "--rm"'
+  assert_file_contains "$plugins" '"--network", network'
+  if grep -Fq '"docker", "exec"' "$plugins"; then
     echo "ComfyUI dependency installation must not run inside the network-blocked worker" >&2
     exit 1
   fi
-  PYTHONPYCACHEPREFIX="$TMP_ROOT/pycache" python3 -m py_compile "$agent"
-  PYTHONPYCACHEPREFIX="$TMP_ROOT/pycache" python3 "$REPO_ROOT/deploy/comfyui-ops-agent/agent_test.py"
 }
 
 test_rebecca_backup_assets() {

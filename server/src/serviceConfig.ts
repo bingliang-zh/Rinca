@@ -1,7 +1,13 @@
 import { applySettingsPatch } from './settingsPatch';
 import { DEFAULT_LLM_MODEL_ALIAS } from './providerTypes';
 import { getDb } from './db';
+import { isComfyUIOpsConfigured, listAvailableEngineMediaServices } from './engineMedia';
 import { parseTtsModelFamilies, type TtsModelFamilies } from './ttsCatalog';
+
+export interface EngineServiceRef {
+  deviceId: string;
+  serviceId: string;
+}
 
 export interface ServiceConfigValues {
   deepseekApiKey: string;
@@ -17,11 +23,11 @@ export interface ServiceConfigValues {
   ttsModels: string[];
   ttsModelFamilies: TtsModelFamilies;
   breezeTtsBaseUrl: string;
+  breezeTtsEngine: EngineServiceRef | null;
   azureSpeechRegion: string;
   azureSpeechKey: string;
   comfyuiBaseUrl: string;
-  comfyuiOpsBaseUrl: string;
-  comfyuiOpsToken: string;
+  comfyuiEngine: EngineServiceRef | null;
 }
 
 function stored(key: keyof ServiceConfigValues): string | undefined {
@@ -67,11 +73,11 @@ export function getServiceConfig(): ServiceConfigValues {
     ttsModels: parseModels(value('ttsModels')),
     ttsModelFamilies: storedTtsModelFamilies(),
     breezeTtsBaseUrl: safeBreezeTtsUrl(stored('breezeTtsBaseUrl') ?? process.env.BREEZE_TTS_BASE_URL ?? ''),
+    breezeTtsEngine: storedEngineServiceRef('breezeTtsEngine'),
     azureSpeechRegion: safeRegionValue(value('azureSpeechRegion')),
     azureSpeechKey: value('azureSpeechKey').trim(),
     comfyuiBaseUrl: safeUrlValue(value('comfyuiBaseUrl')),
-    comfyuiOpsBaseUrl: safeOpsUrlValue(value('comfyuiOpsBaseUrl')),
-    comfyuiOpsToken: value('comfyuiOpsToken').trim(),
+    comfyuiEngine: storedEngineServiceRef('comfyuiEngine'),
   };
 }
 
@@ -89,11 +95,11 @@ export function saveServiceConfig(input: {
   ttsModels?: unknown;
   ttsModelFamilies?: unknown;
   breezeTtsBaseUrl?: unknown;
+  breezeTtsEngine?: unknown;
   azureSpeechRegion?: unknown;
   azureSpeechKey?: unknown;
   comfyuiBaseUrl?: unknown;
-  comfyuiOpsBaseUrl?: unknown;
-  comfyuiOpsToken?: unknown;
+  comfyuiEngine?: unknown;
 }): void {
   const current = getServiceConfig();
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Settings patch must be an object');
@@ -114,13 +120,24 @@ export function saveServiceConfig(input: {
     ttsModels: input.ttsModels === undefined ? current.ttsModels : parseModelInput(input.ttsModels),
     ttsModelFamilies: input.ttsModelFamilies === undefined ? current.ttsModelFamilies : parseTtsModelFamilies(applySettingsPatch(current.ttsModelFamilies, input.ttsModelFamilies as Record<string, string>)),
     breezeTtsBaseUrl: input.breezeTtsBaseUrl === undefined ? current.breezeTtsBaseUrl : cleanBreezeTtsUrl(input.breezeTtsBaseUrl),
+    breezeTtsEngine: input.breezeTtsEngine === undefined ? current.breezeTtsEngine : cleanEngineServiceRef(input.breezeTtsEngine, 'breezeTtsEngine'),
     azureSpeechRegion: input.azureSpeechRegion === undefined ? current.azureSpeechRegion : cleanRegion(input.azureSpeechRegion, 'azureSpeechRegion'),
     azureSpeechKey: input.azureSpeechKey === undefined ? current.azureSpeechKey : cleanText(input.azureSpeechKey, 'azureSpeechKey'),
     comfyuiBaseUrl: input.comfyuiBaseUrl === undefined ? current.comfyuiBaseUrl : cleanUrl(input.comfyuiBaseUrl, 'comfyuiBaseUrl'),
-    comfyuiOpsBaseUrl: input.comfyuiOpsBaseUrl === undefined ? current.comfyuiOpsBaseUrl : cleanOpsUrl(input.comfyuiOpsBaseUrl),
-    comfyuiOpsToken: input.comfyuiOpsToken === undefined ? current.comfyuiOpsToken : cleanText(input.comfyuiOpsToken, 'comfyuiOpsToken'),
+    comfyuiEngine: input.comfyuiEngine === undefined ? current.comfyuiEngine : cleanEngineServiceRef(input.comfyuiEngine, 'comfyuiEngine'),
   };
   const db = getDb();
+  const comfyuiChanged =
+    (input.comfyuiEngine !== undefined && JSON.stringify(next.comfyuiEngine) !== JSON.stringify(current.comfyuiEngine))
+    || (input.comfyuiBaseUrl !== undefined && next.comfyuiBaseUrl !== current.comfyuiBaseUrl);
+  if (comfyuiChanged) {
+    const active = db.prepare(
+      `SELECT COUNT(*) AS count FROM comfyui_jobs WHERE status IN ('submitting', 'queued', 'running')`,
+    ).get() as { count?: number } | undefined;
+    if (Number(active?.count ?? 0) > 0) {
+      throw new Error('Cannot change ComfyUI runtime while jobs are active');
+    }
+  }
   const statement = db.prepare(`
     INSERT INTO service_config (key, value, updated_at) VALUES (?, ?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
@@ -132,6 +149,7 @@ export function saveServiceConfig(input: {
       if (input[key] === undefined) continue;
       const raw = next[key];
       const serialized = key === 'ttsModelFamilies' || key === 'azureLlmModels' ? JSON.stringify(raw)
+        : key === 'breezeTtsEngine' || key === 'comfyuiEngine' ? (raw ? JSON.stringify(raw) : '')
         : Array.isArray(raw) ? raw.join(',') : String(raw);
       statement.run(key, serialized, now);
     }
@@ -170,8 +188,28 @@ function cleanUrl(input: unknown, field: string): string {
   return url.toString().replace(/\/+$/, '');
 }
 
-export function cleanOpsUrl(input: unknown): string {
-  return cleanServiceOrigin(input, 'comfyuiOpsBaseUrl');
+export function cleanEngineServiceRef(input: unknown, field: string): EngineServiceRef | null {
+  if (input === null || input === '') return null;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error(`${field} must be an object with deviceId and serviceId, or null`);
+  }
+  const record = input as Record<string, unknown>;
+  const deviceId = typeof record.deviceId === 'string' ? record.deviceId.trim() : '';
+  const serviceId = typeof record.serviceId === 'string' ? record.serviceId.trim() : '';
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(deviceId) || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(serviceId)) {
+    throw new Error(`${field} requires valid deviceId and serviceId`);
+  }
+  return { deviceId, serviceId };
+}
+
+function storedEngineServiceRef(key: 'breezeTtsEngine' | 'comfyuiEngine'): EngineServiceRef | null {
+  const raw = value(key).trim();
+  if (!raw) return null;
+  try {
+    return cleanEngineServiceRef(JSON.parse(raw), key);
+  } catch {
+    return null;
+  }
 }
 
 export function cleanBreezeTtsUrl(input: unknown): string {
@@ -193,10 +231,6 @@ function cleanServiceOrigin(input: unknown, field: string): string {
 
 function safeBreezeTtsUrl(raw: string): string {
   try { return cleanBreezeTtsUrl(raw); } catch { return ''; }
-}
-
-function safeOpsUrlValue(raw: string): string {
-  try { return cleanOpsUrl(raw); } catch { return ''; }
 }
 
 function safeUrlValue(raw: string): string {
@@ -286,17 +320,17 @@ export function publicServiceConfig() {
     defaultLlmModel: config.defaultLlmModel,
     breezeTts: {
       baseUrl: config.breezeTtsBaseUrl,
-      configured: Boolean(config.breezeTtsBaseUrl),
+      engine: config.breezeTtsEngine,
+      configured: Boolean(config.breezeTtsEngine || config.breezeTtsBaseUrl),
     },
     comfyui: {
       baseUrl: config.comfyuiBaseUrl,
-      configured: Boolean(config.comfyuiBaseUrl),
+      engine: config.comfyuiEngine,
+      configured: Boolean(config.comfyuiEngine || config.comfyuiBaseUrl),
     },
     comfyuiOps: {
-      apiKey: config.comfyuiOpsToken,
-      baseUrl: config.comfyuiOpsBaseUrl,
-      hasToken: Boolean(config.comfyuiOpsToken),
-      configured: Boolean(config.comfyuiOpsBaseUrl && config.comfyuiOpsToken),
+      configured: isComfyUIOpsConfigured(),
     },
+    engineMediaServices: listAvailableEngineMediaServices(),
   };
 }

@@ -1,6 +1,6 @@
 import * as crypto from 'node:crypto';
 import { getDb } from './db';
-import { getServiceConfig } from './serviceConfig';
+import { isComfyUIConfigured, resolveComfyUITarget, type ResolvedMediaTarget } from './engineMedia';
 import { fetchWithUpstreamTimeout, readUpstreamFetchBody } from './upstream';
 import { isComfyUIMaintenanceLocked } from './comfyuiOps';
 import { ownedInput, uploadLimit, uploadStagedFile } from './comfyuiUploads';
@@ -89,10 +89,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function baseUrl(): string {
-  const configured = getServiceConfig().comfyuiBaseUrl;
-  if (!configured) throw new ComfyUIJobError(503, 'comfyui_not_configured', 'ComfyUI is not configured');
-  return configured.replace(/\/+$/, '');
+function comfyTarget(): ResolvedMediaTarget {
+  const target = resolveComfyUITarget();
+  if (!target) {
+    throw new ComfyUIJobError(
+      503,
+      'comfyui_not_configured',
+      isComfyUIConfigured() ? 'ComfyUI Engine service is unavailable' : 'ComfyUI is not configured',
+    );
+  }
+  return target;
 }
 
 function jobTimeoutMs(): number {
@@ -151,11 +157,12 @@ function connectionFailureLabel(error: unknown): string {
 }
 
 async function requestJson(path: string, init: RequestInit = {}): Promise<unknown> {
+  const target = comfyTarget();
   let response: Response;
   try {
     response = await fetchWithUpstreamTimeout(
-      `${baseUrl()}${path}`,
-      init,
+      `${target.baseUrl}${path}`,
+      { ...init, headers: { ...target.headers, ...(init.headers as Record<string, string> | undefined) } },
       MONITOR_REQUEST_TIMEOUT_MS,
     );
   } catch (error) {
