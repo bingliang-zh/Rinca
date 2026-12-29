@@ -131,7 +131,7 @@ def lifecycle(lab):
     assert len(slots) == 1
     slot = slots[0].parent
     assert slot.stat().st_mode & 0o077 == 0
-    assert len(list((ROOT / 'pairings').iterdir())) == 1
+    assert [p.name for p in (ROOT / 'pairings').iterdir() if p.name != 'node.lock'] == [slot.name]
     registration = slot / ('enrollment.json' if lab.mode == 'on' else json.loads(slots[0].read_text())['Generation'] + '.json')
     assert registration.stat().st_mode & 0o077 == 0
     assert bool(json.loads(registration.read_text()).get('dial_url')) == (lab.mode == 'on')
