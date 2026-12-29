@@ -267,6 +267,45 @@ jobs:
           echo "secret-audit=$AUDIT test-shards=$SHARDS"
           [[ $AUDIT == success && $SHARDS == success ]]
 
+  # Optional Storybook AI review: runs on PRs and nightly without blocking merge.
+  ai-review:
+    name: test (ai-review)
+    needs: secret-audit
+    if: ${{ !inputs.native_only && !inputs.windows_only && !inputs.macos_only && !inputs.platform_linux_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - name: Skip when AI review secrets are unavailable
+        id: check
+        env:
+          STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
+          STORYBOOK_AI_ENDPOINT: ${{ secrets.STORYBOOK_AI_ENDPOINT }}
+        run: |
+          if [[ -n "$STORYBOOK_AI_API_KEY" && -n "$STORYBOOK_AI_ENDPOINT" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping optional Storybook AI review (STORYBOOK_AI_API_KEY or STORYBOOK_AI_ENDPOINT not configured)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.enabled == 'true'
+      - uses: pnpm/action-setup@v4
+        if: steps.check.outputs.enabled == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.enabled == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        if: steps.check.outputs.enabled == 'true'
+      - name: Storybook AI review
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
+          STORYBOOK_AI_ENDPOINT: ${{ secrets.STORYBOOK_AI_ENDPOINT }}
+        run: pnpm test:ci --only 'Storybook AI review'
+
   # One Vitest run shares the Hub image; neither suite gates a PR.
   test-e2e-lab:
     name: test (e2e + platform-codex)
