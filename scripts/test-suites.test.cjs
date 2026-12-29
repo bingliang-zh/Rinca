@@ -134,7 +134,10 @@ test('CI and the manual-only AI review cover the full plan exactly once', () => 
   assert.ok(!suites.includes('Platform: Codex'));
   suites.push(...e2e.match(/pnpm test:ci --only '(Docker E2E;Platform: Codex)'/)[1].split(';'));
   assert.deepEqual(plans.all.find(s => s.name === 'Platform: Codex')?.args, ['test:platform', 'codex']);
-  assert.doesNotMatch(workflow, /ai-review|Storybook AI review|STORYBOOK_AI_/);
+  const ciAi = job('ai-review');
+  assert.match(ciAi, /name: test \(ai-review\)/);
+  assert.match(ciAi, /continue-on-error: true/);
+  assert.match(ciAi, /run: pnpm test:ci --only 'Storybook AI review'/);
   const ai = read('.github/workflows/ai-review.yml');
   assert.match(ai, /^on:\s*\n  workflow_dispatch:\s*\n\S/m);
   assert.match(ai, /name: test \(ai-review\)/);
