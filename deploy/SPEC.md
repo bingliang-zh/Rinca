@@ -241,8 +241,19 @@ Rules:
   `git checkout <preview-commit-or-release-tag>`, not by copying files from
   `<prod-dir>`.
   Runtime `.env` remains instance-owned and must be applied separately.
-- Initialize Preview with independent credentials and `server/data`. Do not
-  seed it by copying a live production database or production credentials.
+- Initialize Preview with independent admin credentials, session secrets,
+  provider credentials, and `server/data`. Do not seed it by copying a live
+  production database or production admin/provider credentials.
+- As an explicit exception for shared user access, an operator may run the
+  one-time migration script (`deploy/scripts/sync-preview-api-key-hashes.py`)
+  to copy non-internal user API key verification hashes (`api_keys`) and their
+  per-key permission rows (`api_key_providers`, `api_key_extra_providers`,
+  `api_key_capabilities`) read-only from production into Preview so the same
+  user API keys authenticate on both instances. Routine Preview deployments
+  and `--data-refresh auto` still never import `api_keys` or any other
+  credential table automatically. Preview's existing API keys and Fleet owners
+  must be preserved, and a verified Preview database snapshot must be taken
+  before applying changes.
 - `.runtime/hardware-control/` is the single hardware runtime directory. Its
   `config.json` carries the optional Hardware Monitor topology under
   `monitor` and the optional fixed host-controller origins under `control`;
@@ -468,7 +479,9 @@ deployment scenarios invoke `deploy/scripts/migrate-data.sh`.
   regenerating `.env` must not rewrite it. Compose mounts it at
   `/run/hardware-control`; no `.env` override is needed.
 - Preview requires independently initialized `server/data`; never point it at
-  production data or implicitly inherit production credentials.
+  production data or implicitly inherit production credentials (only an
+  explicit operator-run user API key verification-hash sync via
+  `deploy/scripts/sync-preview-api-key-hashes.py` is permitted).
 - Production deployment must copy the existing production `.env` into the
   independent candidate and change only release-derived values such as
   `IMAGE_TAG`. Never copy preview secrets or preview instance identity into
