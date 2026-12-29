@@ -321,10 +321,20 @@ describe('Hardware Monitor UI', () => {
     expect(dialog.queryByText(/DEVICE_COMPAT_HOST|asks for a device name|Tailscale IPv4 address/)).toBeNull();
     expect(mocks.createEngineEnrollment).toHaveBeenCalledWith();
     fireEvent.click(dialog.getByRole('button', { name: 'Unenroll' }));
+    const confirmDialog = within(await screen.findByRole('dialog', { name: 'Unenroll device?' }));
+    expect(confirmDialog.getByText('Rack Spark')).toBeTruthy();
+    expect(mocks.revokeEngineEnrollment).not.toHaveBeenCalled();
+    fireEvent.click(confirmDialog.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Unenroll device?' })).toBeNull();
+    expect(mocks.revokeEngineEnrollment).not.toHaveBeenCalled();
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Unenroll' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Unenroll device?' })).getByRole('button', { name: 'Unenroll' }));
     expect(dialog.queryByText('Rack Spark')).toBeNull();
     await dialog.findByRole('alert');
     expect(dialog.getByText('Rack Spark')).toBeTruthy();
     fireEvent.click(dialog.getByRole('button', { name: 'Unenroll' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Unenroll device?' })).getByRole('button', { name: 'Unenroll' }));
     await waitFor(() => expect(mocks.revokeEngineEnrollment).toHaveBeenLastCalledWith('registered-id'));
     expect(dialog.queryByText('Rack Spark')).toBeNull();
   });
