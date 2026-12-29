@@ -241,10 +241,8 @@ Deployment is scripted: `deploy/scripts/deploy-preview.sh` (tests:
 `deploy/tests/deploy-scripts.test.sh`) prints the plan without prompting,
 enforces the automatic pre-state check, deploys the
 exact pushed candidate commit, preserves Preview data
-(unless explicitly `--data-refresh auto`), and supports `--rollback`. The
-`deploy-ai-proxy-hub` skill (`.codex/skill/deploy-ai-proxy-hub/SKILL.md`)
-maps user intent to script arguments; do not hand-write the ssh/cp
-sequence.
+(unless explicitly `--data-refresh auto`), and supports `--rollback`. Use the
+script flags rather than hand-writing ssh/cp sequences.
 
 For both Preview modes the protected PR merge is sufficient test evidence.
 Do not run tests or check CI again before deployment. Keep the deployment
