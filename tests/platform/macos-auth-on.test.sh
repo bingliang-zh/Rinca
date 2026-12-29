@@ -36,7 +36,7 @@ retry() {
 arch=$(uname -m)
 case "$arch" in arm64) goarch=arm64 ;; x86_64) goarch=amd64 ;; *) echo "Unsupported arch: $arch" >&2; exit 1 ;; esac
 
-mkdir -p "$work/public" "$work/hub" "$work/hub-data/hub-engine-daemon" "$work/hs" "$work/ingress" "$work/bin"
+mkdir -p "$work/public" "$work/hub" "$work/hub-data/hub-engine-daemon" "$work/hs" "$work/ingress" "$work/bin" "$work/cwd"
 chmod 0700 "$work/ingress"
 
 # 1. Fetch pinned Headscale v0.29.7 native macOS binary.
@@ -206,7 +206,7 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["key"])' "$work/
 fleet_request /api/fleet/enrollments -H 'Content-Type: application/json' -d '{}' > "$work/fleet-enroll.json"
 fleet_token=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "$work/fleet-enroll.json")
 curl -fsS --max-time 60 https://compat-hub.test:4443/fleet/enroll.sh -o "$work/fleet-enroll.sh"
-printf '\nN\n' | TOKEN="$fleet_token" HUB_FLEET_GATEWAY_ASSUME_CONSOLE=1 bash "$work/fleet-enroll.sh" >"$work/fleet-connect.log" 2>&1 \
+TOKEN="$fleet_token" python3 "$ROOT/deploy/tests/fixtures/compat-lab/run-native-connector.py" "$work/fleet-enroll.sh" "$work/cwd" >"$work/fleet-connect.log" 2>&1 \
   || { tail -40 "$work/fleet-connect.log" >&2; exit 1; }
 launchctl print "gui/$(id -u)/com.rinca.fleet-gateway" | grep -q 'state = running'
 fleet_online() {
