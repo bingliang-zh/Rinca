@@ -226,10 +226,9 @@ export function attachEngineHardware(
               db.exec('RELEASE engine_label');
             }
           }
-          // Enrollment is authoritative: monitor-only devices have no data
-          // plane and cannot opt into control by announcing an older capability.
-          connection.controlCapable = frame.control && !!db.prepare(`SELECT 1 FROM engine_devices
-            WHERE id = ? AND hardware_origin IS NOT NULL`).get(deviceId);
+          // Control availability is driven solely by whether the device's own
+          // service configuration announces a controllable surface.
+          connection.controlCapable = frame.control;
           const previousEngines = connection.engines;
           const idle = Array.isArray(frame.engines) && frame.engines.length === 0;
           connection.engines = connection.controlCapable || idle ? readEngines(frame.engines) : undefined;
@@ -239,20 +238,6 @@ export function attachEngineHardware(
             // The same declared ID can now route to a different local port.
             const children = [...(previousEngines ?? []), ...(connection.engines ?? [])];
             for (const id of new Set(children.map(child => child.id))) clearSelfHostEndpointCatalog(`${parent}:${id}`);
-          }
-          if (connection.controlCapable) {
-            // Enrollment grants service control automatically once the authenticated
-            // device announces a usable control surface. A deliberate Admin
-            // revocation is sticky across reconnects until explicitly re-granted.
-            db.prepare(`UPDATE engine_devices SET control_enabled = 1
-              WHERE id = ? AND control_enabled = 0 AND control_grant_revoked = 0
-                AND token_hash IS NOT NULL
-                AND EXISTS (SELECT 1 FROM engine_enrollments e
-                  WHERE e.id = engine_devices.enrollment_id
-                    AND e.used_at IS NOT NULL AND e.revoked_at IS NULL)`)
-              .run(deviceId);
-          } else {
-            db.prepare('UPDATE engine_devices SET control_enabled = 0 WHERE id = ?').run(deviceId);
           }
         }
         return;

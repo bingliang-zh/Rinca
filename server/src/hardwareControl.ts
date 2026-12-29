@@ -5,7 +5,7 @@ import { isTailnetIpv4 } from './tailnet';
 import * as net from 'node:net';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { hardwareControlClient, validateHardwareContract, type HardwareControlClient } from './hardwareWire';
-import { EngineHardwareUnavailable, engineHardwareConnection } from './engineHardwareFrames';
+import { EngineHardwareUnavailable, engineHardwareConnection, engineHardwareControlReady } from './engineHardwareFrames';
 import {
   GetStatusResponseSchema,
   OperationState,
@@ -129,10 +129,10 @@ function managedControlView() {
   const pairings = engineHardwareView();
   return {
     overridden: new Set(pairings.filter(row => row.override).map(row => row.cardId)),
-    targets: pairings.flatMap(({ cardId, deviceId, label, requestBaseUrl, controlEnabled, override }): HardwareControlTargetConfig[] =>
-      // Control rides the dialed frame plane and is gated by the scope bit on
-      // the device row (spec 63); the control token is retired.
-      controlEnabled
+    targets: pairings.flatMap(({ cardId, deviceId, label, requestBaseUrl, override }): HardwareControlTargetConfig[] =>
+      // Show service controls whenever the device's own service configuration
+      // announces a controllable surface over the authenticated frame plane.
+      engineHardwareControlReady(deviceId)
         ? [{ id: cardId, baseUrl: requestBaseUrl ?? '', token: '', hardwareDeviceId: deviceId,
             managedLabel: override?.label ?? label }]
         : []),
