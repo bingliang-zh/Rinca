@@ -47,7 +47,7 @@ export function SortableTarget({ target, move, children }: {
   const style: CSSProperties = { transform: CSS.Transform.toString(transform), transition,
     ...(isDragging && { position: 'relative', zIndex: 1, opacity: 0.7 }) };
   const grip = items.length > 1 && <button type="button" ref={setActivatorNodeRef} className={styles.grip}
-    {...attributes} {...listeners} aria-label={`Reorder ${target.label}`} title="Drag to reorder or use arrow keys, Home or End"
+    {...attributes} {...listeners} aria-label={`Reorder ${target.label}`} data-tooltip="Drag to reorder or use arrow keys, Home or End"
     onKeyDown={event => {
       const destinations: Record<string, number> = { ArrowUp: index - 1, ArrowLeft: index - 1,
         ArrowDown: index + 1, ArrowRight: index + 1, Home: 0, End: items.length - 1 };
