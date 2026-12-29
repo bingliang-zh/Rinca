@@ -195,3 +195,54 @@ func TestManualStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestStartTimeoutRollsBackAndStopCancelsStarting(t *testing.T) {
+	prevOp, prevRb := operationTimeout, rollbackTimeout
+	operationTimeout, rollbackTimeout = 150*time.Millisecond, 2*time.Second
+	t.Cleanup(func() { operationTimeout, rollbackTimeout = prevOp, prevRb })
+
+	flag := t.TempDir() + "/active"
+	cfg := servicesConfig{Services: []localService{{
+		ID:           "stuck",
+		MemoryBudget: budget{"unifiedMiB": 4096},
+		Commands: map[string]string{
+			"start":  "touch " + flag,
+			"stop":   "rm -f " + flag,
+			"status": "if [ -f " + flag + " ]; then echo activating; exit 3; else exit 3; fi",
+		},
+	}}}
+	free := uint32(8192)
+	m := newServices(cfg, func() []*pb.MemoryPool { return []*pb.MemoryPool{{Kind: "unifiedMiB", Free: &free}} })
+	m.rows[0].State = "stopped"
+
+	if _, code := m.apply(&pb.ServiceAction{Id: "stuck", Action: "start"}); code != "" {
+		t.Fatalf("start: %s", code)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for m.hasPending() {
+		if time.Now().After(deadline) {
+			t.Fatal("start rollback never finished")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	p := m.panel()
+	if p.Rows[0].State != "stopped" || p.Rows[0].Error != "operation_timeout" || p.Pools[0].Pending != 0 {
+		t.Fatalf("unexpected state after rollback: row=%+v pool=%+v", p.Rows[0], p.Pools[0])
+	}
+
+	// Starting service can be explicitly cancelled via stop before timeout.
+	operationTimeout = 5 * time.Second
+	if _, code := m.apply(&pb.ServiceAction{Id: "stuck", Action: "start"}); code != "" {
+		t.Fatalf("second start: %s", code)
+	}
+	if _, code := m.apply(&pb.ServiceAction{Id: "stuck", Action: "stop"}); code != "" {
+		t.Fatalf("stop while starting: %s", code)
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	for m.panel().Rows[0].State != "stopped" || m.hasPending() {
+		if time.Now().After(deadline) {
+			t.Fatalf("cancel stop never finished: %+v", m.panel().Rows[0])
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
