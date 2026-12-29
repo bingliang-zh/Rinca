@@ -1,6 +1,17 @@
 {
-  "version": "0.20.1",
+  "version": "0.20.2",
   "changelog": [
+    {
+      "version": "0.20.2",
+      "date": "2026-12-30",
+      "title": "Engine service start rollback, 15m cold-boot timeout, and Hardware Control Panel device reordering",
+      "changes": [
+        "Automatically roll back failed or timed-out engine service starts so crash-looping services do not lock the UI or hold pending memory budgets.",
+        "Allow stopping/cancelling a service while it is starting from both hub-engine-daemon and the Admin Service Control Panel.",
+        "Raised the engine service start timeout to 15 minutes for large model cold boots and automatically clear stale errors once a service becomes running and ready.",
+        "Added drag-to-reorder support for Hardware Control Panel devices."
+      ]
+    },
     {
       "version": "0.20.1",
       "date": "2026-12-29",
