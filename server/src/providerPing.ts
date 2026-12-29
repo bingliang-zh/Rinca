@@ -1,6 +1,7 @@
 import { LLM_PROVIDER, EXTRA_PROVIDER, LLM_DISPLAY_ORDER, EXTRA_DISPLAY_ORDER, type Provider, type ExtraProvider } from './providerTypes';
 import { detectSavedSelfHostEndpoint, detectSelfHostEndpoint, getProviderCatalog } from './providerCatalog';
 import { listSelfHostEndpointRecords, getSelfHostEndpointRecord, type SelfHostEndpointRecord } from './selfHostEndpoints';
+import { getServiceConfig } from './serviceConfig';
 import { pingService, type ServicePingResult } from './servicePing';
 import type { ProviderPingResult } from './pingTypes';
 
@@ -86,7 +87,10 @@ const extraHandlers = {
 } as const satisfies Record<ExtraProvider, Parameters<typeof pingService>[0]>;
 
 export async function pingExtraProvider(provider: ExtraProvider, input: Parameters<typeof pingService>[1] = {}): Promise<ProviderPingResult[]> {
-  const services = provider === EXTRA_PROVIDER.comfyui ? [extraHandlers[provider], 'comfyui-ops'] as const : [extraHandlers[provider]];
+  const usesComfyEngine = provider === EXTRA_PROVIDER.comfyui && Boolean(
+    input.comfyuiEngine !== undefined ? input.comfyuiEngine : getServiceConfig().comfyuiEngine,
+  );
+  const services = usesComfyEngine ? [extraHandlers[provider], 'comfyui-ops'] as const : [extraHandlers[provider]];
   return Promise.all(services.map(async service => {
     const started = Date.now();
     try {

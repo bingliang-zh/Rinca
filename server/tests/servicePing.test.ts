@@ -100,30 +100,51 @@ describe('extra service ping', () => {
     expect(result.error).toContain('queue_pending');
   });
 
-  it('checks the Ops status using a bearer token without disclosing it', async () => {
-    const fetchMock = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+  it('checks Engine Ops status using the pairing bearer token without disclosing it', async () => {
+    const { registerPairedEngineMedia } = await import('./helpers/engineMediaFixture');
+    const { closeAllEngineHardwareConnectionsForTests } = await import('../src/engineHardwareFrames');
+    const engine = await registerPairedEngineMedia({
+      origin: baseUrl,
+      dataToken: 'ops-secret',
+      media: [{ id: 'comfyui', name: 'ComfyUI', kind: 'comfyui', ops: true }],
+    });
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      expect(String(input)).toBe(`${baseUrl}/ops/comfyui/v1/status`);
       expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer ops-secret');
       return new Response('{"available":true}', { status: 200 });
     });
     vi.stubGlobal('fetch', fetchMock);
-    const { pingService } = await import('../src/servicePing');
-    const result = await pingService('comfyui-ops', {
-      comfyuiOpsBaseUrl: baseUrl,
-      comfyuiOpsToken: 'ops-secret',
-    });
-    expect(result).toMatchObject({ ok: true, path: '/v1/status' });
-    expect(JSON.stringify(result)).not.toContain('ops-secret');
+    try {
+      const { pingService } = await import('../src/servicePing');
+      const result = await pingService('comfyui-ops', {
+        comfyuiEngine: { deviceId: engine.deviceId, serviceId: 'comfyui' },
+      });
+      expect(result).toMatchObject({ ok: true, path: '/v1/status' });
+      expect(JSON.stringify(result)).not.toContain('ops-secret');
+    } finally {
+      closeAllEngineHardwareConnectionsForTests();
+    }
   });
 
-  it('does not expose an Ops bearer token in a transport failure', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('request failed with ops-secret'); }));
-    const { pingService } = await import('../src/servicePing');
-    const result = await pingService('comfyui-ops', {
-      comfyuiOpsBaseUrl: baseUrl,
-      comfyuiOpsToken: 'ops-secret',
+  it('does not expose an Engine Ops bearer token in a transport failure', async () => {
+    const { registerPairedEngineMedia } = await import('./helpers/engineMediaFixture');
+    const { closeAllEngineHardwareConnectionsForTests } = await import('../src/engineHardwareFrames');
+    const engine = await registerPairedEngineMedia({
+      origin: baseUrl,
+      dataToken: 'ops-secret',
+      media: [{ id: 'comfyui', name: 'ComfyUI', kind: 'comfyui', ops: true }],
     });
-    expect(result).toMatchObject({ ok: false });
-    expect(JSON.stringify(result)).not.toContain('ops-secret');
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('request failed with ops-secret'); }));
+    try {
+      const { pingService } = await import('../src/servicePing');
+      const result = await pingService('comfyui-ops', {
+        comfyuiEngine: { deviceId: engine.deviceId, serviceId: 'comfyui' },
+      });
+      expect(result).toMatchObject({ ok: false });
+      expect(JSON.stringify(result)).not.toContain('ops-secret');
+    } finally {
+      closeAllEngineHardwareConnectionsForTests();
+    }
   });
 
   it('reports missing credentials without making a request', async () => {

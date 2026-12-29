@@ -28,6 +28,10 @@ type budget map[string]uint32
 type localService struct {
 	ID           string            `json:"id"`
 	Name         string            `json:"name"`
+	Kind         string            `json:"kind"`
+	RootDir      string            `json:"rootDir"`
+	ModelsDir    string            `json:"modelsDir"`
+	Ops          *bool             `json:"ops"`
 	IsLLM        bool              `json:"isLlm"`
 	Endpoint     string            `json:"endpoint"`
 	MemoryBudget budget            `json:"memoryBudget"`
@@ -126,7 +130,26 @@ func parseServices(data []byte, unified bool) (servicesConfig, error) {
 				return cfg, bad
 			}
 		}
-		if s.Endpoint != "" || s.IsLLM {
+		switch s.Kind {
+		case "llm":
+			s.IsLLM = true
+		case "breeze-tts", "comfyui":
+			if s.IsLLM {
+				return cfg, bad
+			}
+		case "":
+		default:
+			return cfg, bad
+		}
+		if s.Kind != "comfyui" && (s.RootDir != "" || s.ModelsDir != "" || s.Ops != nil) {
+			return cfg, bad
+		}
+		for _, dir := range []string{s.RootDir, s.ModelsDir} {
+			if dir != "" && (!filepath.IsAbs(dir) || filepath.Dir(dir) == dir || filepath.Clean(dir) != dir) {
+				return cfg, bad
+			}
+		}
+		if s.Endpoint != "" || s.IsLLM || s.Kind != "" {
 			m := localOrigin.FindStringSubmatch(s.Endpoint)
 			if m == nil {
 				return cfg, bad

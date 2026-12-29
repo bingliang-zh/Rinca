@@ -52,6 +52,8 @@
     {
       "id": "breeze-tts",
       "name": "Breeze TTS 2",
+      "kind": "breeze-tts",
+      "endpoint": "http://127.0.0.1:7860",
       "commands": {
         "start": "systemctl --user start breeze-tts.service",
         "stop": "systemctl --user stop breeze-tts.service",
@@ -72,6 +74,9 @@
     {
       "id": "comfyui",
       "name": "ComfyUI",
+      "kind": "comfyui",
+      "endpoint": "http://127.0.0.1:8188",
+      "rootDir": "/opt/ComfyUI",
       "commands": {
         "start": "docker start comfyui",
         "stop": "docker stop comfyui",

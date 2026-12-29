@@ -8,7 +8,7 @@ import { getDb } from './db';
 import { TRUSTED_LAN_API_KEY_ID, canUseExtraProvider, getApiKeyById, onApiKeyChange } from './auth';
 import { EXTRA_PROVIDER } from './providerTypes';
 import { isTrustedLanMode } from './trustedLanMode';
-import { getServiceConfig } from './serviceConfig';
+import { isComfyUIConfigured, resolveComfyUITarget, type ResolvedMediaTarget } from './engineMedia';
 import { trackUpgradedSocket } from './upgradedConnections';
 import { fetchWithUpstreamTimeout, readUpstreamFetchBody } from './upstream';
 import { applyComfyUIPluginAction, isComfyUIMaintenanceLocked } from './comfyuiOps';
@@ -71,10 +71,16 @@ class ComfyUINativeError extends Error {
 const nativeSessions = new Map<string, ComfyUINativeSession>();
 const userProvisioning = new Map<string, Promise<string>>();
 
-function baseUrl(): string {
-  const configured = getServiceConfig().comfyuiBaseUrl;
-  if (!configured) throw new ComfyUINativeError(503, 'comfyui_not_configured', 'ComfyUI is not configured');
-  return configured.replace(/\/+$/, '');
+function comfyTarget(): ResolvedMediaTarget {
+  const target = resolveComfyUITarget();
+  if (!target) {
+    throw new ComfyUINativeError(
+      503,
+      'comfyui_not_configured',
+      isComfyUIConfigured() ? 'ComfyUI Engine service is unavailable' : 'ComfyUI is not configured',
+    );
+  }
+  return target;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -169,12 +175,14 @@ function isSafeManagerRead(path: string): boolean {
 }
 
 async function serveNativeIndex(req: ComfyUINativeRequest, res: ExpressResponse): Promise<void> {
+  const target = comfyTarget();
   let response: globalThis.Response;
   try {
-    response = await fetchWithUpstreamTimeout(`${baseUrl()}/`, {
+    response = await fetchWithUpstreamTimeout(`${target.baseUrl}/`, {
       headers: {
+        ...target.headers,
         Accept: 'text/html',
-    ...(req.comfyUser ? { 'comfy-user': req.comfyUser } : {}),
+        ...(req.comfyUser ? { 'comfy-user': req.comfyUser } : {}),
       },
     }, ComfyUI_NATIVE_PROVISION_TIMEOUT_MS);
   } catch (error) {
@@ -195,11 +203,12 @@ async function serveNativeIndex(req: ComfyUINativeRequest, res: ExpressResponse)
 }
 
 async function comfyJson(path: string, init: RequestInit = {}): Promise<unknown> {
+  const target = comfyTarget();
   let response: globalThis.Response;
   try {
     response = await fetchWithUpstreamTimeout(
-      `${baseUrl()}${path}`,
-      init,
+      `${target.baseUrl}${path}`,
+      { ...init, headers: { ...target.headers, ...(init.headers as Record<string, string> | undefined) } },
       ComfyUI_NATIVE_PROVISION_TIMEOUT_MS,
     );
   } catch (error) {
@@ -355,7 +364,7 @@ export async function createComfyUINativeSession(apiKeyId: string): Promise<{ pa
 
 export function authenticateComfyUINativeRequest(req: Request, res: ExpressResponse, next: NextFunction): void {
   try {
-    baseUrl();
+    comfyTarget();
     const session = sessionForRequest(req);
     if (!session) {
       res.status(401).json({ error: 'comfyui_native_session_required' });
@@ -422,10 +431,14 @@ async function proxyNamespacedUpload(req: ComfyUINativeRequest, res: ExpressResp
 }
 
 async function serveFilteredObjectInfo(req: ComfyUINativeRequest, res: ExpressResponse): Promise<void> {
+  const target = comfyTarget();
   let response: globalThis.Response;
   try {
-    response = await fetchWithUpstreamTimeout(`${baseUrl()}${req.path}`, {
-      headers: req.comfyUser ? { 'comfy-user': req.comfyUser } : {},
+    response = await fetchWithUpstreamTimeout(`${target.baseUrl}${req.path}`, {
+      headers: {
+        ...target.headers,
+        ...(req.comfyUser ? { 'comfy-user': req.comfyUser } : {}),
+      },
     }, ComfyUI_NATIVE_OBJECT_INFO_TIMEOUT_MS);
   } catch (error) {
     throw new ComfyUINativeError(502, 'comfyui_upstream_unreachable', `ComfyUI object metadata failed (${truncate(error)})`);
@@ -629,6 +642,8 @@ function prepareProxyHeaders(proxyReq: { removeHeader(name: string): void; setHe
   proxyReq.removeHeader('cookie');
   proxyReq.removeHeader('comfy-user');
   if (nativeReq.comfyUser) proxyReq.setHeader('comfy-user', nativeReq.comfyUser);
+  const target = resolveComfyUITarget();
+  if (target?.headers.Authorization) proxyReq.setHeader('authorization', target.headers.Authorization);
 }
 
 function rewriteNativePath(path: string): string {
@@ -644,7 +659,7 @@ const comfyuiNativeProxy: RequestHandler = createProxyMiddleware({
   // the same native session check. Leaving this false prevents the library's
   // automatic upgrade listener from bypassing that auth middleware.
   ws: false,
-  router: () => getServiceConfig().comfyuiBaseUrl || 'http://127.0.0.1:9',
+  router: () => resolveComfyUITarget()?.baseUrl || 'http://127.0.0.1:9',
   pathRewrite: (path) => rewriteNativePath(path),
   on: {
     proxyReq: (proxyReq, req) => prepareProxyHeaders(proxyReq, req),
@@ -666,7 +681,7 @@ export const comfyuiNativeProxyMiddleware = comfyuiNativeProxy;
 export function upgradeComfyUINativeWebSocket(req: IncomingMessage, socket: Socket, head: Buffer): boolean {
   if (!(req.url === '/comfyui' || req.url?.startsWith('/comfyui/'))) return false;
   const session = sessionForRequest(req);
-  if (!session || !getServiceConfig().comfyuiBaseUrl) {
+  if (!session || !resolveComfyUITarget()) {
     socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
     socket.destroy();
     return true;

@@ -42,6 +42,15 @@ interface PendingCall {
 
 type ControlInput = { service: { id: string; action: string } };
 
+export type EngineMediaKind = 'breeze-tts' | 'comfyui';
+
+export interface EngineMediaAnnouncement {
+  id: string;
+  name: string;
+  kind: EngineMediaKind;
+  ops: boolean;
+}
+
 // Only identifiers and display names cross the device boundary, never origins.
 function readEngines(raw: unknown): { id: string; name: string }[] | undefined {
   if (!Array.isArray(raw) || raw.length > 64) return undefined;
@@ -54,8 +63,22 @@ function readEngines(raw: unknown): { id: string; name: string }[] | undefined {
   return Array.from(engines, ([id, name]) => ({ id, name }));
 }
 
+function readMedia(raw: unknown): EngineMediaAnnouncement[] | undefined {
+  if (!Array.isArray(raw) || raw.length > 64) return undefined;
+  const media = new Map<string, EngineMediaAnnouncement>();
+  for (const item of raw) {
+    if (typeof item?.id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(item.id) || media.has(item.id)
+      || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 160
+      || (item.kind !== 'breeze-tts' && item.kind !== 'comfyui')
+      || typeof item.ops !== 'boolean') return undefined;
+    media.set(item.id, { id: item.id, name: item.name, kind: item.kind, ops: item.kind === 'comfyui' && item.ops });
+  }
+  return Array.from(media.values());
+}
+
 export interface EngineHardwareConnection {
   engines?: { id: string; name: string }[];
+  media?: EngineMediaAnnouncement[];
   readonly deviceId: string;
   /** Whether the daemon announced the monitor/control surfaces on this connection. */
   monitorCapable: boolean;
@@ -210,6 +233,7 @@ export function attachEngineHardware(
           const previousEngines = connection.engines;
           const idle = Array.isArray(frame.engines) && frame.engines.length === 0;
           connection.engines = connection.controlCapable || idle ? readEngines(frame.engines) : undefined;
+          connection.media = connection.controlCapable ? readMedia(frame.media) : undefined;
           if (previousEngines || connection.engines) {
             const parent = engineEndpointId(deviceId);
             // The same declared ID can now route to a different local port.

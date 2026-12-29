@@ -15,6 +15,7 @@ unavailable. Model weights and self-hosted output are research/non-commercial.
 
 ### Admin connection settings
 
+[Engine media](67-engine-media.md) owns Engine binding and transport. For Direct URL,
 Admin → Providers → Extra includes a separate Breeze TTS 2 connection card
 with a base URL, configured status, Apply and Ping. The URL is reachable from
 the Hub, not from the user's browser. Saving takes effect on subsequent catalog

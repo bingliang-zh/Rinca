@@ -4,6 +4,8 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { registerPairedEngineMedia } from './helpers/engineMediaFixture';
+
 let dataDir: string;
 let agent: Server | null = null;
 let agentUrl = '';
@@ -18,18 +20,19 @@ async function startAgent(): Promise<void> {
       res.end('{}');
       return;
     }
-    if (req.url === '/v1/status') {
+    const urlPath = req.url?.startsWith('/ops/comfyui/') ? req.url.slice('/ops/comfyui'.length) : req.url;
+    if (urlPath === '/v1/status') {
       statusRequests += 1;
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ gpu: { devices: [{ utilizationGpuPercent: 42, powerDrawWatts: 321 }] } }));
       return;
     }
-    if (req.url === '/v1/plugins') {
+    if (urlPath === '/v1/plugins') {
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ plugins: [{ id: 'demo', enabled: true }], registry: [] }));
       return;
     }
-    if (req.url === '/v1/plugins/actions' && req.method === 'POST') {
+    if (urlPath === '/v1/plugins/actions' && req.method === 'POST') {
       const chunks: Buffer[] = [];
       req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
       req.on('end', () => {
@@ -59,12 +62,18 @@ beforeEach(async () => {
   statusRequests = 0;
   vi.resetModules();
   await startAgent();
-  process.env.COMFYUI_OPS_BASE_URL = agentUrl;
+  const engine = await registerPairedEngineMedia({
+    origin: agentUrl,
+    dataToken: 'ops-test-token',
+    media: [{ id: 'comfyui', name: 'ComfyUI', kind: 'comfyui', ops: true }],
+  });
   const { saveServiceConfig } = await import('../src/serviceConfig');
-  saveServiceConfig({ comfyuiOpsBaseUrl: agentUrl, comfyuiOpsToken: 'ops-test-token' });
+  saveServiceConfig({ comfyuiEngine: { deviceId: engine.deviceId, serviceId: 'comfyui' } });
 });
 
 afterEach(async () => {
+  const { closeAllEngineHardwareConnectionsForTests } = await import('../src/engineHardwareFrames');
+  closeAllEngineHardwareConnectionsForTests();
   if (agent) await new Promise<void>((resolve) => agent!.close(() => resolve()));
   agent = null;
   const db = await import('../src/db');

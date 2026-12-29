@@ -17,6 +17,9 @@ import (
 )
 
 type serviceManager struct {
+	media          []mediaAnnouncement
+	gateways       map[string]http.Handler
+	ops            map[string]http.Handler
 	cfg            servicesConfig
 	engines        map[string]*devicecompat.Engine
 	measure        func() []*pb.MemoryPool
@@ -29,12 +32,14 @@ type serviceManager struct {
 }
 
 func newServices(cfg servicesConfig, measure func() []*pb.MemoryPool) *serviceManager {
-	m := &serviceManager{cfg: cfg, measure: measure, engines: map[string]*devicecompat.Engine{}, generation: make([]uint64, len(cfg.Services)), busy: make([]bool, len(cfg.Services))}
+	m := &serviceManager{gateways: map[string]http.Handler{}, ops: map[string]http.Handler{}, cfg: cfg, measure: measure, engines: map[string]*devicecompat.Engine{}, generation: make([]uint64, len(cfg.Services)), busy: make([]bool, len(cfg.Services))}
 	m.ready = make([]bool, len(cfg.Services))
 	for _, s := range cfg.Services {
 		m.rows = append(m.rows, &pb.ManualService{Id: s.ID, Name: s.Name, State: "unknown", IsLlm: s.IsLLM, MemoryBudget: s.MemoryBudget.message()})
 		if s.IsLLM {
 			m.engines[s.ID] = devicecompat.NewEngine(s.port)
+		} else if s.Kind != "" {
+			m.addMedia(s)
 		}
 	}
 	return m
@@ -45,15 +50,25 @@ func newServices(cfg servicesConfig, measure func() []*pb.MemoryPool) *serviceMa
 func (m *serviceManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path, scoped := strings.CutPrefix(r.URL.Path, "/services/")
 	id, rest, hasPath := strings.Cut(path, "/")
-	engine := m.engines[id]
-	if !scoped || !hasPath || engine == nil {
+	var handler http.Handler
+	if scoped {
+		if e := m.engines[id]; e != nil {
+			handler = e
+		} else {
+			handler = m.gateways[id]
+		}
+	} else if path, ok := strings.CutPrefix(r.URL.Path, "/ops/"); ok {
+		id, rest, hasPath = strings.Cut(path, "/")
+		handler = m.ops[id]
+	}
+	if !hasPath || handler == nil {
 		http.NotFound(w, r)
 		return
 	}
 	r = r.Clone(r.Context())
 	r.URL.Path = "/" + rest
 	r.URL.RawPath = ""
-	engine.ServeHTTP(w, r)
+	handler.ServeHTTP(w, r)
 }
 
 func memoryReader(c *hardwaremonitor.Collector, unified bool) func() []*pb.MemoryPool {

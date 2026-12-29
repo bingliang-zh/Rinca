@@ -4,13 +4,13 @@ import * as crypto from 'node:crypto';
 import Busboy from 'busboy';
 import { fetchWithUpstreamTimeout, readUpstreamFetchBody } from './upstream';
 import type { SpeechSynthesisResult } from './ttsTypes';
-import { getServiceConfig } from './serviceConfig';
+import { isBreezeTtsConfigured, resolveBreezeTtsTarget } from './engineMedia';
 
 export const BREEZE_MODEL = 'BreezeBlue/Breeze-TTS-2';
 export const BREEZE_SPEECH_PATH = paths.api.tts.breeze;
 
 export function breezeTtsEnabled(): boolean {
-  return Boolean(getServiceConfig().breezeTtsBaseUrl);
+  return isBreezeTtsConfigured();
 }
 
 async function parseFields(req: Request, raw: Buffer): Promise<Record<string, string>> {
@@ -39,8 +39,10 @@ export async function proxyBreezeTtsRequest(req: Request, fetcher: typeof fetch 
     metadata: {}, body: Buffer.from(JSON.stringify({ error: 'breeze_tts_error', message })),
     contentType: 'application/json; charset=utf-8',
   });
-  const baseUrl = getServiceConfig().breezeTtsBaseUrl;
-  if (!baseUrl) return fail(503, 'Breeze TTS is not configured.');
+  const target = resolveBreezeTtsTarget();
+  if (!target) {
+    return fail(503, isBreezeTtsConfigured() ? 'Breeze TTS Engine service is unavailable.' : 'Breeze TTS is not configured.');
+  }
   const raw = (req as Request & { rawBody?: Buffer }).rawBody;
   if (!Buffer.isBuffer(raw) || raw.length > 32_768) return fail(400, 'Expected a bounded native Breeze multipart request.');
   let fields: Record<string, string>;
@@ -70,8 +72,12 @@ export async function proxyBreezeTtsRequest(req: Request, fetcher: typeof fetch 
   req.body = { text: fields.text, instruction: fields.instruction ?? '', cfg_scale: effectiveCfg, seed };
   const metadata = { voice: 'S0', output_format: 'pcm', cfg_scale: effectiveCfg, seed };
   try {
-    const init: RequestInit = { method: 'POST', headers: { 'Content-Type': forwardContentType }, body: forwardBody as unknown as BodyInit };
-    const url = `${baseUrl}/v1/audio/speech`;
+    const init: RequestInit = {
+      method: 'POST',
+      headers: { ...target.headers, 'Content-Type': forwardContentType },
+      body: forwardBody as unknown as BodyInit,
+    };
+    const url = `${target.baseUrl}/v1/audio/speech`;
     const response = fetcher === fetch
       ? await fetchWithUpstreamTimeout(url, init)
       : await fetcher(url, { ...init, signal: AbortSignal.timeout(120_000) });

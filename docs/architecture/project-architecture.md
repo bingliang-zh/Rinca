@@ -153,17 +153,16 @@ flowchart TB
 
   subgraph media_upstreams["Media / workflow upstreams"]
     foundry["Azure OpenAI / Foundry<br/>image generation + edits + TTS"]
-    breeze["Rebecca Breeze TTS 2<br/>private native PyTorch streaming API"]
-    breeze_tunnel["Preview-only encrypted FRP STCP<br/>Sailor loopback + Docker bridge visitor<br/>Matrix producer → existing Rebecca LAN API"]
+    breeze["Breeze TTS 2<br/>Engine /services/{id} or Direct URL<br/>native PyTorch multipart API"]
     azure_speech["Azure AI Speech<br/>regional native voices + SSML TTS"]
-    comfyui["ComfyUI<br/>private workflow service<br/>native UI, queue, outputs, WebSocket"]
-    ops_agent["Rebecca ComfyUI Ops agent<br/>bearer-protected /v1/*<br/>shared models + plugins"]
+    comfyui["ComfyUI<br/>Engine /services/{id} or Direct URL<br/>native UI, queue, outputs, WebSocket"]
+    ops_agent["Engine built-in ComfyUI Ops (Go)<br/>pairing-authenticated /ops/{id}/v1/*<br/>shared models + plugins"]
   end
 
   subgraph monitored_hosts["Monitored hosts / private network"]
     hw_agents["Hardware agent(s)<br/>monitor + control, systemd unit or unprivileged Docker sidecar<br/>/:/host ro bind + HARDWARE_AGENT_ROOTFS<br/>per-host token, Connect-only contract routes"]
     hw_control_agents["Hardware Control agents<br/>separate least-privilege service-control boundary<br/>Rebecca, Spark worker, Spark 2 head<br/>token-authenticated status + fixed mode operations"]
-    compat_agent["hub-engine-daemon (Linux, macOS, Windows)<br/>systemd user service, LaunchAgent or Windows per-user Engine tray task<br/>independent of Fleet tray<br/>tailnet or LAN :8192 inference only<br/>device token + per-pairing provider API key"]
+    compat_agent["hub-engine-daemon (Linux, macOS, Windows)<br/>systemd user service, LaunchAgent or Windows per-user Engine tray task<br/>independent of Fleet tray<br/>tailnet or LAN :8192 LLM + media + built-in ComfyUI Ops<br/>device token + per-pairing provider API key"]
     compat_engine["Local LLM endpoints<br/>Strata, Basalt, TensorFold, vLLM, SGLang, llama.cpp or Unknown"]
     host_services["Optional host config.json<br/>service commands + memoryBudget estimates"] --> compat_agent
     compat_agent -->|manual service ID + start or stop| local_services["Host-managed workloads"]
@@ -350,11 +349,10 @@ flowchart TB
 
   subgraph media_upstreams["Media / workflow upstreams"]
     foundry["Azure OpenAI / Foundry<br/>image generation + edits + TTS"]
-    breeze["Rebecca Breeze TTS 2<br/>private native PyTorch streaming API"]
-    breeze_tunnel["Preview-only encrypted FRP STCP<br/>Matrix producer → existing Rebecca LAN API"]
+    breeze["Breeze TTS 2<br/>Engine /services/{id} or Direct URL<br/>native PyTorch multipart API"]
     azure_speech["Azure AI Speech<br/>regional native voices + SSML TTS"]
-    comfyui["ComfyUI<br/>private workflow service<br/>native UI, queue, outputs, WebSocket"]
-    ops_agent["Rebecca ComfyUI Ops agent<br/>bearer-protected /v1/*<br/>shared models + plugins"]
+    comfyui["ComfyUI<br/>Engine /services/{id} or Direct URL<br/>native UI, queue, outputs, WebSocket"]
+    ops_agent["Engine built-in ComfyUI Ops (Go)<br/>pairing-authenticated /ops/{id}/v1/*<br/>shared models + plugins"]
   end
 
   capabilities -->|"Extra access"| image_routes
@@ -371,9 +369,7 @@ flowchart TB
   image_routes --> foundry_gateway
   speech_routes --> foundry_gateway
   azure_speech_routes --> azure_speech_gateway
-  breeze_routes -->|Matrix: native multipart /v1/audio/speech| breeze
-  breeze_routes -. "Preview: configured private origin" .-> breeze_tunnel
-  breeze_tunnel -->|native bytes; Matrix-only allowed source| breeze
+  breeze_routes -->|Engine /services/{id} or Direct URL<br/>native multipart /v1/audio/speech| breeze
   breeze_routes --> tts_history
 
   foundry_gateway -- "native image + audio/speech APIs" --> foundry
@@ -387,7 +383,7 @@ flowchart TB
   comfy_native -- "ownership filters" --> comfy_ops
   comfy_jobs -- "/prompt, /history, /view" --> comfyui
   comfy_native -- "native HTTP + WebSocket" --> comfyui
-  comfy_ops -- "Admin-configured private URL + bearer token<br/>model and plugin operations" --> ops_agent
+  comfy_ops -- "Paired Engine /ops/{id}/v1/*<br/>model and plugin operations" --> ops_agent
   ops_agent -- "model volume and plugin maintenance" --> comfyui
   comfy_worker --> comfy_jobs
 

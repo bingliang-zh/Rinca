@@ -60,7 +60,7 @@ describe('Dashboard preflight coverage draft', () => {
       azure: { endpoint: '', configured: false, hasKey: false, imageModels: [], ttsModels: [] },
       azureSpeech: { region: 'eastus', configured: true, hasKey: true },
       comfyui: { baseUrl: '', configured: false },
-      comfyuiOps: { baseUrl: '', hasToken: false, configured: false },
+      comfyuiOps: { configured: false },
     });
     vi.spyOn(api, 'preflight').mockResolvedValue(idleSnapshot());
     vi.spyOn(api, 'watchPreflight').mockImplementation((onSnapshot) => {
@@ -202,7 +202,7 @@ describe('Dashboard preflight coverage draft', () => {
       submitted: 0, completed: 0, failed: 0, cancelled: 0, timedOut: 0,
       successRate: null, durationP50Ms: null, durationP95Ms: null,
     };
-    vi.mocked(api.services).mockResolvedValue({ azure: { endpoint: '', configured: false, hasKey: false, imageModels: [], ttsModels: [] }, azureSpeech: { region: '', configured: false, hasKey: false }, comfyui: { baseUrl: 'http://comfy', configured: true }, comfyuiOps: { baseUrl: '', hasToken: false, configured: false } });
+    vi.mocked(api.services).mockResolvedValue({ azure: { endpoint: '', configured: false, hasKey: false, imageModels: [], ttsModels: [] }, azureSpeech: { region: '', configured: false, hasKey: false }, comfyui: { baseUrl: 'http://comfy', configured: true }, comfyuiOps: { configured: false } });
     vi.mocked(api.comfyuiStatus).mockResolvedValue({
       telemetry: { available: false, stale: false, sampledAt: null, data: null, error: 'telemetry_disabled' },
       service: {

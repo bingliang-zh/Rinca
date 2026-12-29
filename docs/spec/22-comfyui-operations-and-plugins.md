@@ -149,22 +149,8 @@ shell execution is not an application feature.
 
 ### Ops connection configuration and availability
 
-TARGET: The Admin Services ComfyUI panel configures the private Ops agent
-separately from the native ComfyUI base URL. It accepts an Ops base URL and
-bearer token through the existing authenticated, CSRF-protected service-config
-write route. The token is stored in the server's persistent service configuration
-but is never returned by read APIs, rendered into the page, logged, or included
-in ping diagnostics. Admin reads expose only the Ops URL, `hasToken`, and a
-derived configured state. Leaving the token input blank on an update preserves
-the stored token; an explicit clear action removes it. The URL must be a valid
-HTTP(S) origin without embedded credentials, query, or fragment. It is an
-operator-controlled private endpoint, not a user-provided download URL.
-
-TARGET: The Hub reads the current persisted Ops URL and token for each Ops
-request, rather than the retired environment variables. The Admin panel can
-test `/v1/status` without exposing the token. A missing URL or token reports
-an explicit unavailable/configuration error, while an unreachable relay or
-agent reports an upstream availability error; neither is represented as an
+TARGET: [Engine media](67-engine-media.md) owns connection selection. Ops runs
+inside the paired Go daemon only. Missing Ops reports unavailable, never an
 empty model inventory. The Shared model store remains visible only when the
 caller has `comfyui.models.manage`, and does not claim that downloads or
 deletes work until the agent is configured and reachable. An inventory read
@@ -182,17 +168,11 @@ yellow (`Monitoring unavailable`); retired telemetry must not promote or
 demote this service status. The detail shows the current service check time
 when present, without exposing credentials.
 
-TARGET: The Hub connects to the bearer-protected Ops agent at the private URL
-configured in Admin. The token is provisioned through Admin, not the Hub
-container environment. Preview configuration is independent and must not be
-overwritten by production provisioning. Before reporting a production repair,
-verify agent status, model listing, and the browser model-store panel with a
-trusted key. Do not start a download or delete a model as a health probe.
+TARGET: Probe status without mutations. Direct connections probe the native runtime.
 
 TARGET: All authenticated API keys may list, download, and delete recoverable
 model files through the ComfyUI page. Operations are performed by the private
-Ops agent against `/home/bl/comfyui-models`, mounted read-write at
-`/opt/ComfyUI/models`; this directory is outside the `~/Services` backup tree.
+Engine against modelsDir (default rootDir/models).
 
 TARGET: Model operations accept any single safe ComfyUI model category,
 relative paths below that category, and approved HTTPS download hosts.
@@ -216,8 +196,7 @@ not leave a target or partial model file behind.
 TARGET: Model download requests are asynchronous. The Ops agent returns a
 download job id, exposes bounded job status with downloaded and total bytes,
 and runs up to five independent model downloads concurrently (additional
-jobs remain queued). Hugging Face URLs use the installed `huggingface_hub`
-downloader when available so its retry/resume behavior is retained. The
+jobs remain queued). Hugging Face URLs use the Go HTTPS downloader; no Python helper is required. The
 `/app/comfyui` model panel reads the Hub download-list endpoint on open and on
 manual refresh only; it never auto-polls. It renders an independent determinate
 or indeterminate progress bar only for queued or running jobs. A completed job
@@ -278,8 +257,7 @@ in-process containment.
 ## ComfyUI Ops Agent
 
 TARGET: Hub must not run SSH or Docker commands from HTTP request handlers. A
-small server-local Ops agent exposes a versioned private-network API authenticated by
-a server-to-server secret. Browser responses never contain its base URL or
+built-in Engine handler exposes a versioned API behind the pairing guard. Browser responses never contain its base URL or
 token.
 
 TARGET: The agent provides read-only snapshots of:

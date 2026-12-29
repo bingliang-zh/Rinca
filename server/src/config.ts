@@ -4,6 +4,7 @@
  * NEVER include secrets (Foundry keys, GitHub tokens, session secrets).
  */
 
+import { isComfyUIConfigured } from './engineMedia';
 import { getServiceConfig } from './serviceConfig';
 import { breezeTtsEnabled, BREEZE_MODEL, BREEZE_SPEECH_PATH } from './breezeTts';
 import type { ApiKey } from './auth';
@@ -81,7 +82,7 @@ export function getExtraConfig(apiKey?: ApiKey): ExtraConfig {
       speechPath: '/api/tts/azure-speech',
     },
   };
-  if (serviceConfig.comfyuiBaseUrl && apiKey?.extraProviders?.[EXTRA_PROVIDER.comfyui] !== false) {
+  if (isComfyUIConfigured() && apiKey?.extraProviders?.[EXTRA_PROVIDER.comfyui] !== false) {
     config.comfyui = {
       enabled: true,
       modelsPath: '/api/comfyui/models',

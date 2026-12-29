@@ -12,7 +12,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { getDb } from './db';
-import { getServiceConfig } from './serviceConfig';
+import { isComfyUIConfigured, resolveComfyUITarget } from './engineMedia';
 import { fetchWithUpstreamTimeout } from './upstream';
 
 export class InputError extends Error {
@@ -75,13 +75,16 @@ export function parseUploadLimit(stats: unknown): number {
   return bytes; // aiohttp treats zero as an unlimited request-body budget.
 }
 export async function uploadLimit(): Promise<number> {
-  const base = getServiceConfig().comfyuiBaseUrl?.replace(/\/+$/, '');
-  if (!base)
-    throw new InputError('comfyui_not_configured', 'ComfyUI is not configured');
+  const target = resolveComfyUITarget();
+  if (!target)
+    throw new InputError(
+      'comfyui_not_configured',
+      isComfyUIConfigured() ? 'ComfyUI Engine service is unavailable' : 'ComfyUI is not configured',
+    );
   try {
     const res = await fetchWithUpstreamTimeout(
-      `${base}/system_stats`,
-      {},
+      `${target.baseUrl}/system_stats`,
+      { headers: target.headers },
       15000,
     );
     if (!res.ok) throw new Error();
@@ -339,12 +342,14 @@ export async function uploadStagedFile(
     })(),
   );
   try {
-    const base = getServiceConfig().comfyuiBaseUrl!.replace(/\/+$/, '');
+    const target = resolveComfyUITarget();
+    if (!target) throw new Error();
     const response = await fetchWithUpstreamTimeout(
-      `${base}/upload/image`,
+      `${target.baseUrl}/upload/image`,
       {
         method: 'POST',
         headers: {
+          ...target.headers,
           'content-type': contentType,
           'content-length': String(length),
           'comfy-user': comfyUser,
@@ -507,12 +512,14 @@ export async function nativeUpload(
       })(),
     );
     try {
-      const base = getServiceConfig().comfyuiBaseUrl!.replace(/\/+$/, '');
+      const target = resolveComfyUITarget();
+      if (!target) throw new InputError('comfyui_not_configured', 'ComfyUI is not configured');
       return await fetchWithUpstreamTimeout(
-        `${base}/upload/image`,
+        `${target.baseUrl}/upload/image`,
         {
           method: 'POST',
           headers: {
+            ...target.headers,
             'content-type': contentType,
             'content-length': String(length),
             ...(comfyUser ? { 'comfy-user': comfyUser } : {}),

@@ -1,4 +1,5 @@
-import { cleanBreezeTtsUrl, cleanOpsUrl, getServiceConfig } from './serviceConfig';
+import { cleanBreezeTtsUrl, cleanEngineServiceRef, getServiceConfig } from './serviceConfig';
+import { resolveBreezeTtsTarget, resolveComfyUIOpsTarget, resolveComfyUITarget } from './engineMedia';
 import { fetchWithUpstreamTimeout, readUpstreamFetchBody } from './upstream';
 
 export type PingableService = 'azure-llm' | 'deepseek' | 'gemini' | 'azure' | 'azure-speech' | 'breeze' | 'comfyui' | 'comfyui-queue' | 'comfyui-ops';
@@ -25,9 +26,9 @@ type ServicePingInput = {
   azureSpeechRegion?: unknown;
   azureSpeechKey?: unknown;
   breezeTtsBaseUrl?: unknown;
+  breezeTtsEngine?: unknown;
   comfyuiBaseUrl?: unknown;
-  comfyuiOpsBaseUrl?: unknown;
-  comfyuiOpsToken?: unknown;
+  comfyuiEngine?: unknown;
 };
 
 const PING_MAX_RESPONSE_BYTES = 512 * 1024;
@@ -86,6 +87,7 @@ export async function pingService(
   const config = getServiceConfig();
   let endpoint: string;
   let path: string;
+  const headers: Record<string, string> = { Accept: service === 'azure-speech' ? 'text/plain' : 'application/json' };
   if (service === 'azure-llm') {
     const root = normalizeUrl(input.azureLlmEndpoint ?? config.azureLlmEndpoint, 'azureLlmEndpoint');
     endpoint = /\/openai\/v1$/i.test(root) ? root : `${root}/openai/v1`;
@@ -106,19 +108,38 @@ export async function pingService(
     endpoint = `https://${region}.api.cognitive.microsoft.com`;
     path = '/sts/v1.0/issueToken';
   } else if (service === 'breeze') {
-    endpoint = cleanBreezeTtsUrl(input.breezeTtsBaseUrl ?? config.breezeTtsBaseUrl);
-    if (!endpoint) throw new Error('breezeTtsBaseUrl is required');
+    const engine = input.breezeTtsEngine === undefined ? config.breezeTtsEngine : cleanEngineServiceRef(input.breezeTtsEngine, 'breezeTtsEngine');
+    const baseUrl = input.breezeTtsBaseUrl === undefined ? config.breezeTtsBaseUrl : cleanBreezeTtsUrl(input.breezeTtsBaseUrl);
+    const target = resolveBreezeTtsTarget({ breezeTtsEngine: engine, breezeTtsBaseUrl: baseUrl });
+    if (!target) {
+      if (engine) return failed(service, '', '/health', startedAt, 'Bound Breeze TTS Engine service is offline or unavailable');
+      throw new Error('breezeTtsBaseUrl is required');
+    }
+    endpoint = target.baseUrl;
+    Object.assign(headers, target.headers);
     path = '/health';
   } else if (service === 'comfyui' || service === 'comfyui-queue') {
-    endpoint = normalizeUrl(input.comfyuiBaseUrl ?? config.comfyuiBaseUrl, 'comfyuiBaseUrl');
+    const engine = input.comfyuiEngine === undefined ? config.comfyuiEngine : cleanEngineServiceRef(input.comfyuiEngine, 'comfyuiEngine');
+    const baseUrl = input.comfyuiBaseUrl === undefined ? config.comfyuiBaseUrl : normalizeUrl(input.comfyuiBaseUrl, 'comfyuiBaseUrl');
+    const target = resolveComfyUITarget({ comfyuiEngine: engine, comfyuiBaseUrl: baseUrl });
+    if (!target) {
+      if (engine) return failed(service, '', service === 'comfyui' ? '/system_stats' : '/queue', startedAt, 'Bound ComfyUI Engine service is offline or unavailable');
+      throw new Error('comfyuiBaseUrl is required');
+    }
+    endpoint = target.baseUrl;
+    Object.assign(headers, target.headers);
     path = service === 'comfyui' ? '/system_stats' : '/queue';
   } else {
-    endpoint = cleanOpsUrl(input.comfyuiOpsBaseUrl ?? config.comfyuiOpsBaseUrl);
-    if (!endpoint) throw new Error('comfyuiOpsBaseUrl is required');
+    const engine = input.comfyuiEngine === undefined ? config.comfyuiEngine : cleanEngineServiceRef(input.comfyuiEngine, 'comfyuiEngine');
+    const target = resolveComfyUIOpsTarget({ comfyuiEngine: engine });
+    if (!target) {
+      return failed(service, '', '/v1/status', startedAt, engine ? 'ComfyUI Engine Ops is disabled or device is offline' : 'ComfyUI Ops requires a paired Engine service');
+    }
+    endpoint = target.baseUrl;
+    Object.assign(headers, target.headers);
     path = '/v1/status';
   }
   const url = `${endpoint}${path}`;
-  const headers: Record<string, string> = { Accept: service === 'azure-speech' ? 'text/plain' : 'application/json' };
 
   if (service === 'azure-llm' || service === 'deepseek' || service === 'gemini') {
     const candidate = service === 'azure-llm' ? input.azureLlmKey : service === 'deepseek' ? input.deepseekApiKey : input.geminiApiKey;
@@ -135,10 +156,6 @@ export async function pingService(
     if (!key) return failed(service, endpoint, path, startedAt, 'azureSpeechKey is required');
     headers['Ocp-Apim-Subscription-Key'] = key;
     headers['Content-Type'] = 'application/x-www-form-urlencoded';
-  } else if (service === 'comfyui-ops') {
-    const token = draftSecret(input.comfyuiOpsToken, config.comfyuiOpsToken);
-    if (!token) return failed(service, endpoint, path, startedAt, 'comfyuiOpsToken is required');
-    headers.Authorization = `Bearer ${token}`;
   }
 
   try {

@@ -42,7 +42,14 @@ type engineAnnouncement struct {
 	Name string `json:"name"`
 }
 
+type mediaAnnouncement struct {
+	engineAnnouncement
+	Kind string `json:"kind"`
+	Ops  bool   `json:"ops"`
+}
+
 type hardwareSurfaces struct {
+	media      []mediaAnnouncement
 	deviceName string
 	engines    []engineAnnouncement
 	monitor    http.Handler // nil on a host whose collector is unavailable
@@ -66,6 +73,9 @@ func (s hardwareSurfaces) current() (hardwareSurfaces, <-chan struct{}) {
 		s.deviceName = env("HUB_ENGINE_DEVICE_NAME", hostname)
 	}
 	s.engines = live.engines
+	if live.manager != nil {
+		s.media = live.manager.media
+	}
 	if s.engines == nil {
 		// An explicit empty catalog distinguishes idle devices from legacy agents.
 		s.engines = []engineAnnouncement{}
@@ -81,7 +91,7 @@ func (s hardwareSurfaces) announce(ctx context.Context, conn *websocket.Conn) (<
 	current, changed := s.current()
 	return changed, sendFrame(ctx, conn, map[string]any{
 		"v": 1, "type": "event", "op": "engine.capabilities", "deviceName": current.deviceName,
-		"monitor": current.monitor != nil, "control": current.control != nil, "engines": current.engines,
+		"monitor": current.monitor != nil, "control": current.control != nil, "engines": current.engines, "media": current.media,
 	})
 }
 

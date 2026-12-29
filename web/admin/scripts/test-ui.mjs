@@ -39,7 +39,7 @@ try {
   const config = { azureLlm: { endpoint: 'https://saved.test', hasKey: true, configured: true, apiKey: 'sk-saved-legacy' },
     azure: { endpoint: '', configured: false, hasKey: false, imageModels: [], ttsModels: [] },
     azureSpeech: { region: '', configured: false, hasKey: false }, breezeTts: { baseUrl: '', configured: false },
-    comfyui: { baseUrl: '', configured: false }, comfyuiOps: { baseUrl: '', hasToken: false, configured: false } };
+    comfyui: { baseUrl: '', configured: false }, comfyuiOps: { configured: false } };
   const idle = { runId: null, phase: 'idle', profiles: {}, resultStatus: null, startedAt: null,
     updatedAt: '2026-10-29T00:00:00Z', completedAt: null, error: null, revision: 1, nodes: [], report: null };
   const fulfill = (route, json, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(json) });
