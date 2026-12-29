@@ -37,6 +37,7 @@ arch=$(uname -m)
 case "$arch" in arm64) goarch=arm64 ;; x86_64) goarch=amd64 ;; *) echo "Unsupported arch: $arch" >&2; exit 1 ;; esac
 
 mkdir -p "$work/public" "$work/hub" "$work/hub-data/hub-engine-daemon" "$work/hs" "$work/ingress" "$work/bin"
+chmod 0700 "$work/ingress"
 
 # 1. Fetch pinned Headscale v0.29.7 native macOS binary.
 hs_bin="$work/bin/headscale"
