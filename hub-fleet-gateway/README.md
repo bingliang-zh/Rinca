@@ -31,9 +31,10 @@ If enrollment fails before the service starts, inspect `~/.hub-fleet-gateway/enr
 The installer uses `~/.hub-fleet-gateway` for Gateway files. It uses Pi from the
 user's PATH, or installs a missing Pi using the normal global npm prefix; Pi
 packages use their normal locations. The installer adds `pi-goal-x`,
-`pi-subagents`, `pi-web-access`, and `pi-presence`; MCP uses Pi's built-in
-extension instead of an external package. For an older installation, run
-remove any previously installed third-party MCP package with `pi remove
+`pi-subagents`, `pi-web-access`, `pi-presence`, and `@davidroman/pi-loop`.
+Use `/loop` to schedule prompts or reminders. Enrollment creates no loops.
+MCP uses Pi's built-in extension instead of an external package. For an older
+installation, remove any previously installed third-party MCP package with `pi remove
 npm:<package>` and ensure built-in `mcp` is enabled in `pi config`. The
 installer preserves existing packages rather than removing them automatically. Restart the Gateway after changing the Pi installation.
 Existing dependencies and Gateway are not upgraded

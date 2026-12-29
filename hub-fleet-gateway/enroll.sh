@@ -329,7 +329,7 @@ if [[ "$upgrading_only" == 0 ]]; then
     command -v pi >/dev/null || { echo 'Pi was installed but is not on PATH; add the npm global bin directory and retry.' >&2; exit 1; }
   fi
   installed="$(pi list 2>&1)" || { echo 'Could not inspect installed Pi packages.' >&2; exit 1; }
-  for package in pi-goal-x pi-subagents pi-web-access pi-presence; do
+  for package in pi-goal-x pi-subagents pi-web-access pi-presence @davidroman/pi-loop; do
     package_path="$(printf '%s\n' "$installed" | awk -v pkg="$package" '$1 == "npm:" pkg || index($1, "npm:" pkg "@") == 1 { if (getline > 0) { sub(/^[[:space:]]+/, ""); print; exit } }')"
     if [[ -n "$package_path" ]]; then
       installed_version="$(node - "$package_path" "$package" <<'NODE'

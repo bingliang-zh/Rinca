@@ -548,7 +548,9 @@ versions with the npm registry: report OK when current, show upgrade commands
 only when a newer version is confirmed, and report unavailable version checks
 without claiming an upgrade is needed. Never upgrade installed components
 automatically. The default community packages are `pi-goal-x`, `pi-subagents`,
-`pi-web-access`, and `pi-presence`. MCP uses Pi's built-in extension; the
+`pi-web-access`, `pi-presence`, and `@davidroman/pi-loop` for scheduled
+prompts and reminders. Enrollment does not create any loops.
+MCP uses Pi's built-in extension; the
 installer does not install or update a third-party MCP package. Existing
 packages are preserved, so users migrating to built-in MCP must explicitly
 remove a previously installed MCP package to avoid a duplicate `/mcp` command.
