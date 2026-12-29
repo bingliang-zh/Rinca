@@ -26,7 +26,7 @@ const option = name => {
   if (!args[index + 1] || args[index + 1].startsWith('--')) throw new Error(`${name} requires a value`);
   return args[index + 1];
 };
-const modelId = option('--model') || process.env.STORYBOOK_AI_MODEL || 'GLM-5.3-Flash-EXL3';
+const modelId = option('--model') || process.env.STORYBOOK_AI_MODEL || 'default';
 const effortOption = option('--effort') || process.env.STORYBOOK_AI_EFFORT || 'high';
 const resumeLog = option('--resume-log');
 let url = process.env.STORYBOOK_URL;
@@ -87,7 +87,7 @@ try {
   try {
     const skill = await readFile(join(root, '../../skills/storybook-review/SKILL.md'), 'utf8');
     const catalog = await request('/api/v1/models');
-    const candidates = selectModels(catalog.data || [], modelId);
+    const candidates = selectModels(catalog.data || [], modelId, catalog.default_model);
     if (effortOption) for (const candidate of candidates) reasoningEffort(candidate, effortOption);
     let selected;
     const runLlm = createLlmCallManager({ onRetry: (attempt, error) => console.warn(`AI review attempt failed (${error.message}); retry ${attempt}/2.`) });
@@ -101,7 +101,8 @@ try {
         try {
           llmCalls++;
           let response;
-          try { response = await request('/api/self-host/v1/responses', { method: 'POST', body: JSON.stringify({ model: candidate.id, reasoning: { effort }, input: [{ role: 'user', content }] }) }); }
+          const responsesPath = candidate.requestModel === 'default' ? '/api/v1/responses' : '/api/self-host/v1/responses';
+          try { response = await request(responsesPath, { method: 'POST', body: JSON.stringify({ model: candidate.requestModel || candidate.id, reasoning: { effort }, input: [{ role: 'user', content }] }) }); }
           catch (error) { missingUsage++; throw error; }
           if (response.usage && Number.isFinite(response.usage.total_tokens)) {
             inputTokens += response.usage.input_tokens || 0; outputTokens += response.usage.output_tokens || 0; totalTokens += response.usage.total_tokens;
