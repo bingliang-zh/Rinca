@@ -170,6 +170,11 @@ test('platform checks cover Linux and run the Windows parser once', () => {
   assert.match(job('e2e-windows'), /inputs.windows_only[^\n]*\n +shell: powershell\n +run: .*windows-parser/);
   assert.match(workflow, /name: build \(platform\)/);
   assert.match(workflow, /name: test \(platform-fleet-windows-on\)/);
+  const engineNative = job('engine-native');
+  assert.match(engineNative, /name: test \(platform-engine-\$\{\{ matrix.os \}\}-off\)/);
+  assert.deepEqual([...engineNative.matchAll(/- os: (\w+)\n\s+runner: ([\w.-]+)/g)].map(m => m.slice(1)),
+    [['macos', 'macos-latest'], ['windows', 'windows-2025']]);
+  assert.match(job('e2e-macos'), /name: test \(platform-macos-on\)/);
   assert.doesNotMatch(workflow, /device-enrollment-gate:/);
 });
 
