@@ -38,6 +38,9 @@ import { InferenceDeviceCard } from '../components/InferenceDeviceCard';
 import { EngineEnrollDialog, type EngineEnrollmentRow } from '../components/EngineEnrollDialog';
 import deviceStyles from '../components/InferenceDeviceCard.module.css';
 import { ServiceControls } from '../components/ServiceControlPanel';
+import { DndContext, closestCenter } from '@dnd-kit/core';
+import { SortableContext, rectSortingStrategy, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableTarget, useTargetOrder } from './HardwareSort';
 import styles from './HardwareMonitor.module.css';
 
 type HardwareView = 'realtime' | 'history';
@@ -240,11 +243,12 @@ function DeviceLayoutControl({ layout, onChange }: { layout: 'cards' | 'list'; o
   </ToggleButtonGroup>;
 }
 
-function RealtimeTargets({ targets, responseAvailable, layout, controls, controlEnabled, controlStale, onService }: {
+function RealtimeTargets({ targets: devices, responseAvailable, layout, controls, controlEnabled, controlStale, onService }: {
   onService: (targetId: string, id: string, action: 'start' | 'stop') => Promise<void>;
   targets: HardwareCurrentTarget[]; responseAvailable: boolean; layout: 'cards' | 'list';
   controls: HardwareControlStatus[]; controlEnabled: boolean; controlStale: boolean;
 }) {
+  const { targets, ids, move, sensors, onDragEnd } = useTargetOrder(devices);
   const byId = new Map(controls.map((control) => [control.targetId, control]));
   function currentPanel(targetId: string) {
     const status = byId.get(targetId);
@@ -257,12 +261,16 @@ function RealtimeTargets({ targets, responseAvailable, layout, controls, control
       onToggle={(id, action) => onService(targetId, id, action)} />;
   }
   return (
-    <>
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}
+      accessibility={{ screenReaderInstructions: { draggable: 'Use arrow keys, Home or End to reorder devices.' } }}>
+      <SortableContext items={ids} strategy={layout === 'cards' ? rectSortingStrategy : verticalListSortingStrategy}>
       <section className="hardware-device-section" aria-label="Devices">
         {layout === 'cards' ? <div className={deviceStyles.deviceGrid}>
           {targets.map((target) => (
-            <InferenceDeviceCard key={target.id} target={target} responseAvailable={responseAvailable}
-              panel={currentPanel(target.id)} headStatus={serviceControls(target.id)} />
+            <SortableTarget key={target.id} target={target} move={move}>
+              {(sortProps, grip) => <InferenceDeviceCard sortProps={sortProps} grip={grip} target={target}
+                responseAvailable={responseAvailable} panel={currentPanel(target.id)} headStatus={serviceControls(target.id)} />}
+            </SortableTarget>
           ))}
         </div> : <div className="hardware-table-wrap">
         <table className="hardware-target-table" aria-label="Hardware target breakdown">
@@ -281,9 +289,11 @@ function RealtimeTargets({ targets, responseAvailable, layout, controls, control
             {targets.map((target) => {
               const pools = memoryPoolsForSummary(target.summary);
               return (
-              <tr key={target.id}>
+              <SortableTarget key={target.id} target={target} move={move}>
+              {(sortProps, grip) => <tr {...sortProps}>
                 <td>
                   <span className="hardware-device-name">
+                    {grip}
                     {serviceControls(target.id)}
                     <TargetStatusDot target={target} />
                     <span>
@@ -340,14 +350,16 @@ function RealtimeTargets({ targets, responseAvailable, layout, controls, control
                   />
                   <small><span className="hw-temp">{formatTemperature(target.summary.temperature.temperatureC)}</span></small>
                 </td>
-              </tr>
+              </tr>}
+              </SortableTarget>
               );
             })}
           </tbody>
         </table>
       </div>}
       </section>
-    </>
+      </SortableContext>
+    </DndContext>
   );
 }
 

@@ -1,3 +1,20 @@
+.grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+}
+.grip:hover, .grip:focus-visible { color: var(--text); }
+.grip:active { cursor: grabbing; }
+
 .root { display:contents; }.root :global(.hardware-monitor) { display:flex; flex-direction:column; gap:12px; }.root :global(.hardware-selector-bar) { display:flex; align-items:flex-end; justify-content:flex-start; flex-wrap:wrap; gap:8px; }.root :global(.hardware-selector-bar label) {
   display:grid;
   gap:4px;
