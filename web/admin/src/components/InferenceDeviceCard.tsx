@@ -228,7 +228,9 @@ function EngineSlot({ slot, responseAvailable, pager }: { slot: InferenceSlot; r
   </section>;
 }
 
-export function InferenceDeviceCard({ target, responseAvailable = true, headStatus, panel }: {
+export function InferenceDeviceCard({ target, responseAvailable = true, headStatus, panel, grip, sortProps }: {
+  grip?: ReactNode;
+  sortProps?: Pick<React.ComponentPropsWithRef<'article'>, 'ref' | 'style'>;
   target: HardwareCurrentTarget; responseAvailable?: boolean; panel?: ManualPanel;
   /** Optional service controls in the card header. */
   headStatus?: ReactNode;
@@ -236,8 +238,9 @@ export function InferenceDeviceCard({ target, responseAvailable = true, headStat
   const s = target.summary;
   const memory = s.memory;
   const memoryLabel = memory.architecture === 'unified' ? 'Unified RAM' : 'System RAM';
-  return <article className={styles.surface} aria-label={`${target.label} device`}>
+  return <article {...sortProps} className={styles.surface} aria-label={`${target.label} device`}>
     <header className={styles['device-head']}><div className={styles['device-head-id']}>
+      {grip}
       <CardStatus target={target} responseAvailable={responseAvailable} />
       <strong className={styles['device-name']}>{target.label}</strong>
     </div><div className={styles['device-head-status']}>

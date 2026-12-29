@@ -435,6 +435,25 @@ describe('Hardware Monitor UI', () => {
     expect(css).toMatch(/\.layoutToggle :global\(\.MuiToggleButton-root\.MuiToggleButtonGroup-grouped\)\s*\{[^}]*border-color:\s*var\(--border\)/);
   });
 
+  it('shares grip moves between layouts and restores device IDs after remount', async () => {
+    const page = <MemoryRouter><HardwareMonitor /></MemoryRouter>;
+    const first = render(page);
+    const grip = () => screen.findByRole('button', { name: 'Reorder Rebecca' });
+    const order = () => screen.getAllByRole('button', { name: /^Reorder / }).map(el => el.getAttribute('aria-label'));
+    try {
+      fireEvent.keyDown(await grip(), { key: 'End' });
+      fireEvent.click(screen.getByRole('button', { name: 'List' }));
+      expect(order()[2]).toBe('Reorder Rebecca');
+      fireEvent.keyDown(await grip(), { key: 'ArrowUp' });
+      first.unmount();
+      render(page);
+      await grip();
+      expect(order()[1]).toBe('Reorder Rebecca');
+    } finally {
+      localStorage.removeItem('admin.hardware.deviceOrder');
+    }
+  });
+
   it('switches exclusively between Cards and List, defaulting to Cards', async () => {
     render(<MemoryRouter><HardwareMonitor /></MemoryRouter>);
     expect(await screen.findByRole('article', { name: 'Rebecca device' })).toBeTruthy();

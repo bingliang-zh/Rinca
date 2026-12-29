@@ -87,6 +87,12 @@ ComfyUI-specific concepts from leaking back into Hardware Monitor.
 ## Hardware Control Panel
 
 The Admin route remains `/admin/hardware`, with Realtime and History views.
+With multiple targets, Realtime offers a drag grip on each card and list row.
+Drag with a pointer or use arrow keys or Home/End on the grip to reorder.
+Both layouts share a browser-local display order by target ID across refreshes;
+unknown IDs are ignored and new devices append in server order. This does not
+change fleet configuration, workspace order or History.
+
 Device card headers reserve the same height with or without the service-settings gear.
 Cards and list rows show the service-settings gear only for targets reporting a
 service panel. The browser refreshes service state with Realtime telemetry and
