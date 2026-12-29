@@ -1,6 +1,14 @@
 {
-  "version": "0.20.0",
+  "version": "0.20.1",
   "changelog": [
+    {
+      "version": "0.20.1",
+      "date": "2026-12-29",
+      "title": "Fix ComfyUI native homepage routing over Tailnet Engine link",
+      "changes": [
+        "Fixed Tailnet Engine link path validation so single trailing slashes (such as the ComfyUI native workspace root /services/comfyui/) are forwarded instead of rejected with 404."
+      ]
+    },
     {
       "version": "0.20.0",
       "date": "2026-12-29",
