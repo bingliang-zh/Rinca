@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SERVICE_ROOT="${SERVICE_ROOT:-$HOME/Services}"
-PROD_DIR_NAME="${PROD_DIR_NAME:-ai-proxy-hub-prod}"
+PROD_DIR_NAME="${PROD_DIR_NAME:-rinca-prod}"
 BACKUP_PATH=""
 SKIP_DOCKER=0
 

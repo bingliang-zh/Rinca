@@ -6,7 +6,7 @@ import stat
 from pathlib import Path
 
 PATTERNS = {
-    'prod': re.compile(r'ai-proxy-hub-prod-backup-([0-9]{8})-([0-9]{6})\.tar\.gz'),
+    'prod': re.compile(r'rinca-prod-backup-([0-9]{8})-([0-9]{6})\.tar\.gz'),
     'preview': re.compile(
         r'pre-(?:refresh|cleanup|fleet-recovery|riko-restore)-([0-9]{8})T([0-9]{6})Z(?:-[a-z0-9]+)?'
     ),

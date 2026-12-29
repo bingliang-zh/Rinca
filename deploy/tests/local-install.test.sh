@@ -110,8 +110,8 @@ if docker compose version >/dev/null 2>&1; then
   docker compose -p rinca-local -f docker-compose.yml -f .runtime/local-images.yml config --format json |
     python3 -c 'import sys,json
 services=json.load(sys.stdin)["services"]
-hub,pi=[services[k]["environment"] for k in ("ai-proxy-hub","pi-agent")]
-assert services["ai-proxy-hub"]["container_name"] == "rinca-test"
+hub,pi=[services[k]["environment"] for k in ("rinca","pi-agent")]
+assert services["rinca"]["container_name"] == "rinca-test"
 assert services["pi-agent"]["container_name"] == "rinca-test-pi-agent"
 assert hub["PI_AGENT_INTERNAL_TOKEN"] == pi["PI_AGENT_INTERNAL_TOKEN"]
 assert all(e["PI_SEARCH_PROVIDER"] == "exa" and "SESSION_SECRET" not in e for e in (hub,pi))'

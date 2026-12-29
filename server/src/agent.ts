@@ -203,7 +203,7 @@ function resetAgentHealthCache(): void {
 // Endpoint resolution
 // ---------------------------------------------------------------------------
 function resolveAgentHubBaseUrl(): string {
-  return 'http://ai-proxy-hub:4000';
+  return 'http://rinca:4000';
 }
 
 export interface ResolvedAgentEndpoint {

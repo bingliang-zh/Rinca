@@ -5,8 +5,8 @@ set -euo pipefail
 revision=$1 version=$2 target=$3 hub=$4 pi=$5 hub_only=$6 mode=${7:-tag}
 [[ $revision =~ ^[0-9a-f]{40}$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]{8}\.[a-f0-9]+)?$ ]]
 case "$target" in
-  runtime) hub_name=ai-proxy-hub ;;
-  searxng-runtime) hub_name=ai-proxy-hub-searxng ;;
+  runtime) hub_name=rinca ;;
+  searxng-runtime) hub_name=rinca-searxng ;;
   *) exit 2 ;;
 esac
 
@@ -27,4 +27,4 @@ stage() {
 }
 
 stage "$hub" "$hub_name:v$version"
-if [[ $hub_only != 1 ]]; then stage "$pi" "ai-proxy-hub-pi-agent:v$version"; fi
+if [[ $hub_only != 1 ]]; then stage "$pi" "rinca-pi-agent:v$version"; fi

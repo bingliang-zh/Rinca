@@ -35,7 +35,7 @@ case ${DEPLOY_ENV-preview} in
     [[ $hub == *preview* && $headscale == *preview* ]] || fail 'expected Preview containers' ;;
   prod)
     headscale=$(value HEADSCALE_CONTAINER_NAME)
-    [[ $hub == ai-proxy-hub && $headscale != *preview* && -n $(value HUB_DEVICE_LISTEN_PORT) && -n $(value HUB_HEADSCALE_HUB_TAG) ]] || fail 'expected an existing production ingress'
+    [[ $hub == rinca && $headscale != *preview* && -n $(value HUB_DEVICE_LISTEN_PORT) && -n $(value HUB_HEADSCALE_HUB_TAG) ]] || fail 'expected an existing production ingress'
     [[ $phase == preflight || ( $phase == prepare && -n ${5:-} ) || ( $phase == verify && -n ${3:-} ) ]] || fail 'production requires a verified ingress fingerprint' ;;
   *) fail 'unknown deployment target' ;;
 esac

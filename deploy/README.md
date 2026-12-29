@@ -1,4 +1,4 @@
-# Deploying ai-proxy-hub
+# Deploying rinca
 
 The current deployment target uses Caddy as the public reverse proxy.
 

@@ -280,31 +280,31 @@ PY
 
 test_backup_and_restore_prod() {
   local service_root="$TMP_ROOT/backup"
-  local prod="$service_root/ai-proxy-hub-prod"
+  local prod="$service_root/rinca-prod"
   mkdir -p "$prod/server/data" "$prod/.runtime/hardware-control/tokens"
   printf 'original\n' > "$prod/server/data/value.txt"
   printf 'hw-topology\n' > "$prod/.runtime/hardware-control/config.json"
   printf 'hw-token\n' > "$prod/.runtime/hardware-control/tokens/rebecca.token"
-  printf 'COMPOSE_PROJECT_NAME=ai-proxy-hub-prod\n' > "$prod/.env"
+  printf 'COMPOSE_PROJECT_NAME=rinca-prod\n' > "$prod/.env"
   printf 'services: {}\n' > "$prod/docker-compose.yml"
 
   local backup
   backup="$("$REPO_ROOT/deploy/scripts/backup-prod.sh" \
     --service-root "$service_root" \
-    --prod-dir-name ai-proxy-hub-prod)"
+    --prod-dir-name rinca-prod)"
 
   printf 'broken\n' > "$prod/server/data/value.txt"
 
   "$REPO_ROOT/deploy/scripts/restore-prod.sh" \
     --service-root "$service_root" \
-    --prod-dir-name ai-proxy-hub-prod \
+    --prod-dir-name rinca-prod \
     --backup "$backup" \
     --skip-docker
 
   [[ "$(cat "$prod/server/data/value.txt")" == "original" ]]
   [[ "$(cat "$prod/.runtime/hardware-control/config.json")" == "hw-topology" ]]
   [[ "$(cat "$prod/.runtime/hardware-control/tokens/rebecca.token")" == "hw-token" ]]
-  find "$service_root" -maxdepth 1 -type d -name 'ai-proxy-hub-prod.failed-*' | grep -q .
+  find "$service_root" -maxdepth 1 -type d -name 'rinca-prod.failed-*' | grep -q .
 }
 
 test_comfyui_deployment_hardening() {
@@ -382,12 +382,12 @@ test_pi_agent_compose_service() {
   # Hub must not gate startup/restart on Pi health. Its only permitted
   # dependency is the optional profile-gated headscale control plane.
   local hub
-  hub="$(awk '/^  ai-proxy-hub:/{f=1} f{print} f && /^  [A-Za-z0-9_-]+:/ && !/^  ai-proxy-hub:/{exit}' "$compose")"
+  hub="$(awk '/^  rinca:/{f=1} f{print} f && /^  [A-Za-z0-9_-]+:/ && !/^  rinca:/{exit}' "$compose")"
   if grep -Eq '^[[:space:]]*depends_on:' <<<"$hub"; then
     local hub_deps
     hub_deps="$(awk '/depends_on:/{f=1;next} f && /^[[:space:]]{6}[A-Za-z0-9_-]+:/{print} f && /^[[:space:]]{0,4}[^[:space:]#]/{f=0}' <<<"$hub")"
     if [ "$hub_deps" != "      headscale:" ]; then
-      echo "ai-proxy-hub depends_on may only list headscale (profile-gated), got: $hub_deps" >&2
+      echo "rinca depends_on may only list headscale (profile-gated), got: $hub_deps" >&2
       echo "$hub" >&2
       exit 1
     fi
@@ -408,12 +408,12 @@ test_pi_agent_compose_service() {
   # Prod and Preview use distinct identity and never share a token.
   local prod_env="$REPO_ROOT/deploy/env/prod.env.example"
   local preview_env="$REPO_ROOT/deploy/env/preview.env.example"
-  assert_file_contains "$prod_env" "PI_AGENT_CONTAINER_NAME=ai-proxy-hub-pi-agent"
+  assert_file_contains "$prod_env" "PI_AGENT_CONTAINER_NAME=rinca-pi-agent"
   assert_file_not_contains "$prod_env" "PI_AGENT_ENABLED"
   assert_file_not_contains "$prod_env" "PI_AGENT_DEFAULT_MODE_ENABLED"
   assert_file_contains "$prod_env" "PI_AGENT_INTERNAL_TOKEN="
   assert_file_not_contains "$prod_env" "PI_AGENT_BASE_URL="
-  assert_file_contains "$preview_env" "PI_AGENT_CONTAINER_NAME=ai-proxy-hub-preview-pi-agent"
+  assert_file_contains "$preview_env" "PI_AGENT_CONTAINER_NAME=rinca-preview-pi-agent"
   assert_file_not_contains "$preview_env" "PI_AGENT_ENABLED"
   assert_file_not_contains "$preview_env" "PI_AGENT_DEFAULT_MODE_ENABLED"
   assert_file_contains "$preview_env" "PI_AGENT_INTERNAL_TOKEN="
@@ -937,8 +937,8 @@ seed_deploy_preview_env() { # $1 = fixture root; sets DP_SHA_A / DP_SHA_B
   local ws="$root/ws"
   local origin="$root/origin.git"
   local svc="$root/svc"
-  local prod="$svc/ai-proxy-hub"
-  local prev="$svc/ai-proxy-hub-preview"
+  local prod="$svc/rinca"
+  local prev="$svc/rinca-preview"
   mkdir -p "$root/bin" "$svc"
 
   # fake ssh: run the payload stdin locally (the script sends `bash -s`)
@@ -955,7 +955,7 @@ case "${1:-}" in
     case "${2:-}" in
       --format)
         case "${3:-}" in
-          '{{.Config.Image}}') printf '%s\n' 'ai-proxy-hub-searxng:v0.9.7' ;;
+          '{{.Config.Image}}') printf '%s\n' 'rinca-searxng:v0.9.7' ;;
           '{{range .Config.Env}}{{println .}}{{end}}') printf '%s\n' 'SEARXNG_BUNDLE=1' ;;
           *) exit 1 ;;
         esac
@@ -964,8 +964,8 @@ case "${1:-}" in
     esac
     ;;
   ps)
-    printf '%s\n' 'ai-proxy-hub-preview	60a5eeb70899'
-    printf '%s\n' 'ai-proxy-hub-preview-pi-agent	029526184d27'
+    printf '%s\n' 'rinca-preview	60a5eeb70899'
+    printf '%s\n' 'rinca-preview-pi-agent	029526184d27'
     ;;
   *) exit 0 ;;
 esac
@@ -1018,14 +1018,14 @@ PY
   printf 'auth\n' > "$prod/server/data/openai-codex-auth.json"
   printf 'sentinel\n' > "$prod/server/data/sentinel.txt"
   printf '20260702.0\n' > "$prod/server/data/DATA_VERSION"
-  printf 'CONTAINER_NAME=ai-proxy-hub\nHOST_PORT=4002\nIMAGE_TAG=v0.7.8\nPUBLIC_DOMAIN=ai.example.invalid\n' > "$prod/.env"
+  printf 'CONTAINER_NAME=rinca\nHOST_PORT=4002\nIMAGE_TAG=v0.7.8\nPUBLIC_DOMAIN=ai.example.invalid\n' > "$prod/.env"
 
   # preview instance fixture: clean checkout at A plus untracked local state
   # (.env / server/data / deploy must stay untracked so the dirty check
   # (tracked files only) passes even after the .env edits)
   git clone -q "$origin" "$prev"
   git -C "$prev" checkout -q --detach "$DP_SHA_A"
-  printf 'CONTAINER_NAME=ai-proxy-hub-preview\nHOST_PORT=4003\nIMAGE_TAG=old-tag\nSESSION_SECRET=keep-me\nTRUSTED_LAN_MODE=0\nTRUST_PROXY=1\nGITHUB_COPILOT_ENABLED=1\nFOUNDRY_IMAGE_KEY=retired-secret\nFOUNDRY_IMAGE_DEPLOYMENT=retired\nCHAT_MODELS=retired\nH3_COMFYUI_BASE_URL=http://old-host\nCOMFYUI_OPS_TOKEN=retired-secret\nPI_AGENT_BASE_URL=http://pi-agent:4317\n' > "$prev/.env"
+  printf 'CONTAINER_NAME=rinca-preview\nHOST_PORT=4003\nIMAGE_TAG=old-tag\nSESSION_SECRET=keep-me\nTRUSTED_LAN_MODE=0\nTRUST_PROXY=1\nGITHUB_COPILOT_ENABLED=1\nFOUNDRY_IMAGE_KEY=retired-secret\nFOUNDRY_IMAGE_DEPLOYMENT=retired\nCHAT_MODELS=retired\nH3_COMFYUI_BASE_URL=http://old-host\nCOMFYUI_OPS_TOKEN=retired-secret\nPI_AGENT_BASE_URL=http://pi-agent:4317\n' > "$prev/.env"
   mkdir -p "$prev/server/data"
   create_minimal_hub_db "$prev/server/data/hub.db"
   printf 'preview credentials\n' > "$prev/server/data/credentials.json"
@@ -1068,7 +1068,7 @@ PY
 test_shared_prod_plan() {
   local root="$TMP_ROOT/shared-prod" script="$REPO_ROOT/deploy/scripts/deploy-preview.sh"
   seed_deploy_preview_env "$root"
-  local ws="$root/ws" live="$root/svc/ai-proxy-hub" preview="$root/svc/ai-proxy-hub-preview"
+  local ws="$root/ws" live="$root/svc/rinca" preview="$root/svc/rinca-preview"
   local -x PROD_HEALTH_URL="file://$root/prod-health.json"
   git -C "$ws" checkout -q main
   git -C "$ws" merge -q --ff-only origin/main
@@ -1083,7 +1083,7 @@ test_shared_prod_plan() {
   git clone -q "$root/origin.git" "$root/live-repo"
   mv "$root/live-repo/.git" "$live/.git"
   git -C "$live" checkout -q --detach -f "$DP_SHA_A"
-  printf 'COMPOSE_PROJECT_NAME=ai-proxy-hub\nPI_AGENT_CONTAINER_NAME=ai-proxy-hub-pi-agent\n' >> "$live/.env"
+  printf 'COMPOSE_PROJECT_NAME=rinca\nPI_AGENT_CONTAINER_NAME=rinca-pi-agent\n' >> "$live/.env"
   local args=(--repo-dir "$ws" --dry-run --service-root "$root/svc" --ssh-bin "$root/bin/fakessh" --prod-domain ai.example.invalid)
   local before other out
   before=$(deploy_preview_prod_fp "$live"); other=$(deploy_preview_prod_fp "$preview")
@@ -1109,7 +1109,7 @@ test_shared_prod_switch() {
 #!/bin/sh
 case "$*" in
   *Config.Image*) echo old-image ;;
-  *.Mounts*) echo "${work%/*}/ai-proxy-hub/server/data" ;;
+  *.Mounts*) echo "${work%/*}/rinca/server/data" ;;
   *State.Health*) echo healthy ;;
   *inspect*) echo old-id ;;
   'compose config --images') printf 'hub:v1\npi:v1\n' ;;
@@ -1120,7 +1120,7 @@ SH
   chmod +x "$root/bin/"*
   for outcome in success startup-failure; do
     local site="$root/$outcome"
-    work="$site/work"; live="$site/ai-proxy-hub"; prev="$site/ai-proxy-hub-preview"
+    work="$site/work"; live="$site/rinca"; prev="$site/rinca-preview"
     mkdir -p "$work/tools" "$prev"
     git clone -q "$TMP_ROOT/shared-prod/origin.git" "$live"
     git clone -q "$TMP_ROOT/shared-prod/origin.git" "$work/candidate"
@@ -1158,8 +1158,8 @@ test_deploy_preview_script() {
   # Execute the generated remote payload through its first Docker command;
   # the data-refresh fixture below uses --skip-docker and cannot catch shell errors here.
   local compose_root="$TMP_ROOT/preview-compose" compose_status compose_output compose_args
-  mkdir -p "$compose_root/bin" "$compose_root/ai-proxy-hub-preview-deploy-logs"
-  touch "$compose_root/ai-proxy-hub-preview-deploy-logs/preview-deploy-test.log"
+  mkdir -p "$compose_root/bin" "$compose_root/rinca-preview-deploy-logs"
+  touch "$compose_root/rinca-preview-deploy-logs/preview-deploy-test.log"
   cat > "$compose_root/bin/docker" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" > "$COMPOSE_TEST_ARGS"
@@ -1179,7 +1179,7 @@ SH
     printf 'Expected Docker startup stub to stop the remote payload; got %s:\n%s\n' "$compose_status" "$compose_output" >&2
     exit 1
   fi
-  local expected='compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml up -d --no-build --pull never --no-deps ai-proxy-hub pi-agent'
+  local expected='compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml up -d --no-build --pull never --no-deps rinca pi-agent'
   if [[ "$(cat "$compose_args")" != "$expected" ]]; then
     echo "Preview must update only Hub and Pi; expected: $expected; got: $(cat "$compose_args")" >&2
     return 1
@@ -1195,7 +1195,7 @@ SH
   assert_file_not_contains "$script" 'up -d --build'
   assert_file_not_contains "$script" 'go build'
   assert_file_not_contains "$script" 'git.push_candidate'
-  assert_file_contains "$up_payload" 'up -d --no-build --pull never --no-deps ai-proxy-hub'
+  assert_file_contains "$up_payload" 'up -d --no-build --pull never --no-deps rinca'
   assert_file_contains "$up_payload" 'LIGHT_HUB_ONLY'
   assert_file_not_contains "$script" '--fleet-quic'
   assert_file_not_contains "$up_payload" 'docker-compose.quic.yml'
@@ -1232,9 +1232,9 @@ SH
   seed_deploy_preview_env "$root"
   local ws="$root/ws"
   local svc="$root/svc"
-  local prod="$svc/ai-proxy-hub"
-  local prev="$svc/ai-proxy-hub-preview"
-  local backup_root="$svc/ai-proxy-hub-preview-data-backups"
+  local prod="$svc/rinca"
+  local prev="$svc/rinca-preview"
+  local backup_root="$svc/rinca-preview-data-backups"
   local common=(--ssh-bin "$root/bin/fakessh" --ssh-target local --service-root "$svc"
                 --no-prod-wal-checkpoint --skip-docker)
   local rc out err_file token key
@@ -1294,7 +1294,7 @@ SH
     --candidate-commit "$DP_SHA_B" --dry-run --repo-dir "$ws" "${common[@]}" 2>"$err_file")" || rc=$?
   [[ $rc -eq 0 ]]
   grep -Eq 'searxng +: single-container bundle' <<<"$out"
-  grep -Eq 'image +: ai-proxy-hub-searxng:v0\.1\.1-preview\.20260901\.deadbeef' <<<"$out"
+  grep -Eq 'image +: rinca-searxng:v0\.1\.1-preview\.20260901\.deadbeef' <<<"$out"
 
   # --candidate-commit accepts any hex abbreviation of at least 6 characters
   # and resolves it to the full SHA in the plan; shorter or non-hex refs fail.
@@ -1323,7 +1323,7 @@ SH
   [[ $rc -eq 0 ]]
   grep -q 'Flow A Light' <<<"$out"
   grep -q 'change scope.*hub-only.*Pi/workspaces remain running' <<<"$out"
-  grep -q 'container actions.*replace ai-proxy-hub only' <<<"$out"
+  grep -q 'container actions.*replace rinca only' <<<"$out"
   rc=0; err_file="$root/light-data.err"
   "$script" --candidate-commit "$DP_SHA_B" --light --data-refresh auto --dry-run --repo-dir "$ws" \
     "${common[@]}" >"$root/light-data.out" 2>"$err_file" || rc=$?
@@ -1468,7 +1468,7 @@ PYTEST
   done
   assert_file_not_contains "$prev/.env" "PI_AGENT_ENABLED"
   assert_file_not_contains "$prev/.env" "PI_AGENT_DEFAULT_MODE_ENABLED"
-  grep -q '^PI_AGENT_CONTAINER_NAME=ai-proxy-hub-preview-pi-agent$' "$prev/.env"
+  grep -q '^PI_AGENT_CONTAINER_NAME=rinca-preview-pi-agent$' "$prev/.env"
   assert_file_not_contains "$prev/.env" "PI_AGENT_BASE_URL="
   for key in TRUST_PROXY GITHUB_COPILOT_ENABLED FOUNDRY_IMAGE_KEY FOUNDRY_IMAGE_DEPLOYMENT CHAT_MODELS H3_COMFYUI_BASE_URL COMFYUI_OPS_TOKEN; do
     assert_file_not_contains "$prev/.env" "${key}="
@@ -1476,10 +1476,10 @@ PYTEST
   grep -q '^SESSION_SECRET=keep-me$' "$prev/.env"
   grep -q '^TRUSTED_LAN_MODE=0$' "$prev/.env"
   grep -Eq '^PI_AGENT_INTERNAL_TOKEN=[0-9a-f]{64}$' "$prev/.env"
-  grep -q '^PI_SEARXNG_BASE_URL=http://ai-proxy-hub:8080$' "$prev/.env"
+  grep -q '^PI_SEARXNG_BASE_URL=http://rinca:8080$' "$prev/.env"
   grep -q '^HOST_PORT=4003$' "$prev/.env"
   local deploy_log
-  deploy_log="$(find "$svc/ai-proxy-hub-preview-deploy-logs" -maxdepth 1 \
+  deploy_log="$(find "$svc/rinca-preview-deploy-logs" -maxdepth 1 \
     -type f -name 'preview-deploy-*.log' -print | sort | tail -1)"
   [[ -f "$deploy_log" ]]
   grep -Eq '^@timing end phase=preview.data.backup_existing status=0 elapsed_seconds=[0-9]+' "$deploy_log"
@@ -1488,8 +1488,8 @@ PYTEST
   grep -Eq '^@timing end phase=preview.data.refresh_allowlist status=0 elapsed_seconds=[0-9]+' "$deploy_log"
   grep -Eq '^@timing end phase=remote.total status=0 elapsed_seconds=[0-9]+' "$deploy_log"
   ! grep -Fq "$(grep '^PI_AGENT_INTERNAL_TOKEN=' "$prev/.env" | cut -d= -f2)" "$deploy_log"
-  grep -Fq "$svc/ai-proxy-hub-preview-deploy-logs" <<<"$out"
-  python3 - "$svc/ai-proxy-hub-preview-deploy-logs" "$deploy_log" <<'PY'
+  grep -Fq "$svc/rinca-preview-deploy-logs" <<<"$out"
+  python3 - "$svc/rinca-preview-deploy-logs" "$deploy_log" <<'PY'
 import os, stat, sys
 directory, filename = sys.argv[1:]
 assert stat.S_IMODE(os.stat(directory).st_mode) == 0o700
@@ -1556,7 +1556,7 @@ PYTEST
   # --data-refresh keep: back up and migrate the existing Preview, without copying production.
   local root_g="$TMP_ROOT/deploy-preview-keep"
   seed_deploy_preview_env "$root_g"
-  local prev_g="$root_g/svc/ai-proxy-hub-preview"
+  local prev_g="$root_g/svc/rinca-preview"
   local common_g=(--ssh-bin "$root_g/bin/fakessh" --ssh-target local --service-root "$root_g/svc"
                   --no-prod-wal-checkpoint --skip-docker)
   rc=0; err_file="$root_g/keep.err"
@@ -1568,7 +1568,7 @@ PYTEST
   [[ $rc -eq 0 ]]
   [[ "$(git -C "$prev_g" rev-parse HEAD)" == "$DP_SHA_B" ]]
   grep -q '^IMAGE_TAG=v0.1.1-preview.20260901.deadbeef$' "$prev_g/.env"
-  local keep_backups=("$root_g/svc/ai-proxy-hub-preview-data-backups"/pre-refresh-*)
+  local keep_backups=("$root_g/svc/rinca-preview-data-backups"/pre-refresh-*)
   [[ ${#keep_backups[@]} -eq 1 && -d "${keep_backups[0]}" ]]
   [[ "$(cat "${keep_backups[0]}/DATA_VERSION")" == 20260702.0 ]]
   [[ -s "${keep_backups[0]}/hub.db" ]]
@@ -1579,10 +1579,10 @@ PYTEST
   # Corrupted production hub.db: integrity check fails closed (non-zero, db error).
   local root_h="$TMP_ROOT/deploy-preview-bad"
   seed_deploy_preview_env "$root_h"
-  local prod_h="$root_h/svc/ai-proxy-hub"
+  local prod_h="$root_h/svc/rinca"
   local common_h=(--ssh-bin "$root_h/bin/fakessh" --ssh-target local --service-root "$root_h/svc"
                   --no-prod-wal-checkpoint --skip-docker)
-  local fail_root="$root_h/svc/ai-proxy-hub-preview-data-backups"
+  local fail_root="$root_h/svc/rinca-preview-data-backups"
   mkdir -p "$fail_root"/pre-refresh-2025010{1,2,3,4,5,6}T000000Z
   printf 'definitely not a sqlite database\n' > "$prod_h/server/data/hub.db"
   rc=0; err_file="$root_h/bad.err"
@@ -1599,7 +1599,7 @@ PYTEST
   # .env.*.bak (i.e. pre-deploy state), including the original Pi base URL.
   local root_i="$TMP_ROOT/deploy-preview-rollback"
   seed_deploy_preview_env "$root_i"
-  local prev_i="$root_i/svc/ai-proxy-hub-preview"
+  local prev_i="$root_i/svc/rinca-preview"
   printf 'services: {}\n' > "$prev_i/docker-compose.yml"
   cp "$prev_i/.env" "$root_i/original.env"
   local common_i=(--ssh-bin "$root_i/bin/fakessh" --ssh-target local --service-root "$root_i/svc"
@@ -1718,28 +1718,28 @@ test_backup_prod_archive_integrity() {
 
   # Prune sanity: 5 seeded archives + 1 fresh -> newest 5 kept.
   local service_root="$TMP_ROOT/backup-integrity"
-  local prod="$service_root/ai-proxy-hub-prod"
+  local prod="$service_root/rinca-prod"
   mkdir -p "$prod/server/data"
   printf 'archive-marker-abc123\n' > "$prod/server/data/value.txt"
-  printf 'COMPOSE_PROJECT_NAME=ai-proxy-hub-prod\n' > "$prod/.env"
+  printf 'COMPOSE_PROJECT_NAME=rinca-prod\n' > "$prod/.env"
   printf 'services: {}\n' > "$prod/docker-compose.yml"
-  local legacy="$service_root/ai-proxy-hub-prod-backups" i
+  local legacy="$service_root/rinca-prod-backups" i
   mkdir "$legacy"
   for i in 1 2 3 4 5; do
-    printf 'seed' > "$legacy/ai-proxy-hub-prod-backup-2026010$i-000000.tar.gz"
+    printf 'seed' > "$legacy/rinca-prod-backup-2026010$i-000000.tar.gz"
   done
-  printf 'seed' > "$service_root/ai-proxy-hub-prod-backup-20260106-000000.tar.gz"
-  touch "$legacy/ai-proxy-hub-prod-backup-20260101-000000.tar.gz"
-  ln -s "$prod/.env" "$legacy/ai-proxy-hub-prod-backup-20260131-000000.tar.gz"
+  printf 'seed' > "$service_root/rinca-prod-backup-20260106-000000.tar.gz"
+  touch "$legacy/rinca-prod-backup-20260101-000000.tar.gz"
+  ln -s "$prod/.env" "$legacy/rinca-prod-backup-20260131-000000.tar.gz"
   local backup
-  backup="$(BACKUP_KEEP=99 "$script" --service-root "$service_root" --prod-dir-name ai-proxy-hub-prod)"
+  backup="$(BACKUP_KEEP=99 "$script" --service-root "$service_root" --prod-dir-name rinca-prod)"
   [[ -f "$backup" ]]
   tar -tzf "$backup" | grep -q 'server/data/value.txt'
-  [[ "$(find "$service_root" -type f -name 'ai-proxy-hub-prod-backup-*.tar.gz' | wc -l | tr -d ' ')" -eq 5 ]]
-  [[ ! -e "$legacy/ai-proxy-hub-prod-backup-20260101-000000.tar.gz" ]]
-  [[ ! -e "$legacy/ai-proxy-hub-prod-backup-20260102-000000.tar.gz" ]]
-  [[ -L "$legacy/ai-proxy-hub-prod-backup-20260131-000000.tar.gz" ]]
-  [[ "$backup" == "$service_root/ai-proxy-hub-prod-backup-"* ]]
+  [[ "$(find "$service_root" -type f -name 'rinca-prod-backup-*.tar.gz' | wc -l | tr -d ' ')" -eq 5 ]]
+  [[ ! -e "$legacy/rinca-prod-backup-20260101-000000.tar.gz" ]]
+  [[ ! -e "$legacy/rinca-prod-backup-20260102-000000.tar.gz" ]]
+  [[ -L "$legacy/rinca-prod-backup-20260131-000000.tar.gz" ]]
+  [[ "$backup" == "$service_root/rinca-prod-backup-"* ]]
 
   # verify_archive() unit: fresh archive passes; a corrupted archive fails closed.
   local fn="$TMP_ROOT/verify_archive.sh"

@@ -21,11 +21,11 @@ SSH_TARGET="sailor"
 ALLOW_MISSING_CONTROL=0
 SSH_BIN="ssh"
 SERVICE_ROOT=""
-PREVIEW_DIR_NAME="ai-proxy-hub-preview"
-PROD_DIR_NAME="ai-proxy-hub"
+PREVIEW_DIR_NAME="rinca-preview"
+PROD_DIR_NAME="rinca"
 PREVIEW_DOMAIN="ai-preview.example.invalid"
 PROD_DOMAIN="ai.example.invalid"
-BACKUP_SUBDIR="ai-proxy-hub-preview-data-backups"
+BACKUP_SUBDIR="rinca-preview-data-backups"
 REPO_DIR=""
 BRANCH=""
 CANDIDATE_COMMIT=""
@@ -109,12 +109,12 @@ Options:
   --ssh-target <target>    ssh target for the deploy host (default: sailor)
   --ssh-bin <path>         ssh binary (default: ssh; test hook)
   --service-root <dir>     service root on the deploy host (default: ~/Services)
-  --preview-dir-name <n>   (default: ai-proxy-hub-preview)
-  --prod-dir-name <n>      (default: ai-proxy-hub)
+  --preview-dir-name <n>   (default: rinca-preview)
+  --prod-dir-name <n>      (default: rinca)
   --preview-domain <d>     (default: ai-preview.example.invalid)
   --prod-domain <d>        (default: ai.example.invalid)
   Phase timings are printed and persisted on the deploy host under
-  ~/Services/ai-proxy-hub-preview-deploy-logs/ (newest 20, mode 0600).
+  ~/Services/rinca-preview-deploy-logs/ (newest 20, mode 0600).
 
 Optional version assertion (backward-compatible flag):
   --approve-gate1 <exact candidate version>  fail if it differs from the plan
@@ -219,7 +219,7 @@ case "$DEPLOY_ENV" in
     [[ $CANDIDATE_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'prod requires --candidate-version X.Y.Z'
     [[ -z $BRANCH && -z $CANDIDATE_COMMIT && -z $BUILD_VERSION && $VERSION_BUMP == auto ]] || die 'prod only accepts a stable release tag'
     [[ $ROLLBACK == 0 && $LIGHT == 0 && $SKIP_DOCKER == 0 && $DATA_REFRESH == keep ]] || die 'prod requires a full deployment with Docker and --data-refresh keep'
-    [[ $PROD_DIR_NAME == ai-proxy-hub && $PREVIEW_DIR_NAME == ai-proxy-hub-preview && $PROD_DOMAIN =~ ^[A-Za-z0-9.-]+$ && $PROD_DOMAIN != "$PREVIEW_DOMAIN" ]] || die 'invalid production target'
+    [[ $PROD_DIR_NAME == rinca && $PREVIEW_DIR_NAME == rinca-preview && $PROD_DOMAIN =~ ^[A-Za-z0-9.-]+$ && $PROD_DOMAIN != "$PREVIEW_DOMAIN" ]] || die 'invalid production target'
     [[ -z $PI_AGENT_TOKEN && -z $PI_SEARXNG_URL && $PI_SEARXNG_BUNDLE == auto ]] || die 'prod keeps the installed Pi configuration'
     ;;
   *) die 'DEPLOY_ENV must be preview or prod' ;;
@@ -304,7 +304,7 @@ PEER='$PEER_DIR'
 cd "\$INSTANCE"
 [[ ! -L \$INSTANCE && ! \$INSTANCE -ef \$PEER ]] || exit 1
 if [[ '$DEPLOY_ENV' == prod ]]; then
-  for key in CONTAINER_NAME=ai-proxy-hub COMPOSE_PROJECT_NAME=ai-proxy-hub PI_AGENT_CONTAINER_NAME=ai-proxy-hub-pi-agent PUBLIC_DOMAIN='$PROD_DOMAIN'; do
+  for key in CONTAINER_NAME=rinca COMPOSE_PROJECT_NAME=rinca PI_AGENT_CONTAINER_NAME=rinca-pi-agent PUBLIC_DOMAIN='$PROD_DOMAIN'; do
     [[ \$(grep -c "^\${key%%=*}=" .env) == 1 ]] && grep -Fxq "\$key" .env || { echo 'Production identity mismatch' >&2; exit 1; }
   done
   [[ ! -L .env && ! -L server && ! -L server/data && -f server/data/hub.db && ! server/data -ef \$PEER/server/data ]] || exit 1
@@ -323,7 +323,7 @@ echo "@HUB_NAME \${HUB_NAME:-(none)}"
 echo "@HUB_IMAGE \${HUB_IMAGE:-(none)}"
 echo "@BUNDLE \${HUB_BUNDLE:-0}"
 echo "== containers =="
-docker ps -a --format '{{.Names}}\t{{.Status}}' 2>/dev/null | grep -E 'ai-proxy-hub|pi-agent' || true
+docker ps -a --format '{{.Names}}\t{{.Status}}' 2>/dev/null | grep -E 'rinca|pi-agent' || true
 echo "== data sizes =="
 du -sh server/data 2>/dev/null || echo 'no instance server/data'
 echo "@PEER_NAME \$(grep -E '^CONTAINER_NAME=' "\$PEER/.env" 2>/dev/null | head -1 | cut -d= -f2 || true)"
@@ -465,7 +465,7 @@ if [[ "$PI_SEARXNG_BUNDLE" == "0" ]]; then BUNDLE=0; fi
 
 PI_SVC_URL=""
 if [[ $BUNDLE -eq 1 ]]; then
-  PI_SVC_URL="http://ai-proxy-hub:8080"
+  PI_SVC_URL="http://rinca:8080"
 else
   PI_SVC_URL="$PI_SEARXNG_URL"
 fi
@@ -476,7 +476,7 @@ fi
 
 SEARXNG_DESC="external endpoint${PI_SEARXNG_URL:+ configured}"
 if [[ $BUNDLE -eq 1 ]]; then
-  SEARXNG_DESC="single-container bundle (compose override, http://ai-proxy-hub:8080)"
+  SEARXNG_DESC="single-container bundle (compose override, http://rinca:8080)"
 fi
 
 # Shared remote snippet: the required Pi sidecar must be present and must
@@ -548,9 +548,9 @@ pi=\$(value PI_AGENT_IMAGE_TAG)
 [[ \$tag =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+(-preview\\.[0-9]{8}\\.[a-f0-9]+)?$ ]] || exit 1
 bundle='$BUNDLE'
 case \$(value PREVIEW_TARGET) in runtime) bundle=0 ;; searxng-runtime) bundle=1 ;; esac
-hub=ai-proxy-hub
-if [[ \$bundle == 1 ]]; then hub=ai-proxy-hub-searxng; fi
-docker image inspect "\$hub:\$tag" "ai-proxy-hub-pi-agent:\${pi:-latest}" >/dev/null
+hub=rinca
+if [[ \$bundle == 1 ]]; then hub=rinca-searxng; fi
+docker image inspect "\$hub:\$tag" "rinca-pi-agent:\${pi:-latest}" >/dev/null
 printf '%s %s %s\\n' "\$backup" "\${tag#v}" "\$bundle"
 CHECK
     rollback_info=$(run_remote "$ROLLB_FILE") || die 'rollback backup or retained images unavailable'
@@ -675,7 +675,7 @@ if [[ $LIGHT -eq 1 ]]; then
   add "  flow                 : Flow A Light"
   add "  change scope         : $LIGHT_SCOPE$( [[ $LIGHT_HUB_ONLY -eq 1 ]] && printf ' (Hub only; Pi/workspaces remain running)' )"
   if [[ $LIGHT_HUB_ONLY -eq 1 ]]; then
-    add "  container actions    : replace ai-proxy-hub only; keep the current Pi image"
+    add "  container actions    : replace rinca only; keep the current Pi image"
   else
     add "  container actions    : full Compose start and Agent workspace checks"
   fi
@@ -702,11 +702,11 @@ else
   add "  data refresh         : keep current preview server/data (full deploy backs up and migrates if needed)"
 fi
 TARGET=runtime
-HUB_IMAGE=ai-proxy-hub
-if [[ $BUNDLE -eq 1 ]]; then TARGET=searxng-runtime; HUB_IMAGE=ai-proxy-hub-searxng; fi
+HUB_IMAGE=rinca
+if [[ $BUNDLE -eq 1 ]]; then TARGET=searxng-runtime; HUB_IMAGE=rinca-searxng; fi
 add "  image                : $HUB_IMAGE:v$CANDIDATE_VERSION (linux/amd64)"
 add "  data snapshots       : retain at most 5 after verification"
-add "  deploy logs          : $SERVICE_ROOT/ai-proxy-hub-$DEPLOY_ENV-deploy-logs (0600 files, keep newest 20)"
+add "  deploy logs          : $SERVICE_ROOT/rinca-$DEPLOY_ENV-deploy-logs (0600 files, keep newest 20)"
 add "  verification         : hub healthy + pi running; verify-online-deployment.sh $DEPLOY_URL"
 if [[ $DEPLOY_ENV == prod ]]; then
   add "  rollback point       : previous production directory and images ($PROD_VERSION)"
@@ -785,7 +785,7 @@ if [[ $DATA_REFRESH == auto ]]; then
   echo "  will: refresh only allowlisted catalog settings; preserve Preview identity, Fleet and local files"
 fi
 echo "  will: start staged images only (docker compose up -d --no-build --pull never)"
-echo "  deploy logs          : $SERVICE_ROOT/ai-proxy-hub-$DEPLOY_ENV-deploy-logs (0600 files, keep newest 20)"
+echo "  deploy logs          : $SERVICE_ROOT/rinca-$DEPLOY_ENV-deploy-logs (0600 files, keep newest 20)"
 echo "======================================================================="
 
 # ---------------------------------------------------------------- remote deploy
@@ -867,7 +867,7 @@ BACKUP_ROOT='$BACKUP_ROOT'
 ENGINE_LINK='$ENGINE_LINK'
 ENGINE_INSTALLER_STAGE='$ENGINE_INSTALLER_STAGE'
 INSTANCE_URL='$DEPLOY_URL'
-LOG_DIR="\$SERVICE_ROOT/ai-proxy-hub-$DEPLOY_ENV-deploy-logs"
+LOG_DIR="\$SERVICE_ROOT/rinca-$DEPLOY_ENV-deploy-logs"
 umask 077
 mkdir -p "\$LOG_DIR"
 chmod 700 "\$LOG_DIR"
@@ -1034,8 +1034,8 @@ production_switch() {
   umask 077
   # This function owns a dedicated remote shell. Bash 5 can unwind function
   # locals before the EXIT trap runs, so keep rollback paths in shell scope.
-  live="$root/ai-proxy-hub"
-  previous="$root/ai-proxy-hub.failed-$stamp"
+  live="$root/rinca"
+  previous="$root/rinca.failed-$stamp"
   tools="$work/tools"
   local candidate="$work/candidate" service image backup
   exec 9>"$root/.prod-deploy.lock"
@@ -1043,18 +1043,18 @@ production_switch() {
   cd "$live"
   [[ ! -e $previous && ! -L $live && ! -L .env && ! -L server/data && -f server/data/hub.db ]]
   [[ $(git rev-parse HEAD) == "$before" && -z $(git status --porcelain --untracked-files=no) ]]
-  [[ $(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/server/data"}}{{.Source}}{{end}}{{end}}' ai-proxy-hub) == "$live/server/data" ]] || { echo 'Unexpected production data mount' >&2; exit 1; }
+  [[ $(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/server/data"}}{{.Source}}{{end}}{{end}}' rinca) == "$live/server/data" ]] || { echo 'Unexpected production data mount' >&2; exit 1; }
   grep -Fxq "PUBLIC_DOMAIN=${url#https://}" .env
   [[ $(grep -c '^IMAGE_TAG=' .env) == 1 && ! -L .runtime && ! -L headscale ]] || exit 1
   [[ $(git -C "$candidate" rev-parse HEAD) == "$sha" && $(cat server/data/DATA_VERSION) == "$from" ]]
-  [[ $(docker inspect --format '{{.Config.Image}}' ai-proxy-hub) == "$old_image" ]]
+  [[ $(docker inspect --format '{{.Config.Image}}' rinca) == "$old_image" ]]
   [[ $(df -Pk . | awk 'NR==2{print $4}') -gt $(( $(du -sk . | awk '{print $1}') * 3 + 4194304 )) ]] || { echo 'Insufficient production backup space' >&2; exit 1; }
-  for service in ai-proxy-hub ai-proxy-hub-pi-agent; do
+  for service in rinca rinca-pi-agent; do
     image=$(docker inspect -f '{{.Config.Image}}' "$service")
     [[ $(docker image inspect -f '{{.Id}}' "$image") == "$(docker inspect -f '{{.Image}}' "$service")" ]] || { echo "Missing rollback image for $service" >&2; exit 1; }
   done
   for check in verify-hub-health verify-hardware-control; do
-    docker exec -i ai-proxy-hub node - predeploy < "$tools/$check.cjs"
+    docker exec -i rinca node - predeploy < "$tools/$check.cjs"
   done
   cp -p .env "$candidate/"
   if [[ -d .runtime ]]; then cp -a .runtime "$candidate/"; fi
@@ -1065,28 +1065,28 @@ production_switch() {
     trap - EXIT
     if [[ -d $previous ]]; then
       if [[ -d $live ]]; then
-        (cd "$live" && docker compose stop ai-proxy-hub pi-agent) || echo 'Failed to stop candidate' >&2
+        (cd "$live" && docker compose stop rinca pi-agent) || echo 'Failed to stop candidate' >&2
         mv "$live" "$work/rejected"
         if [[ -d $work/rejected/headscale ]]; then mv "$work/rejected/headscale" "$previous/"; fi
       fi
       mv "$previous" "$live"
     fi
     cd "$live"
-    docker compose up -d --no-build --pull never --no-deps --force-recreate ai-proxy-hub pi-agent
+    docker compose up -d --no-build --pull never --no-deps --force-recreate rinca pi-agent
     for i in {1..60}; do
-      [[ $(docker inspect --format '{{.State.Health.Status}}' ai-proxy-hub) == healthy ]] && break
+      [[ $(docker inspect --format '{{.State.Health.Status}}' rinca) == healthy ]] && break
       sleep 2
     done
     bash "$tools/verify-online-deployment.sh" --base-url "$url" --expect-version "$old_version" || echo 'Check restored production immediately' >&2
     exit "$rc"
   }
   trap rollback EXIT
-  docker compose stop ai-proxy-hub pi-agent
+  docker compose stop rinca pi-agent
   # Avoid archiving a live Headscale WAL. The control plane remains running.
   local source="$root"
   if [[ -d headscale ]]; then
     source="$work/frozen"
-    python3 - "$source/ai-proxy-hub" <<'SNAP'
+    python3 - "$source/rinca" <<'SNAP'
 from pathlib import Path
 import shutil, sqlite3, sys
 out = Path(sys.argv[1])
@@ -1100,7 +1100,7 @@ with sqlite3.connect('file:headscale/data/db.sqlite?mode=ro', uri=True) as src, 
     if dst.execute('pragma integrity_check').fetchone() != ('ok',): raise SystemExit('Invalid Headscale snapshot')
 SNAP
   fi
-  backup=$(bash "$tools/backup-prod.sh" --service-root "$source" --prod-dir-name ai-proxy-hub --backup-dir "$root")
+  backup=$(bash "$tools/backup-prod.sh" --service-root "$source" --prod-dir-name rinca --backup-dir "$root")
   [[ -s $backup ]] && echo "Verified rollback archive: $backup" || exit 1
   [[ ! -e $candidate/server/data && ! -L $candidate/server/data && ! -L $candidate/server ]] || exit 1
   cp -a server/data "$candidate/server/"
@@ -1136,7 +1136,7 @@ LIGHT_HUB_ONLY='$LIGHT_HUB_ONLY'
 ALLOW_MISSING_CONTROL='$ALLOW_MISSING_CONTROL'
 ENGINE_LINK='$ENGINE_LINK'
 INSTANCE_URL='$DEPLOY_URL'
-LOG_DIR="\$SERVICE_ROOT/ai-proxy-hub-$DEPLOY_ENV-deploy-logs"
+LOG_DIR="\$SERVICE_ROOT/rinca-$DEPLOY_ENV-deploy-logs"
 DEPLOY_LOG="\$LOG_DIR/$DEPLOY_ENV-deploy-\$DEPLOY_ID.log"
 [[ -f "\$DEPLOY_LOG" ]] || { echo "deploy log not found: \$DEPLOY_LOG"; exit 1; }
 exec > >(tee -a "\$DEPLOY_LOG") 2>&1
@@ -1163,14 +1163,14 @@ report_remote_compose_total() {
 trap report_remote_compose_total EXIT
 CF=(-f docker-compose.yml)
 if [[ "\$BUNDLE" == "1" ]]; then CF+=(-f docker-compose.searxng-bundle.yml); fi
-if [[ \$DEPLOY_ENV == prod ]]; then CF=(--project-name ai-proxy-hub); fi # honor production's COMPOSE_FILE and overlays
+if [[ \$DEPLOY_ENV == prod ]]; then CF=(--project-name rinca); fi # honor production's COMPOSE_FILE and overlays
 echo "== compose up -d =="
 if [[ "\$LIGHT_HUB_ONLY" == "1" ]]; then
-  timed_phase preview.compose.up.hub-only docker compose "\${CF[@]}" up -d --no-build --pull never --no-deps ai-proxy-hub
+  timed_phase preview.compose.up.hub-only docker compose "\${CF[@]}" up -d --no-build --pull never --no-deps rinca
 else
   # Headscale was verified independently. Rolling the application must not
   # recreate it or any other dependency in the environment.
-  timed_phase preview.compose.up docker compose "\${CF[@]}" up -d --no-build --pull never --no-deps ai-proxy-hub pi-agent
+  timed_phase preview.compose.up docker compose "\${CF[@]}" up -d --no-build --pull never --no-deps rinca pi-agent
 fi
 echo "== compose ps =="
 docker compose "\${CF[@]}" ps
@@ -1225,7 +1225,7 @@ UPLO
     PROBE_FILE=$(tmp_payload)
     {
       printf 'set -euo pipefail\numask 077\nroot=%q\nwork=%q\nstamp=%q\nsha=%q\nversion=%q\nurl=%q\n' "$SERVICE_ROOT" "$RELEASE_WORK" "$DEPLOY_TS" "$CANDIDATE_SHA" "$CANDIDATE_VERSION" "$DEPLOY_URL"
-      printf 'before=%q\nfrom=%q\nold_version=%q\nold_image=%q\nhub_image=%q\npi_image=%q\n' "$PREVIEW_HEAD" "$(probe_get '@DATA_VERSION')" "$PROD_VERSION" "$PREVIEW_HUB_IMAGE" "$HUB_IMAGE:$CANDIDATE_TAG" "ai-proxy-hub-pi-agent:$CANDIDATE_TAG"
+      printf 'before=%q\nfrom=%q\nold_version=%q\nold_image=%q\nhub_image=%q\npi_image=%q\n' "$PREVIEW_HEAD" "$(probe_get '@DATA_VERSION')" "$PROD_VERSION" "$PREVIEW_HUB_IMAGE" "$HUB_IMAGE:$CANDIDATE_TAG" "rinca-pi-agent:$CANDIDATE_TAG"
       printf '%s\n' 'cat > "$work/data.sh" <<"DATA_PAYLOAD"'
       cat "$DEPLOY_FILE"
       printf '%s\n' DATA_PAYLOAD 'cat > "$work/up.sh" <<"UP_PAYLOAD"'
@@ -1271,9 +1271,9 @@ log "====================== FLOW A COMPLETE ======================"
 log "  candidate commit  : $CANDIDATE_SHA"
 log "  candidate version : $CANDIDATE_VERSION"
 if [[ $BUNDLE -eq 1 ]]; then
-  log "  image             : ai-proxy-hub-searxng:$CANDIDATE_TAG"
+  log "  image             : rinca-searxng:$CANDIDATE_TAG"
 else
-  log "  image             : ai-proxy-hub:$CANDIDATE_TAG"
+  log "  image             : rinca:$CANDIDATE_TAG"
 fi
 if [[ $DATA_REFRESH == auto ]]; then
   log "  data backup       : $BACKUP_ROOT/pre-refresh-$DEPLOY_TS"

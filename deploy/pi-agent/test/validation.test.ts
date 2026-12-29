@@ -296,7 +296,7 @@ describe('validateEndpoint / validateAgentBridgeRequest', () => {
       provider: 'openai-codex',
       model: 'gpt-5.6-luna',
       endpoint: {
-        baseUrl: 'http://ai-proxy-hub:4000/api/openai-codex/v1',
+        baseUrl: 'http://rinca:4000/api/openai-codex/v1',
         apiKey: 'preflight-key',
         supportsImages: true,
       },

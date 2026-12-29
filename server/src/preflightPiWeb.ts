@@ -544,7 +544,7 @@ export function resolvePiPreflightHubBaseUrl(
     const parsed = new URL(normalized);
     const hostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
     if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') {
-      return 'http://ai-proxy-hub:4000';
+      return 'http://rinca:4000';
     }
   } catch {
     // The target selector will fail closed on an invalid URL.

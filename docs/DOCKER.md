@@ -38,8 +38,8 @@ No `credentials.json` or one-time Admin setup is required in this mode. Keep
 ### 1. Clone and enter the repo
 
 ```bash
-git clone <your-repo-url> ai-proxy-hub
-cd ai-proxy-hub
+git clone <your-repo-url> rinca
+cd rinca
 ```
 
 ### 2. Create `.env`
@@ -78,7 +78,7 @@ mkdir -p server/data
 This runs a throwaway container that shares the `server/data/` volume and sets the Admin credentials:
 
 ```bash
-docker compose run --rm -it --entrypoint "" ai-proxy-hub npx tsx src/setup.ts
+docker compose run --rm -it --entrypoint "" rinca npx tsx src/setup.ts
 ```
 
 First run will build the image (~2 min). Then set the Admin username and password.
@@ -100,7 +100,7 @@ docker compose up -d --build
 ### 7. Tail the logs
 
 ```bash
-docker compose logs -f ai-proxy-hub
+docker compose logs -f rinca
 ```
 
 Expect: `HTTP server on port 4000`. Ctrl+C to stop tailing (the container keeps running).
@@ -151,10 +151,10 @@ For a Linux VPS (Ubuntu/Debian) with a reverse proxy already installed and termi
 ### 1. Clone the repo on the VPS
 
 ```bash
-sudo mkdir -p /opt/ai-proxy-hub
-sudo chown $USER:$USER /opt/ai-proxy-hub
-git clone <your-repo-url> /opt/ai-proxy-hub
-cd /opt/ai-proxy-hub
+sudo mkdir -p /opt/rinca
+sudo chown $USER:$USER /opt/rinca
+git clone <your-repo-url> /opt/rinca
+cd /opt/rinca
 ```
 
 ### 2. Create `.env` with a strong session secret
@@ -179,7 +179,7 @@ mkdir -p server/data
 ### 4. Run one-time interactive setup
 
 ```bash
-docker compose run --rm -it --entrypoint "" ai-proxy-hub npx tsx src/setup.ts
+docker compose run --rm -it --entrypoint "" rinca npx tsx src/setup.ts
 ```
 
 Set the Admin username and password. Connect GitHub Copilot from the Admin
@@ -191,7 +191,7 @@ dashboard if you use that provider.
 
 ```bash
 docker compose up -d --build
-docker compose logs --tail 50 ai-proxy-hub
+docker compose logs --tail 50 rinca
 ```
 
 Verify locally on the host:
@@ -250,7 +250,7 @@ If your DNS goes through Cloudflare, set the record for `api.your-domain.com` to
 ### Update the proxy after a code change
 
 ```bash
-cd /opt/ai-proxy-hub    # or your local path
+cd /opt/rinca    # or your local path
 git pull
 docker compose up -d --build
 ```
@@ -260,29 +260,29 @@ docker compose up -d --build
 ### View logs
 
 ```bash
-docker compose logs -f ai-proxy-hub         # tail
-docker compose logs --tail 200 ai-proxy-hub # last 200 lines
+docker compose logs -f rinca         # tail
+docker compose logs --tail 200 rinca # last 200 lines
 ```
 
 ### Restart / stop
 
 ```bash
-docker compose restart ai-proxy-hub
-docker compose stop ai-proxy-hub
+docker compose restart rinca
+docker compose stop rinca
 docker compose down                          # stop + remove container
 ```
 
 ### Rotate GitHub token or admin password
 
 ```bash
-docker compose run --rm -it --entrypoint "" ai-proxy-hub npx tsx src/setup.ts
-docker compose restart ai-proxy-hub
+docker compose run --rm -it --entrypoint "" rinca npx tsx src/setup.ts
+docker compose restart rinca
 ```
 
 ### Inspect the request log
 
 ```bash
-docker compose exec ai-proxy-hub node -e \
+docker compose exec rinca node -e \
   "const { DatabaseSync } = require('node:sqlite'); \
    const db = new DatabaseSync('data/hub.db', { readOnly: true }); \
    console.log(db.prepare('SELECT provider,model,COUNT(*) requests,COALESCE(SUM(input_tokens),0) input_tokens,COALESCE(SUM(output_tokens),0) output_tokens FROM requests WHERE status BETWEEN 200 AND 299 GROUP BY provider,model ORDER BY requests DESC').all())"
@@ -311,10 +311,10 @@ docker compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml up -d 
 
 What changes:
 
-- `ai-proxy-hub` is built as ONE image (`ai-proxy-hub-searxng`) that runs the
+- `rinca` is built as ONE image (`rinca-searxng`) that runs the
   Hub (port 4000) **and** SearXNG (port 8080) inside the same container.
 - The `pi-agent` bridge still runs as a separate sidecar, but now talks to the
-  bundled SearXNG at `http://ai-proxy-hub:8080` on the private Compose network
+  bundled SearXNG at `http://rinca:8080` on the private Compose network
   (this is set by the override, overriding `.env`'s `PI_SEARXNG_BASE_URL`).
 - SearXNG is **never published to the host** — only the ordinary Hub port
   `HOST_PORT` is exposed; `:8080` stays on the private network.
@@ -333,9 +333,9 @@ Notes:
 
 | Symptom | Fix |
 |---|---|
-| `Credentials not found` on container start | Run the one-time setup: `docker compose run --rm -it --entrypoint "" ai-proxy-hub npx tsx src/setup.ts` |
+| `Credentials not found` on container start | Run the one-time setup: `docker compose run --rm -it --entrypoint "" rinca npx tsx src/setup.ts` |
 | Admin login redirects to `/admin/login` in a loop over `http://` locally | Check browser cookie/site settings and use the documented local HTTP address; for remote deployments use HTTPS through a trusted reverse proxy. |
 | Permission denied writing to `/app/server/data` | `chown -R 1000:1000 server/data/` on the host — the `node` user inside the container is uid 1000 |
 | Container crashes with `SESSION_SECRET` warning | `.env` missing or still has `change-me` — regenerate and retry |
-| 502 from the reverse proxy | `docker compose ps` — container up? `docker compose logs ai-proxy-hub` — any crashes? |
+| 502 from the reverse proxy | `docker compose ps` — container up? `docker compose logs rinca` — any crashes? |
 | TLS handshake fails from the public internet but works locally | DNS pointed at Cloudflare-proxied IP. Toggle the record to DNS-only (grey cloud) — see Cloudflare note above. |
