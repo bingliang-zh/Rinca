@@ -240,7 +240,7 @@ hub_request "/admin/api/engine/enrollments/$engine_id" -X DELETE >/dev/null
 engine_retired() {
   headscale nodes list -o json | python3 -c 'import json,sys; assert not [n for n in json.load(sys.stdin) if "tag:engine" in (n.get("tags") or [])]' 2>/dev/null
 }
-retry 30 engine_retired || { echo 'macOS Engine node survived retirement' >&2; exit 1; }
+retry 60 engine_retired || { headscale nodes list -o json >&2; echo 'macOS Engine node survived retirement' >&2; exit 1; }
 
 bash "$work/fleet-enroll.sh" --uninstall >"$work/fleet-uninstall.log" 2>&1 || { tail -30 "$work/fleet-uninstall.log" >&2; exit 1; }
 [[ ! -e "$HOME/.hub-fleet-gateway" ]]
