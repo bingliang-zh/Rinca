@@ -99,7 +99,7 @@ try {
   }
   deadline = Date.now() + 240_000;
 
-  const hubSource = `require('./dist/server.js').createRuntimeServer().listen(0, '127.0.0.1', function () { process.send(this.address().port) });`;
+  const hubSource = `const { createRuntimeServer } = require('./dist/server.js'); require('./dist/hardwareMonitor.js').startHardwareMonitorSampler(); createRuntimeServer().listen(0, '127.0.0.1', function () { process.send(this.address().port) });`;
   hub = spawn(process.execPath, ['--eval', hubSource], {
     cwd: join(root, 'server'), stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
     env: { ...env, NODE_ENV: 'production', TRUSTED_LAN_MODE: '1', AI_PROXY_HUB_DATA_DIR: hubData },
