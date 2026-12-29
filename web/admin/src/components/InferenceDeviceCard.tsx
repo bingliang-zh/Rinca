@@ -230,7 +230,7 @@ function EngineSlot({ slot, responseAvailable, pager }: { slot: InferenceSlot; r
 
 export function InferenceDeviceCard({ target, responseAvailable = true, headStatus, panel, grip, sortProps }: {
   grip?: ReactNode;
-  sortProps?: Pick<React.ComponentPropsWithRef<'article'>, 'ref' | 'style'>;
+  sortProps?: { ref: (node: HTMLElement | null) => void; style: React.CSSProperties };
   target: HardwareCurrentTarget; responseAvailable?: boolean; panel?: ManualPanel;
   /** Optional service controls in the card header. */
   headStatus?: ReactNode;
