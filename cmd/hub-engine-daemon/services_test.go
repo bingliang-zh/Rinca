@@ -58,6 +58,7 @@ func TestModelReadinessEvents(t *testing.T) {
 	m := newServices(servicesConfig{Services: []localService{{ID: "model", IsLLM: true}, {ID: "other"}}}, nil)
 	changed := make(chan struct{}, 1)
 	m.catalogChanged = changed
+	m.rows[0].Error = "operation_timeout"
 	for _, step := range []struct {
 		i              int
 		state, backend string
@@ -68,6 +69,9 @@ func TestModelReadinessEvents(t *testing.T) {
 		{1, "running", "", false}, {0, "stopped", "", true},
 	} {
 		m.observed(step.i, step.state, step.backend)
+		if step.i == 0 && step.state == "running" && step.backend == "TensorFold" && m.rows[0].Error != "" {
+			t.Fatalf("stale error not cleared on ready: %q", m.rows[0].Error)
+		}
 		select {
 		case <-changed:
 			if !step.want {
