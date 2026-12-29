@@ -99,7 +99,7 @@ function verifyService() {
       }
     `]);
   } else if (process.platform === 'darwin') {
-    assert.match(run('launchctl', ['print', `gui/${process.getuid()}/com.ai-proxy-hub.fleet-gateway`]), /state = running/);
+    assert.match(run('launchctl', ['print', `gui/${process.getuid()}/com.rinca.fleet-gateway`]), /state = running/);
   } else {
     run('systemctl', ['--user', 'is-active', '--quiet', 'hub-fleet-gateway.service']);
   }

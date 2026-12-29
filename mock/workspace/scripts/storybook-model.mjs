@@ -4,8 +4,7 @@ export function selectModels(data, modelId, defaultModel = '') {
   if (String(modelId || '').trim().toLowerCase() === 'default') {
     const resolved = String(defaultModel || '').trim();
     if (!resolved) throw new Error('Hub default model is not configured; set a default LLM model in Hub Admin or pass --model / STORYBOOK_AI_MODEL');
-    const match = data.filter(supportsResponses).find(model => model.id === resolved);
-    if (!match) throw new Error(`Hub default Responses model not found in catalog: ${resolved}`);
+    const match = data.find(model => model.id === resolved) || { id: resolved };
     return [{ ...match, requestModel: 'default' }];
   }
   const candidates = data.filter(model => ['self-host', 'selfhost'].includes(String(model.provider || '').toLowerCase()) && supportsResponses(model));
