@@ -17,8 +17,9 @@ import (
 )
 
 var (
-	operationTimeout = 2 * time.Minute
-	rollbackTimeout  = 30 * time.Second
+	startTimeout    = 15 * time.Minute
+	stopTimeout     = 2 * time.Minute
+	rollbackTimeout = 30 * time.Second
 )
 
 type serviceManager struct {
@@ -293,7 +294,11 @@ func (m *serviceManager) apply(a *pb.ServiceAction) (*pb.Operation, string) {
 		if a.Action == "stop" {
 			row.State = "stopping"
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), operationTimeout)
+		timeout := startTimeout
+		if a.Action == "stop" {
+			timeout = stopTimeout
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		m.cancel[i] = cancel
 		op.State = pb.OperationState_OPERATION_STATE_PENDING
 		go m.run(ctx, cancel, i, a.Action, gen)
