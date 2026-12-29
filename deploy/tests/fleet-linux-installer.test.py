@@ -50,7 +50,13 @@ class Connector(unittest.TestCase):
         for name, body in {
             'systemctl': 'echo "$*" >> "$HOME/events"', 'loginctl': ':', 'sudo': 'exit 90',
             'npm': 'case $1 in prefix) echo "$HOME";; view) echo 1.8.0;; *) exit 91;; esac',
-            'pi': 'case $1 in --version) echo 1.8.0;; list) echo "npm:pi-goal-x npm:pi-subagents npm:pi-web-access npm:pi-presence";; *) exit 92;; esac',
+            'pi': '''case $1 in
+  --version) echo 1.8.0;;
+  list) echo "npm:pi-goal-x npm:pi-subagents npm:pi-web-access npm:pi-presence"
+        if [[ -f $HOME/pi-installs ]]; then echo 'npm:@davidroman/pi-loop@0.4.0'; fi;;
+  install) echo "$2" >> "$HOME/pi-installs";;
+  *) exit 92;;
+esac''',
             'curl': '''while [[ $1 != -o ]]; do shift; done
 case $3 in
   https://hub.test/*/manifest.json*) cp "$HOME/manifest" "$2";;
@@ -105,6 +111,7 @@ esac''',
         events = self.home / 'events'
         events.write_text('')
         self.install()
+        self.assertEqual((self.home / 'pi-installs').read_text().splitlines(), ['npm:@davidroman/pi-loop'])
         self.assertIn('--user enable hub-fleet-gateway.service\n--user restart hub-fleet-gateway.service\n', events.read_text())
 
     def test_upgrade_rejection_and_uninstall_preserve_user_files(self):
