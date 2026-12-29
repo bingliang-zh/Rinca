@@ -129,7 +129,8 @@ func linkUpstreamPath(requestPath, prefix string) string {
 
 func linkDestination(r *http.Request, prefix string, allowed netip.Prefix) (netip.AddrPort, error) {
 	rawPath := r.URL.Path
-	if !strings.HasPrefix(rawPath, prefix) || r.URL.RawPath != "" || path.Clean(rawPath) != rawPath || r.URL.IsAbs() {
+	clean := path.Clean(rawPath)
+	if !strings.HasPrefix(rawPath, prefix) || r.URL.RawPath != "" || (clean != rawPath && clean+"/" != rawPath) || r.URL.IsAbs() {
 		return netip.AddrPort{}, errors.New("invalid managed engine path")
 	}
 	address, suffix, ok := strings.Cut(strings.TrimPrefix(rawPath, prefix), "/")
