@@ -197,9 +197,9 @@ func TestManualStatus(t *testing.T) {
 }
 
 func TestStartTimeoutRollsBackAndStopCancelsStarting(t *testing.T) {
-	prevOp, prevRb := operationTimeout, rollbackTimeout
-	operationTimeout, rollbackTimeout = 150*time.Millisecond, 2*time.Second
-	t.Cleanup(func() { operationTimeout, rollbackTimeout = prevOp, prevRb })
+	prevStart, prevStop, prevRb := startTimeout, stopTimeout, rollbackTimeout
+	startTimeout, stopTimeout, rollbackTimeout = 150*time.Millisecond, 2*time.Second, 2*time.Second
+	t.Cleanup(func() { startTimeout, stopTimeout, rollbackTimeout = prevStart, prevStop, prevRb })
 
 	flag := t.TempDir() + "/active"
 	cfg := servicesConfig{Services: []localService{{
@@ -231,7 +231,7 @@ func TestStartTimeoutRollsBackAndStopCancelsStarting(t *testing.T) {
 	}
 
 	// Starting service can be explicitly cancelled via stop before timeout.
-	operationTimeout = 5 * time.Second
+	startTimeout = 5 * time.Second
 	if _, code := m.apply(&pb.ServiceAction{Id: "stuck", Action: "start"}); code != "" {
 		t.Fatalf("second start: %s", code)
 	}
