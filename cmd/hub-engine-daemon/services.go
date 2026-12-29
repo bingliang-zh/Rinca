@@ -216,6 +216,9 @@ func (m *serviceManager) observed(i int, state, label string) {
 	row := m.rows[i]
 	row.State, row.Backend = state, label
 	ready := state == "running" && label != "not_ready"
+	if ready {
+		row.Error = ""
+	}
 	if row.IsLlm && m.ready[i] != ready {
 		m.ready[i] = ready
 		select {
