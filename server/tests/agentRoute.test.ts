@@ -403,7 +403,7 @@ describe('POST /api/agent/chat', () => {
     const bridgeBody = JSON.parse(String(bridgeCall?.init?.body));
     expect(bridgeBody).toMatchObject({ provider: 'openai-codex', model: 'gpt-5.6-luna' });
     expect(bridgeBody.endpoint).toEqual({
-      baseUrl: 'http://ai-proxy-hub:4000/api/openai-codex/v1',
+      baseUrl: 'http://rinca:4000/api/openai-codex/v1',
       apiEndpoint: '/chat/completions',
       apiKey: key.key,
       supportsImages: false,

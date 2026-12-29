@@ -1,5 +1,5 @@
 #!/bin/sh
-# Single-container bundle: ai-proxy-hub + SearXNG in ONE image.
+# Single-container bundle: rinca + SearXNG in ONE image.
 #
 # Runs SearXNG (granian) in the background as its own unprivileged user, waits
 # until the search endpoint answers, then drops to the unprivileged Hub user
@@ -64,7 +64,7 @@ else
                    || echo "[bundle] WARN SearXNG not ready after 60s (continuing)"
 fi
 
-echo "[bundle] starting ai-proxy-hub as uid ${HUB_UID} ..."
+echo "[bundle] starting rinca as uid ${HUB_UID} ..."
 if [ "$(id -u)" -eq 0 ]; then
   # Drop privileges to the hub uid, then the standard Hub entrypoint (exec
   # node). Signals reach node as PID 1.

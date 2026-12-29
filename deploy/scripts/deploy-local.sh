@@ -183,7 +183,7 @@ stage_images() {
 write_override() {
   cat > "$1" <<YAML
 services:
-  ai-proxy-hub:
+  rinca:
     image: $hub
     container_name: $project
     environment:
@@ -370,14 +370,14 @@ if [[ $action == recreate ]]; then
   hub=$(docker inspect -f '{{.Image}}' "$project")
   pi=$(docker inspect -f '{{.Image}}' "$project-pi-agent")
   # Refuse a changed tag rather than allowing a recreate to upgrade code.
-  for service in ai-proxy-hub pi-agent; do
+  for service in rinca pi-agent; do
     expected=$hub
     if [[ $service == pi-agent ]]; then expected=$pi; fi
     ref=$("${compose[@]}" config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$service")
     [[ $(docker image inspect -f '{{.Id}}' "$ref") == "$expected" ]] || fail "$service image changed; use an upgrade"
   done
   backup_instance
-  "${compose[@]}" up -d --no-build --pull never --force-recreate --no-deps ai-proxy-hub pi-agent
+  "${compose[@]}" up -d --no-build --pull never --force-recreate --no-deps rinca pi-agent
   restart_old=()
   verify_local
   if [[ -n $old_headscale ]]; then lifecycle verify; fi
@@ -410,7 +410,7 @@ search_url=''
 if [[ $target == searxng-runtime ]]; then
   cp "$tmp/source/docker-compose.searxng-bundle.yml" .
   compose+=(-f docker-compose.searxng-bundle.yml)
-  search_url=http://ai-proxy-hub:8080
+  search_url=http://rinca:8080
 fi
 if [[ -f docker-compose.local.yml ]]; then compose+=(-f docker-compose.local.yml); fi
 override=.runtime/local-images.yml
@@ -445,7 +445,7 @@ fi
 if ((upgrade)) || [[ $action == clean-install ]]; then
   app_args=(--no-deps)
   if [[ $action == clean-install ]]; then app_args+=(--force-recreate); fi
-  "${compose[@]}" up -d --no-build --pull never "${app_args[@]}" ai-proxy-hub pi-agent
+  "${compose[@]}" up -d --no-build --pull never "${app_args[@]}" rinca pi-agent
 else
   "${compose[@]}" up -d --no-build --pull never
 fi

@@ -4,7 +4,7 @@ Status: Approved target design; implementation is authorized on the dedicated
 feature branch. Web search is a required capability and defaults on whenever
 its runtime capabilities are healthy.
 
-This document owns ai-proxy-hub's Pi-backed web-search agent behavior. Native
+This document owns rinca's Pi-backed web-search agent behavior. Native
 provider forwarding remains owned by `10-public-api.md`,
 `11-proxy-surfaces.md`, and `12-target-provider-routing.md`. Self-host vLLM
 catalog and route behavior remain owned by `20-target-self-host-vllm.md`.
@@ -30,7 +30,7 @@ Pi is both:
 
 - a pinned dependency in the repository's pnpm workspace, so its version,
   bridge, policy extension, tests, and container build are managed with the
-  rest of ai-proxy-hub; and
+  rest of rinca; and
 - a separate runtime service, so it has an independent process, health state,
   restart policy, and failure boundary.
 
@@ -135,7 +135,7 @@ container build runs `pnpm install --frozen-lockfile`; container startup does
 not install or update packages. Upgrades are ordinary reviewed dependency
 changes with focused SDK/tool-policy tests.
 
-The upstream packages are consumed without source patches. ai-proxy-hub may
+The upstream packages are consumed without source patches. rinca may
 load its own policy extension through Pi's documented extension interface; that
 extension is Hub code, not an upstream fork.
 
@@ -143,7 +143,7 @@ extension is Hub code, not an upstream fork.
 
 ```mermaid
 flowchart LR
-  B["Browser Chat<br/>checkpoint + history tail + new input"] -->|"POST /api/agent/chat<br/>SSE"| H["ai-proxy-hub"]
+  B["Browser Chat<br/>checkpoint + history tail + new input"] -->|"POST /api/agent/chat<br/>SSE"| H["rinca"]
   H -->|"private authenticated request<br/>resolved endpoint + model"| R["Pi SDK bridge<br/>separate container"]
   R -->|"new in-memory session per turn"| P["Pi AgentSession"]
   P -->|"OpenAI-compatible tool calls"| V["resolved provider route<br/>self-host or Hub relay"]
@@ -197,7 +197,7 @@ tool loop it drives.
 sequenceDiagram
   autonumber
   participant B as Browser Chat
-  participant H as ai-proxy-hub
+  participant H as rinca
   participant R as Pi bridge (pi-agent)
   participant A as Pi AgentSession
   participant V as resolved provider route
@@ -1128,7 +1128,7 @@ records. A cache hit and miss must construct identical model-facing content for
 the same request.
 
 vLLM prefix/KV cache capacity and eviction are owned by the vLLM deployment,
-not by Pi or ai-proxy-hub. To maximize reuse across the many model calls made by
+not by Pi or rinca. To maximize reuse across the many model calls made by
 agent checks and real chats, the model-facing prefix must be byte-stable for a
 given model/config version:
 
@@ -1245,18 +1245,18 @@ to manually started Admin preflight.
 The default deployment runs the Hub and SearXNG as separate containers (see
 `deploy/SPEC.md` and `docker-compose.yml`). For operators who want **one
 container**, the repo also ships an opt-in `searxng-runtime` image target that
-puts SearXNG inside the `ai-proxy-hub` image. The bridge rule below is
+puts SearXNG inside the `rinca` image. The bridge rule below is
 unchanged — the Pi bridge is always a separate sidecar; only the SearXNG backend
 moves.
 
 ```mermaid
 flowchart LR
-  subgraph B1["bundle container (ai-proxy-hub image)"]
-    H2["ai-proxy-hub :4000"]
+  subgraph B1["bundle container (rinca image)"]
+    H2["rinca :4000"]
     S2["SearXNG :8080"]
     H2 -. localhost .-> S2
   end
-  R2["Pi bridge<br/>(pi-agent sidecar)"] -->|"PI_SEARXNG_BASE_URL<br/>http://ai-proxy-hub:8080"| S2
+  R2["Pi bridge<br/>(pi-agent sidecar)"] -->|"PI_SEARXNG_BASE_URL<br/>http://rinca:8080"| S2
   H2 -->|"private authenticated request"| R2
 ```
 

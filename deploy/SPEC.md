@@ -1,6 +1,12 @@
 # Deployment Spec Draft
 
-This document owns the deployment design for `ai-proxy-hub`.
+This document owns the deployment design for `rinca`.
+
+The PR merge gate rejects retired Hub names in tracked Compose definitions,
+deployment scripts and deployment environment templates. The production and
+preview projects are `rinca` and `rinca-preview`. Existing 0.19.4 images need
+a private DNS alias for Pi callbacks during migration; keep that alias in a
+host-only override, not in new deployment defaults.
 
 Status: approved target design; implemented by the templates and scripts in
 this directory. The Pi sidecar additions below are approved but not yet
@@ -23,15 +29,15 @@ This spec uses deployment variables instead of hard-coded hostnames or ports.
 | `<preview-version>` | Prerelease identifier derived from the requested candidate version, for example `0.7.3-preview.20260820.a1b2c3`. |
 | `<from-version>` | Current data-compatibility version of a data directory, read from `server/data/DATA_VERSION`. Form `YYYYMMDD.N`, for example `20260702.0`. **Not an app version** — passing `vX.Y.Z` makes `migrate-data.sh` fail with `invalid data version`. |
 | `<to-version>` | Data-compatibility version the release requires, read from `deploy/migrations/data/VERSION`. Pass both data versions explicitly to `migrate-data.sh`. |
-| `<prod-dir>` | Production instance directory: `<service-root>/ai-proxy-hub` on the live host. |
-| `<prod-dir-name>` | Basename of `<prod-dir>`: `ai-proxy-hub`. The backup and restore scripts default to `ai-proxy-hub-prod`, so pass `--prod-dir-name ai-proxy-hub`. |
-| `<preview-dir>` | Preview instance directory, usually `<service-root>/ai-proxy-hub-preview`. |
+| `<prod-dir>` | Production instance directory: `<service-root>/rinca` on the live host. |
+| `<prod-dir-name>` | Basename of `<prod-dir>`: `rinca`. The backup and restore scripts default to `rinca-prod`, so pass `--prod-dir-name rinca`. |
+| `<preview-dir>` | Preview instance directory, usually `<service-root>/rinca-preview`. |
 | `<backup-dir>` | Backup directory, defaults to `<service-root>` so backups are visible with a direct `ls <service-root>`. |
-| `<preview-data-backup-root>` | Preview data-refresh backup root, defaults to `<service-root>/ai-proxy-hub-preview-data-backups`. |
-| `<prod-container>` | Production container and Compose project name: `ai-proxy-hub`. |
-| `<preview-container>` | Preview container name, usually `ai-proxy-hub-preview`. |
-| `<prod-pi-container>` | Production Pi bridge container, `ai-proxy-hub-pi-agent`. |
-| `<preview-pi-container>` | Preview Pi bridge container, `ai-proxy-hub-preview-pi-agent`. |
+| `<preview-data-backup-root>` | Preview data-refresh backup root, defaults to `<service-root>/rinca-preview-data-backups`. |
+| `<prod-container>` | Production container and Compose project name: `rinca`. |
+| `<preview-container>` | Preview container name, usually `rinca-preview`. |
+| `<prod-pi-container>` | Production Pi bridge container, `rinca-pi-agent`. |
+| `<preview-pi-container>` | Preview Pi bridge container, `rinca-preview-pi-agent`. |
 | `<port-prod>` | Localhost-bound production host port. |
 | `<port-preview>` | Localhost-bound preview host port. |
 | `<container-port>` | Container HTTP port, usually `4000`. |
@@ -42,13 +48,13 @@ Reverse proxy:
 - Caddy serves `<prod-domain>` and reverse proxies it to
   `127.0.0.1:<port-prod>`.
 - `127.0.0.1:<port-prod>` is reserved for `<prod-domain>` only. Other
-  hostnames should not forward to this production ai-proxy-hub port.
+  hostnames should not forward to this production rinca port.
 
 Temporary production cleanup note:
 
 - If the live Caddy config has a temporary non-production hostname that also
   proxies to `127.0.0.1:<port-prod>`, that block is not part of the
-  ai-proxy-hub deployment contract and should be removed. After the live cleanup
+  rinca deployment contract and should be removed. After the live cleanup
   is done, remove this note from this spec.
 
 Service layout:
@@ -98,32 +104,32 @@ Use explicit instance directories under `<service-root>`:
 
 ```text
 <service-root>/
-  ai-proxy-hub/            # production: Compose project, container, and directory
+  rinca/            # production: Compose project, container, and directory
     .env
     docker-compose.yml
     .runtime/hardware-control/
     server/data/
-  ai-proxy-hub-preview/
+  rinca-preview/
     .env
     docker-compose.yml
     .runtime/hardware-control/
     server/data/
-  ai-proxy-hub-prod-backup-YYYYMMDD-HHMMSS.tar.gz
-  ai-proxy-hub.failed-YYYYMMDD-HHMMSS
+  rinca-prod-backup-YYYYMMDD-HHMMSS.tar.gz
+  rinca.failed-YYYYMMDD-HHMMSS
 ```
 
 Each instance uses the repo root `docker-compose.yml` from its own git checkout.
 Do not maintain a second compose template under `deploy/`.
 
-Production predates the preview instance and is named `ai-proxy-hub`, not
-`ai-proxy-hub-prod`. Renaming it would change the Compose project, container
+Production predates the preview instance and is named `rinca`, not
+`rinca-prod`. Renaming it would change the Compose project, container
 name, and every volume and network name, so the name is the live layout rather
 than a migration in progress. Two consequences are intentional and must not be
 "fixed" independently:
 
-- `backup-prod.sh` names archives `ai-proxy-hub-prod-backup-*` regardless of
+- `backup-prod.sh` names archives `rinca-prod-backup-*` regardless of
   `<prod-dir-name>`, because its retention glob matches that prefix.
-- Backup and restore keep `ai-proxy-hub-prod` as their default
+- Backup and restore keep `rinca-prod` as their default
   `--prod-dir-name`, so a production invocation always passes the real name
   explicitly instead of relying on a default.
 
@@ -261,7 +267,7 @@ Rules:
   version formatted as `<candidate-version>-preview.<UTC-YYYYMMDD>.<random-hex>`.
   Set only the top-level `app-metadata.json` version, do not add a formal
   changelog entry, and do not create a Git tag. Tag the image
-  `ai-proxy-hub:v<preview-version>`.
+  `rinca:v<preview-version>`.
 - Use immutable release tags only when the user explicitly requests a formal
   release or final tagged-release validation.
 - Avoid relying on `latest` for a release candidate after this spec is
@@ -438,7 +444,7 @@ Preview `.env`:
 Pi's Hub/bridge environment-variable semantics are owned by
 `docs/spec/01-runtime-auth-storage.md`. The Hub uses the fixed private
 `http://pi-agent:4317` address for the sidecar. The bridge uses the Compose
-service name `ai-proxy-hub` to reach the Hub provider relay. Secrets must be
+service name `rinca` to reach the Hub provider relay. Secrets must be
 generated before the capability is started. Deployment must not generate
 transient secrets on every container start.
 
@@ -726,7 +732,7 @@ an optimization of Flow A, not a weaker publication target:
   `--data-refresh keep`.
 - Classify changes between Preview and candidate. Always replace the Hub,
   which carries the candidate version and web assets. For Hub-only changes,
-  build and recreate only `ai-proxy-hub`; leave the shared Pi bridge running.
+  build and recreate only `rinca`; leave the shared Pi bridge running.
   Changes to `deploy/pi-agent/`, workspace dependencies or Compose topology
   use the normal full Compose build/start.
 - Keep the final Preview pre-state check, Hub and Pi process checks, local
@@ -764,7 +770,7 @@ separate stages, so source-only edits do not repeat dependency flattening.
 Data refresh markers include source/destination byte counts where available.
 
 The remote transcript is stored under
-`<service-root>/ai-proxy-hub-preview-deploy-logs/preview-deploy-<UTC-run-id>.log`.
+`<service-root>/rinca-preview-deploy-logs/preview-deploy-<UTC-run-id>.log`.
 The directory is mode `0700`, log files are mode `0600`, and only the newest
 20 logs are retained. Log output must not include shell tracing or unmasked
 runtime credentials; `.env` summaries continue to mask token values. Timing
@@ -973,7 +979,7 @@ needs a one-time legacy network migration; do not reset the control plane.
 
     ```bash
     cd <prod-dir>
-    docker compose up -d --no-build --pull never --no-deps ai-proxy-hub pi-agent
+    docker compose up -d --no-build --pull never --no-deps rinca pi-agent
     docker compose ps
     ```
 
@@ -1025,7 +1031,7 @@ docker compose down
 
 cd <service-root>
 mv <prod-dir-name> "<prod-dir-name>.failed-$(date +%Y%m%d-%H%M%S)"
-tar -xzpf <backup-dir>/ai-proxy-hub-prod-backup-<timestamp>.tar.gz
+tar -xzpf <backup-dir>/rinca-prod-backup-<timestamp>.tar.gz
 
 cd <prod-dir>
 docker compose up -d
@@ -1059,7 +1065,7 @@ Target backup command:
 ```bash
 mkdir -p <backup-dir>
 tar -czpf \
-  "<backup-dir>/ai-proxy-hub-prod-backup-$(date +%Y%m%d-%H%M%S).tar.gz" \
+  "<backup-dir>/rinca-prod-backup-$(date +%Y%m%d-%H%M%S).tar.gz" \
   -C <service-root> <prod-dir-name>
 ```
 
@@ -1080,7 +1086,7 @@ Backup rules:
 - Keep backup files readable only by the deploy user because they include
   secrets.
 
-The shared deployment calls `backup-prod.sh` with `--prod-dir-name ai-proxy-hub`
+The shared deployment calls `backup-prod.sh` with `--prod-dir-name rinca`
 before switching directories.
 See [Backup and Disk Hygiene](#backup-and-disk-hygiene) for archive retention.
 
@@ -1105,16 +1111,16 @@ disk until a production deploy failed mid-swap with `No space left on device`.
 
 Retention rules that keep disk usage bounded:
 
-- **Production backups** (`ai-proxy-hub-prod-backup-YYYYMMDD-HHMMSS.tar.gz`):
+- **Production backups** (`rinca-prod-backup-YYYYMMDD-HHMMSS.tar.gz`):
   at most **5 total** across `<service-root>`, its legacy
-  `ai-proxy-hub-prod-backups/` directory, and the selected `<backup-dir>`
+  `rinca-prod-backups/` directory, and the selected `<backup-dir>`
   (deduplicated). `--keep N` / `BACKUP_KEEP=N` may lower the count to 1–4,
   never raise it above 5. `backup-prod.sh` publishes the new archive only
   after verifying it, keeps it for the current rollback, and prunes other
   archives by filename timestamp before the production switch. A backup or
   retention error blocks the switch.
 - **Previous-production directories** (`<service-root>/<prod-dir-name>.failed-*`,
-  for example `ai-proxy-hub.failed-20260903-195051`): each deploy moves the
+  for example `rinca.failed-20260903-195051`): each deploy moves the
   previous production aside into one of these (~2&nbsp;GiB of data plus repo).
   Only the most recent one is the rollback point; it is kept until the next
   deploy. Review and prune older `failed-*` directories only after the

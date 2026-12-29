@@ -259,6 +259,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+      - name: Reject retired Hub deployment names
+        run: |
+          if git grep -IilF 'ai-proxy-hub' -- '*compose*.yml' '*compose*.yaml' \
+              '.env.example' 'deploy/env/*' 'deploy/scripts/*' 'scripts/preflight-docker.sh' 'scripts/regression-docker-local.sh'; then
+            echo 'Use rinca for Hub deployments in the files above.' >&2
+            exit 1
+          else
+            [[ $? == 1 ]] # git grep: no matches, not an execution error
+          fi
       - name: Require every PR dependency to succeed
         env:
           AUDIT: ${{ needs.secret-audit.result }}

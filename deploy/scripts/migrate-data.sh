@@ -189,7 +189,7 @@ def find_paths(graph, source: str, target: str):
     return paths
 
 
-parser = argparse.ArgumentParser(description="Run ai-proxy-hub data migrations")
+parser = argparse.ArgumentParser(description="Run rinca data migrations")
 parser.add_argument("--data-dir", required=True)
 parser.add_argument("--from", dest="from_version")
 parser.add_argument("--to", dest="to_version")

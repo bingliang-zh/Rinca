@@ -1,6 +1,6 @@
 # @hub/pi-agent — Pi web-search agent bridge
 
-Stateless internal HTTP-to-Pi-SDK bridge for the ai-proxy-hub browser-chat
+Stateless internal HTTP-to-Pi-SDK bridge for the rinca browser-chat
 web-search agent (spec 22). It is a private per-instance sidecar owned by the
 Hub: it exposes only `GET /health` (unauthenticated, lightweight) and
 `POST /turn` (authenticated by the per-instance internal bearer secret). The
@@ -68,7 +68,7 @@ tests against fake executors, compactor, and SearXNG service.
 Build context must be the repository root:
 
 ```bash
-docker build -f deploy/pi-agent/Dockerfile -t ai-proxy-hub-pi-agent .
+docker build -f deploy/pi-agent/Dockerfile -t rinca-pi-agent .
 ```
 
 The image: runs the bridge as PID 1 under the unprivileged `node` user, uses a

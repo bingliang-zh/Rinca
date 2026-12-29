@@ -1,8 +1,8 @@
 services:
-  ai-proxy-hub:
+  rinca:
     build: .
-    image: "ai-proxy-hub:${IMAGE_TAG:-latest}"
-    container_name: "${CONTAINER_NAME:-ai-proxy-hub}"
+    image: "rinca:${IMAGE_TAG:-latest}"
+    container_name: "${CONTAINER_NAME:-rinca}"
     restart: unless-stopped
     # Bind only to localhost by default so Caddy on the host can front it.
     # Set HOST_BIND explicitly only for a trusted local/LAN deployment.
@@ -37,7 +37,7 @@ services:
   headscale:
     profiles: ["headscale"]
     image: "${HEADSCALE_IMAGE:-headscale/headscale:0.29.7@sha256:11f81665e842809db9fe3006a38c56a66e968baa5abd4bac498e86445572b970}"
-    container_name: "${HEADSCALE_CONTAINER_NAME:-ai-proxy-hub-headscale}"
+    container_name: "${HEADSCALE_CONTAINER_NAME:-rinca-headscale}"
     command: serve
     restart: unless-stopped
     user: "1000:1000"
@@ -56,8 +56,8 @@ services:
     build:
       context: .
       dockerfile: deploy/pi-agent/Dockerfile
-    image: "ai-proxy-hub-pi-agent:${PI_AGENT_IMAGE_TAG:-latest}"
-    container_name: "${PI_AGENT_CONTAINER_NAME:-ai-proxy-hub-pi-agent}"
+    image: "rinca-pi-agent:${PI_AGENT_IMAGE_TAG:-latest}"
+    container_name: "${PI_AGENT_CONTAINER_NAME:-rinca-pi-agent}"
     restart: unless-stopped
     env_file:
       - .env

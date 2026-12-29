@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-container_name="${AI_PROXY_HUB_CONTAINER:-ai-proxy-hub}"
+container_name="${AI_PROXY_HUB_CONTAINER:-rinca}"
 
 if ! docker inspect "$container_name" >/dev/null 2>&1; then
   echo "🔴 Container '$container_name' does not exist." >&2

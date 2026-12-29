@@ -1,6 +1,6 @@
 # Opt-in SINGLE-CONTAINER SearXNG bundle override.
 #
-# Builds ai-proxy-hub as ONE image that ships BOTH the Hub and SearXNG
+# Builds rinca as ONE image that ships BOTH the Hub and SearXNG
 # (Dockerfile stage `searxng-runtime`). The default root compose file stays
 # untouched: a plain `docker compose up` keeps producing the lean hub-only
 # image with no bundled SearXNG.
@@ -9,10 +9,10 @@
 #   docker compose -f docker-compose.yml -f docker-compose.searxng-bundle.yml up -d --build
 #
 # This override:
-#   * switches the ai-proxy-hub build to the searxng-runtime target;
-#   * tags the image ai-proxy-hub-searxng;
+#   * switches the rinca build to the searxng-runtime target;
+#   * tags the image rinca-searxng;
 #   * points the pi-agent BRIDGE service at the bundled SearXNG that runs
-#     INSIDE the ai-proxy-hub container, at http://ai-proxy-hub:8080 via the
+#     INSIDE the rinca container, at http://rinca:8080 via the
 #     hub's SERVICE name on the private Compose network (service DNS is
 #     stable regardless of CONTAINER_NAME).
 #
@@ -25,12 +25,12 @@
 # ({HOST_BIND}:{HOST_PORT}:4000) is exposed, and :8080 stays on the private
 # network for the pi-agent bridge.
 services:
-  ai-proxy-hub:
+  rinca:
     build:
       context: .
       dockerfile: Dockerfile
       target: searxng-runtime
-    image: "ai-proxy-hub-searxng:${IMAGE_TAG:-latest}"
+    image: "rinca-searxng:${IMAGE_TAG:-latest}"
     environment:
       # Semantic marker: this instance runs the single-container SearXNG bundle.
       SEARXNG_BUNDLE: "1"
@@ -42,4 +42,4 @@ services:
   # not used with the bundle.
   pi-agent:
     environment:
-      PI_SEARXNG_BASE_URL: "http://ai-proxy-hub:8080"
+      PI_SEARXNG_BASE_URL: "http://rinca:8080"

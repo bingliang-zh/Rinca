@@ -469,7 +469,7 @@ describe('Pi web-agent preflight branch (spec 42)', () => {
     const { fetchImpl, spy } = makeFetch({
       probeSession: (probeSpy) => {
         const body = JSON.parse(probeSpy.calls.at(-1)?.body ?? '{}');
-        expect(body.baseUrl).toBe('http://ai-proxy-hub:4000/api/self-host/v1');
+        expect(body.baseUrl).toBe('http://rinca:4000/api/self-host/v1');
         expect(body.apiKey).toBe('probe-key');
         return new Response(JSON.stringify({ ok: true, tools: ['web_search'], registeredTools: ['web_search'] }), { status: 200 });
       },
@@ -478,7 +478,7 @@ describe('Pi web-agent preflight branch (spec 42)', () => {
         expect(body.provider).toBe('self-host');
         expect(body.model).toBe('qwen3.8-27b-fp8');
         expect(body.endpoint).toEqual({
-          baseUrl: 'http://ai-proxy-hub:4000/api/self-host/v1',
+          baseUrl: 'http://rinca:4000/api/self-host/v1',
           apiKey: 'probe-key',
           supportsImages: true,
           apiEndpoint: '/chat/completions',
@@ -528,7 +528,7 @@ describe('Pi web-agent preflight branch (spec 42)', () => {
   });
 
   it('maps the in-process loopback Hub URL to the Compose service for sidecar fallback traffic', () => {
-    expect(resolvePiPreflightHubBaseUrl('http://127.0.0.1:4000')).toBe('http://ai-proxy-hub:4000');
+    expect(resolvePiPreflightHubBaseUrl('http://127.0.0.1:4000')).toBe('http://rinca:4000');
     expect(resolvePiPreflightHubBaseUrl('http://hub.test:4000')).toBe('http://hub.test:4000');
   });
 

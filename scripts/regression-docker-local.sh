@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-IMAGE="${IMAGE:-ai-proxy-hub:latest}"
+IMAGE="${IMAGE:-rinca:latest}"
 PORT="${PORT:-4012}"
 KEY="${KEY:-}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

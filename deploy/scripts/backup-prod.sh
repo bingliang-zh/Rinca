@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_ROOT="${SERVICE_ROOT:-$HOME/Services}"
-PROD_DIR_NAME="${PROD_DIR_NAME:-ai-proxy-hub-prod}"
+PROD_DIR_NAME="${PROD_DIR_NAME:-rinca-prod}"
 BACKUP_DIR="${BACKUP_DIR:-}"
 BACKUP_KEEP="${BACKUP_KEEP:-5}"
 
@@ -53,7 +53,7 @@ fi
 
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-BACKUP_PATH="$BACKUP_DIR/ai-proxy-hub-prod-backup-$STAMP.tar.gz"
+BACKUP_PATH="$BACKUP_DIR/rinca-prod-backup-$STAMP.tar.gz"
 
 # A production backup is the rollback lifeline; a partial or corrupt archive is
 # worse than no archive, so verify every fresh archive before it is reported
@@ -66,13 +66,13 @@ verify_archive() {
 }
 
 umask 077
-PARTIAL="$(mktemp "$BACKUP_DIR/.ai-proxy-hub-prod-backup.XXXXXX")"
+PARTIAL="$(mktemp "$BACKUP_DIR/.rinca-prod-backup.XXXXXX")"
 trap 'rm -f -- "$PARTIAL"' EXIT
 tar -czpf "$PARTIAL" -C "$SERVICE_ROOT" "$PROD_DIR_NAME"
 verify_archive "$PARTIAL"
 # Publish without overwriting a rollback archive on a timestamp collision.
 python3 -c 'import os, sys; os.link(sys.argv[1], sys.argv[2])' "$PARTIAL" "$BACKUP_PATH"
 python3 "$SCRIPT_DIR/prune-snapshots.py" prod \
-  "$SERVICE_ROOT" "$SERVICE_ROOT/ai-proxy-hub-prod-backups" "$BACKUP_DIR" \
+  "$SERVICE_ROOT" "$SERVICE_ROOT/rinca-prod-backups" "$BACKUP_DIR" \
   --keep "$BACKUP_KEEP" --protect "$BACKUP_PATH" >&2
 printf '%s\n' "$BACKUP_PATH"

@@ -1,7 +1,7 @@
 # Pi agent bridge container (deploy/SPEC.md "Pi Agent Sidecar Contract").
 #
 # Build context must be the REPOSITORY ROOT (pnpm workspace + lockfile):
-#   docker build -f deploy/pi-agent/Dockerfile -t ai-proxy-hub-pi-agent .
+#   docker build -f deploy/pi-agent/Dockerfile -t rinca-pi-agent .
 #
 # The image runs the private /turn + /health bridge as PID 1 under the
 # unprivileged `node` user with NO runtime package installation. Root exists
