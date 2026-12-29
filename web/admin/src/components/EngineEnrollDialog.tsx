@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Button, Modal, TextCopy } from '@hub/shared';
 
 /**
@@ -31,9 +32,15 @@ const dateLabel = (at: number) => new Date(at).toLocaleDateString(undefined, { m
 export function EngineEnrollDialog({
   open, onClose, enabled, error, generated, onCreateToken, enrollments, onUnenroll,
 }: EngineEnrollDialogProps) {
+  const [confirming, setConfirming] = useState<EngineEnrollmentRow | null>(null);
+  const handleClose = () => {
+    setConfirming(null);
+    onClose();
+  };
   return (
-    <Modal open={open} onClose={onClose} title="Engine enrollment"
-      actions={<Button onClick={onClose}>Close</Button>}>
+    <>
+    <Modal open={open} onClose={handleClose} title="Engine enrollment"
+      actions={<Button onClick={handleClose}>Close</Button>}>
       <div data-engine-enroll>
         {enabled === false && <p>Enrollment tokens are unavailable on this Hub.</p>}
         {error && <p role="alert">{error}</p>}
@@ -77,7 +84,9 @@ export function EngineEnrollDialog({
                     </td>
                     <td style={{ padding: '4px 8px' }}>{row.status === 'enrolled' ? `Enrolled ${dateLabel(row.createdAt)}` : row.status === 'expired' ? 'Expired' : 'Pending'}</td>
                     <td style={{ textAlign: 'right', padding: '4px 8px' }}>
-                      <Button onClick={() => onUnenroll(row.id)}>{row.status === 'enrolled' ? 'Unenroll' : 'Revoke'}</Button>
+                      <Button onClick={() => (row.status === 'enrolled' ? setConfirming(row) : onUnenroll(row.id))}>
+                        {row.status === 'enrolled' ? 'Unenroll' : 'Revoke'}
+                      </Button>
                     </td>
                   </tr>
                 ))}
@@ -86,5 +95,22 @@ export function EngineEnrollDialog({
           )}
       </div>
     </Modal>
+    <Modal
+      open={open && confirming !== null}
+      onClose={() => setConfirming(null)}
+      title="Unenroll device?"
+      actions={<>
+        <Button variant="outline" size="sm" onClick={() => setConfirming(null)}>Cancel</Button>
+        <Button variant="danger" size="sm" onClick={() => {
+          if (!confirming) return;
+          const id = confirming.id;
+          setConfirming(null);
+          onUnenroll(id);
+        }}>Unenroll</Button>
+      </>}>
+      <p style={{ fontWeight: 600, marginBottom: 4 }}>{confirming?.name}</p>
+      <p style={{ opacity: 0.8 }}>This removes the device from your Hub and revokes its access.</p>
+    </Modal>
+    </>
   );
 }
