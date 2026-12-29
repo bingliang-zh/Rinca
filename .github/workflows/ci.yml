@@ -15,6 +15,10 @@ on:
         description: Run the Windows device lab and secret audit only (native_only takes precedence)
         type: boolean
         default: false
+      macos_only:
+        description: Run the native macOS auth-on device lab and secret audit only
+        type: boolean
+        default: false
       native_only:
         description: Verify the native Fleet matrix without the Linux shards or nightly Windows lab
         type: boolean
@@ -72,7 +76,7 @@ jobs:
   # ubuntu-24.04 is pinned: the lockfile's Playwright has no ubuntu-26 build.
   test-shards:
     needs: secret-audit
-    if: ${{ !inputs.native_only && !inputs.windows_only && !inputs.platform_linux_only }}
+    if: ${{ !inputs.native_only && !inputs.windows_only && !inputs.macos_only && !inputs.platform_linux_only }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -267,7 +271,7 @@ jobs:
   test-e2e-lab:
     name: test (e2e + platform-codex)
     needs: secret-audit
-    if: ${{ github.event_name != 'pull_request' && !inputs.native_only && !inputs.windows_only && !inputs.platform_linux_only }}
+    if: ${{ github.event_name != 'pull_request' && !inputs.native_only && !inputs.windows_only && !inputs.macos_only && !inputs.platform_linux_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -292,7 +296,7 @@ jobs:
     name: build (platform)
     needs: [secret-audit, test-shards]
     # Reuse the deploy image except on focused runs that skip the Linux shards.
-    if: ${{ !cancelled() && needs.secret-audit.result == 'success' && github.event_name != 'pull_request' && (!inputs.windows_only || inputs.native_only || inputs.platform_linux_only) }}
+    if: ${{ !cancelled() && needs.secret-audit.result == 'success' && github.event_name != 'pull_request' && !inputs.macos_only && (!inputs.windows_only || inputs.native_only || inputs.platform_linux_only) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -447,7 +451,7 @@ jobs:
   e2e-windows:
     name: test (platform-fleet-windows-on)
     needs: secret-audit
-    if: ${{ !inputs.native_only && !inputs.platform_linux_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !inputs.native_only && !inputs.macos_only && !inputs.platform_linux_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: windows-2025
     timeout-minutes: 90
     concurrency:
@@ -512,3 +516,69 @@ jobs:
           path: windows-lab-status.log
           if-no-files-found: ignore
           retention-days: 7
+
+  engine-native:
+    name: test (platform-engine-${{ matrix.os }}-off)
+    needs: secret-audit
+    if: ${{ !inputs.windows_only && !inputs.macos_only && !inputs.platform_linux_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos
+            runner: macos-latest
+          - os: windows
+            runner: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: pnpm install --frozen-lockfile
+      - name: Compile Hub from checked-in bindings
+        run: |
+          pnpm --filter @hub/server exec tsc
+          pnpm --filter @hub/server exec tsc -p tsconfig.protocol.json
+      - name: Native Engine auth-off smoke
+        env:
+          HUB_NATIVE_DEVICE_EVIDENCE: ${{ runner.temp }}/rinca-engine-native-evidence.json
+        run: pnpm test:platform:engine-smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-native-${{ matrix.os }}
+          path: ${{ runner.temp }}/rinca-engine-native-evidence.json
+          if-no-files-found: error
+          retention-days: 7
+
+  e2e-macos:
+    name: test (platform-macos-on)
+    needs: secret-audit
+    if: ${{ !inputs.native_only && !inputs.windows_only && !inputs.platform_linux_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: pnpm install --frozen-lockfile
+      - name: Compile Hub from checked-in bindings
+        run: |
+          pnpm --filter @hub/server exec tsc
+          pnpm --filter @hub/server exec tsc -p tsconfig.protocol.json
+      - name: Native macOS auth-on suite (Fleet + Engine)
+        run: pnpm test:platform:macos-on
