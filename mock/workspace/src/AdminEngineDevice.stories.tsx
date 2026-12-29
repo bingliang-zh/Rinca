@@ -67,6 +67,7 @@ export const EngineEnrollment = {
     await waitFor(() => {
       if (dialog.queryByRole('button', { name: 'Copy command' })) throw new Error('Waiting for token revocation');
     });
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     await captureEnrollment(canvas, '05-device-unenrolled');
   },
 };
