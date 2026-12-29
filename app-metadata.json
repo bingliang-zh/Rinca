@@ -1,6 +1,19 @@
 {
-  "version": "0.19.4",
+  "version": "0.20.0",
   "changelog": [
+    {
+      "version": "0.20.0",
+      "date": "2026-12-29",
+      "title": "Tailnet media, Windows tray apps, and faster Fleet sessions",
+      "changes": [
+        "Added Breeze speech synthesis and ComfyUI image generation through Tailnet Engines, with built-in ComfyUI management.",
+        "Added separate Fleet and Engine tray apps for Windows and a Strata Desktop template.",
+        "Improved Fleet session indexing and made session lists load progressively.",
+        "Added Pi Loop by default during Fleet enrollment and restored installed Pi built-ins in Chat suggestions.",
+        "Improved page load times, reduced Dashboard background requests, and aligned device card headers with and without settings.",
+        "Fixed Compose service names, deployment scripts, and Pi callbacks to use Rinca consistently."
+      ]
+    },
     {
       "version": "0.19.4",
       "date": "2026-12-28",
