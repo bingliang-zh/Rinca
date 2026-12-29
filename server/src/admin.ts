@@ -14,7 +14,7 @@ import { verifyPassword, hashPassword, timingSafeEqualHex } from './security';
 import { clearProviderCatalogCache, clearSelfHostEndpointCatalog, getProviderDiagnosticStates, PROVIDER_RAW_MODEL_METADATA, type ProviderModel, type SelfHostDiscoveryState } from './providerCatalog';
 import { detectSavedSelfHostEndpoint, detectSelfHostEndpoint } from './providerCatalog';
 import { deleteSelfHostEndpoint, getSelfHostEndpointRecord, listSelfHostEndpoints, saveSelfHostEndpoint } from './selfHostEndpoints';
-import { engineEnrollmentEvents, engineEnrollmentSnapshot, engineHubOrigin, createEngineEnrollment, revokeEngineEnrollment, setEngineControlScope } from './engineEnroll';
+import { engineEnrollmentEvents, engineEnrollmentSnapshot, engineHubOrigin, createEngineEnrollment, revokeEngineEnrollment } from './engineEnroll';
 import { getAzureOpenAiConfig, getDeepSeekConfig, getGeminiConfig, publicServiceConfig, saveServiceConfig } from './serviceConfig';
 import { pingService, type PingableService } from './servicePing';
 import type { Provider } from './providers';
@@ -909,18 +909,6 @@ router.post(paths.admin.engine.enrollments, adminAuth, csrfProtection, (req: Req
   const windowsCommand = `$env:TOKEN='${token}'; irm ${origin}${paths.engineEnrollPs} | iex`;
   res.setHeader('Cache-Control', 'no-store');
   res.json({ id, command, windowsCommand });
-});
-
-// Dialed engine devices gate control with a scope bit on the device row
-// (spec 63); no credential is handed out on this path.
-router.put(paths.admin.engine.controlScope, adminAuth, csrfProtection, (req: Request, res: Response) => {
-  res.setHeader('Cache-Control', 'no-store');
-  const enabled = req.body?.enabled;
-  if (typeof enabled !== 'boolean') { res.status(400).json({ error: 'invalid_control_scope' }); return; }
-  if (!setEngineControlScope(String(req.params.id), enabled)) {
-    res.status(409).json({ error: 'control_scope_unavailable' }); return;
-  }
-  res.json({ ok: true });
 });
 
 router.get(paths.admin.engine.enrollments, adminAuth, (_req: Request, res: Response) => {

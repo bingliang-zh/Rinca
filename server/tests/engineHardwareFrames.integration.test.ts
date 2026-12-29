@@ -116,56 +116,56 @@ it('shares one enrollment across independent model routes and accepts only decla
   } finally { socket.close(); await settled(); }
 });
 
-it('auto-grants mode control when an enrolled device announces control and keeps Admin revocation across reconnects', async () => {
+it('enables service control solely when a device announces configured services', async () => {
   const { id, token } = await enrollEngineDevice('spark-auto-control');
-  const { listEngineEnrollments, setEngineControlScope } = await import('../src/engineEnroll');
+  const { listEngineEnrollments } = await import('../src/engineEnroll');
+  const { getHardwareControlStatus } = await import('../src/hardwareControl');
   const idle = await connectDaemon(token, {}, false);
   await settled();
   expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBeUndefined();
+  expect((await getHardwareControlStatus()).targets.map(t => t.targetId)).not.toContain(`engine-${id}`);
   idle.socket.close();
-  const { socket } = await connectDaemon(token);
-  await expect.poll(() => listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBe(true);
-  expect(setEngineControlScope(id, false)).toBe(true);
-  expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBeUndefined();
-  socket.close();
   await settled();
 
-  const reconnected = await connectDaemon(token);
-  await settled();
-  expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBeUndefined();
-  expect(setEngineControlScope(id, true)).toBe(true);
-  expect(listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBe(true);
-  reconnected.socket.close();
+  const { socket } = await connectDaemon(token, { 'hardware.get_status': statusResult });
+  try {
+    await expect.poll(() => listEngineEnrollments().find(row => row.id === id)?.controlEnabled).toBe(true);
+    expect((await getHardwareControlStatus()).targets.map(t => t.targetId)).toContain(`engine-${id}`);
+  } finally {
+    socket.close();
+    await settled();
+  }
 });
 
-it('shows monitor-only workers on the panel without control, even with a stale grant and an older daemon', async () => {
+it('shows control for a worker without hardware_origin once it announces configured services, and hides control when it does not', async () => {
   const { id, token } = await enrollEngineDevice('spark-monitor-worker', true);
-  const { getDb } = await import('../src/db');
   const { getHardwareTopology } = await import('../src/hardwareMonitor');
   const { getHardwareControlStatus, startServiceOperation } = await import('../src/hardwareControl');
-  const { setEngineControlScope } = await import('../src/engineEnroll');
   const { engineHardwareConnection, engineHardwareControlReady, engineHardwareMonitorReady } = await import('../src/engineHardwareFrames');
 
-  getDb().prepare('UPDATE engine_devices SET control_enabled = 1 WHERE id = ?').run(id);
   const targetId = `engine-${id}`;
   expect(getHardwareTopology().targets).toEqual(expect.arrayContaining([expect.objectContaining({ id: targetId })]));
   expect((await getHardwareControlStatus()).targets.map(target => target.targetId)).not.toContain(targetId);
 
-  // Older worker daemons could announce control despite registering monitorOnly.
-  const { socket, ops } = await connectDaemon(token, {
-    'hardware.get_snapshot': snapshotResult,
-    'hardware.get_status': statusResult,
-  });
+  const idle = await connectDaemon(token, { 'hardware.get_snapshot': snapshotResult }, false);
   try {
     await expect.poll(() => engineHardwareMonitorReady(id)).toBe(true);
     expect(engineHardwareControlReady(id)).toBe(false);
-    expect(setEngineControlScope(id, true)).toBe(false);
     expect((await getHardwareControlStatus()).targets.map(target => target.targetId)).not.toContain(targetId);
     await expect(startServiceOperation(targetId, { id: 'dsv41', action: 'stop' })).rejects.toMatchObject({ statusCode: 404 });
     expect(await engineHardwareConnection(id)!.getSnapshot()).toMatchObject({ host: { bootId: 'boot-frame' } });
-    expect(ops).toEqual(['hardware.get_snapshot']);
   } finally {
-    socket.close();
+    idle.socket.close();
+    await settled();
+  }
+
+  const controllable = await connectDaemon(token, { 'hardware.get_status': statusResult }, true);
+  try {
+    await expect.poll(() => engineHardwareControlReady(id)).toBe(true);
+    expect((await getHardwareControlStatus()).targets.map(target => target.targetId)).toContain(targetId);
+  } finally {
+    controllable.socket.close();
+    await settled();
   }
 });
 
@@ -244,10 +244,8 @@ it('a device operation refusal keeps its HTTP semantics through the frame plane'
     'hardware.set_service': () => ({ __frameError: { code: 'aborted', message: 'operation_pending' } }),
     'hardware.get_status': () => ({ ...statusResult(), panel: { pools: [], rows: [{ id: 'model', name: 'Model', state: 'running' }] } }),
   });
-  const { engineHardwareMonitorReady } = await import('../src/engineHardwareFrames');
-  await expect.poll(() => engineHardwareMonitorReady(id)).toBe(true);
-  const { setEngineControlScope } = await import('../src/engineEnroll');
-  expect(setEngineControlScope(id, true)).toBe(true);
+  const { engineHardwareControlReady } = await import('../src/engineHardwareFrames');
+  await expect.poll(() => engineHardwareControlReady(id)).toBe(true);
   const { startServiceOperation } = await import('../src/hardwareControl');
   await expect(startServiceOperation(`engine-${id}`, { id: 'model', action: 'stop' }))
     .rejects.toMatchObject({ name: 'HardwareControlError', statusCode: 409, message: 'operation_pending' });

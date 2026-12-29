@@ -116,14 +116,12 @@ function ensureDeviceRowSchema(): void {
     platform TEXT NOT NULL DEFAULT 'Linux',
     device_profile TEXT,
     token_hash TEXT UNIQUE,
-    control_enabled INTEGER NOT NULL DEFAULT 0,
-    control_grant_revoked INTEGER NOT NULL DEFAULT 0,
     hardware_origin TEXT,
     hardware_hub_id TEXT
   )`);
   db!.exec(`INSERT OR IGNORE INTO engine_devices
-    (id, enrollment_id, name, device_profile, token_hash, control_enabled, hardware_origin, hardware_hub_id)
-    SELECT id, id, device_name, device_profile, device_token_hash, control_enabled, hardware_origin, hardware_hub_id
+    (id, enrollment_id, name, device_profile, token_hash, hardware_origin, hardware_hub_id)
+    SELECT id, id, device_name, device_profile, device_token_hash, hardware_origin, hardware_hub_id
     FROM engine_enrollments WHERE used_at IS NOT NULL AND device_name IS NOT NULL`);
   db!.exec('DROP INDEX IF EXISTS idx_engine_device_token');
   for (const column of ['device_profile', 'device_name', 'device_token_hash', 'control_enabled', 'hardware_origin', 'hardware_hub_id']) {
@@ -324,8 +322,6 @@ function createStructuredTables(): void {
       platform TEXT NOT NULL DEFAULT 'Linux',
       device_profile TEXT,
       token_hash TEXT UNIQUE,
-      control_enabled INTEGER NOT NULL DEFAULT 0,
-      control_grant_revoked INTEGER NOT NULL DEFAULT 0,
       hardware_origin TEXT,
       hardware_hub_id TEXT
     );
@@ -873,8 +869,11 @@ export function getDb(): DatabaseSync {
     if (!engineColumns.has(column)) db.exec(`ALTER TABLE engine_enrollments ADD COLUMN ${column} ${type}`);
   }
   ensureDeviceRowSchema();
-  if (tableExists('engine_devices') && !columnNames('engine_devices').has('control_grant_revoked')) {
-    db!.exec('ALTER TABLE engine_devices ADD COLUMN control_grant_revoked INTEGER NOT NULL DEFAULT 0');
+  if (tableExists('engine_devices')) {
+    const deviceColumns = columnNames('engine_devices');
+    for (const column of ['control_enabled', 'control_grant_revoked']) {
+      if (deviceColumns.has(column)) db!.exec(`ALTER TABLE engine_devices DROP COLUMN ${column}`);
+    }
   }
   // Fleet tailnet admission (spec 63): the enrollment row holds the minted
   // PreAuthKey id plus the key sealed to the enrollment-token holder, so a

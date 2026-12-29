@@ -6,7 +6,6 @@ interface ManagedRow {
   id: string;
   label: string;
   baseUrl: string | null;
-  controlEnabled: number;
   hubId: string | null;
 }
 
@@ -17,7 +16,6 @@ interface ManagedRow {
  */
 export function engineHardwareTargets() {
   const rows = getDb().prepare(`SELECT d.id, d.name AS label, d.hardware_origin AS baseUrl,
-      CASE WHEN d.hardware_origin IS NULL THEN 0 ELSE d.control_enabled END AS controlEnabled,
       d.hardware_hub_id AS hubId
     FROM engine_devices d JOIN engine_enrollments e ON e.id = d.enrollment_id
     WHERE e.used_at IS NOT NULL AND e.revoked_at IS NULL

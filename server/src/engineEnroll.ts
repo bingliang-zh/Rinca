@@ -31,7 +31,7 @@ interface EnrollmentRow {
   createdAt: number;
   usedAt: number | null;
   profile: string | null;
-  controlFlag: number;
+  active: number;
 }
 
 export function createEngineEnrollment(nameHint: string): { id: string; token: string } {
@@ -43,42 +43,23 @@ export function createEngineEnrollment(nameHint: string): { id: string; token: s
   return { id, token };
 }
 
-export function listEngineEnrollments(): (Omit<EnrollmentRow, 'controlFlag'> & { controlEnabled?: boolean; expiresAt: number })[] {
+export function listEngineEnrollments(): (Omit<EnrollmentRow, 'active'> & { controlEnabled?: boolean; expiresAt: number })[] {
   const rows = getDb().prepare(`
     SELECT e.id, e.name_hint AS nameHint, d.name AS deviceName, e.created_at AS createdAt,
       e.used_at AS usedAt, d.device_profile AS profile,
-      CASE WHEN e.used_at IS NOT NULL AND e.revoked_at IS NULL AND d.token_hash IS NOT NULL
-        AND d.hardware_origin IS NOT NULL AND d.control_enabled = 1 THEN 1 ELSE 0 END AS controlFlag
+      CASE WHEN e.used_at IS NOT NULL AND e.revoked_at IS NULL AND d.token_hash IS NOT NULL THEN 1 ELSE 0 END AS active
     FROM engine_enrollments e LEFT JOIN engine_devices d ON d.enrollment_id = e.id
     ORDER BY e.created_at DESC
   `).all() as unknown as EnrollmentRow[];
-  return rows.map(({ controlFlag, ...row }) => ({
+  return rows.map(({ active, ...row }) => ({
     ...row,
-    ...(controlFlag ? { controlEnabled: true } : {}),
+    ...(active && engineHardwareControlReady(row.id) ? { controlEnabled: true } : {}),
     expiresAt: row.createdAt + TTL,
   }));
 }
 
 export function engineEnrollmentSnapshot() {
   return { enabled: true, enrollments: listEngineEnrollments() };
-}
-
-/**
- * Toggles the per-device control scope bit (spec 63). Capability lives on the
- * device row only, so a leaked device token never silently grants control.
- * Granting requires a live frame connection that announced the control
- * surface — the Hub never dials to find out; revoking is always allowed.
- */
-export function setEngineControlScope(id: string, enabled: boolean): boolean {
-  if (enabled && !engineHardwareControlReady(id)) return false;
-  const changed = getDb().prepare(`UPDATE engine_devices
-    SET control_enabled = ?, control_grant_revoked = ?
-    WHERE enrollment_id = ? AND token_hash IS NOT NULL AND hardware_origin IS NOT NULL
-      AND EXISTS (SELECT 1 FROM engine_enrollments e WHERE e.id = engine_devices.enrollment_id
-        AND e.used_at IS NOT NULL AND e.revoked_at IS NULL)`)
-    .run(enabled ? 1 : 0, enabled ? 0 : 1, id);
-  if (changed.changes === 1) publishEnrollments();
-  return changed.changes === 1;
 }
 
 const snapshotEvent = () => `data: ${JSON.stringify(engineEnrollmentSnapshot())}\n\n`;
