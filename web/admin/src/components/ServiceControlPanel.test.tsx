@@ -20,6 +20,7 @@ it.each([
     panel={{ ...panel, rows: [{ ...panel.rows[0], backend: '', state, error }] }} onToggle={toggle} />;
   const { rerender } = render(view(undefined, 'starting'));
   expect(screen.getByRole('status').textContent).toBe(message);
+  expect(screen.getByRole('switch', { checked: true }).hasAttribute('disabled')).toBe(false);
   rerender(view('model_not_ready'));
   expect(screen.getByRole('status').textContent).toBe(message);
   expect(screen.queryByRole('alert')).toBeNull();
@@ -28,6 +29,9 @@ it.each([
   expect(screen.queryByRole('status')).toBeNull();
   rerender(view('command_failed'));
   expect(screen.getByRole('alert')).toBeTruthy();
+  rerender(view(undefined, 'starting'));
+  fireEvent.click(screen.getByRole('switch', { checked: true }));
+  expect(toggle).toHaveBeenCalledWith('a', 'stop');
 });
 
 it('keeps stop available, gates starts by headroom and pending, and reopens after closing', async () => {

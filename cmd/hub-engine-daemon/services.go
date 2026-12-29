@@ -16,6 +16,11 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+var (
+	operationTimeout = 2 * time.Minute
+	rollbackTimeout  = 30 * time.Second
+)
+
 type serviceManager struct {
 	media          []mediaAnnouncement
 	gateways       map[string]http.Handler
@@ -27,12 +32,13 @@ type serviceManager struct {
 	rows           []*pb.ManualService
 	generation     []uint64
 	busy           []bool
+	cancel         []context.CancelFunc
 	ready          []bool
 	catalogChanged chan<- struct{}
 }
 
 func newServices(cfg servicesConfig, measure func() []*pb.MemoryPool) *serviceManager {
-	m := &serviceManager{gateways: map[string]http.Handler{}, ops: map[string]http.Handler{}, cfg: cfg, measure: measure, engines: map[string]*devicecompat.Engine{}, generation: make([]uint64, len(cfg.Services)), busy: make([]bool, len(cfg.Services))}
+	m := &serviceManager{gateways: map[string]http.Handler{}, ops: map[string]http.Handler{}, cfg: cfg, measure: measure, engines: map[string]*devicecompat.Engine{}, generation: make([]uint64, len(cfg.Services)), busy: make([]bool, len(cfg.Services)), cancel: make([]context.CancelFunc, len(cfg.Services))}
 	m.ready = make([]bool, len(cfg.Services))
 	for _, s := range cfg.Services {
 		m.rows = append(m.rows, &pb.ManualService{Id: s.ID, Name: s.Name, State: "unknown", IsLlm: s.IsLLM, MemoryBudget: s.MemoryBudget.message()})
@@ -261,34 +267,41 @@ func (m *serviceManager) apply(a *pb.ServiceAction) (*pb.Operation, string) {
 			continue
 		}
 		s := m.cfg.Services[i]
-		if m.busy[i] || row.State == "starting" || row.State == "stopping" {
+		cancellingStart := a.Action == "stop" && row.State == "starting"
+		if !cancellingStart && (m.busy[i] || row.State == "starting" || row.State == "stopping") {
 			return nil, "operation_pending"
 		}
 		if row.State == "unknown" {
 			return nil, "status_unavailable"
 		}
 		op := &pb.Operation{Id: fmt.Sprintf("%x", time.Now().UnixNano()), Phase: a.Action, State: pb.OperationState_OPERATION_STATE_COMPLETE}
-		if (row.State == "running") == (a.Action == "start") {
+		if !cancellingStart && (row.State == "running") == (a.Action == "start") {
 			return op, ""
 		}
 		if a.Action == "start" && len(s.MemoryBudget) > 0 && !fits(m.pools(), s.MemoryBudget) {
 			return nil, "insufficient_memory"
 		}
+		if m.cancel[i] != nil {
+			m.cancel[i]()
+			m.cancel[i] = nil
+		}
 		m.busy[i] = true
 		m.generation[i]++
+		gen := m.generation[i]
 		row.Error = ""
 		row.State = "starting"
 		if a.Action == "stop" {
 			row.State = "stopping"
 		}
+		ctx, cancel := context.WithTimeout(context.Background(), operationTimeout)
+		m.cancel[i] = cancel
 		op.State = pb.OperationState_OPERATION_STATE_PENDING
-		go m.run(i, a.Action)
+		go m.run(ctx, cancel, i, a.Action, gen)
 		return op, ""
 	}
 	return nil, "unknown_service"
 }
-func (m *serviceManager) run(i int, action string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+func (m *serviceManager) run(ctx context.Context, cancel context.CancelFunc, i int, action string, gen uint64) {
 	defer cancel()
 	failed := ""
 	if localCommand(ctx, m.cfg.Services[i].Commands[action]).Run() != nil {
@@ -307,12 +320,42 @@ func (m *serviceManager) run(i int, action string) {
 		case <-time.After(time.Second):
 		}
 	}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && failed == "" {
 		failed = "operation_timeout"
 	}
 	m.mu.Lock()
+	superseded := m.generation[i] != gen
+	m.mu.Unlock()
+	if superseded {
+		return
+	}
+	// Roll back a failed or timed-out start so a crash-looping unit (e.g.
+	// systemd activating/auto-restart) does not pin the UI in "starting" and
+	// hold its pending memory budget indefinitely.
+	if action == "start" && failed != "" {
+		if stopCmd := m.cfg.Services[i].Commands["stop"]; stopCmd != "" {
+			rbCtx, rbCancel := context.WithTimeout(context.Background(), rollbackTimeout)
+			_ = localCommand(rbCtx, stopCmd).Run()
+			for rbCtx.Err() == nil {
+				state, label = m.probe(rbCtx, i)
+				if state == "stopped" {
+					break
+				}
+				select {
+				case <-rbCtx.Done():
+				case <-time.After(250 * time.Millisecond):
+				}
+			}
+			rbCancel()
+		}
+	}
+	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.generation[i] != gen {
+		return
+	}
 	m.observed(i, state, label)
 	m.rows[i].Error = failed
 	m.busy[i] = false
+	m.cancel[i] = nil
 }

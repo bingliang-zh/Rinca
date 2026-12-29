@@ -113,7 +113,7 @@ export function ServiceControls({ panel, stale = false, onToggle, initiallyOpen 
               <span className={styles.rowState}>{pending
                 ? <CircularProgress size={13} color="inherit" aria-label={`${text[state]} ${row.name}`} /> : loading ? text.loading : text[state]}</span>
               <KnobSwitch label={`${running ? text.stop : text.start} ${row.name}`} checked={running} size="compact" checkedSide="right"
-                disabled={stale || pending || state === 'unknown' || (!running && blocked)}
+                disabled={stale || !!action || state === 'stopping' || state === 'unknown' || (!running && blocked)}
                 onToggle={next => void toggle(row.id, next ? 'start' : 'stop')}
                 icon={<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden><path d="M4 8h8" stroke="currentColor" strokeWidth="1.5" /></svg>}
                 checkedIcon={<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden><path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>} />
