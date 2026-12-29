@@ -300,6 +300,8 @@ jobs:
           fi
       - uses: actions/checkout@v4
         if: steps.check.outputs.enabled == 'true'
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
         if: steps.check.outputs.enabled == 'true'
       - uses: actions/setup-node@v4
@@ -314,6 +316,7 @@ jobs:
         env:
           STORYBOOK_AI_API_KEY: ${{ secrets.STORYBOOK_AI_API_KEY }}
           STORYBOOK_AI_ENDPOINT: ${{ secrets.STORYBOOK_AI_ENDPOINT }}
+          STORYBOOK_AI_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
         run: pnpm test:ci --only 'Storybook AI review'
 
   # One Vitest run shares the Hub image; neither suite gates a PR.

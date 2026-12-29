@@ -8,10 +8,12 @@ import { parseReview, requirePassingReview, storySource } from './storybook-revi
 import { componentTestCoverage, missingCaptures, visualSnapshotCoverage, obsoleteVisualSnapshots } from './storybook-ui-validation.mjs';
 import { createLlmCallManager } from './llm-call-manager.mjs';
 import { reasoningEffort, selectModels } from './storybook-model.mjs';
+import { changedFilesFromGit, hasRelevantChanges, selectChangedReviewScope } from './storybook-changed.mjs';
 
 const startedAt = Date.now();
 let llmCalls = 0, inputTokens = 0, outputTokens = 0, totalTokens = 0, missingUsage = 0;
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const repoRoot = resolve(root, '../..');
 const args = process.argv.slice(2);
 const logTiming = (phase, start) => console.log(`[pixel timing] ${phase}: ${((performance.now() - start) / 1000).toFixed(1)}s`);
 const update = args.includes('--update-goldens');
@@ -29,6 +31,12 @@ const option = name => {
 const modelId = option('--model') || process.env.STORYBOOK_AI_MODEL || 'default';
 const effortOption = option('--effort') || process.env.STORYBOOK_AI_EFFORT || 'high';
 const resumeLog = option('--resume-log');
+const changedBase = option('--changed-base') || process.env.STORYBOOK_AI_BASE_REF || '';
+const changedFiles = (!nativeOnly && changedBase) ? changedFilesFromGit(repoRoot, changedBase) : null;
+if (changedFiles && aiOnly && !hasRelevantChanges(changedFiles)) {
+  console.log(`AI review skipped: no Storybook files changed relative to ${changedBase}.`);
+  process.exit(0);
+}
 let url = process.env.STORYBOOK_URL;
 const api = (process.env.STORYBOOK_AI_ENDPOINT || '').replace(/\/$/, '');
 if (!nativeOnly && !api) {
@@ -80,9 +88,17 @@ try {
   const visualStories = stories.filter(story => story.tags?.includes('test'));
   if (!aiOnly) logTiming('Story discovery', discoveryStarted);
   const completed = resumeLog ? new Set([...((await readFile(resumeLog, 'utf8')).matchAll(/^AI PASS (\S+):/gm))].map(match => match[1])) : new Set();
-  const storiesToReview = stories.filter(story => !completed.has(story.id));
-  if (resumeLog) console.log(`Resuming: ${stories.length - storiesToReview.length} passed stories skipped, ${storiesToReview.length} remain.`);
-  if (!nativeOnly) {
+  let scopedStories = stories;
+  let reviewCategories = true;
+  if (changedFiles) {
+    const scope = await selectChangedReviewScope({ changedFiles, stories, repoRoot, workspaceRoot: root });
+    console.log(`AI review scope (${changedBase}): ${scope.mode} — ${scope.reason}`);
+    scopedStories = scope.stories;
+    reviewCategories = scope.reviewCategories;
+  }
+  const storiesToReview = scopedStories.filter(story => !completed.has(story.id));
+  if (resumeLog) console.log(`Resuming: ${scopedStories.length - storiesToReview.length} passed stories skipped, ${storiesToReview.length} remain.`);
+  if (!nativeOnly && (storiesToReview.length > 0 || reviewCategories)) {
   console.log('1/4 Reviewing story titles and source content with AI...');
   try {
     const skill = await readFile(join(root, '../../skills/storybook-review/SKILL.md'), 'utf8');
@@ -130,13 +146,15 @@ try {
     await Promise.all(Array.from({ length: 2 }, async () => {
       while (nextStory < storiesToReview.length) await review(storiesToReview[nextStory++]);
     }));
-    console.log('2/4 Reviewing Storybook category organization with AI...');
-    const categoryPrompt = `Review the overall category structure. Return JSON {"status":"pass|fail|inconclusive","reason":"specific findings"}. Catalog: ${JSON.stringify(stories.map(({ id, title, name }) => ({ id, title, name })))}`;
-    const result = await ask(categoryPrompt);
-    console.log(`AI ${result.status.toUpperCase()} categories: ${result.reason}`);
-    if (result.status !== 'pass') fail('AI category review', `${result.status}: ${result.reason}`);
+    if (reviewCategories) {
+      console.log('2/4 Reviewing Storybook category organization with AI...');
+      const categoryPrompt = `Review the overall category structure. Return JSON {"status":"pass|fail|inconclusive","reason":"specific findings"}. Catalog: ${JSON.stringify(stories.map(({ id, title, name }) => ({ id, title, name })))}`;
+      const result = await ask(categoryPrompt);
+      console.log(`AI ${result.status.toUpperCase()} categories: ${result.reason}`);
+      if (result.status !== 'pass') fail('AI category review', `${result.status}: ${result.reason}`);
+    }
   } catch (error) { fail('AI review unavailable', error); }
-  } else console.log('AI review skipped (--native-only).');
+  } else console.log(nativeOnly ? 'AI review skipped (--native-only).' : 'AI review skipped (no stories affected by diff).');
   if (!aiOnly) {
   const componentStarted = performance.now();
   console.log(update ? '3/4 Recording story snapshots...' : '3/4 Comparing story snapshots...');
