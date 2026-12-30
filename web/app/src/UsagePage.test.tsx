@@ -343,7 +343,7 @@ describe('Usage request performance (shared-layer parity with the admin)', () =>
     expect(captions).toContain('Each dot is one request in the selected range; no aggregation. Use the model selector to focus one model.');
   });
 
-  it('fetches perf with the page-level scope (identical query params to the daily bundle)', async () => {
+  it('requests scatter points with the daily bundle scope', async () => {
     mockUsageFetch();
     const view = renderPage();
 
@@ -353,6 +353,9 @@ describe('Usage request performance (shared-layer parity with the admin)', () =>
     const perf = urls.find((url) => url.includes('/perf?'));
     expect(daily).toBeTruthy();
     expect(perf).toBeTruthy();
-    expect(new URL(perf!, 'http://localhost').search).toBe(new URL(daily!, 'http://localhost').search);
+    const query = new URL(perf!, 'http://localhost');
+    expect(query.searchParams.get('view')).toBe('points');
+    query.searchParams.delete('view');
+    expect(query.search).toBe(new URL(daily!, 'http://localhost').search);
   });
 });

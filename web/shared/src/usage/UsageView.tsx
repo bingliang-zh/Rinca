@@ -129,7 +129,7 @@ export function UsageView({
   const [keyId, setKeyId] = useState('');
   const [models, setModels] = useState<UsageModelOption[]>([]);
   const [bundle, setBundle] = useState<UsageDailyBundle | null>(null);
-  const [perfData, setPerfData] = useState<PerfStatsResponse | null>(null);
+  const [perfData, setPerfData] = useState<Omit<PerfStatsResponse, 'dates' | 'rows'> | null>(null);
   // Independent of the daily-driven page loading: the supplementary perf
   // section must not block first paint (DESIGN.md loading state), so it
   // shows its own panel-level placeholder while its fetch is in flight.

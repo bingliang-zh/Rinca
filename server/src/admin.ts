@@ -1090,6 +1090,7 @@ router.get(paths.admin.stats.perf, adminAuth, (req: Request, res: Response) => {
   // both project the same success-only snapshot, so the extra cost is a
   // read-time pass, not a second query.
   const scope = { ...identity, days, model, apiKeyId: keyId, surface, fromMs };
+  if (req.query.view === 'points') return res.json(perfPoints(scope));
   const perf = dailyPerf(scope);
   res.json({ ...perf, ...perfPoints(scope) });
 });

@@ -1,6 +1,6 @@
 import { paths, pathBase } from './paths';
 import { Router, Request, Response } from 'express';
-import { byModel, dailyPerf, dailyUsageBundle, fromMsForDays, modelList, providerModelList, perfPoints, recent, summary, type UsageSurface } from './stats';
+import { byModel, dailyPerf, dailyUsageBundle, fromMsForDays, providerModelList, perfPoints, recent, summary, type UsageSurface } from './stats';
 import { readUsageProvider } from './usageProviderFilter';
 
 const router = Router();
@@ -87,6 +87,7 @@ router.get(paths.usage.perf, (req: Request, res: Response) => {
   const model = readModel(req);
   const fromMs = fromMsForDays(days);
   const scope = { ...res.locals.usageProvider, days, model, apiKeyId, surface, fromMs };
+  if (req.query.view === 'points') return res.json(perfPoints(scope));
   res.json({ ...dailyPerf(scope), ...perfPoints(scope) });
 });
 
@@ -96,7 +97,8 @@ router.get(paths.usage.models, (req: Request, res: Response) => {
   const surface = readSurface(req, res);
   if (surface === null) return;
   const scope = { apiKeyId, surface, fromMs: fromMsForDays(readDays(req)) };
-  res.json({ models: modelList(scope), providerModels: providerModelList(scope) });
+  const pairs = providerModelList(scope, true);
+  res.json({ models: [...new Set(pairs.map(pair => pair.model))].sort(), providerModels: pairs.filter(pair => pair.model !== '') });
 });
 
 router.get(paths.usage.recent, (req: Request, res: Response) => {

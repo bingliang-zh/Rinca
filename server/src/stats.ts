@@ -91,7 +91,9 @@ interface UsageSnapshotRow extends RawUsageRow {
 
 interface UsageSnapshotCacheEntry {
   expiresAt: number;
-  rows: UsageSnapshotRow[];
+  rows?: UsageSnapshotRow[];
+  daily?: DailyUsageBundle;
+  points?: PerfPoints;
 }
 
 // The admin Usage page requests the daily bundle and performance series
@@ -110,7 +112,7 @@ function n(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
-function rawRows(whereSql: string, params: (string | number)[]): RawUsageRow[] {
+function rawRows(whereSql: string, params: (string | number)[]): Iterable<RawUsageRow> {
   return getDb().prepare(`
     SELECT timestamp,
            api_key_id         AS apiKeyId,
@@ -123,14 +125,14 @@ function rawRows(whereSql: string, params: (string | number)[]): RawUsageRow[] {
            reasoning_effort   AS reasoningEffort,
            metadata
     FROM requests WHERE ${whereSql}
-  `).all(...params) as unknown as RawUsageRow[];
+  `).iterate(...params) as unknown as Iterable<RawUsageRow>;
 }
 
-function usageSnapshot(f: StatsFilter & { days: number }): UsageSnapshotRow[] {
+function projection(f: StatsFilter & { days: number }): UsageSnapshotCacheEntry {
   const days = Math.min(Math.max(Math.floor(f.days), 1), 365);
   const fromMs = f.fromMs ?? fromMsForDays(days);
   const key = JSON.stringify([
-    days,
+    days, getRequestsLogGeneration(), localDate(Date.now()),
     f.apiKeyId ?? '',
     f.model ?? '',
     f.provider ?? null,
@@ -141,10 +143,25 @@ function usageSnapshot(f: StatsFilter & { days: number }): UsageSnapshotRow[] {
   ]);
   const now = Date.now();
   const cached = usageSnapshotCache.get(key);
-  if (cached && cached.expiresAt > now) return cached.rows;
-  if (cached) usageSnapshotCache.delete(key);
+  if (cached && cached.expiresAt > now) return cached;
+  for (const [id, entry] of usageSnapshotCache) {
+    if (entry.expiresAt <= now) usageSnapshotCache.delete(id);
+  }
+  const entry = { expiresAt: now + USAGE_SNAPSHOT_CACHE_TTL_MS };
+  usageSnapshotCache.set(key, entry);
+  while (usageSnapshotCache.size > USAGE_SNAPSHOT_CACHE_MAX_ENTRIES) {
+    usageSnapshotCache.delete(usageSnapshotCache.keys().next().value!);
+  }
+  const timer = setTimeout(() => {
+    if (usageSnapshotCache.get(key) === entry) usageSnapshotCache.delete(key);
+  }, USAGE_SNAPSHOT_CACHE_TTL_MS);
+  timer.unref();
+  return entry;
+}
 
-  const w = buildWhere({ ...f, fromMs });
+function usageSnapshot(f: StatsFilter & { days: number }, entry = projection(f)): UsageSnapshotRow[] {
+  if (entry.rows) return entry.rows;
+  const w = buildWhere({ ...f, fromMs: f.fromMs ?? fromMsForDays(f.days) });
   const rows = getDb().prepare(`
     SELECT timestamp,
            api_key_id         AS apiKeyId,
@@ -154,20 +171,15 @@ function usageSnapshot(f: StatsFilter & { days: number }): UsageSnapshotRow[] {
            output_tokens      AS outputTokens,
            cache_read_tokens  AS cacheReadTokens,
            cache_write_tokens AS cacheWriteTokens,
-           metadata,
+           CASE WHEN model GLOB 'gpt-image*' THEN metadata END AS metadata,
            duration_ms        AS durationMs,
            end_ts_ms          AS endTsMs,
            first_token_ts_ms  AS firstTokenTsMs,
            last_token_ts_ms   AS lastTokenTsMs,
            stream
-    FROM requests WHERE ${w.sql}
+    FROM requests WHERE ${w.sql} ORDER BY timestamp
   `).all(...w.params) as unknown as UsageSnapshotRow[];
-  usageSnapshotCache.set(key, { expiresAt: now + USAGE_SNAPSHOT_CACHE_TTL_MS, rows });
-  while (usageSnapshotCache.size > USAGE_SNAPSHOT_CACHE_MAX_ENTRIES) {
-    const oldest = usageSnapshotCache.keys().next().value as string | undefined;
-    if (!oldest) break;
-    usageSnapshotCache.delete(oldest);
-  }
+  entry.rows = rows;
   return rows;
 }
 
@@ -180,7 +192,7 @@ function rowCost(row: Pick<RawUsageRow, 'timestamp' | 'model' | 'provider' | 'in
     n(row.outputTokens),
     n(row.cacheReadTokens),
     n(row.cacheWriteTokens),
-    parseMetadata(row.metadata),
+    row.model?.startsWith('gpt-image') ? parseMetadata(row.metadata) : null,
     row.timestamp,
     row.provider,
   );
@@ -200,8 +212,10 @@ function addSummaryWithCost(acc: SummaryRow, row: RawUsageRow, costUsd: number):
   return acc;
 }
 
-function summarizeRows(rows: RawUsageRow[]): SummaryRow {
-  return rows.reduce(addSummary, { ...ZERO_SUMMARY });
+function summarizeRows(rows: Iterable<RawUsageRow>): SummaryRow {
+  const total = { ...ZERO_SUMMARY };
+  for (const row of rows) addSummary(total, row);
+  return total;
 }
 
 export function summary(f: StatsFilter = {}): SummaryTotals {
@@ -321,7 +335,7 @@ let adminOverviewCache: {
 export function adminOverviewStats(): AdminOverviewResult {
   const db = getDb();
   const generation = getRequestsLogGeneration();
-  const sig = db.prepare('SELECT COUNT(*) AS count, COALESCE(MAX(id), 0) AS maxId FROM requests').get() as { count: number; maxId: number };
+  const sig = db.prepare('SELECT (SELECT COUNT(*) FROM requests) AS count, COALESCE(MAX(rowid), 0) AS maxId FROM requests').get() as { count: number; maxId: number };
   if (
     adminOverviewCache
     && adminOverviewCache.db === db
@@ -460,7 +474,9 @@ export function dailyUsageBundle(f: StatsFilter & { days: number }): DailyUsageB
   const days = Math.min(Math.max(Math.floor(f.days), 1), 365);
   const fromMs = f.fromMs ?? fromMsForDays(days);
   const scoped = { ...f, fromMs };
-  const rows = usageSnapshot({ ...scoped, days });
+  const entry = projection({ ...scoped, days });
+  if (entry.daily) return entry.daily;
+  const rows = usageSnapshot({ ...scoped, days }, entry);
   const summaryRow = { ...ZERO_SUMMARY };
   const byDate = new Map<string, SummaryRow>();
   const byKey = new Map<string, DailyByKeyRow>();
@@ -501,7 +517,8 @@ export function dailyUsageBundle(f: StatsFilter & { days: number }): DailyUsageB
   }
 
   const health = requestHealth(scoped);
-  return {
+  if (entry.points) delete entry.rows;
+  return entry.daily = {
     days,
     summary: { ...summaryRow, ...health },
     series: dailyDates(days).map((date) => ({ date, ...(byDate.get(date) ?? ZERO_SUMMARY) })),
@@ -714,10 +731,17 @@ export interface PerfPoints {
  */
 export function perfPoints(f: StatsFilter & { days: number }, cap: number = PERF_POINT_CAP): PerfPoints {
   const days = Math.min(Math.max(Math.floor(f.days), 1), 365);
-  const raw = usageSnapshot({ ...f, days });
-
-  const points: PerfPoint[] = [];
-  for (const r of raw) {
+  const entry = projection({ ...f, days });
+  if (cap === PERF_POINT_CAP && entry.points) return entry.points;
+  const raw = usageSnapshot({ ...f, days }, entry);
+  // Select the same chronological stride before computing expensive metrics.
+  const ordered = raw.slice().sort((a, b) => a.timestamp - b.timestamp || a.model.localeCompare(b.model));
+  const total = ordered.length;
+  const sampled = total > cap;
+  const step = sampled && cap > 1 ? (total - 1) / (cap - 1) : 1;
+  const out: PerfPoint[] = [];
+  for (let i = 0; i < Math.min(total, cap); i++) {
+    const r = ordered[Math.round(i * step)];
     const m = computeRequestMetrics({
       timestamp: r.timestamp,
       durationMs: r.durationMs,
@@ -731,7 +755,7 @@ export function perfPoints(f: StatsFilter & { days: number }, cap: number = PERF
     });
     const burst = !!r.stream && (r.outputTokens ?? 0) > 0
       && (m.decode === null || m.decode < BURST_WINDOW_SECONDS);
-    points.push({
+    out.push({
       ts: r.timestamp,
       model: r.model,
       provider: r.provider,
@@ -742,20 +766,10 @@ export function perfPoints(f: StatsFilter & { days: number }, cap: number = PERF
       e2e: m.duration,
     });
   }
-  points.sort((a, b) => a.ts - b.ts || a.model.localeCompare(b.model));
-
-  const total = points.length;
-  let out = points;
-  let sampled = false;
-  if (total > cap) {
-    sampled = true;
-    const step = (total - 1) / (cap - 1);
-    out = Array.from({ length: cap }, (_, k) => points[Math.round(k * step)]);
-  }
   const shownModels = new Set<string>();
   for (const p of out) shownModels.add(p.model);
 
-  return {
+  const result = {
     days,
     fromMs: f.fromMs ?? fromMsForDays(days),
     toMs: Date.now(),
@@ -764,6 +778,11 @@ export function perfPoints(f: StatsFilter & { days: number }, cap: number = PERF
     total,
     models: [...shownModels].sort(),
   };
+  if (cap === PERF_POINT_CAP) {
+    entry.points = result;
+    if (entry.daily) delete entry.rows;
+  }
+  return result;
 }
 
 /**
@@ -936,9 +955,9 @@ export function modelList(f: StatsFilter = {}): string[] {
   return rows.map((row) => row.model).filter((model) => model.length > 0);
 }
 
-export function providerModelList(f: StatsFilter = {}): Array<{ provider: string | null; model: string }> {
+export function providerModelList(f: StatsFilter = {}, includeEmpty = false): Array<{ provider: string | null; model: string }> {
   const w = buildConds({ ...f, model: undefined, provider: undefined, providerIsNull: undefined }, { successOnly: false });
-  return getDb().prepare(`SELECT DISTINCT provider, model FROM requests WHERE ${w.sql} AND model != '' ORDER BY provider, model`).all(...w.params) as Array<{ provider: string | null; model: string }>;
+  return getDb().prepare(`SELECT DISTINCT provider, model FROM requests WHERE ${w.sql} ${includeEmpty ? '' : "AND model != ''"} ORDER BY provider, model`).all(...w.params) as Array<{ provider: string | null; model: string }>;
 }
 
 export { MODEL_PRICING };

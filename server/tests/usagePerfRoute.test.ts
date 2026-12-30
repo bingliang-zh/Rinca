@@ -104,6 +104,9 @@ describe('GET /api/usage/perf', () => {
     }
     await startApp();
     const headers = { authorization: `Bearer ${rawA}` };
+    const points = await realFetch(`${baseUrl}/api/usage/perf?view=points&surface=llm`, { headers }).then(r => r.json());
+    expect(points.points.length).toBeGreaterThan(0);
+    expect(points).not.toHaveProperty('rows');
     const models = await realFetch(`${baseUrl}/api/usage/models?surface=llm`, { headers }).then((r) => r.json()) as any;
     expect(models.providerModels).toContainEqual({ provider: null, model: 'shared/model' });
     expect(models.providerModels).toContainEqual({ provider: 'named / provider', model: 'shared/model' });

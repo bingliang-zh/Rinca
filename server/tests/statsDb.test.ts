@@ -43,6 +43,7 @@ describe('stats derived from raw request facts', () => {
     ]);
     expect(stats.byModel({})).toHaveLength(3);
     expect(stats.dailyUsageBundle({ days: 7 }).modelTotals).toHaveLength(3);
+    expect(stats.adminOverviewStats().grandTotal.requests).toBe(3);
     expect(stats.dailyPerf({ days: 7 }).rows).toHaveLength(3);
     expect(stats.perfPoints({ days: 7 }).points.map((row) => row.provider)).toEqual([null, 'two', 'one']);
     for (const identity of [{ provider: 'one' }, { provider: 'two' }, { providerIsNull: true }]) {
