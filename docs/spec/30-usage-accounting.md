@@ -167,9 +167,19 @@ flowchart TD
 Both user and admin perf endpoints accept `view=points` to omit `rows` and
 `dates` when only scatter data is needed. The default still includes daily
 statistics. The shared UI requests points only; the stride and cap are unchanged.
-Daily and scatter projections can share a five-second, scope-specific snapshot;
-release raw rows after both results are available. Dashboard cache signatures
-use SQLite rowid, not a nonexistent numeric request id.
+Dashboard, models, daily and points-only reads run on a single lazy worker
+with its own WAL connection and bounded queue. The default full perf route
+retains its raw contract. A five-second result cache is scoped by all filters
+and invalidated on request mutations. Raw request facts remain authoritative.
+
+`usage_partitions` stores disposable six-hour UTC partitions in `hub.db`.
+Insert/update/delete triggers invalidate affected partitions and bump revisions;
+readers recompute missing groups on demand in a consistent read transaction,
+then publish only if revisions still match. Local date, key, provider, model,
+surface membership and reasoning stay distinct. Partial window edges use raw
+facts. Pricing is applied per request; a changed pricing/aggregation build or
+time zone invalidates stored results. The first read pays for backfill.
+Scatter samples hydrate selected raw requests only, never summary averages.
 
 CURRENT:
 

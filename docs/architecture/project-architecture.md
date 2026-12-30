@@ -108,6 +108,7 @@ flowchart TB
       history_sync["Client history APIs<br/>/api/chat/history + /api/image/history<br/>metadata / blobs / thumbnails"]
       tts_history["/api/tts/history<br/>per-key metadata + explicit audio GET"]
       ops_routes["Usage / stats / preflight"]
+      usage_worker["Usage worker thread<br/>scoped scatter and 6h rollups"]
       provider_ping["Admin provider Ping<br/>session + CSRF; draft or saved connection<br/>catalog / health / auth only; no generation"]
     end
 
@@ -277,6 +278,8 @@ flowchart TB
   speech_routes -- "atomic successful-result persistence" --> tts_history
   tts_history --> db
   ops_routes --> db
+  ops_routes --> usage_worker
+  usage_worker -->|requests and usage_partitions| db
 
   model_catalog -- "native catalogs" --> copilot
   model_catalog -- "models + deployed OpenAPI" --> vllm
@@ -369,7 +372,7 @@ flowchart TB
   image_routes --> foundry_gateway
   speech_routes --> foundry_gateway
   azure_speech_routes --> azure_speech_gateway
-  breeze_routes -->|Engine /services/{id} or Direct URL<br/>native multipart /v1/audio/speech| breeze
+  breeze_routes -->|"Engine /services/{id} or Direct URL<br/>native multipart /v1/audio/speech"| breeze
   breeze_routes --> tts_history
 
   foundry_gateway -- "native image + audio/speech APIs" --> foundry
