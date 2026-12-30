@@ -955,9 +955,9 @@ export function modelList(f: StatsFilter = {}): string[] {
   return rows.map((row) => row.model).filter((model) => model.length > 0);
 }
 
-export function providerModelList(f: StatsFilter = {}, includeEmpty = false): Array<{ provider: string | null; model: string }> {
+export function providerModelList(f: StatsFilter = {}): Array<{ provider: string | null; model: string }> {
   const w = buildConds({ ...f, model: undefined, provider: undefined, providerIsNull: undefined }, { successOnly: false });
-  return getDb().prepare(`SELECT DISTINCT provider, model FROM requests WHERE ${w.sql} ${includeEmpty ? '' : "AND model != ''"} ORDER BY provider, model`).all(...w.params) as Array<{ provider: string | null; model: string }>;
+  return getDb().prepare(`SELECT DISTINCT provider, model FROM requests WHERE ${w.sql} AND model != '' ORDER BY provider, model`).all(...w.params) as Array<{ provider: string | null; model: string }>;
 }
 
 export { MODEL_PRICING };

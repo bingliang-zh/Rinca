@@ -97,8 +97,9 @@ router.get(paths.usage.models, (req: Request, res: Response) => {
   const surface = readSurface(req, res);
   if (surface === null) return;
   const scope = { apiKeyId, surface, fromMs: fromMsForDays(readDays(req)) };
-  const pairs = providerModelList(scope, true);
-  res.json({ models: [...new Set(pairs.map(pair => pair.model))].sort(), providerModels: pairs.filter(pair => pair.model !== '') });
+  const providerModels = providerModelList(scope);
+  const models = [...new Set(providerModels.map(pair => pair.model))];
+  res.json({ models: models.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))), providerModels });
 });
 
 router.get(paths.usage.recent, (req: Request, res: Response) => {
