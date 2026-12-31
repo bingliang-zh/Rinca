@@ -1,6 +1,17 @@
 {
-  "version": "0.20.2",
+  "version": "0.20.3",
   "changelog": [
+    {
+      "version": "0.20.3",
+      "date": "2027-01-01",
+      "title": "Dashboard statistics, faster Usage pages, and Engine device controls",
+      "changes": [
+        "Fixed missing request totals on the Admin dashboard.",
+        "Improved Admin and App Usage loading by reusing in-memory statistics and calculating performance metrics only for the points shown.",
+        "Added a confirmation dialog before removing an enrolled Engine device in Admin.",
+        "Removed PUT /admin/api/engine/enrollments/:id/control-scope. Service controls now depend on the capabilities reported by the Engine device."
+      ]
+    },
     {
       "version": "0.20.2",
       "date": "2026-12-30",
