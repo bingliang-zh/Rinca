@@ -1205,7 +1205,7 @@ SH
   assert_file_contains "$REPO_ROOT/Dockerfile" 'chown node:node /app/server/data'
   assert_file_not_contains "$REPO_ROOT/Dockerfile" 'chown -R node:node /app'
   assert_file_contains "$REPO_ROOT/Dockerfile" "run build:container"
-  assert_file_contains "$REPO_ROOT/web/app/package.json" '"build:container": "vite build"'
+  assert_file_contains "$REPO_ROOT/web/app/package.json" '"build:container": "vite build && node scripts/build-secret-input.mjs"'
   assert_file_contains "$REPO_ROOT/web/admin/package.json" '"build:container": "vite build"'
   assert_file_contains "$REPO_ROOT/deploy/pi-agent/Dockerfile" "-name '*.map' -o -name '*.mp4'"
   local pi_dockerfile="$REPO_ROOT/deploy/pi-agent/Dockerfile"

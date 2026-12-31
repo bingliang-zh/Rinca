@@ -97,6 +97,8 @@ describe('admin login failure feedback', () => {
     const html = await res.text();
     expect(html).toContain('name="csrfToken"');
     expect(html).not.toContain('Incorrect username or password');
+    expect(html).toContain('id="admin-secret-input"');
+    expect(html).toContain('src="/app/secret-input/field.js"');
     expect(html).toContain('<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,');
     expect(html).toContain('viewBox%3D%220%200%2032%2032%22'); // svg is percent-encoded in the data URI
   });
@@ -162,5 +164,6 @@ describe('admin login failure feedback', () => {
     const blockedHtml = await blocked.text();
     expect(blockedHtml).toContain('Too many login attempts');
     expect(blockedHtml).toContain('name="csrfToken"');
+    expect(blockedHtml).toContain('id="admin-secret-input"');
   });
 });

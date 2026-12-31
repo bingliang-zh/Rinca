@@ -8,8 +8,8 @@
     "lint": "node ../../scripts/lint.cjs --app",
     "typecheck": "tsc -b && tsc -p tsconfig.test.json",
     "test": "vitest run",
-    "build": "pnpm run lint && pnpm run typecheck && vite build",
-    "build:container": "vite build",
+    "build": "pnpm run lint && pnpm run typecheck && pnpm run build:container",
+    "build:container": "vite build && node scripts/build-secret-input.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

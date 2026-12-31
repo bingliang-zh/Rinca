@@ -52,13 +52,15 @@
     <p style="margin-top:10px">Or register manually:</p>
     <div class="row"><span style="width:90px; color:var(--dim)">Device name</span><input id="cName" placeholder="riko"></div>
     <div class="row"><span style="width:90px; color:var(--dim)">Reachable URL</span><input id="cUrl" placeholder="http://172.17.0.1:14318"></div>
-    <div class="row"><span style="width:90px; color:var(--dim)">API key</span><input id="cKey" type="password" placeholder="bk-…"></div>
+    <div class="row"><label for="cKey" style="width:90px; color:var(--dim)">API key</label><div id="mock-secret-input" style="flex:1;min-width:0"></div></div>
     <div class="row2">
       <button onclick="document.getElementById('connect').classList.remove('open')">Cancel</button>
       <button class="primary" onclick="register()">Register</button>
     </div>
   </div>
 </div>
+<link rel="stylesheet" href="../public/app/secret-input/field.css">
+<script src="../public/app/secret-input/field.js"></script>
 <script>
 const DEVICES = [
   { id:'riko', url:'http://172.17.0.1:14318', online:true, seen:'2s ago' },
