@@ -20,7 +20,7 @@ import type {
   PreflightReport,
   PreflightStatus,
 } from './preflightTypes';
-import { getDb } from './db';
+import { getDb, invalidateRequestHistory } from './db';
 import { getGitHubCopilotLoginStatus } from './githubCopilotAuth';
 import { getOpenAiCodexLoginStatus } from './openaiCodexAuth';
 import {
@@ -96,7 +96,7 @@ export function skippedCheck(id: string, group: PreflightGroup, label: string, r
 
 function cleanupProbeKey(id: string): void {
   try {
-    getDb().prepare('DELETE FROM requests WHERE api_key_id = ?').run(id);
+    if (getDb().prepare('DELETE FROM requests WHERE api_key_id = ?').run(id).changes) invalidateRequestHistory();
   } finally {
     deleteKey(id);
   }

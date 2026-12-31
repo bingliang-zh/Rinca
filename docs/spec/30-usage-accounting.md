@@ -167,9 +167,21 @@ flowchart TD
 Both user and admin perf endpoints accept `view=points` to omit `rows` and
 `dates` when only scatter data is needed. The default still includes daily
 statistics. The shared UI requests points only; the stride and cap are unchanged.
-Daily and scatter projections can share a five-second, scope-specific snapshot;
-release raw rows after both results are available. Dashboard cache signatures
-use SQLite rowid, not a nonexistent numeric request id.
+Dashboard, models, daily and points-only reads run on a single worker with
+its own read-only SQLite connection and bounded queue. The default full perf
+route retains its raw contract. `requests` is the only source of truth. Usage
+caching adds no schema objects, disk writes or persistent statistics.
+
+After HTTP startup the worker warms six-hour UTC partitions newest first,
+yielding between reads. Within one WAL snapshot, it folds new rowids into
+resident groups, including late arrivals, and recomputes evicted partitions
+and partial window edges from raw facts. Non-append mutations must call
+`invalidateRequestHistory`; commits on other connections invalidate via the
+writer's `data_version`. Local date, key, provider, model, surface membership
+and reasoning stay distinct. Pricing is applied per request. Restart clears
+all state. LRU budgets cover serialized entries (24 MiB partitions and 8 MiB
+scope-specific five-second results), not transient query memory or worker RSS.
+Scatter samples hydrate selected raw requests only, never summary averages.
 
 CURRENT:
 

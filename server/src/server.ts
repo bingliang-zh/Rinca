@@ -45,6 +45,7 @@ import {
 } from './ttsHistoryStore';
 import { startComfyUIJobMonitor } from './comfyuiJobs';
 import { logRequest, getDb } from './db';
+import { warmUsage } from './usageJobs';
 import { getExtraConfig } from './config';
 import { apiKeyCanUseProvider, getAggregateModelCatalog, getProviderCatalog } from './providerCatalog';
 import { isProvider } from './providers';
@@ -1114,6 +1115,7 @@ export async function startServer(): Promise<void> {
   const deviceServer = createDeviceSurfaceServer();
   runtimeServer.listen(PORT, () => {
     console.log(`[hub] HTTP server on port ${PORT}`);
+    warmUsage();
     console.log(`[hub] Open: http://localhost:${PORT}/app/`);
     if (devProxyEnabled) {
       console.log(`[hub] Admin: http://localhost:${PORT}/admin/`);

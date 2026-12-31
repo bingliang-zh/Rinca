@@ -8,7 +8,8 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import { createKey, deleteKey, updateKey, listKeys, MODEL_PRICING } from './auth';
 import { getPublicPricingCatalog } from './pricing';
-import { adminOverviewStats, dailyUsageBundle, dailyPerf, perfPoints, fromMsForDays, providerModelList, recent, type UsageSurface } from './stats';
+import { dailyPerf, perfPoints, fromMsForDays, recent, type UsageSurface } from './stats';
+import { usageJob } from './usageJobs';
 import { readUsageProvider } from './usageProviderFilter';
 import { verifyPassword, hashPassword, timingSafeEqualHex } from './security';
 import { clearProviderCatalogCache, clearSelfHostEndpointCatalog, getProviderDiagnosticStates, PROVIDER_RAW_MODEL_METADATA, type ProviderModel, type SelfHostDiscoveryState } from './providerCatalog';
@@ -1003,8 +1004,8 @@ router.patch(paths.admin.keys.byId, adminAuth, csrfProtection, (req: Request, re
   }
 });
 
-router.get(paths.admin.stats._index, adminAuth, (_req: Request, res: Response) => {
-  const overview = adminOverviewStats();
+router.get(paths.admin.stats._index, adminAuth, async (_req: Request, res: Response) => {
+  const overview = await usageJob('overview');
   const keys = listKeys();
 
   const keyStats = keys.map((k) => {
@@ -1046,19 +1047,19 @@ function readAdminUsageSurface(req: Request, res: Response): UsageSurface | unde
   return null;
 }
 
-router.get(paths.admin.stats.models, adminAuth, (req: Request, res: Response) => {
+router.get(paths.admin.stats.models, adminAuth, async (req: Request, res: Response) => {
   if (readUsageProvider(req, res) === null) return;
   const surface = readAdminUsageSurface(req, res);
   if (surface === null) return;
   const days = Math.min(Math.max(parseInt(String(req.query.days ?? '30'), 10) || 30, 1), 365);
   const apiKeyId = typeof req.query.keyId === 'string' ? req.query.keyId : undefined;
   const scope = { apiKeyId, surface, fromMs: fromMsForDays(days) };
-  const providerModels = providerModelList(scope);
+  const providerModels = await usageJob('models', scope);
   const models = [...new Set(providerModels.map((row) => row.model))].sort();
   res.json({ models, providerModels });
 });
 
-router.get(paths.admin.stats.daily, adminAuth, (req: Request, res: Response) => {
+router.get(paths.admin.stats.daily, adminAuth, async (req: Request, res: Response) => {
   const identity = readUsageProvider(req, res);
   if (identity === null) return;
   const days = Math.min(Math.max(parseInt(String(req.query.days ?? '30'), 10) || 30, 1), 365);
@@ -1067,7 +1068,7 @@ router.get(paths.admin.stats.daily, adminAuth, (req: Request, res: Response) => 
   const surface = readAdminUsageSurface(req, res);
   if (surface === null) return;
   const fromMs = fromMsForDays(days);
-  const bundle = dailyUsageBundle({ ...identity, days, model, apiKeyId: keyId, surface, fromMs });
+  const bundle = await usageJob('daily', { ...identity, days, model, apiKeyId: keyId, surface, fromMs });
 
   res.json({ days, model, keyId, summary: bundle.summary, series: bundle.series, byKey: bundle.byKey, byModel: bundle.byModel });
 });
@@ -1075,7 +1076,7 @@ router.get(paths.admin.stats.daily, adminAuth, (req: Request, res: Response) => 
 // Daily per-model performance series for the LLM Usage tab's request
 // performance line charts (prefill/decode tokens-s, e2e time). Same filter
 // contract as /admin/api/stats/daily.
-router.get(paths.admin.stats.perf, adminAuth, (req: Request, res: Response) => {
+router.get(paths.admin.stats.perf, adminAuth, async (req: Request, res: Response) => {
   const identity = readUsageProvider(req, res);
   if (identity === null) return;
   const days = Math.min(Math.max(parseInt(String(req.query.days ?? '30'), 10) || 30, 1), 365);
@@ -1090,7 +1091,7 @@ router.get(paths.admin.stats.perf, adminAuth, (req: Request, res: Response) => {
   // both project the same success-only snapshot, so the extra cost is a
   // read-time pass, not a second query.
   const scope = { ...identity, days, model, apiKeyId: keyId, surface, fromMs };
-  if (req.query.view === 'points') return res.json(perfPoints(scope));
+  if (req.query.view === 'points') return res.json(await usageJob('points', scope));
   const perf = dailyPerf(scope);
   res.json({ ...perf, ...perfPoints(scope) });
 });

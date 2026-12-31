@@ -15,12 +15,12 @@ export interface StatsFilter {
 
 export type UsageSurface = 'llm' | 'img-gen' | 'comfyui';
 
-const SURFACE_PATH_CONDITIONS: Record<UsageSurface, string> = {
+export const SURFACE_PATH_CONDITIONS: Record<UsageSurface, string> = {
   llm: "(public_path LIKE '/api/v1/%' OR public_path LIKE '/api/%/v1/%')",
   'img-gen': "(public_path LIKE '/api/image/%' OR public_path LIKE '/api/extra/images/%')",
   'comfyui': "(public_path LIKE '/api/comfyui/%' OR public_path LIKE '/api/extra/comfyui/%')",
 };
-const REQUEST_SUCCESS_SQL = "status BETWEEN 200 AND 299 AND (error IS NULL OR error = '')";
+export const REQUEST_SUCCESS_SQL = "status BETWEEN 200 AND 299 AND (error IS NULL OR error = '')";
 
 function buildConds(f: StatsFilter, opts?: { successOnly?: boolean }): { sql: string; params: (string | number)[] } {
   const conds: string[] = [];
@@ -38,7 +38,7 @@ function buildConds(f: StatsFilter, opts?: { successOnly?: boolean }): { sql: st
   return { sql: conds.length > 0 ? conds.join(' AND ') : '1=1', params };
 }
 
-function buildWhere(f: StatsFilter): { sql: string; params: (string | number)[] } {
+export function buildWhere(f: StatsFilter): { sql: string; params: (string | number)[] } {
   return buildConds(f, { successOnly: true });
 }
 
@@ -68,7 +68,9 @@ const ZERO_SUMMARY: SummaryRow = {
   inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0, requests: 0,
 };
 
-interface RawUsageRow {
+export interface RawUsageRow {
+  requests?: number;
+  costUsd?: number;
   timestamp: number;
   apiKeyId: string | null;
   model: string;
@@ -183,7 +185,7 @@ function usageSnapshot(f: StatsFilter & { days: number }, entry = projection(f))
   return rows;
 }
 
-function rowCost(row: Pick<RawUsageRow, 'timestamp' | 'model' | 'provider' | 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens' | 'metadata'>): number {
+export function rowCost(row: Pick<RawUsageRow, 'timestamp' | 'model' | 'provider' | 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens' | 'metadata'>): number {
   // Bill from the current table at query time; the historical timestamp is
   // carried for future time-based billing periods only.
   return calcCost(
@@ -208,7 +210,7 @@ function addSummaryWithCost(acc: SummaryRow, row: RawUsageRow, costUsd: number):
   acc.cacheReadTokens += n(row.cacheReadTokens);
   acc.cacheWriteTokens += n(row.cacheWriteTokens);
   acc.costUsd += costUsd;
-  acc.requests += 1;
+  acc.requests += row.requests ?? 1;
   return acc;
 }
 
@@ -347,12 +349,18 @@ export function adminOverviewStats(): AdminOverviewResult {
   }
 
   const w = buildWhere({});
+  const result = overviewFrom(rawRows(w.sql, w.params), requestHealth({}));
+  adminOverviewCache = { db, generation, count: sig.count, maxId: sig.maxId, result };
+  return result;
+}
+
+export function overviewFrom(rows: Iterable<RawUsageRow>, health: RequestHealth): AdminOverviewResult {
   const globalGrouped = new Map<string, ModelGroupAcc>();
   const keyGrouped = new Map<string, Map<string, ModelGroupAcc>>();
   const grandSummary: SummaryRow = { ...ZERO_SUMMARY };
 
-  for (const row of rawRows(w.sql, w.params)) {
-    const costUsd = rowCost(row);
+  for (const row of rows) {
+    const costUsd = row.costUsd ?? rowCost(row);
     const effort = reasoningEffortForRow(row);
     addSummaryWithCost(grandSummary, row, costUsd);
     accumulateModelRow(globalGrouped, row, costUsd, effort);
@@ -371,13 +379,11 @@ export function adminOverviewStats(): AdminOverviewResult {
     modelsByKeyId.set(keyId, finalizeModelGroups(grouped));
   }
 
-  const result: AdminOverviewResult = {
+  return {
     models: finalizeModelGroups(globalGrouped),
-    grandTotal: { ...grandSummary, ...requestHealth({}) },
+    grandTotal: { ...grandSummary, ...health },
     modelsByKeyId,
   };
-  adminOverviewCache = { db, generation, count: sig.count, maxId: sig.maxId, result };
-  return result;
 }
 
 export interface DailyRow extends SummaryRow {
@@ -385,7 +391,7 @@ export interface DailyRow extends SummaryRow {
 }
 
 
-function localDate(timestamp: number): string {
+export function localDate(timestamp: number): string {
   const d = new Date(timestamp);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -477,6 +483,11 @@ export function dailyUsageBundle(f: StatsFilter & { days: number }): DailyUsageB
   const entry = projection({ ...scoped, days });
   if (entry.daily) return entry.daily;
   const rows = usageSnapshot({ ...scoped, days }, entry);
+  if (entry.points) delete entry.rows;
+  return entry.daily = dailyFrom(rows, days, requestHealth(scoped));
+}
+
+export function dailyFrom(rows: Iterable<RawUsageRow>, days: number, health: RequestHealth): DailyUsageBundle {
   const summaryRow = { ...ZERO_SUMMARY };
   const byDate = new Map<string, SummaryRow>();
   const byKey = new Map<string, DailyByKeyRow>();
@@ -484,7 +495,7 @@ export function dailyUsageBundle(f: StatsFilter & { days: number }): DailyUsageB
   const modelTotals = new Map<string, SummaryRow>();
 
   for (const row of rows) {
-    const costUsd = rowCost(row);
+    const costUsd = row.costUsd ?? rowCost(row);
     addSummaryWithCost(summaryRow, row, costUsd);
     const date = localDate(row.timestamp);
     const dateSummary = byDate.get(date) ?? { ...ZERO_SUMMARY };
@@ -516,9 +527,7 @@ export function dailyUsageBundle(f: StatsFilter & { days: number }): DailyUsageB
     modelTotals.set(identity, modelTotal);
   }
 
-  const health = requestHealth(scoped);
-  if (entry.points) delete entry.rows;
-  return entry.daily = {
+  return {
     days,
     summary: { ...summaryRow, ...health },
     series: dailyDates(days).map((date) => ({ date, ...(byDate.get(date) ?? ZERO_SUMMARY) })),
@@ -739,9 +748,18 @@ export function perfPoints(f: StatsFilter & { days: number }, cap: number = PERF
   const total = ordered.length;
   const sampled = total > cap;
   const step = sampled && cap > 1 ? (total - 1) / (cap - 1) : 1;
+  const selected = Array.from({ length: Math.min(total, cap) }, (_, i) => ordered[Math.round(i * step)]);
+  const result = pointsFrom({ ...f, days }, selected, total);
+  if (cap === PERF_POINT_CAP) {
+    entry.points = result;
+    if (entry.daily) delete entry.rows;
+  }
+  return result;
+}
+
+export function pointsFrom(f: StatsFilter & { days: number }, rows: UsageSnapshotRow[], total: number): PerfPoints {
   const out: PerfPoint[] = [];
-  for (let i = 0; i < Math.min(total, cap); i++) {
-    const r = ordered[Math.round(i * step)];
+  for (const r of rows) {
     const m = computeRequestMetrics({
       timestamp: r.timestamp,
       durationMs: r.durationMs,
@@ -769,20 +787,15 @@ export function perfPoints(f: StatsFilter & { days: number }, cap: number = PERF
   const shownModels = new Set<string>();
   for (const p of out) shownModels.add(p.model);
 
-  const result = {
-    days,
-    fromMs: f.fromMs ?? fromMsForDays(days),
+  return {
+    days: f.days,
+    fromMs: f.fromMs ?? fromMsForDays(f.days),
     toMs: Date.now(),
     points: out,
-    sampled,
+    sampled: total > rows.length,
     total,
     models: [...shownModels].sort(),
   };
-  if (cap === PERF_POINT_CAP) {
-    entry.points = result;
-    if (entry.daily) delete entry.rows;
-  }
-  return result;
 }
 
 /**
@@ -822,7 +835,7 @@ function parseMetadata(raw: unknown): RequestMetadata | null {
   return null;
 }
 
-function reasoningEffortForRow(row: Pick<RawUsageRow, 'reasoningEffort' | 'metadata'>): string {
+export function reasoningEffortForRow(row: Pick<RawUsageRow, 'reasoningEffort' | 'metadata'>): string {
   if (typeof row.reasoningEffort === 'string' && row.reasoningEffort.trim()) {
     return row.reasoningEffort.trim();
   }

@@ -1,6 +1,7 @@
 import { paths, pathBase } from './paths';
 import { Router, Request, Response } from 'express';
-import { byModel, dailyPerf, dailyUsageBundle, fromMsForDays, providerModelList, perfPoints, recent, summary, type UsageSurface } from './stats';
+import { byModel, dailyPerf, fromMsForDays, perfPoints, recent, summary, type UsageSurface } from './stats';
+import { usageJob } from './usageJobs';
 import { readUsageProvider } from './usageProviderFilter';
 
 const router = Router();
@@ -57,13 +58,13 @@ router.get(paths.usage.summary, (req: Request, res: Response) => {
   });
 });
 
-router.get(paths.usage.daily, (req: Request, res: Response) => {
+router.get(paths.usage.daily, async (req: Request, res: Response) => {
   const apiKeyId = req.apiKey?.id ?? null;
   if (!apiKeyId) { res.status(401).json({ error: 'Unauthorized' }); return; }
   const surface = readSurface(req, res);
   if (surface === null) return;
   const days = readDays(req);
-  const bundle = dailyUsageBundle({ ...res.locals.usageProvider, apiKeyId, days, surface, model: readModel(req) });
+  const bundle = await usageJob('daily', { ...res.locals.usageProvider, apiKeyId, days, surface, model: readModel(req), fromMs: fromMsForDays(days) });
   res.json({
     days,
     series: bundle.series,
@@ -78,7 +79,7 @@ router.get(paths.usage.daily, (req: Request, res: Response) => {
 // minus the cross-key `keyId` dimension: the window is always scoped to
 // this key). One fetch serves the daily (day, model) summaries (dates/rows)
 // and the per-request scatter points.
-router.get(paths.usage.perf, (req: Request, res: Response) => {
+router.get(paths.usage.perf, async (req: Request, res: Response) => {
   const apiKeyId = req.apiKey?.id ?? null;
   if (!apiKeyId) { res.status(401).json({ error: 'Unauthorized' }); return; }
   const surface = readSurface(req, res);
@@ -87,17 +88,17 @@ router.get(paths.usage.perf, (req: Request, res: Response) => {
   const model = readModel(req);
   const fromMs = fromMsForDays(days);
   const scope = { ...res.locals.usageProvider, days, model, apiKeyId, surface, fromMs };
-  if (req.query.view === 'points') return res.json(perfPoints(scope));
+  if (req.query.view === 'points') return res.json(await usageJob('points', scope));
   res.json({ ...dailyPerf(scope), ...perfPoints(scope) });
 });
 
-router.get(paths.usage.models, (req: Request, res: Response) => {
+router.get(paths.usage.models, async (req: Request, res: Response) => {
   const apiKeyId = req.apiKey?.id ?? null;
   if (!apiKeyId) { res.status(401).json({ error: 'Unauthorized' }); return; }
   const surface = readSurface(req, res);
   if (surface === null) return;
   const scope = { apiKeyId, surface, fromMs: fromMsForDays(readDays(req)) };
-  const providerModels = providerModelList(scope);
+  const providerModels = await usageJob('models', scope);
   const models = [...new Set(providerModels.map(pair => pair.model))];
   res.json({ models: models.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))), providerModels });
 });
