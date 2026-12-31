@@ -45,8 +45,8 @@ async function fetchJson<T>(token: string, url: string): Promise<T> {
 function appLoaders(token: string): UsageLoaders {
   return {
     perf: (scope) =>
-      fetchJson<PerfStatsResponse>(
-        token, `/api/usage/perf?${q({ days: scope.days, model: scope.model, provider: scope.provider, providerIsNull: scope.providerIsNull, surface: scope.surface })}`),
+      fetchJson<Omit<PerfStatsResponse, 'dates' | 'rows'>>(
+        token, `/api/usage/perf?view=points&${q({ days: scope.days, model: scope.model, provider: scope.provider, providerIsNull: scope.providerIsNull, surface: scope.surface })}`),
     daily: async (scope) => {
       const dailyRes = await fetchJson<{
         summary: UsageTotals;

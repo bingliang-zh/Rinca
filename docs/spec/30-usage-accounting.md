@@ -164,6 +164,13 @@ flowchart TD
 
 ## User Usage API
 
+Both user and admin perf endpoints accept `view=points` to omit `rows` and
+`dates` when only scatter data is needed. The default still includes daily
+statistics. The shared UI requests points only; the stride and cap are unchanged.
+Daily and scatter projections can share a five-second, scope-specific snapshot;
+release raw rows after both results are available. Dashboard cache signatures
+use SQLite rowid, not a nonexistent numeric request id.
+
 CURRENT:
 
 - `GET /api/usage/summary` returns `{ summary, byModel }` scoped to the key.

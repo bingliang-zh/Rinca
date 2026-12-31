@@ -100,7 +100,7 @@ export interface UsageLoaders {
   daily(scope: UsageScope): Promise<UsageDailyBundle>;
   models(scope: UsageScope): Promise<UsageModelOption[]>;
   recent(scope: UsageScope & { limit: number; offset: number }): Promise<UsageRecentPage>;
-  perf(scope: UsageScope): Promise<PerfStatsResponse | null>;
+  perf(scope: UsageScope): Promise<Omit<PerfStatsResponse, 'dates' | 'rows'> | null>;
 }
 
 export interface UsageModelOption {

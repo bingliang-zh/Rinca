@@ -426,7 +426,7 @@ describe('shared usage layer — both consumers wired', () => {
 
   it('the shared template requires the perf loader and perf/section copy in types', () => {
     const sharedTypesSource = readFileSync(new URL('../../shared/src/usage/types.ts', import.meta.url), 'utf8');
-    expect(sharedTypesSource).toContain('perf(scope: UsageScope): Promise<PerfStatsResponse | null>;');
+    expect(sharedTypesSource).toContain("perf(scope: UsageScope): Promise<Omit<PerfStatsResponse, 'dates' | 'rows'> | null>;");
     expect(sharedTypesSource).not.toContain('perf?(scope: UsageScope)');
     expect(sharedTypesSource).toContain('perf: UsagePerfStrings;');
     expect(sharedTypesSource).toContain('sectionCaptions: { daily: string; byModel: string; perf: string };');

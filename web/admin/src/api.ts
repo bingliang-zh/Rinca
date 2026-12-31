@@ -811,7 +811,7 @@ export const api = {
       keyId: string | null;
     }>(`/admin/api/stats/daily?${usageSearchParams(params)}`),
   perf: (params: { days: number; model?: string; provider?: string; providerIsNull?: boolean; keyId?: string; surface?: UsageSurface }) =>
-    get<PerfStatsResponse>(`/admin/api/stats/perf?${usageSearchParams(params)}`),
+    get<Omit<PerfStatsResponse, 'dates' | 'rows'>>(`/admin/api/stats/perf?view=points&${usageSearchParams(params)}`),
   recent: (params: { days: number; model?: string; provider?: string; providerIsNull?: boolean; keyId?: string; surface?: UsageSurface; limit?: number; offset?: number }) =>
     get<{ rows: UsageRecentRow[]; total: number }>(`/admin/api/stats/recent?${usageSearchParams(params)}`),
   createKey: (name: string) => send<{ key: string; id: string; name: string; keyPrefix: string; createdAt: number }>('POST', '/admin/api/keys', { name }),
