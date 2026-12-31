@@ -33,8 +33,9 @@
   font-size: var(--font-body);
 }
 
-.card label {
-  display: block;
+.keyField {
+  display: grid;
+  gap: 6px;
   margin-bottom: 16px;
 }
 

@@ -186,6 +186,8 @@ flowchart TB
   host_port -- "127.0.0.1:4002 to container:4000" --> hub
   browser -- "same-origin /app/* via Hub" --> app_spa
   admin -- "same-origin /admin/* via Hub" --> admin_spa
+  admin -- "public /admin/login" --> admin_login["Server-rendered login form"]
+  admin_login -->|"hydrate only the shared field"| login_field["Public /app/secret-input assets"]
 
   app_spa -->|API key| auth
   admin_spa -->|admin session| auth

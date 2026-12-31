@@ -6,6 +6,7 @@ const appChecks = [
   ['i18n', 'lint-i18n.cjs'],
   ['Browser-local time', 'lint-browser-local-time.cjs'],
   ['Design rules', 'lint-design.cjs'],
+  ['Shared password fields', 'lint-secret-input.cjs'],
 ];
 const routeChecks = [
   ['Route paths and v1 allowlist', 'lint-route-paths.cjs'],

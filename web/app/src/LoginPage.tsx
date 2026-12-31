@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button } from '@hub/shared';
+import { Button, SecretInput } from '@hub/shared';
 import { saveToken } from './api';
 import { useT } from './i18n/i18n';
 import styles from './LoginPage.module.css';
@@ -33,10 +33,12 @@ export function LoginPage({
         <p>
           {t('login.intro.before')} <code>?key=...</code> {t('login.intro.after')}
         </p>
-        <label>
-          {t('login.field.apiKey')}
-          <input
-            type="password"
+        <div className={styles.keyField}>
+          <label htmlFor="login-api-key">{t('login.field.apiKey')}</label>
+          <SecretInput
+            id="login-api-key"
+            label={t('login.field.apiKey')}
+            toggleLabels={{ show: t('login.showKey'), hide: t('login.hideKey') }}
             value={value}
             onChange={(e) => {
               setValue(e.target.value);
@@ -45,7 +47,7 @@ export function LoginPage({
             placeholder="cpx_..."
             autoFocus
           />
-        </label>
+        </div>
         {err && <div className={`error-box ${styles.error}`}>{err}</div>}
         <Button type="submit" variant="primary">{t('common.signIn')}</Button>
       </form>

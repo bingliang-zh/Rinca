@@ -9,6 +9,7 @@ import styles from './SecretInput.module.css';
 export interface SecretInputProps extends Omit<InputBaseProps, 'type' | 'endAdornment'> {
   /** Accessible name for the input; the reveal toggle derives its own label. */
   label: string;
+  toggleLabels?: { show: string; hide: string };
   /** Optional trailing hint rendered under the field (e.g. a Link). */
   trailing?: ReactNode;
 }
@@ -16,21 +17,22 @@ export interface SecretInputProps extends Omit<InputBaseProps, 'type' | 'endAdor
 /** Standard secret field built on MUI InputBase: the value stays password
  *  dots by default and the eye lives in the input's endAdornment, bright
  *  when revealed and dim while hidden. */
-export function SecretInput({ label, trailing, className, inputProps, ...input }: SecretInputProps) {
+export function SecretInput({ label, toggleLabels, trailing, className, inputProps, autoComplete = 'new-password', ...input }: SecretInputProps) {
   const [revealed, setRevealed] = useState(false);
   return <div className={styles.field}>
     <InputBase
       {...input}
       className={[styles.input, className].filter(Boolean).join(' ')}
-      inputProps={{ ...inputProps, 'aria-label': label, autoComplete: 'new-password' }}
+      inputProps={{ ...inputProps, 'aria-label': label, autoComplete }}
       type={revealed ? 'text' : 'password'}
       endAdornment={<InputAdornment position="end">
         <IconButton
           className={styles.reveal}
           size="small"
           aria-pressed={revealed}
-          aria-label={revealed ? `Hide ${label}` : `Show ${label}`}
-          title={revealed ? 'Hide value' : 'Show value'}
+          type="button"
+          aria-label={revealed ? toggleLabels?.hide ?? `Hide ${label}` : toggleLabels?.show ?? `Show ${label}`}
+          title={revealed ? toggleLabels?.hide ?? 'Hide value' : toggleLabels?.show ?? 'Show value'}
           onClick={() => setRevealed((current) => !current)}
           onMouseDown={(event) => event.preventDefault()}
         >

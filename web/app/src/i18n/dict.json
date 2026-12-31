@@ -995,6 +995,14 @@
     "en": "API key",
     "zh": "API 密钥"
   },
+  "login.showKey": {
+    "en": "Show API key",
+    "zh": "显示 API 密钥"
+  },
+  "login.hideKey": {
+    "en": "Hide API key",
+    "zh": "隐藏 API 密钥"
+  },
   "login.error.required": {
     "en": "API key required",
     "zh": "需要 API 密钥"

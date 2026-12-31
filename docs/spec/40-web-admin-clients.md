@@ -7,6 +7,17 @@ dirty-navigation protection, shared status LEDs, and opt-in browser regression.
 
 Legacy `/imagegen` and `/imagegen/*` page redirects are removed; the image page is `/app/image`.
 
+## Shared password fields
+
+All browser password fields, including masked API keys, use the shared MUI
+`SecretInput`. Values start hidden; the accessible eye toggles visibility
+without submitting the form or changing the value. `pnpm lint` rejects raw
+password controls outside this component, including in embedded login HTML.
+The public App build supplies the standalone field for the server-rendered
+Admin form and the static settings mock. Admin retains a native form POST,
+`current-password` autofill and a pre-rendered field before JavaScript loads;
+the authenticated Admin bundle remains private.
+
 ## User App Auth
 
 CURRENT: The user app stores API keys in localStorage under
