@@ -167,18 +167,20 @@ flowchart TD
 Both user and admin perf endpoints accept `view=points` to omit `rows` and
 `dates` when only scatter data is needed. The default still includes daily
 statistics. The shared UI requests points only; the stride and cap are unchanged.
-Dashboard, models, daily and points-only reads run on a single lazy worker
-with its own WAL connection and bounded queue. The default full perf route
-retains its raw contract. A five-second result cache is scoped by all filters
-and invalidated on request mutations. Raw request facts remain authoritative.
+Dashboard, models, daily and points-only reads run on a single worker with
+its own read-only SQLite connection and bounded queue. The default full perf
+route retains its raw contract. `requests` is the only source of truth. Usage
+caching adds no schema objects, disk writes or persistent statistics.
 
-`usage_partitions` stores disposable six-hour UTC partitions in `hub.db`.
-Insert/update/delete triggers invalidate affected partitions and bump revisions;
-readers recompute missing groups on demand in a consistent read transaction,
-then publish only if revisions still match. Local date, key, provider, model,
-surface membership and reasoning stay distinct. Partial window edges use raw
-facts. Pricing is applied per request; a changed pricing/aggregation build or
-time zone invalidates stored results. The first read pays for backfill.
+After HTTP startup the worker warms six-hour UTC partitions newest first,
+yielding between reads. Within one WAL snapshot, it folds new rowids into
+resident groups, including late arrivals, and recomputes evicted partitions
+and partial window edges from raw facts. Non-append mutations must call
+`invalidateRequestHistory`; commits on other connections invalidate via the
+writer's `data_version`. Local date, key, provider, model, surface membership
+and reasoning stay distinct. Pricing is applied per request. Restart clears
+all state. LRU budgets cover serialized entries (24 MiB partitions and 8 MiB
+scope-specific five-second results), not transient query memory or worker RSS.
 Scatter samples hydrate selected raw requests only, never summary averages.
 
 CURRENT:

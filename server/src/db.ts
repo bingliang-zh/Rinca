@@ -850,8 +850,6 @@ export function getDb(): DatabaseSync {
   const dir = dataDir();
   const removableLegacyFiles = prepareDbFiles(dir);
   db = new DatabaseSync(hubDbPath());
-  // The usage worker publishes short, revision-checked partition writes.
-  db.exec('PRAGMA busy_timeout = 250');
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA synchronous = NORMAL');
   db.exec('PRAGMA foreign_keys = ON');
@@ -971,6 +969,18 @@ const INSERT_SQL = `
 `;
 
 let requestsLogGeneration = 0;
+let historyRevision = 0;
+
+// Call after any in-process mutation other than an ordinary append.
+export function invalidateRequestHistory() {
+  historyRevision++;
+  requestsLogGeneration++;
+}
+
+export function requestHistoryEpoch(): string {
+  // data_version on the writer changes only for commits by other connections.
+  return `${historyRevision}:${getDb().prepare('PRAGMA data_version').get()!.data_version}`;
+}
 
 export function getRequestsLogGeneration(): number {
   return requestsLogGeneration;

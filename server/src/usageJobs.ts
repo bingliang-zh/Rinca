@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
-import { getDb } from './db';
+import { getDb, requestHistoryEpoch } from './db';
 import type { UsageHandlers } from './usageWorker';
 import type { StatsFilter } from './stats';
 
@@ -11,7 +11,7 @@ const pending = new Map<number, { resolve: (value: unknown) => void; reject: (re
 function start() {
   const source = __filename.endsWith('.ts');
   const worker = new Worker(join(__dirname, source ? 'usageWorker.ts' : 'usageWorker.js'), {
-    workerData: { path: getDb().location() },
+    workerData: { path: getDb().location(), epoch: requestHistoryEpoch() },
     ...(source ? { execArgv: ['--require', require.resolve('tsx/cjs')] } : {}),
   });
   function stop(error: Error) {
@@ -33,6 +33,11 @@ function start() {
   return worker;
 }
 
+export function warmUsage() {
+  try { active ??= start(); }
+  catch (error) { console.warn('[usage] worker warmup unavailable:', error); }
+}
+
 // One reader per server, not per request. Limit work queued behind a backfill.
 export async function usageJob<K extends keyof UsageHandlers>(task: K,
   ...args: K extends 'overview' ? [] : [scope: StatsFilter & (K extends 'models' ? {} : { days: number })]
@@ -41,7 +46,7 @@ export async function usageJob<K extends keyof UsageHandlers>(task: K,
   const worker = active ??= start();
   const id = ++nextId;
   return new Promise((resolve, reject) => {
-    worker.postMessage({ id, task, scope: args[0] ?? {} });
+    worker.postMessage({ id, task, scope: args[0] ?? {}, stamp: requestHistoryEpoch() });
     pending.set(id, { resolve: value => resolve(value as ReturnType<UsageHandlers[K]>), reject });
   });
 }

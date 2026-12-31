@@ -108,7 +108,7 @@ flowchart TB
       history_sync["Client history APIs<br/>/api/chat/history + /api/image/history<br/>metadata / blobs / thumbnails"]
       tts_history["/api/tts/history<br/>per-key metadata + explicit audio GET"]
       ops_routes["Usage / stats / preflight"]
-      usage_worker["Usage worker thread<br/>scoped scatter and 6h rollups"]
+      usage_worker["Usage worker thread<br/>scoped scatter and in-memory 6h cache"]
       provider_ping["Admin provider Ping<br/>session + CSRF; draft or saved connection<br/>catalog / health / auth only; no generation"]
     end
 
@@ -279,7 +279,7 @@ flowchart TB
   tts_history --> db
   ops_routes --> db
   ops_routes --> usage_worker
-  usage_worker -->|requests and usage_partitions| db
+  usage_worker -->|read-only requests| db
 
   model_catalog -- "native catalogs" --> copilot
   model_catalog -- "models + deployed OpenAPI" --> vllm

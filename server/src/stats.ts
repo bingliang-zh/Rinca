@@ -38,8 +38,8 @@ function buildConds(f: StatsFilter, opts?: { successOnly?: boolean }): { sql: st
   return { sql: conds.length > 0 ? conds.join(' AND ') : '1=1', params };
 }
 
-export function buildWhere(f: StatsFilter, successOnly = true): { sql: string; params: (string | number)[] } {
-  return buildConds(f, { successOnly });
+export function buildWhere(f: StatsFilter): { sql: string; params: (string | number)[] } {
+  return buildConds(f, { successOnly: true });
 }
 
 /** Window start (ms) covering the last `days` calendar days. */
