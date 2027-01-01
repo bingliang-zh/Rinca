@@ -167,6 +167,11 @@ flowchart LR
   require a ready matching subscription on the current device connection.
   Hub bounds in-flight actions and rate limits requests. Snapshots, paging,
   prompts, session creation, and workspace storage remain short HTTP calls.
+- The native Fleet Gateway also probes each established device socket with a
+  standard WebSocket Ping every 10 seconds. If its matching Pong has not arrived
+  within 15 seconds, close only that socket and allow the normal reconnect loop
+  to rediscover transports. This bounds silent stalls even when the Hub's close
+  cannot reach the Gateway. No change to pairing, public fallback or Pi lifetime.
 - One browser scheduler reconnects the socket and reattaches active topics.
   Socket retries use bounded backoff; transport availability changes do not
   advance an already scheduled retry. The pending socket retry deadline is

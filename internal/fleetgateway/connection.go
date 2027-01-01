@@ -391,6 +391,7 @@ func (c *Connection) runOnceTimed(ctx context.Context, deviceToken string) (conn
 	c.online = true
 	c.mu.Unlock()
 	c.log("hub connected")
+	go watchHeartbeat(sessionCtx, conn, 10*time.Second, 15*time.Second, c.log)
 	if c.OnConnect != nil {
 		c.OnConnect()
 	}
