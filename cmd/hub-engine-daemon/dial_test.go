@@ -189,6 +189,59 @@ func TestDialAnswersHubHardwareRequestsOnTheDeviceConnection(t *testing.T) {
 	}
 }
 
+func TestEngineRespondsToPingDuringSlowSnapshot(t *testing.T) {
+	const token = "0123456789012345678901234567890123456789abc"
+	file := filepath.Join(t.TempDir(), "enrollment.json")
+	if err := os.WriteFile(file, []byte(`{"device_token":"`+token+`"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	entered, release := make(chan struct{}), make(chan struct{})
+	monitor := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	result := make(chan error, 1)
+	srv := hub(t, token, nil, false, func(_ context.Context, conn *websocket.Conn) {
+		defer close(release)
+		go func() {
+			for {
+				if _, _, err := conn.Read(ctx); err != nil {
+					return
+				}
+			}
+		}()
+		if err := conn.Write(ctx, websocket.MessageText, []byte(`{"v":1,"type":"request","id":"slow","op":"hardware.get_snapshot"}`)); err != nil {
+			result <- err
+			return
+		}
+		select {
+		case <-entered:
+		case <-ctx.Done():
+			result <- ctx.Err()
+			return
+		}
+		probe, stop := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer stop()
+		result <- conn.Ping(probe)
+	})
+	defer srv.Close()
+	go runDialSession(ctx, srv.URL, file, hardwareSurfaces{monitor: monitor}, nil, nil)
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
 func TestDialStopsOnAuthoritativeUnauthorization(t *testing.T) {
 	dir := t.TempDir()
 	stateFile := filepath.Join(dir, "enrollment.json")

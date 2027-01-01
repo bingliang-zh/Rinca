@@ -60,8 +60,10 @@ var initTransport sync.Once
 // Node owns one routing context and node identity. Never share a Node between
 // different Headscale instances even if their advertised addresses differ.
 type Node struct {
-	server *tsnet.Server
-	ip     netip.Addr
+	server   *tsnet.Server
+	ip       netip.Addr
+	pathMu   sync.Mutex
+	lastPath string
 }
 
 // Open resumes a persisted node or joins with an explicit managed join key.

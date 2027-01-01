@@ -68,7 +68,7 @@ Gateway 使用公开标准协议库协商和切换：
 - 认证失败或协议版本不兼容不构成降级理由。
 
 - **WebSocket**：`GET /api/fleet/device/connect` 使用标准 RFC 6455 WebSocket upgrade、Bearer device token，不使用自定义 WebSocket 子协议；根据 URL 使用 TCP 或 TLS。
-Hub 在完成 device token 认证后才接受该传输，并将连接绑定到设备记录。同一设备的新连接替换旧连接；失效的旧连接不得继续将设备标记为在线。应用消息上限为 1 MiB。标准 WebSocket 每 30 秒 ping，下一周期未收到 pong 则关闭。Gateway 对 Hub 连接每 10 秒发送 WebSocket ping，下一周期仍未收到 pong 即视为链路已静默失效（代理/NAT 丢弃而无 TCP 复位），强制断开并重连，避免本地 socket 长期保持 OPEN 的僵尸连接。撤销 token、删除设备或禁用/删除所属 key 时关闭现有连接。
+Hub 在完成 device token 认证后才接受该传输，并将连接绑定到设备记录。同一设备的新连接替换旧连接；失效的旧连接不得继续将设备标记为在线。应用消息上限为 1 MiB。标准 WebSocket 每 30 秒 ping，下一周期未收到 pong 则关闭。Gateway 与 Engine 对各自的 Hub 连接每 10 秒发送 WebSocket ping，15 秒内未收到对应的 pong 即视为链路已静默失效（代理/NAT 丢弃而无 TCP 复位），强制断开并重连，避免本地 socket 长期保持 OPEN 的僵尸连接。撤销 token、删除设备或禁用/删除所属 key 时关闭现有连接。
 
 ## 消息封装
 

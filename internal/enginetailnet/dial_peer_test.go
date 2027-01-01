@@ -54,6 +54,21 @@ func TestIdleSocketFollowsOnlyConfirmedReplacement(t *testing.T) {
 	})
 }
 
+func TestPathKindDoesNotMistakeHomeDERPForActivePath(t *testing.T) {
+	p := &ipnstate.PeerStatus{Relay: "home", CurAddr: "direct-address"}
+	if pathKind(p) != "direct" {
+		t.Fatal("direct path classified as relay")
+	}
+	p.CurAddr = ""
+	if pathKind(p) != "derp-candidate" {
+		t.Fatal("relay availability is not proof of traffic")
+	}
+	p.PeerRelay = "peer"
+	if pathKind(p) != "peer-relay" {
+		t.Fatal("missing peer relay")
+	}
+}
+
 func TestResolveDevicePeer(t *testing.T) {
 	pin := DialPeer{Name: "compat-12345678-1234-4234-8234-123456789012", Tag: "tag:preview-hub"}
 	node := func(tag, ip string) *ipnstate.PeerStatus {

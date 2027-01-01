@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bingliang-zh/Rinca/internal/deviceheartbeat"
 	"github.com/coder/websocket"
 )
 
@@ -391,6 +392,7 @@ func (c *Connection) runOnceTimed(ctx context.Context, deviceToken string) (conn
 	c.online = true
 	c.mu.Unlock()
 	c.log("hub connected")
+	go deviceheartbeat.Watch(sessionCtx, conn, func(msg string) { c.log(c.HubURL + ": " + msg) })
 	if c.OnConnect != nil {
 		c.OnConnect()
 	}

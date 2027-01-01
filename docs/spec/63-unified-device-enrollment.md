@@ -298,7 +298,15 @@ allowed, a human performing steps is not.
 ## Connection direction (control, monitor, events)
 
 Engine devices adopt the Fleet Gateway model: the agent dials the Hub and
-keeps one persistent, device-initiated WebSocket connection. The Hub does not
+keeps one persistent, device-initiated WebSocket connection. Engine and Fleet
+share a client-side WebSocket Ping every 10 seconds with a 15-second Pong
+deadline. A silent path closes only the affected socket and triggers normal
+transport discovery; pairing and the authentication boundary remain intact.
+Engine handles hardware requests in order without blocking the socket reader.
+For pinned ingress peers the existing status refresh reports changes in path
+classification (direct, peer relay, DERP candidate or unknown), not peer keys,
+endpoints or payloads. A DERP candidate is not proof of packet delivery.
+The Hub does not
 open an independent UDP/QUIC device listener. The daemon authenticates on the shared device-connection
 surface of spec 62 (`GET /api/fleet/device/transports` and
 `/api/fleet/device/connect`, Bearer device token); those routes serve both
