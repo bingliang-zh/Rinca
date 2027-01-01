@@ -3,6 +3,7 @@ package enginetailnet
 import (
 	"context"
 	"errors"
+	"log"
 	"net"
 	"net/netip"
 	"slices"
@@ -55,7 +56,36 @@ func (n *Node) resolveHub(ctx context.Context, peer DialPeer, port uint16) (neti
 	if err != nil {
 		return netip.AddrPort{}, err
 	}
-	return peer.resolve(status.Peer, port)
+	addr, err := peer.resolve(status.Peer, port)
+	if err == nil {
+		for _, p := range status.Peer {
+			if p != nil && p.HostName == peer.Name && slices.Contains(p.TailscaleIPs, addr.Addr()) {
+				path := pathKind(p)
+				n.pathMu.Lock()
+				if n.lastPath != path {
+					log.Printf("device-plane hub=%s path=%s", addr.Addr(), path)
+					n.lastPath = path
+				}
+				n.pathMu.Unlock()
+				break
+			}
+		}
+	}
+	return addr, err
+}
+
+// The peer's home DERP region can be advertised even on a direct link.
+func pathKind(p *ipnstate.PeerStatus) string {
+	switch {
+	case p.CurAddr != "":
+		return "direct"
+	case p.PeerRelay != "":
+		return "peer-relay"
+	case p.Relay != "":
+		return "derp-candidate"
+	default:
+		return "unknown"
+	}
 }
 
 // An idle WebSocket can outlive a retired IP. Wake the existing reconnect

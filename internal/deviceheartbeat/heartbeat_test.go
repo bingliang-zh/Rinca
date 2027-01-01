@@ -1,4 +1,4 @@
-package fleetgateway
+package deviceheartbeat
 
 import (
 	"context"

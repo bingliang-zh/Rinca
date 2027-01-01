@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"buf.build/go/protovalidate"
+	"github.com/bingliang-zh/Rinca/internal/deviceheartbeat"
 	controlpb "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/control/v1"
 	monitorpb "github.com/bingliang-zh/Rinca/proto/gen/hub/hardware/monitor/v1"
 	"github.com/coder/websocket"
@@ -256,23 +257,47 @@ func runDialSession(ctx context.Context, hubURL, stateFile string, surfaces hard
 			}
 		}(changed)
 	}
+	go deviceheartbeat.Watch(sessionCtx, conn, func(msg string) { log.Printf("hub %s: %s", hubURL, msg) })
+	// A single ordered worker preserves control command order while the reader
+	// dispatches WebSocket control frames. Bound queued work by Hub MAX_PENDING.
+	type request struct {
+		V      int             `json:"v"`
+		Type   string          `json:"type"`
+		ID     string          `json:"id"`
+		Op     string          `json:"op"`
+		Params json.RawMessage `json:"params"`
+	}
+	requests := make(chan request, 32)
+	go func() {
+		for {
+			select {
+			case <-sessionCtx.Done():
+				return
+			case frame := <-requests:
+				if sessionCtx.Err() != nil {
+					return
+				}
+				answer := answerHardwareRequest(sessionCtx, surfaces, validator, frame.ID, frame.Op, frame.Params)
+				if err := sendFrame(sessionCtx, conn, answer); err != nil {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
 	for {
 		_, raw, err := conn.Read(sessionCtx)
 		if err != nil {
 			return fmt.Errorf("read from %s: %w", hubURL, err)
 		}
-		var frame struct {
-			V      int             `json:"v"`
-			Type   string          `json:"type"`
-			ID     string          `json:"id"`
-			Op     string          `json:"op"`
-			Params json.RawMessage `json:"params"`
-		}
+		var frame request
 		if json.Unmarshal(raw, &frame) != nil || frame.V != 1 || frame.Type != "request" {
 			continue // Push and unknown frames need no answer from the daemon.
 		}
-		if err := sendFrame(sessionCtx, conn, answerHardwareRequest(sessionCtx, surfaces, validator, frame.ID, frame.Op, frame.Params)); err != nil {
-			return err
+		select {
+		case requests <- frame:
+		default:
+			return errors.New("engine request queue full; reconnecting")
 		}
 	}
 }
