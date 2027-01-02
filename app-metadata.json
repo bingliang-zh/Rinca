@@ -1,6 +1,16 @@
 {
-  "version": "0.20.3",
+  "version": "0.20.4",
   "changelog": [
+    {
+      "version": "0.20.4",
+      "date": "2027-01-02",
+      "title": "Faster Fleet and Engine reconnection and responsive hardware monitoring",
+      "changes": [
+        "Improved Fleet Gateway and Engine Daemon reconnection when a network path silently stops responding. Update the device software to enable the new heartbeat.",
+        "Kept Engine connections responsive to heartbeats during slow hardware requests while preserving command order.",
+        "Added device logs for changes in the Tailnet path to the Hub to help diagnose intermittent connectivity."
+      ]
+    },
     {
       "version": "0.20.3",
       "date": "2027-01-01",
