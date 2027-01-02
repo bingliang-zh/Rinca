@@ -214,21 +214,17 @@ complete this sequence end to end:
    [Changelog Convention](docs/spec/91-changelog-convention.md), based on the
    git history. This file is the product
    version source used by the web surfaces and health endpoints.
-3. Build the metadata-consuming surfaces:
-
-   ```bash
-   pnpm --filter @hub/server build
-   pnpm --filter @hub/app build
-   pnpm --filter @hub/admin build
-   ```
+3. Use the protected PR's CI build for the metadata-consuming surfaces.
+   Local Node, Go, Docker and registry access are optional for publication.
 
 4. Commit the metadata as `chore: release vX.Y.Z` on a release branch and
    open a PR against protected `main`. Keep the metadata commit separate
    from any accompanying policy changes. Do not tag a PR head.
-5. After merge, verify the reviewed scope on `main`, then create the annotated
-   `vX.Y.Z` tag on the merged release commit. Run `pnpm release:changelog`;
-   require no `app-metadata.json` diff before pushing the tag. Resolve any
-   mismatch through review, never by rewriting published history.
+5. After merge, verify the reviewed scope on `main`, then dispatch
+   `gh workflow run release.yml --ref main -f pr=NUMBER -f version=X.Y.Z`.
+   Require successful validation and publication, and verify the remote
+   annotated tag points at the merged release commit. Resolve any mismatch
+   through review, never by rewriting published history.
 
 ## Preview Candidate Workflow
 
@@ -300,16 +296,11 @@ in [`deploy/SPEC.md`](deploy/SPEC.md); public acceptance checks live in
    (rebase, then push main as a fast-forward). Resolve conflicts and rerun the
    focused tests from the rebased tip. Do not deploy a branch that still has
    unresolved integration or unreviewed changes.
-4. **Run the local build and lint gate.** Flow B does not require automated
-   test suites to pass as a condition of deployment; report known test failures
-   and risks in the release review. Development-stage test and Storybook
-   policies remain applicable to changes in their scope.
-
-   ```bash
-   pnpm lint
-   pnpm build
-   pnpm lint:docker
-   ```
+4. **Require the CI build and lint gate.** `release.yml` runs `pnpm lint`,
+   `pnpm build`, `pnpm lint:docker` and the tag-derived metadata check before
+   publication. Do not require a local rerun. Report known test failures and
+   risks in the release review. Development-stage test and Storybook policies
+   remain applicable. Deployment safety checks remain mandatory.
 
 5. **Create an immutable candidate.** Complete the commit, tag, and
    tag-derived metadata check in [Release Workflow](#release-workflow). Verify
