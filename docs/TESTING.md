@@ -168,6 +168,9 @@ is the Hub's reserved `default` model selector at `high` effort). The pixel suit
 browser and uses the same `linux/amd64` image and goldens on Linux and macOS.
 See the [workspace setup](../mock/workspace/README.md). Docker configuration
 lint (`lint:docker`) and live deployment verification remain separate gates.
+For stable publication, dispatch `release.yml` on main after the metadata PR
+merges. Its CI runner owns build, lint, Docker and changelog validation; local
+reproduction is optional. The workflow never contacts a deployment host.
 
 ## Storybook commands
 

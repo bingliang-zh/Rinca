@@ -794,10 +794,14 @@ Only when the user explicitly requests production deployment or a formal release
    authorization rules above.
 2. Open a release PR against protected `main`. The `chore: release vX.Y.Z`
    commit changes only `app-metadata.json` (set `version` to `X.Y.Z` and
-   prepend the changelog entry). After merge, verify the reviewed changes,
-   create the annotated tag `vX.Y.Z` on the merged release commit, and run
-   `pnpm release:changelog`. Require unchanged metadata, including historical
-   entries predating the available tags, before pushing the tag.
+   prepend the changelog entry). After merge, dispatch `release.yml` from
+   `main` with the merged PR number and confirmed stable version. CI verifies
+   the reviewed tree, builds, lints Docker and runs `pnpm release:changelog`
+   with an annotated candidate tag. Require unchanged metadata, including
+   historical entries predating the available tags. A separate publish job
+   creates the annotated tag only if main has not moved. Never replace a tag.
+   Publication needs no local toolchain or deployment host. Verify the remote
+   tag target before deploying. The workflow does not deploy either instance.
 3. **Recommended, optional:** validate the tagged release on Preview. If
    explicitly skipped, leave Preview untouched and proceed to Gate 2.
    Otherwise deploy `vX.Y.Z` (Scenario 1, `IMAGE_TAG=vX.Y.Z`, data-refresh

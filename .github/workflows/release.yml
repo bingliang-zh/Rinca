@@ -1,0 +1,86 @@
+name: Publish stable tag
+run-name: Release v${{ inputs.version }} from PR ${{ inputs.pr }}
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Merged metadata-only release PR number
+        required: true
+        type: string
+      version:
+        description: Confirmed stable version (X.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: publish-stable-tag
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  PR: ${{ inputs.pr }}
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the exact reviewed release on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $PR =~ ^[1-9][0-9]*$ && $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+          jq -e --arg sha "$GITHUB_SHA" --arg title "chore: release v$VERSION" \
+            '.merged and .base.ref == "main" and .merge_commit_sha == $sha and .title == $title and .changed_files == 1' <<<"$pr"
+          [[ $(git diff --name-only HEAD^ HEAD) == app-metadata.json ]]
+          head=$(jq -r '.head.sha' <<<"$pr")
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" --jq .tree.sha) == $(git rev-parse 'HEAD^{tree}') ]]
+          jq -e --arg v "$VERSION" '.version == $v and .changelog[0].version == $v' app-metadata.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "v$VERSION" -m "Release v$VERSION" "$GITHUB_SHA"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: bufbuild/buf-setup-action@v1.50.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm build
+      - run: pnpm lint:docker
+      - name: Verify tag-derived release metadata
+        run: |
+          pnpm release:changelog
+          git diff --exit-code HEAD -- app-metadata.json
+  publish:
+    needs: validate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Create an annotated tag without replacing any existing ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY/git"
+          [[ $(gh api "$repo/ref/heads/main" --jq .object.sha) == "$GITHUB_SHA" ]]
+          object=$(gh api "$repo/tags" -f tag="v$VERSION" -f message="Release v$VERSION" \
+            -f object="$GITHUB_SHA" -f type=commit --jq .sha)
+          gh api "$repo/refs" -f ref="refs/tags/v$VERSION" -f sha="$object" --jq .ref
